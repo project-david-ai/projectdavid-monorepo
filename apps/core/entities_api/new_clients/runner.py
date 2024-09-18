@@ -129,6 +129,13 @@ class Runner:
         full_response = ""
         for chunk in streaming_response:
             content = chunk['message']['content']
+
+            # Check if the run has been cancelled during response generation
+            current_run_status = self.run_service.retrieve_run(run_id=run_id).status
+            if current_run_status in ["cancelling", "cancelled"]:
+                logging_utility.info(f"Run {run_id} is being cancelled or already cancelled, stopping response generation.")
+                break
+
             full_response += content
             yield content
 
@@ -174,44 +181,6 @@ class Runner:
             tool_results = self.process_tool_calls(
                 run_id, response['message']['tool_calls'], message_id, thread_id
             )
-
-            from entities_api.new_clients.client import OllamaClient
-            client = OllamaClient()
-
-            check_interval = 1  # Check every second
-
-            while True:
-                pending_actions = self.action_service.get_actions_by_status(
-                    run_id=run_id, status='pending'
-                )
-                logging_utility.info(
-                    f"Pending actions retrieved: {len(pending_actions)} for run_id: {run_id}"
-                )
-
-                if pending_actions:
-                    for action in pending_actions:
-                        logging_utility.info(
-                            f"Pending action found: {action['id']}, attempting to update to 'ready'"
-                        )
-
-                        # Deal with function calls here
-                        def deal_with_tools():
-                            update = client.actions_service.update_action(
-                                action_id=action['id'],
-                                status='ready'
-                            )
-
-                        deal_with_tools()
-
-                if not pending_actions:
-                    logging_utility.info(f"Tool call completed for run_id: {run_id}")
-                    break  # Tool is ready
-
-                logging_utility.info(
-                    f"Pending actions still in progress for run_id: {run_id}. Retrying in {check_interval} seconds."
-                )
-
-                time.sleep(check_interval)
 
         # Generate and stream the final response
         return self.generate_final_response(
