@@ -1,15 +1,7 @@
-import json
 import os
 import uuid
-import collections
-from flask import Response, stream_with_context
 from dotenv import load_dotenv
-
-# Import IBM Watson modules
-from ibm_watsonx_ai import APIClient as WatsonAPIClient
-from ibm_watsonx_ai.foundation_models import ModelInference as WatsonModelInference
-from ibm_watsonx_ai.metanames import GenTextParamsMetaNames as WatsonGenParams
-from ibm_watsonx_ai.foundation_models.utils.enums import DecodingMethods as WatsonDecodingMethods
+from groq import Groq
 
 # Importing services
 from entities_api.new_clients.client_actions_client import ClientActionService
@@ -41,57 +33,43 @@ class Runner:
         self.action_service = ClientActionService(self.base_url, self.api_key)
         self.available_functions = available_functions or {}
 
-        # Initialize IBM Watson API client (credentials should be stored securely in the .env file)
-        self.watson_credentials = {
-            "url": os.getenv('IBM_WATSON_URL'),
-            "apikey": os.getenv('IBM_WATSON_APIKEY'),
-        }
-        self.watson_client = WatsonAPIClient(self.watson_credentials)
-        self.project_id = os.getenv('IBM_WATSON_PROJECT_ID')
-
-        # Initialize the model inference instance for Watson
-        self.model = WatsonModelInference(
-            model_id=self.watson_client.foundation_models.TextModels.LLAMA_3_2_90B_VISION_INSTRUCT,
-            credentials=self.watson_credentials,
-            project_id=self.project_id,
-            verify=False,
-        )
+        # Initialize Groq API client
+        self.groq_client = Groq(api_key=os.getenv('GROQ_API_KEY'))
 
         logging_utility.info("Runner initialized with base_url: %s", self.base_url)
 
     def truncate_conversation_history(self, conversation_history, max_exchanges=10):
         """
-        Truncates the conversation history to the specified number of exchanges.
+        Truncates the conversation history to the specified number of exchanges while retaining the system message.
 
         Args:
             conversation_history (list): The list of previous messages in the conversation.
             max_exchanges (int): The maximum number of user-assistant exchanges to retain.
 
         Returns:
-            list: The truncated conversation history.
+            list: The truncated conversation history with the system prompt retained.
         """
+        # Separate the system message if present
+        system_messages = [msg for msg in conversation_history if msg['role'] == 'System']
+        non_system_messages = [msg for msg in conversation_history if msg['role'] != 'System']
+
         # Each exchange consists of two messages: User and Assistant
         max_messages = max_exchanges * 2
-        if len(conversation_history) > max_messages:
-            # Remove the oldest messages
-            conversation_history = conversation_history[-max_messages:]
-        return conversation_history
+
+        # Truncate only the non-system messages to the max allowed
+        if len(non_system_messages) > max_messages:
+            non_system_messages = non_system_messages[-max_messages:]
+
+        # Combine the retained system message(s) with the truncated conversation history
+        return system_messages + non_system_messages
+
 
     def normalize_roles(self, conversation_history):
-        """
-        Normalizes the role names in the conversation history to ensure consistency.
-
-        Args:
-            conversation_history (list): The list of previous messages in the conversation.
-
-        Returns:
-            list: The conversation history with normalized role names.
-        """
         normalized_history = []
         for message in conversation_history:
             role = message.get('role', '').strip().capitalize()
             if role not in ['User', 'Assistant', 'System']:
-                role = 'User'  # Default to 'User' if role is unrecognized
+                role = 'User'
             normalized_history.append({
                 "role": role,
                 "content": message.get('content', '').strip()
@@ -100,8 +78,7 @@ class Runner:
 
     def process_conversation(self, thread_id, message_id, run_id, assistant_id, user_message):
         """
-        Generates a response using IBM Watson LLM and yields it as chunks for streaming.
-        Integrates conversation history handling with truncation.
+        Generates a response using Groq's chat completion API and streams the response back.
 
         Args:
             thread_id (str): Identifier for the conversation thread.
@@ -113,22 +90,34 @@ class Runner:
         Yields:
             str: Chunks of the assistant's response.
         """
-        # Define the system prompt
-        system_prompt = "You are a helpful assistant that provides concise and informative answers."
 
-        # Retrieve the formatted message history from the message service
-        conversation_history = self.message_service.get_formatted_messages(
-            thread_id, system_message=''
+        assistant = self.assistant_service.retrieve_assistant(assistant_id=assistant_id)
+        logging_utility.info(
+            "Retrieved assistant: id=%s, name=%s, model=%s",
+            assistant.id, assistant.name, assistant.model
         )
-        logging_utility.debug("Original formatted messages: %s", conversation_history)
+
+
+        system_prompt = assistant.instructions
+
+        # Define the system prompt
+        #system_prompt = "You are a helpful assistant that provides concise and informative answers."
+
+        # Retrieve the formatted message history, including the system prompt as part of the instructions
+        conversation_history = self.message_service.get_formatted_messages(
+            thread_id, system_message=assistant.instructions
+        )
+        logging_utility.debug("Original formatted messages with system prompt included: %s", conversation_history)
 
         # Normalize roles to ensure consistency
         conversation_history = self.normalize_roles(conversation_history)
         logging_utility.debug("Normalized conversation history: %s", conversation_history)
 
-        # Exclude system messages if any (since system_prompt is handled separately)
-        conversation_history = [msg for msg in conversation_history if msg['role'] in ['User', 'Assistant']]
-        logging_utility.debug("Filtered conversation history (User and Assistant only): %s", conversation_history)
+
+        # Include system messages along with user and assistant messages
+        conversation_history = [msg for msg in conversation_history if
+                                msg['role'].lower() in ['user', 'assistant', 'system']]
+        logging_utility.debug("Filtered conversation history (User, Assistant, and System): %s", conversation_history)
 
         # Truncate the conversation history to maintain the last 10 exchanges
         conversation_history = self.truncate_conversation_history(conversation_history, max_exchanges=10)
@@ -144,38 +133,39 @@ class Runner:
         else:
             logging_utility.debug("New user message already exists in conversation history. Skipping append.")
 
-        # Start constructing the prompt with the system prompt and truncated conversation history
-        prompt_txt = system_prompt + "\n\n"
-        for message in conversation_history:
-            prompt_txt += f"{message['role']}: {message['content']}\n"
-        prompt_txt += "Assistant:"  # Ensure capitalization
-
-        # Log the constructed prompt for debugging
-        logging_utility.debug(f"Constructed Prompt:\n{prompt_txt}")
-
-        # Generation parameters
-        gen_parms = {
-            WatsonGenParams.DECODING_METHOD: WatsonDecodingMethods.GREEDY,
-            WatsonGenParams.MAX_NEW_TOKENS: 150,  # Adjust token length as needed
-            WatsonGenParams.TEMPERATURE: 0.7  # Adjust temperature for creativity
-        }
-
-        assistant_reply = ""
+        # Directly use the conversation history as messages for Groq API
+        groq_messages = [{"role": msg['role'].lower(), "content": msg['content']} for msg in conversation_history]
+        logging_utility.debug(f"Messages for Groq API:\n{groq_messages}")
 
         try:
-            # GENERATE TEXT STREAM using the 'generate_text_stream' method
-            logging_utility.info("Started generating response stream.")
-            stream_response = self.model.generate_text_stream(prompt=prompt_txt, params=gen_parms)
+            # Call the Groq API for generating chat completion with streaming enabled
+            logging_utility.info("Started generating response stream using Groq API.")
+            stream_response = self.groq_client.chat.completions.create(
+                messages=groq_messages,
+                model="llama-3.1-70b-versatile",
+                stream=True,  # Enable streaming
+                temperature=0.1,
+                max_tokens=8000,
+                top_p=1,
+            )
 
-            # Directly iterate over the generator
+            assistant_reply = ""
+
+            # Process each chunk from the streaming response
             for chunk in stream_response:
-                if chunk.strip():  # Only yield non-empty chunks
-                    assistant_reply += chunk
-                    logging_utility.debug(f"Streaming chunk received: {chunk}")
-                    yield chunk
+                content = chunk.choices[0].delta.content
+                if content:
+                    assistant_reply += content
+                    logging_utility.debug(f"Streaming chunk received: {content}")
+                    yield content  # Yield each chunk as it is received
 
         except Exception as e:
-            error_message = "[ERROR] An error occurred during streaming."
-            logging_utility.error(f"Error during streaming: {str(e)}", exc_info=True)
+            error_message = "[ERROR] An error occurred during streaming with Groq API."
+            logging_utility.error(f"Error during Groq API streaming: {str(e)}", exc_info=True)
             yield error_message
             return  # Exit the generator after yielding the error
+
+        # Save the assistant's complete response to the message service
+        if assistant_reply:
+            self.message_service.save_assistant_message_chunk(thread_id, assistant_reply, is_last_chunk=True)
+            logging_utility.info("Assistant response stored successfully.")
