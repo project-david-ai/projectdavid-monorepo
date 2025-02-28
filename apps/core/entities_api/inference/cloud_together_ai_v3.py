@@ -264,58 +264,51 @@ class TogetherV3Inference(BaseInference):
 
             vector_store_id = self.get_vector_store_id_for_assistant(assistant_id=assistant_id)
 
-            # Save the assistant's response to the main db
-            if assistant_reply:
-                message = self.finalize_conversation(assistant_reply, thread_id, assistant_id, run_id)
-                logging_utility.info("Final accumulated content: %s", assistant_reply)
-
-                # -----------------------
-                # Save the assistant's response to the vector store for memory recall
-                # -----------------------
-                self.vector_store_service.store_message_in_vector_store(
-                    message=message,
-                    vector_store_id=vector_store_id
-                )
-
             # Final Processing
             accumulated_content = self.ensure_valid_json(str(accumulated_content))
-            assistant_reply = self.ensure_valid_json(str(assistant_reply))  # Ensure full response is validated
-            normalized = self.normalize_content(accumulated_content)
 
-            # Finds function calls embedded within surrounding text
-            if not self.validate_and_set(normalized):
-                for candidate in self.extract_function_candidates(normalized):
-                    if self.validate_and_set(candidate):
-                        break
-                else:
-                    if legacy_match := self.parse_nested_function_call_json(json.dumps(accumulated_content)):
-                        self.set_tool_response_state(True)
-                        self.set_function_call_state(legacy_match)
+            assistant_reply = self.ensure_valid_json(str(assistant_reply))  # Ensure full response is validated
+
+            #normalized = self.normalize_content(accumulated_content)
+            self.set_tool_response_state(True)
+            self.set_function_call_state(accumulated_content)
             # --------------------------------------
             # Save the user's message to vector store
             # --------------------------------------
             message = self.message_service.retrieve_message(message_id=message_id)
             self.vector_store_service.store_message_in_vector_store(
                 message=message,
-                vector_store_id=vector_store_id
+                vector_store_id=vector_store_id,
+                role="user"
             )
-            # --------------------------------------
-            # Save the assistants message to vector store
-            # --------------------------------------
-            if assistant_reply:
-                message = self.finalize_conversation(assistant_reply, thread_id, assistant_id, run_id)
-                logging_utility.info("Final accumulated content: %s", assistant_reply)
 
-                self.vector_store_service.store_message_in_vector_store(
-                    message=message,
-                    vector_store_id=vector_store_id
-                )
+
+
 
         except Exception as e:
             error_msg = f"Together SDK error: {str(e)}"
             logging_utility.error(error_msg, exc_info=True)
             self.handle_error(assistant_reply or '', thread_id, assistant_id, run_id)
             yield json.dumps({'type': 'error', 'content': error_msg})
+
+
+        vector_store_id = self.get_vector_store_id_for_assistant(assistant_id=assistant_id)
+        # Save the assistant's response to the main db
+        if assistant_reply:
+            message = self.finalize_conversation(assistant_reply, thread_id, assistant_id, run_id)
+            print("***************************")
+            print(message)
+            print("***************************")
+            logging_utility.info("Final accumulated content: %s", assistant_reply)
+
+            # -----------------------
+            # Save the assistant's response to the vector store for memory recall
+            # -----------------------
+            self.vector_store_service.store_message_in_vector_store(
+                message=message,
+                vector_store_id=vector_store_id,
+                role="assistant"
+             )
 
 
     def stream_function_call_response(self, thread_id, run_id, assistant_id,
