@@ -1,272 +1,325 @@
 import json
-import re
 import time
 
-import requests
 from dotenv import load_dotenv
+from openai import OpenAI
 
-from entities_api.clients.client_actions_client import ClientActionService
-from entities_api.clients.client_run_client import ClientRunService
+from entities_api.constants.assistant import PLATFORM_TOOLS
 from entities_api.inference.base_inference import BaseInference
 from entities_api.services.logging_service import LoggingUtility
 
-# Load environment variables from .env file
 load_dotenv()
-
-# Initialize logging utility
 logging_utility = LoggingUtility()
-
 
 class HyperbolicV3Inference(BaseInference):
     def setup_services(self):
-        """Initialize the Hyperbolic API service."""
-        self.api_url = "https://api.hyperbolic.xyz/v1/chat/completions"
-        self.headers = {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJwcmltZS50aGFub3MzMzZAZ21haWwuY29tIiwiaWF0IjoxNzM4NDc2MzgyfQ.4V27eTb-TRwPKcA5zit4pJckoEUEa7kxmHwFEn9kwTQ"
-        }
-        logging_utility.info("HyperbolicInference specific setup completed.")
-
-
-    def normalize_roles(self, conversation_history):
-        """Reuse parent class normalization."""
-        return super().normalize_roles(conversation_history)
-
-    @staticmethod
-    def check_tool_call_data(input_string: str) -> bool:
-        """Regex to match the general structure of the string"""
-        pattern = r'^\{"name":\s*"[^"]+",\s*"arguments":\s*\{(?:\s*"[^"]*":\s*"[^"]*",\s*)*(?:"[^"]*":\s*"[^"]*")\s*\}\}$'
-        return bool(re.match(pattern, input_string))
-
-    def parse_tools_calls(self, thread_id, message_id, run_id, assistant_id, model='deepseek-ai/DeepSeek-R1'):
         """
-        Processes streamed tool call content as a single accumulating string.
-        Accumulates all chunks and returns the complete content at the end.
+        Initialize the DeepSeek client and other services.
         """
-        logging_utility.info("Scanning for tool calls: thread_id=%s, run_id=%s, assistant_id=%s",
-                             thread_id, run_id, assistant_id)
-
-        self.start_cancellation_listener(run_id)
-        assistant = self.assistant_service.retrieve_assistant(assistant_id=assistant_id)
-
-        messages = self.normalize_roles(
-            self.message_service.get_formatted_messages(thread_id, system_message=assistant.instructions)
+        self.deepseek_client = OpenAI(
+            api_key="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJwcmltZS50aGFub3MzMzZAZ21haWwuY29tIiwiaWF0IjoxNzM4NDc2MzgyfQ.4V27eTb-TRwPKcA5zit4pJckoEUEa7kxmHwFEn9kwTQ",
+            base_url="https://api.hyperbolic.xyz/v1"
         )
-
-        payload = {
-            "messages": [{"role": msg['role'], "content": msg['content']} for msg in messages],
-            "model": model,
-            "stream": True,
-            "max_tokens": 100000,
-            "temperature": 0.6,
-            "top_p": 0.9
-        }
-
-        accumulated_content = ""
-        start_checked = False  # flag to ensure we only check the start once
+        logging_utility.info("DeepSeekV3Cloud specific setup completed.")
 
 
-        try:
-            response = requests.post(self.api_url, headers=self.headers, json=payload, stream=True, timeout=60)
-            response.raise_for_status()
+    # state
+    def set_tool_response_state(self, value):
+        self.tool_response = value
 
-            for line in response.iter_lines(decode_unicode=True):
-                if self.check_cancellation_flag():
-                    logging_utility.warning("Run %s cancelled. Terminating stream.", run_id)
-                    break
+    def get_tool_response_state(self):
+        return self.tool_response
 
-                if not line or not line.startswith("data:"):
-                    continue
+    def set_function_call_state(self, value):
+        self.function_call = value
 
+    def get_function_call_state(self):
+        return self.function_call
 
+    def _set_up_context_window(self, assistant_id, thread_id, trunk=True):
+        return super()._set_up_context_window(assistant_id, thread_id, trunk=True)
 
-                line_content = line[5:].strip()  # Strip "data:" prefix
+    def finalize_conversation(self, assistant_reply, thread_id, assistant_id, run_id):
+        return super().finalize_conversation(assistant_reply, thread_id, assistant_id, run_id)
 
-
-
-                if line_content == "[DONE]":
-                    logging_utility.info("Stream finished.")
-                    continue
-
-                try:
-                    chunk = json.loads(line_content)
-
-
-
-                    delta_content = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
-
-                    if delta_content:
-                        logging_utility.info("Extracted delta content: %s", delta_content)
-                        accumulated_content += delta_content
-
-
-                        # Once we've accumulated at least 2 non-whitespace characters, validate once.
-                        if not start_checked and len(accumulated_content.strip()) >= 2:
-                            start_checked = True
-
-                            if accumulated_content.strip()[:2] != '{"':
-
-                                logging_utility.warning(
-                                    "Early termination: Invalid JSON start detected in accumulated content: %s",
-                                    accumulated_content)
-
-                                print(accumulated_content)
-                                print("EARLY EXIT")
-                                #time.sleep(10000)
-                                return accumulated_content
-
-                except json.JSONDecodeError:
-                    logging_utility.error("JSON decoding failed for chunk: %s", line_content)
-
-        except Exception as e:
-            logging_utility.error("[ERROR] API streaming failure: %s", str(e), exc_info=True)
-            self.handle_error("", thread_id, assistant_id, run_id)
-
-        logging_utility.info("Final accumulated_content: %s", accumulated_content)
-        return accumulated_content
+    def _process_platform_tool_calls(self, thread_id, assistant_id, content, run_id):
+        return super()._process_platform_tool_calls(thread_id, assistant_id, content, run_id)
 
     def _process_tool_calls(self, thread_id,
                             assistant_id, content,
                             run_id):
+        return super()._process_tool_calls(thread_id, assistant_id, content, run_id)
 
-        self.message_service.save_assistant_message_chunk(
-            thread_id=thread_id,
-            content=content,
-            role="assistant",
-            assistant_id=assistant_id,
-            sender_id=assistant_id,
-            is_last_chunk=True
+    def stream_function_call_output(self, thread_id, run_id, assistant_id,
+                                    model, stream_reasoning=False):
+
+        logging_utility.info(
+            "Processing conversation for thread_id: %s, run_id: %s, assistant_id: %s",
+            thread_id, run_id, assistant_id
         )
-        logging_utility.info("Saved triggering message to thread: %s", thread_id)
+
 
         try:
-            content_dict = json.loads(content)
-        except json.JSONDecodeError as e:
-            logging_utility.error(f"Error decoding accumulated content: {e}")
-            return
-
-        # Creating action
-        # Save the tool invocation for state management.
-        action_service = ClientActionService()
-        action_service.create_action(
-            tool_name=content_dict["name"],
-            run_id=run_id,
-            function_args=content_dict["arguments"]
-        )
-
-        # Update run status to 'action_required'
-        run_service = ClientRunService()
-        run_service.update_run_status(run_id=run_id, new_status='action_required')
-        logging_utility.info(f"Run {run_id} status updated to action_required")
-
-        # Now wait for the run's status to change from 'action_required'.
-        while True:
-            run = self.run_service.retrieve_run(run_id)
-            if run.status != "action_required":
-                break
-            time.sleep(1)
-
-        logging_utility.info("Action status transition complete. Reprocessing conversation.")
-
-        # Continue processing the conversation transparently.
-        # (Rebuild the conversation history if needed; here we re-use deepseek_messages.)
-
-        logging_utility.info("No tool call triggered; proceeding with conversation.")
-
-        return content  # Return the accumulated content
-
-
-    def process_conversation(self, thread_id, message_id, run_id, assistant_id,
-                                 model='deepseek-ai/DeepSeek-R1', stream_reasoning=True):
-            """
-            Process conversation using the Hyperbolic API via raw HTTP requests.
-            """
-            # First, process and scan for tool calls.
-            tool_candidate_data = self.parse_tools_calls(thread_id=thread_id, message_id=message_id,
-                                    assistant_id=assistant_id, run_id=run_id, model=model)
-
-            # Validate the tool_call_data_structure
-            is_this_a_tool_call = self.check_tool_call_data(tool_candidate_data)
-
-            # Process the tool call
-            if is_this_a_tool_call:
-                logging_utility.info("Tool call detected; proceeding accordingly.")
-
-                self._process_tool_calls(
-                    thread_id=thread_id,
-                    assistant_id=assistant_id,
-                    content=tool_candidate_data,
-                    run_id=run_id
-                )
-            else:
-                logging_utility.info("No tool call triggered; proceeding with conversation.")
-
-
-            logging_utility.info(
-                "Processing conversation for thread_id: %s, run_id: %s, assistant_id: %s",
-                thread_id, run_id, assistant_id
+            stream_response = self.deepseek_client.chat.completions.create(
+                model=model,
+                messages=self._set_up_context_window(assistant_id, thread_id, trunk=True),
+                stream=True,
+                temperature=0.6
             )
-
-            self.start_cancellation_listener(run_id)
-
-            assistant = self.assistant_service.retrieve_assistant(assistant_id=assistant_id)
-
-            conversation_history = self.message_service.get_formatted_messages(
-                thread_id, system_message=assistant.instructions
-            )
-            conversation_history = self.normalize_roles(conversation_history)
-            messages = [{"role": msg['role'], "content": msg['content']} for msg in conversation_history]
-
-            payload = {
-                "messages": messages,
-                "model": model,
-                "stream": True,
-                "max_tokens": 100000,
-                "temperature": 0.6,
-                "top_p": 0.9
-            }
 
             assistant_reply = ""
+            accumulated_content = ""
+            reasoning_content = ""
 
-            try:
-                response = requests.post(self.api_url, headers=self.headers, json=payload, stream=True, timeout=60)
-                response.raise_for_status()
+            for chunk in stream_response:
+                logging_utility.debug("Raw chunk received: %s", chunk)
+                reasoning_chunk = getattr(chunk.choices[0].delta, 'reasoning_content', '')
 
-                for line in response.iter_lines(decode_unicode=True):
-                    if self.check_cancellation_flag():
-                        logging_utility.warning(f"Run {run_id} cancelled mid-stream. Terminating stream.")
-                        yield json.dumps({'type': 'error', 'content': 'Run was cancelled.'})
-                        break
+                if reasoning_chunk:
+                    reasoning_content += reasoning_chunk
+                    yield json.dumps({
+                        'type': 'reasoning',
+                        'content': reasoning_chunk
+                    })
 
-                    if not line:
+                content_chunk = getattr(chunk.choices[0].delta, 'content', '')
+                if content_chunk:
+                    assistant_reply += content_chunk
+                    accumulated_content += content_chunk
+                    yield json.dumps({'type': 'content', 'content': content_chunk}) + '\n'
+
+                time.sleep(0.01)
+
+        except Exception as e:
+            error_msg = "[ERROR] DeepSeek API streaming error"
+            logging_utility.error(f"{error_msg}: {str(e)}", exc_info=True)
+            yield json.dumps({
+                'type': 'error',
+                'content': error_msg
+            })
+            return
+
+        if assistant_reply:
+            assistant_message = self.finalize_conversation(
+                assistant_reply=assistant_reply,
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                run_id=run_id
+            )
+            logging_utility.info("Assistant response stored successfully.")
+
+        self.run_service.update_run_status(run_id, "completed")
+        if reasoning_content:
+            logging_utility.info("Final reasoning content: %s", reasoning_content)
+
+
+
+    def stream_response(self, thread_id, message_id, run_id, assistant_id,
+                        model, stream_reasoning=True):
+
+
+        """
+        Process conversation with dual streaming (content + reasoning). If a tool call trigger
+        is detected, update run status to 'action_required', then wait for the status to change,
+        and reprocess the original prompt.
+        """
+        logging_utility.info(
+            "Processing conversation for thread_id: %s, run_id: %s, assistant_id: %s",
+            thread_id, run_id, assistant_id
+        )
+
+        model = "deepseek-ai/DeepSeek-V3"
+
+        try:
+            stream_response = self.deepseek_client.chat.completions.create(
+                model=model,
+                messages=self._set_up_context_window(assistant_id, thread_id, trunk=True),
+                stream=True,
+                temperature=0.6,
+                # tools=tools
+            )
+
+            assistant_reply = ""
+            accumulated_content = ""
+            reasoning_content = ""
+            code_mode = False
+            code_buffer = ""
+
+            for chunk in stream_response:
+                logging_utility.debug("Raw chunk received: %s", chunk)
+
+                # Process reasoning tokens as before.
+                reasoning_chunk = getattr(chunk.choices[0].delta, 'reasoning_content', '')
+                if reasoning_chunk:
+                    reasoning_content += reasoning_chunk
+                    yield json.dumps({
+                        'type': 'reasoning',
+                        'content': reasoning_chunk
+                    })
+
+                # Process content tokens with code-mode logic.
+                content_chunk = getattr(chunk.choices[0].delta, 'content', '')
+                if content_chunk:
+                    # Always accumulate the full content.
+                    assistant_reply += content_chunk
+                    accumulated_content += content_chunk
+
+                    # ---------------------------------------------------
+                    # 1) Check for partial code-interpreter match and exclude prior characters
+                    # ---------------------------------------------------
+                    if not code_mode:
+                        partial_match = self.parse_code_interpreter_partial(accumulated_content)
+                        if partial_match:
+                            full_match = partial_match.get('full_match')
+                            if full_match:
+                                match_index = accumulated_content.find(full_match)
+                                if match_index != -1:
+                                    # Remove everything up to and including the full_match.
+                                    accumulated_content = accumulated_content[match_index + len(full_match):]
+                            # Enter code mode and initialize the code buffer with any remaining partial code.
+                            code_mode = True
+                            code_buffer = partial_match.get('code', '')
+                            # Emit the start-of-code block marker.
+                            yield json.dumps({'type': 'hot_code', 'content': '```python\n'})
+                            # Do NOT yield the code_buffer from the partial match.
+                            continue
+
+                    # ---------------------------------------------------
+                    # 2) Already in code mode -> simply accumulate and yield code chunks
+                    # ---------------------------------------------------
+                    if code_mode:
+                        code_buffer += content_chunk
+                        while "\n" in code_buffer:
+                            newline_pos = code_buffer.find("\n") + 1
+                            line_chunk = code_buffer[:newline_pos]
+                            code_buffer = code_buffer[newline_pos:]
+                            yield json.dumps({'type': 'hot_code', 'content': line_chunk})
+                            break
+                        if len(code_buffer) > 100:
+                            yield json.dumps({'type': 'hot_code', 'content': code_buffer})
+                            code_buffer = ""
                         continue
 
-                    if line.startswith("data:"):
-                        line = line[len("data:"):].strip()
+                    # If not in code mode, yield content as normal.
+                    yield json.dumps({'type': 'content', 'content': content_chunk}) + '\n'
 
-                    if line == "[DONE]":
-                        break
+                time.sleep(0.01)
 
-                    try:
-                        chunk = json.loads(line)
-                    except json.JSONDecodeError:
-                        logging_utility.error("Failed to decode JSON from chunk: %s", line)
-                        continue
+        except Exception as e:
+            error_msg = "[ERROR] DeepSeek API streaming error"
+            logging_utility.error(f"{error_msg}: {str(e)}", exc_info=True)
+            yield json.dumps({
+                'type': 'error',
+                'content': error_msg
+            })
+            return
 
-                    choices = chunk.get("choices", [])
-                    if not choices:
-                        continue
+        if assistant_reply:
+            # Saves assistant's reply
+            assistant_message = self.finalize_conversation(
+                assistant_reply=assistant_reply,
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                run_id=run_id
+            )
+            logging_utility.info("Assistant response stored successfully.")
 
-                    content_chunk = choices[0].get("delta", {}).get("content", "")
+            # ---------------------------------------------------
+            # Handle saving to vector store!
+            # ---------------------------------------------------
+            vector_store_id = self.get_vector_store_id_for_assistant(assistant_id=assistant_id)
+            user_message = self.message_service.retrieve_message(message_id=message_id)
+            self.vector_store_service.store_message_in_vector_store(
+                message=user_message,
+                vector_store_id=vector_store_id,
+                role="user"
+            )
 
-                    if content_chunk:
-                        assistant_reply += content_chunk
-                        logging_utility.info("Yielding content chunk: %s", content_chunk)
-                        yield json.dumps({'type': 'content', 'content': content_chunk})
+            # ---------------------------------------------------
+            # Avoid saving function call responses to the vector store
+            # ---------------------------------------------------
+            if not self.get_tool_response_state():
+                self.vector_store_service.store_message_in_vector_store(
+                    message=assistant_message,
+                    vector_store_id=vector_store_id,
+                    role="assistant"
+                )
 
-            except Exception as e:
-                logging_utility.error("[ERROR] Hyperbolic API streaming error: %s", str(e), exc_info=True)
-                yield json.dumps({'type': 'error', 'content': '[ERROR] Hyperbolic API streaming error'})
+        # ---------------------------------------------------
+        # 3) Validate if the accumulated response is a properly formed tool response.
+        # ---------------------------------------------------
+        if accumulated_content:
+            json_accumulated_content = self.ensure_valid_json(text=accumulated_content)
+            function_call = self.is_valid_function_call_response(json_data=json_accumulated_content)
+            complex_vector_search = self.is_complex_vector_search(data=json_accumulated_content)
 
-            if assistant_reply:
-                self.finalize_conversation(assistant_reply, thread_id, assistant_id, run_id)
+            if function_call or complex_vector_search:
+                self.set_tool_response_state(True)
+                self.set_function_call_state(json_accumulated_content)
+
+        self.run_service.update_run_status(run_id, "completed")
+        if reasoning_content:
+            logging_utility.info("Final reasoning content: %s", reasoning_content)
+
+    def process_conversation(self, thread_id, message_id, run_id, assistant_id,
+                             model, stream_reasoning=False):
+
+        if self._get_model_map(value=model):
+            model = self._get_model_map(value=model)
+
+        # ---------------------------------------------
+        # Stream the response and yield each chunk.
+        # --------------------------------------------
+        for chunk in self.stream_response(thread_id, message_id, run_id, assistant_id, model, stream_reasoning):
+            yield chunk
+
+        #print("The Tool response state is:")
+        #print(self.get_tool_response_state())
+        #print(self.get_function_call_state())
+
+        if self.get_function_call_state():
+            if self.get_function_call_state():
+                if self.get_function_call_state().get("name") in PLATFORM_TOOLS:
+
+                    self._process_platform_tool_calls(
+                        thread_id=thread_id,
+                        assistant_id=assistant_id,
+                        content=self.get_function_call_state(),
+                        run_id=run_id
+
+                    )
+
+                    # Stream the output to the response:
+                    for chunk in self.stream_function_call_output(thread_id=thread_id,
+                                                                  run_id=run_id,
+                                                                  model=model,
+                                                                  assistant_id=assistant_id
+                                                                  ):
+                        yield chunk
+
+        # Deal with user side function calls
+        if self.get_function_call_state():
+            if self.get_function_call_state():
+                if self.get_function_call_state().get("name") not in PLATFORM_TOOLS:
+                    self._process_tool_calls(
+                        thread_id=thread_id,
+                        assistant_id=assistant_id,
+                        content=self.get_function_call_state(),
+                        run_id=run_id
+                    )
+                    # Stream the output to the response:
+                    for chunk in self.stream_function_call_output(thread_id=thread_id,
+                                                                  run_id=run_id,
+                                                                  assistant_id=assistant_id
+                                                                  ):
+                        yield chunk
+
+
+
+
+
+
+
+def __del__(self):
+        """Cleanup resources."""
+        super().__del__()
