@@ -1,5 +1,6 @@
 # ws_router.py
 import json
+from datetime import datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -47,37 +48,53 @@ async def websocket_execute(websocket: WebSocket):
         logging_utility.error(f"Unexpected error: {str(e)}")
         await websocket.close(code=1003)
 
+
+# In ws_router.py
 @router.websocket("/shell")
 async def websocket_shell(websocket: WebSocket):
-    """Delegates shell session handling to SocketIOShellService with room management."""
+    """Handle both WebSocket and Socket.IO shell sessions"""
     await websocket.accept()
-
     try:
-        # ------------------------------------
-        # Deals with registering clients to sio
-        # rooms.
-        # Receive initial data from the client
-        #--------------------------------------
+        # Initial handshake with version check
         data = await websocket.receive_text()
         parsed_data = json.loads(data)
-        user_id = parsed_data.get("user_id", "anonymous")
-        room_name = f"shell_{user_id}"  # Dynamic room naming
 
-        # Delegate shell session handling to SocketIOShellService
-        try:
-            sid = websocket.headers.get("sid")  # Extract Socket.IO session ID
-            await shell_service._create_client_session(sid)
-        except Exception as e:
-            logging_utility.error(f"Error in shell session: {str(e)}")
+        # Validate protocol version
+        if parsed_data.get('version') != '1.2':
+            await websocket.send_json({
+                'error': 'Unsupported client version',
+                'supported_versions': ['1.2']
+            })
+            await websocket.close(code=1008)
+            return
+
+        # Get connection parameters
+        thread_id = parsed_data.get('thread_id')
+        user_id = parsed_data.get('user_id', 'anonymous')
+
+        if not thread_id:
+            await websocket.send_json({'error': 'thread_id required'})
             await websocket.close(code=1003)
+            return
 
-        # Optionally, broadcast that the shell session started
-        await shell_service._broadcast_to_room(room_name, f"User {user_id} started a shell session.")
+        # Create virtual Socket.IO session
+        sid = f"ws_{datetime.utcnow().timestamp()}"
 
-    except (json.JSONDecodeError, KeyError):
-        await websocket.close(code=1003)
+        # Simulate Socket.IO connection
+        await shell_service.handle_connect(
+            sid=sid,
+            environ={},
+            auth={'thread_id': thread_id, 'user_id': user_id}
+        )
+
+        # Bridge WebSocket messages to Socket.IO service
+        while True:
+            message = await websocket.receive_text()
+            await shell_service.handle_command(sid, {'command': message})
+
     except WebSocketDisconnect:
         logging_utility.info("Client disconnected")
+        await shell_service.handle_disconnect(sid)
     except Exception as e:
-        logging_utility.error(f"Unexpected error: {str(e)}")
-        await websocket.close(code=1003)
+        logging_utility.error(f"Connection error: {str(e)}")
+        await websocket.close(code=1011)
