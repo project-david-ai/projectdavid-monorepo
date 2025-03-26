@@ -1,4 +1,4 @@
-# src/api/entities_api/schemas/file_service.py
+# src/api/entities/schemas/file_service.py
 from typing import Optional
 
 from pydantic import BaseModel
