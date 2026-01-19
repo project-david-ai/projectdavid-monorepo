@@ -44,18 +44,18 @@ class HyperbolicLlama33(_ProviderMixins, OrchestratorCore):
     """
 
     def __init__(
-            self,
-            *,
-            assistant_id: str | None = None,
-            thread_id: str | None = None,
-            redis=None,
-            base_url: str | None = None,
-            api_key: str | None = None,
-            assistant_cache: dict | None = None,
-            **extra,
+        self,
+        *,
+        assistant_id: str | None = None,
+        thread_id: str | None = None,
+        redis=None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        assistant_cache: dict | None = None,
+        **extra,
     ) -> None:
         self._assistant_cache: dict = (
-                assistant_cache or extra.get("assistant_cache") or {}
+            assistant_cache or extra.get("assistant_cache") or {}
         )
         self.redis = redis or get_redis()
         self.assistant_id = assistant_id
@@ -83,14 +83,14 @@ class HyperbolicLlama33(_ProviderMixins, OrchestratorCore):
         return self._assistant_cache
 
     def stream(
-            self,
-            thread_id: str,
-            message_id: Optional[str],
-            run_id: str,
-            assistant_id: str,
-            model: Any,
-            api_key: Optional[str] = None,
-            **kwargs,
+        self,
+        thread_id: str,
+        message_id: Optional[str],
+        run_id: str,
+        assistant_id: str,
+        model: Any,
+        api_key: Optional[str] = None,
+        **kwargs,
     ) -> Generator[str, None, None]:
         redis = get_redis()
         stream_key = f"stream:{run_id}"
@@ -104,7 +104,9 @@ class HyperbolicLlama33(_ProviderMixins, OrchestratorCore):
                 model = mapped
 
             # 2. Context & Tool Extraction (Using Mixin logic)
-            raw_ctx = self._set_up_context_window(assistant_id, thread_id, trunk=True, tools_native=True)
+            raw_ctx = self._set_up_context_window(
+                assistant_id, thread_id, trunk=True, tools_native=True
+            )
             cleaned_ctx, extracted_tools = self.prepare_native_tool_context(raw_ctx)
 
             if not api_key:
@@ -130,7 +132,7 @@ class HyperbolicLlama33(_ProviderMixins, OrchestratorCore):
 
             def raw_json_generator():
                 with requests.post(
-                        url, headers=headers, json=payload, stream=True, timeout=30
+                    url, headers=headers, json=payload, stream=True, timeout=30
                 ) as resp:
                     if resp.status_code != 200:
                         err_text = resp.text
@@ -165,7 +167,7 @@ class HyperbolicLlama33(_ProviderMixins, OrchestratorCore):
 
             # 4. Standardized Chunk Processing
             for chunk in HyperbolicDeltaNormalizer.iter_deltas(
-                    raw_json_generator(), run_id
+                raw_json_generator(), run_id
             ):
                 if stop_event.is_set():
                     break
@@ -213,7 +215,9 @@ class HyperbolicLlama33(_ProviderMixins, OrchestratorCore):
                 if ctype == "content":
                     parse_ci = getattr(self, "parse_code_interpreter_partial", None)
                     ci_match = (
-                        parse_ci(assistant_reply) if parse_ci and not code_mode else None
+                        parse_ci(assistant_reply)
+                        if parse_ci and not code_mode
+                        else None
                     )
 
                     if ci_match:
@@ -286,14 +290,14 @@ class HyperbolicLlama33(_ProviderMixins, OrchestratorCore):
             )
 
     def process_conversation(
-            self,
-            thread_id: str,
-            message_id: Optional[str],
-            run_id: str,
-            assistant_id: str,
-            model: Any,
-            api_key: Optional[str] = None,
-            **kwargs,
+        self,
+        thread_id: str,
+        message_id: Optional[str],
+        run_id: str,
+        assistant_id: str,
+        model: Any,
+        api_key: Optional[str] = None,
+        **kwargs,
     ):
         # Step 1: Initial Response / Tool Trigger
         yield from self.stream(
