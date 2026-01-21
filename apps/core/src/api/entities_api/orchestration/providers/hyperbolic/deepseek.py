@@ -118,8 +118,16 @@ class HyperbolicDs1(_ProviderMixins, OrchestratorCore):
             )
             raw_stream = client.chat.completions.create(**payload)
 
+            # State for History Reconstruction
             assistant_reply, accumulated, reasoning_reply = "", "", ""
-            code_mode, current_block = False, None
+            current_block = None
+
+            # State for Hot Code Streaming (The Matrix Effect)
+            current_tool_name: str | None = None
+            current_tool_args_buffer: str = ""
+            code_mode = False
+            _code_start_index = -1
+            _code_yielded_cursor = 0
 
             # 2. Process deltas via Normalizer
             for chunk in HyperbolicDeltaNormalizer.iter_deltas(raw_stream, run_id):
@@ -128,7 +136,11 @@ class HyperbolicDs1(_ProviderMixins, OrchestratorCore):
 
                 ctype, ccontent = chunk["type"], chunk["content"]
 
+                if ctype == "tool_name":
+                    current_tool_name = ccontent
+
                 # --- METHODOLOGY: RE-INJECTION & ACCUMULATION ---
+                # We must reconstruct the tags (<fc>, <think>) for the history log
                 if ctype == "content":
                     if current_block == "fc":
                         accumulated += "</fc>"
@@ -136,12 +148,15 @@ class HyperbolicDs1(_ProviderMixins, OrchestratorCore):
                         accumulated += "</think>"
                     current_block = None
                     assistant_reply += ccontent
+
                 elif ctype == "call_arguments":
                     if current_block != "fc":
                         if current_block == "think":
                             accumulated += "</think>"
                         accumulated += "<fc>"
                         current_block = "fc"
+                    # Note: We append ccontent to accumulated later below
+
                 elif ctype == "reasoning":
                     if current_block != "think":
                         if current_block == "fc":
@@ -150,35 +165,134 @@ class HyperbolicDs1(_ProviderMixins, OrchestratorCore):
                         current_block = "think"
                     reasoning_reply += ccontent
 
+                # Always update the raw accumulation for history
                 accumulated += ccontent
 
-                # --- CODE INTERPRETER INTERLEAVING ---
+                # ==================================================================
+                # 🔥 PART 1: NATIVE TOOL / <FC> SNOOPING (Robust Buffer Slicing)
+                # ==================================================================
+                if ctype == "call_arguments":
+                    current_tool_args_buffer += ccontent
+
+                    # DeepSeek often treats python execution as "computer" or "code_interpreter"
+                    # We accept generic activity if we are inside an <fc> block
+                    is_code_tool = (
+                        current_tool_name in ("code_interpreter", "python", "computer")
+                        or current_block == "fc"
+                    )
+
+                    if is_code_tool:
+                        # 1. Init UI
+                        if not code_mode:
+                            code_mode = True
+                            start_payload = {
+                                "type": "hot_code",
+                                "content": "```python\n",
+                            }
+                            yield json.dumps(start_payload)
+                            self._shunt_to_redis_stream(
+                                redis, stream_key, start_payload
+                            )
+
+                        # 2. Locate Start of Code (Once)
+                        if _code_start_index == -1:
+                            import re
+
+                            # Flexible regex to find "code": " or 'code': '
+                            match = re.search(
+                                r"[\"\']code[\"\']\s*:\s*[\"\']",
+                                current_tool_args_buffer,
+                            )
+                            if match:
+                                _code_start_index = match.end()
+
+                        # 3. Stream the Slice (Buffered)
+                        if _code_start_index != -1:
+                            # Capture the full valid code string found so far
+                            full_code_value = current_tool_args_buffer[
+                                _code_start_index:
+                            ]
+
+                            # Identify the specific chunk we haven't sent yet
+                            unsent_buffer = full_code_value[_code_yielded_cursor:]
+
+                            # --- BUFFERING STRATEGY ---
+                            # To fix "one char per line" and split escape chars (e.g. \ + n),
+                            # we buffer until:
+                            # A. We found a newline (escaped as \n)
+                            # B. The buffer is getting long (>15 chars)
+                            # C. The buffer ends with a quote (end of string)
+                            # D. AND: Ensure we strictly NEVER end on a backslash
+
+                            has_newline = "\\n" in unsent_buffer
+                            is_long_enough = len(unsent_buffer) > 15
+                            is_closed = unsent_buffer.endswith(
+                                '"'
+                            ) or unsent_buffer.endswith("'")
+                            safe_cut = not unsent_buffer.endswith("\\")
+
+                            if (
+                                unsent_buffer
+                                and (has_newline or is_long_enough or is_closed)
+                                and safe_cut
+                            ):
+
+                                # Commit the cursor forward
+                                _code_yielded_cursor += len(unsent_buffer)
+
+                                # Visual De-escaping
+                                clean_segment = (
+                                    unsent_buffer.replace("\\n", "\n")
+                                    .replace('\\"', '"')
+                                    .replace("\\'", "'")
+                                )
+
+                                # Squelch structural closers at the tail end
+                                if len(clean_segment) == 1 and clean_segment in (
+                                    '"',
+                                    "}",
+                                ):
+                                    pass
+                                else:
+                                    hc_payload = {
+                                        "type": "hot_code",
+                                        "content": clean_segment,
+                                    }
+                                    yield json.dumps(hc_payload)
+                                    self._shunt_to_redis_stream(
+                                        redis, stream_key, hc_payload
+                                    )
+
+                # ==================================================================
+                # 🔥 PART 2: MARKDOWN CONTENT INTERLEAVING
+                # ==================================================================
                 if ctype == "content":
                     parse_ci = getattr(self, "parse_code_interpreter_partial", None)
                     ci_match = (
-                        parse_ci(accumulated) if parse_ci and not code_mode else None
+                        parse_ci(assistant_reply)
+                        if parse_ci and not code_mode
+                        else None
                     )
+
+                    # Detect start of markdown code block
                     if ci_match:
                         code_mode = True
                         start = {"type": "hot_code", "content": "```python\n"}
                         yield json.dumps(start)
-                        if hasattr(self, "_process_code_interpreter_chunks"):
-                            res, _ = self._process_code_interpreter_chunks(
-                                "", ci_match.get("code", "")
-                            )
-                            for r in res:
-                                yield r
-                        continue
+                        self._shunt_to_redis_stream(redis, stream_key, start)
+                        # Don't continue; let the loop process this chunk in the next block
 
                     if code_mode:
-                        if hasattr(self, "_process_code_interpreter_chunks"):
-                            res, _ = self._process_code_interpreter_chunks(ccontent, "")
-                            for r in res:
-                                yield r
-                        else:
-                            yield json.dumps({"type": "hot_code", "content": ccontent})
-                        continue
+                        # Exit code mode on closing fence
+                        if "```" in ccontent and "python" not in ccontent:
+                            code_mode = False
 
+                        hc_payload = {"type": "hot_code", "content": ccontent}
+                        yield json.dumps(hc_payload)
+                        self._shunt_to_redis_stream(redis, stream_key, hc_payload)
+                        continue  # Suppress standard content yield
+
+                # Standard Yield
                 yield json.dumps(chunk)
                 self._shunt_to_redis_stream(redis, stream_key, chunk)
 
