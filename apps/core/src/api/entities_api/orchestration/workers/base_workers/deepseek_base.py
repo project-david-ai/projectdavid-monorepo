@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from abc import ABC, abstractmethod
 from typing import Any, Generator, Optional
 
@@ -51,9 +52,6 @@ class DeepSeekBaseWorker(_ProviderMixins, OrchestratorCore, ABC):
     ) -> None:
         # ... (existing init logic) ...
         self._current_tool_call_id: str | None = None  # Track ID for Turn 2
-        super().__init__(
-            assistant_id=assistant_id, thread_id=thread_id, redis=redis, **extra
-        )
 
     # ------------------------------------------------------------------
     # ADDED: Normalization Helper for Robust JSON Parsing
