@@ -9,18 +9,18 @@ Automated Model Benchmark: Reasoning & Tool Use
 
 import json
 import os
-import time
 import re
+import time
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
-from projectdavid import Entity
 
 # Import definitions
 from models import HYPERBOLIC_MODELS, TOGETHER_AI_MODELS
+from projectdavid import Entity
 
 from src.api.entities_api.system_message.main_assembly import assemble_instructions
 
