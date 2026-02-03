@@ -49,7 +49,7 @@ client = Entity(base_url=BASE_URL, api_key=ENTITIES_API_KEY)
 # Bind clients (Required for the SDK to manage tool execution internally)
 if hasattr(client, "synchronous_inference_stream"):
     client.synchronous_inference_stream.bind_clients(
-        client.runs, client.actions, client.messages
+        client.runs, client.actions, client.messages, client.assistants
     )
 
 
@@ -74,6 +74,14 @@ def get_flight_times(tool_name: str, arguments: dict) -> str:
             "duration": "4h 30m",
         }
     )
+
+
+# --- NEW: DYNAMIC TOOL REGISTRY ---
+# Map the string name (from the LLM) to the Python function object
+TOOL_REGISTRY = {
+    "get_flight_times": get_flight_times,
+    # "get_weather": get_weather,  <-- Add more tools here
+}
 
 
 # ==================================================================
@@ -145,11 +153,24 @@ try:
         # submit the output, and resume the next turn from the model.
         # ---------------------------------------------------------
         if isinstance(event, ToolCallRequestEvent):
-            print(f"\n{YELLOW}[LOCAL] Executing {event.tool_name}...{RESET}")
-            event.execute(get_flight_times)
-            print(
-                f"{GREEN}[✓] Tool Result Submitted. Resuming stream for final answer...{RESET}\n"
-            )
+            print(f"\n{YELLOW}[LOCAL] AI requested tool: {event.tool_name}{RESET}")
+
+            # --- DYNAMIC DISPATCH ---
+            # Lookup the function by name in our registry
+            handler = TOOL_REGISTRY.get(event.tool_name)
+
+            if handler:
+                event.execute(handler)
+                print(
+                    f"{GREEN}[✓] Tool Result Submitted. Resuming stream for final answer...{RESET}\n"
+                )
+            else:
+                # Handle cases where AI hallucinates a tool name not in our registry
+                print(
+                    f"{RED}[!] No local handler found for tool: {event.tool_name}{RESET}"
+                )
+                # Level 2 Tip: You could call messages_client.submit_tool_output
+                # with an error here to tell the AI it's using a non-existent tool.
 
 except Exception as e:
     print(f"{RED}[!] Error in loop: {e}{RESET}")
