@@ -1,8 +1,8 @@
 import os
 
+from config_orc_fc import config
 from dotenv import load_dotenv
 from projectdavid import Entity
-from config_orc_fc import config
 
 # ------------------------------------------------------------------
 # 0.  SDK init + env
