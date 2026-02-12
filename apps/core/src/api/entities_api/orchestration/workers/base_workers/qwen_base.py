@@ -6,28 +6,25 @@ import json
 import os
 import uuid
 from abc import ABC, abstractmethod
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union
+from typing import Any, AsyncGenerator, Dict, Optional, Union
 
 from dotenv import load_dotenv
-from projectdavid import StatusEvent, StreamEvent
+from projectdavid import StreamEvent
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from entities_api.cache.assistant_cache import AssistantCache
 from entities_api.clients.delta_normalizer import DeltaNormalizer
-from entities_api.utils.david_json_encoder import david_dumps
-
-# --- DEFINITIONS FOR HOT-SWAPPING ---
-from src.api.entities_api.constants.delegator import SUPERVISOR_TOOLS
-
 # --- DEPENDENCIES ---
 from src.api.entities_api.dependencies import get_redis, get_redis_sync
-from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
-
-
+from src.api.entities_api.orchestration.engine.orchestrator_core import \
+    OrchestratorCore
 # --- MIXINS ---
-from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
-from src.api.entities_api.utils.david_json_encoder import DavidJSONEncoder
+from src.api.entities_api.orchestration.mixins.provider_mixins import \
+    _ProviderMixins
+from src.api.entities_api.utils.ephemeral_worker_maker import AssistantManager
+
+# --- DEFINITIONS FOR HOT-SWAPPING ---
 
 
 load_dotenv()
@@ -68,7 +65,9 @@ class QwenBaseWorker(
 
         if assistant_cache_service:
             self._assistant_cache = assistant_cache_service
-        elif "assistant_cache" in extra and isinstance(extra["assistant_cache"], AssistantCache):
+        elif "assistant_cache" in extra and isinstance(
+            extra["assistant_cache"], AssistantCache
+        ):
             self._assistant_cache = extra["assistant_cache"]
 
         legacy_config = extra.get("assistant_config") or extra.get("assistant_cache")
@@ -127,13 +126,7 @@ class QwenBaseWorker(
         Swaps identity if in deep_research mode, then processes a single turn.
         Recursion is handled by the outer process_conversation loop.
         """
-        import asyncio
-        import uuid
-        from src.api.entities_api.services.assistants_service import AssistantService
-        from projectdavid_common.validation import StatusEnum, ValidationInterface
 
-        validator = ValidationInterface()
-        asst_service = AssistantService()
         redis = self.redis
         stream_key = f"stream:{run_id}"
         stop_event = self.start_cancellation_monitor(run_id)
@@ -149,49 +142,58 @@ class QwenBaseWorker(
 
         try:
             # 2. Model Mapping
-            if hasattr(self, "_get_model_map") and (mapped := self._get_model_map(model)):
+            if hasattr(self, "_get_model_map") and (
+                mapped := self._get_model_map(model)
+            ):
                 model = mapped
 
             # 3. Mode Determination & Identity Morphing
             self.assistant_id = assistant_id
             await self._ensure_config_loaded()
-            is_deep_research = getattr(self.assistant_config, "deep_research", True)
+
+            is_deep_research = self.assistant_config.get("deep_research", False)
+
+            LOG.info("[DEEP_RESEARCH_MODE]=%s", is_deep_research)
 
             active_tools = kwargs.get("tools", None)
 
+            LOG.critical("██████ [DEEP_RESEARCH_MODE]=%s ██████", is_deep_research)
+            print(
+                f"\n\n########## DEEP_RESEARCH_MODE={is_deep_research} ##########\n\n"
+            )
+
             if is_deep_research:
-                from src.api.entities_api.constants.delegator import SUPERVISOR_TOOLS
+                from src.api.entities_api.constants.delegator import \
+                    SUPERVISOR_TOOLS
 
-                LOG.info(f"🧬 [MORPH] Run {run_id}: Swapping to Supervisor via Service Layer.")
-
-                asst_payload = validator.AssistantCreate(
-                    name="Deep Research Supervisor",
-                    model=model,
-                    tools=SUPERVISOR_TOOLS,
-                    instructions="You are the Strategic Commander. Execute research via delegation. Maintain the scratchpad.",
-                    deep_research=True,
+                LOG.info(
+                    f"🧬 [MORPH] Run {run_id}: Swapping to Supervisor via Service Layer."
                 )
 
-                # Direct DB transaction to prevent deadlock
-                research_supervisor = await asyncio.to_thread(
-                    asst_service.create_assistant, asst_payload
+                # -------------------------------------------------------
+                # Create supervisor assistant here
+                #
+                # ----------------------------------------------------------
+                assistant_manager = AssistantManager()
+                ephemeral_supervisor = (
+                    await assistant_manager.create_ephemeral_supervisor()
                 )
-
-                # SWAP: Use Supervisor ID and Supervisor Tools
-                self.assistant_id = research_supervisor.id
-                active_tools = SUPERVISOR_TOOLS
+                self.assistant_id = ephemeral_supervisor.id
 
             # 4. Context Setup
-            ctx = await self._set_up_context_window(
+            raw_ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
                 trunk=True,
                 force_refresh=force_refresh,
                 agent_mode=getattr(self.assistant_config, "agent_mode", False),
-                decision_telemetry=getattr(self.assistant_config, "decision_telemetry", False),
+                decision_telemetry=getattr(
+                    self.assistant_config, "decision_telemetry", False
+                ),
                 web_access=getattr(self.assistant_config, "web_access", False),
                 deep_research=is_deep_research,
             )
+            cleaned_ctx, extracted_tools = self.prepare_native_tool_context(raw_ctx)
 
             if not api_key:
                 yield json.dumps({"type": "error", "content": "Missing API key."})
@@ -201,13 +203,14 @@ class QwenBaseWorker(
 
             # 5. LLM Turn (Single Lifecycle)
             client = self._get_client_instance(api_key=api_key)
+
             raw_stream = client.stream_chat_completion(
-                messages=ctx,
+                messages=cleaned_ctx,
                 model=model,
                 max_tokens=10000,
                 temperature=kwargs.get("temperature", 0.6),
                 stream=True,
-                tools=active_tools,
+                tools=extracted_tools,
                 tool_choice="auto" if active_tools else None,
             )
 
@@ -262,7 +265,9 @@ class QwenBaseWorker(
             stop_event.set()
 
         # 6. Post-Turn Processing (Parsing & Persistence)
-        tool_calls_batch = self.parse_and_set_function_calls(accumulated, assistant_reply)
+        tool_calls_batch = self.parse_and_set_function_calls(
+            accumulated, assistant_reply
+        )
 
         message_to_save = assistant_reply
         final_status = StatusEnum.completed.value
@@ -289,11 +294,15 @@ class QwenBaseWorker(
 
             # Use structure as the message content to ensure context hygiene
             message_to_save = json.dumps(tool_calls_structure)
-            yield json.dumps({"type": "status", "status": "processing", "run_id": run_id})
+            yield json.dumps(
+                {"type": "status", "status": "processing", "run_id": run_id}
+            )
 
         # Persist turn to DB Thread
         if message_to_save:
-            await self.finalize_conversation(message_to_save, thread_id, self.assistant_id, run_id)
+            await self.finalize_conversation(
+                message_to_save, thread_id, self.assistant_id, run_id
+            )
 
         # Update Run state to allow consumer to trigger tool execution
         if self.project_david_client:
