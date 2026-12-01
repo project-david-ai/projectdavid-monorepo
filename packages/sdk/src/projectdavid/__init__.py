@@ -15,7 +15,11 @@ from .events import (
     ReasoningEvent,
     StreamEvent,
     ToolCallRequestEvent,
+    WebImageResult,
+    WebMediaEvent,
+    WebMediaResult,
     WebStatusEvent,
+    WebVideoResult,
 )
 
 __all__ = [
@@ -32,4 +36,8 @@ __all__ = [
     "DecisionEvent",
     "ToolCallRequestEvent",
     "WebStatusEvent",
+    "WebMediaEvent",
+    "WebMediaResult",
+    "WebImageResult",
+    "WebVideoResult",
 ]

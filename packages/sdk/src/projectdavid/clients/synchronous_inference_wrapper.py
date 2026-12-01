@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from contextlib import suppress
-from typing import Any, Dict, Generator, Optional, Union
+from typing import Any, Dict, Generator, Optional, Union, cast
 
 import nest_asyncio
 from projectdavid_common import ToolValidator, UtilsInterface
@@ -25,6 +25,8 @@ from projectdavid.events import (
     StreamEvent,
     ToolCallRequestEvent,
     ToolInterceptEvent,
+    WebMediaEvent,
+    WebMediaResult,
     WebStatusEvent,
 )
 
@@ -190,7 +192,15 @@ class SynchronousInferenceStream:
                     chunk = active_loop.run_until_complete(
                         asyncio.wait_for(agen.__anext__(), timeout=timeout_per_chunk)
                     )
-                    chunk["run_id"] = run_id
+                    if chunk.get("type") == "web_media":
+                        # Do not overwrite server correlation on native media.
+                        if chunk.get("run_id") != run_id:
+                            LOG.warning(
+                                "[SyncStream] Ignoring mismatched web_media run"
+                            )
+                            continue
+                    else:
+                        chunk["run_id"] = run_id
                     if suppress_fc and chunk.get("type") == "call_arguments":
                         continue
                     yield chunk
@@ -338,6 +348,11 @@ class SynchronousInferenceStream:
             shell_status   — arrives bare (no envelope), routes normally
         """
 
+        # Core emits selected media as a bare transport event only. Handle it
+        # before the legacy content/envelope unwrapping paths.
+        if chunk.get("type") == "web_media":
+            return self._map_web_media(chunk)
+
         # ── 1. Unwrap mixin JSON embedded in a content chunk ──────────────────
         if chunk.get("type") == "content" and isinstance(chunk.get("content"), str):
             text = chunk["content"].strip()
@@ -345,6 +360,14 @@ class SynchronousInferenceStream:
                 with suppress(Exception):
                     parsed = json.loads(text)
                     if isinstance(parsed, dict):
+                        inner = parsed.get("chunk")
+                        if parsed.get("type") == "web_media" or (
+                            isinstance(inner, dict) and inner.get("type") == "web_media"
+                        ):
+                            return ContentEvent(
+                                run_id=str(self.run_id or ""),
+                                content=chunk["content"],
+                            )
                         if (
                             parsed.get("type")
                             in {
@@ -558,3 +581,63 @@ class SynchronousInferenceStream:
             )
 
         return None
+
+    def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:
+        run_id = chunk.get("run_id")
+        origin_run_id = chunk.get("origin_run_id")
+        tool_call_id = chunk.get("tool_call_id")
+        results = chunk.get("results")
+        if (
+            not isinstance(run_id, str)
+            or not run_id
+            or not isinstance(origin_run_id, str)
+            or not origin_run_id
+            or not isinstance(tool_call_id, str)
+            or not tool_call_id
+            or (self.run_id is not None and run_id != self.run_id)
+            or not isinstance(results, list)
+            or not results
+        ):
+            LOG.warning("[SyncStream] Ignoring malformed web_media event")
+            return None
+
+        records: list[WebMediaResult] = []
+        for record in results:
+            if not isinstance(record, dict):
+                return None
+            kind = record.get("type")
+            if kind == "image_result":
+                target = "image_url"
+            elif kind == "video_result":
+                target = "video_url"
+            else:
+                return None
+            required = (
+                "id",
+                "type",
+                "title",
+                "engine",
+                "source_url",
+                "action_id",
+                "tool_call_id",
+                target,
+            )
+            if (
+                not all(isinstance(record.get(key), str) for key in required)
+                or not all(
+                    record[key] for key in ("id", "source_url", "action_id", target)
+                )
+                or record["tool_call_id"] != tool_call_id
+            ):
+                return None
+            clean = {key: record[key] for key in required}
+            if isinstance(record.get("thumbnail_url"), str):
+                clean["thumbnail_url"] = record["thumbnail_url"]
+            records.append(cast(WebMediaResult, clean))
+
+        return WebMediaEvent(
+            run_id=run_id,
+            origin_run_id=origin_run_id,
+            tool_call_id=tool_call_id,
+            results=records,
+        )
