@@ -588,10 +588,12 @@ class SynchronousInferenceStream:
         tool_call_id = chunk.get("tool_call_id")
         results = chunk.get("results")
         if (
-            not all(
-                isinstance(value, str) and value
-                for value in (run_id, origin_run_id, tool_call_id)
-            )
+            not isinstance(run_id, str)
+            or not run_id
+            or not isinstance(origin_run_id, str)
+            or not origin_run_id
+            or not isinstance(tool_call_id, str)
+            or not tool_call_id
             or (self.run_id is not None and run_id != self.run_id)
             or not isinstance(results, list)
             or not results
