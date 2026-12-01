@@ -1,6 +1,6 @@
 # src/projectdavid/events.py
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Literal, Optional, TypedDict, Union
 
 
 @dataclass
@@ -23,6 +23,7 @@ class StreamEvent:
             "PlanEvent": "plan",
             "ToolCallRequestEvent": "tool_call_manifest",
             "WebStatusEvent": "web_status",
+            "WebMediaEvent": "web_media",
             "ResearchStatusEvent": "research_status",
             "ScratchpadEvent": "scratchpad_status",
             "HotCodeEvent": "hot_code",
@@ -163,6 +164,41 @@ class WebStatusEvent(StreamEvent):
     origin_run_id: Optional[str] = None
     url: Optional[str] = None
     favicon: Optional[str] = None
+
+
+class _WebMediaOptional(TypedDict, total=False):
+    thumbnail_url: str
+
+
+class _WebMediaRecord(_WebMediaOptional):
+    id: str
+    title: str
+    engine: str
+    source_url: str
+    action_id: str
+    tool_call_id: str
+
+
+class WebImageResult(_WebMediaRecord):
+    type: Literal["image_result"]
+    image_url: str
+
+
+class WebVideoResult(_WebMediaRecord):
+    type: Literal["video_result"]
+    video_url: str
+
+
+WebMediaResult = Union[WebImageResult, WebVideoResult]
+
+
+@dataclass
+class WebMediaEvent(StreamEvent):
+    """Core-selected media, correlated to a native web search tool call."""
+
+    results: list[WebMediaResult]
+    origin_run_id: str
+    tool_call_id: str
 
 
 @dataclass
