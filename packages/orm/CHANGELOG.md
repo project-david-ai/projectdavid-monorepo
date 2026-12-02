@@ -1,3 +1,11 @@
+# [1.19.0](https://github.com/project-david-ai/projectdavid-orm/compare/v1.18.0...v1.19.0) (2026-12-02)
+
+
+### Features
+
+* **orm:** add durable ingestion activity registry ([8019067](https://github.com/project-david-ai/projectdavid-orm/commit/8019067c11fdef06b86988ce5df1a0e923c44c80))
+* **orm:** support durable native vector ingestion ([ff1816c](https://github.com/project-david-ai/projectdavid-orm/commit/ff1816cbd91095ea10c83d131990baaf0d1e0954))
+
 # [1.18.0](https://github.com/project-david-ai/projectdavid-orm/compare/v1.17.0...v1.18.0) (2026-11-24)
 
 
