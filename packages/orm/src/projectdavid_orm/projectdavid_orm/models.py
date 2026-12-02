@@ -959,6 +959,7 @@ class VectorStore(Base):
     )
     collection_name = Column(String(128), nullable=False, unique=True)
     vector_size = Column(Integer, nullable=False)
+    embedding_model = Column(String(256), nullable=True)
     distance_metric = Column(String(32), nullable=False)
     created_at = Column(BigInteger, default=lambda: int(datetime.now().timestamp()))
     updated_at = Column(BigInteger, onupdate=lambda: int(datetime.now().timestamp()))
@@ -985,6 +986,7 @@ class VectorStore(Base):
 
 class VectorStoreFile(Base):
     __tablename__ = "vector_store_files"
+
     id = Column(String(64), primary_key=True, index=True)
 
     vector_store_id = Column(
@@ -992,13 +994,52 @@ class VectorStoreFile(Base):
         ForeignKey("vector_stores.id", ondelete="CASCADE"),
         nullable=False,
     )
+
+    source_file_id = Column(String(64), nullable=True)
+
     file_name = Column(String(256), nullable=False)
     file_path = Column(String(1024), nullable=False)
+
     processed_at = Column(Integer, nullable=True)
     status = Column(SAEnum(StatusEnum), default=StatusEnum.queued)
     error_message = Column(Text, nullable=True)
     meta_data = Column(JSON, nullable=True)
-    vector_store = relationship("VectorStore", back_populates="files")
+
+    # Durable ingestion lifecycle
+    attempt_count = Column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    ingestion_generation = Column(String(64), nullable=True)
+    lease_expires_at = Column(BigInteger, nullable=True)
+    next_attempt_at = Column(BigInteger, nullable=True)
+    indexed_chunk_count = Column(Integer, nullable=True)
+
+    vector_store = relationship(
+        "VectorStore",
+        back_populates="files",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "vector_store_id",
+            "source_file_id",
+            name="uq_vsf_store_source",
+        ),
+        Index(
+            "idx_vsf_ingestion_due",
+            "status",
+            "next_attempt_at",
+        ),
+        Index(
+            "idx_vsf_ingestion_lease",
+            "status",
+            "lease_expires_at",
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
