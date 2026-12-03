@@ -1,3 +1,10 @@
+# [1.123.0](https://github.com/project-david-ai/projectdavid/compare/v1.122.0...v1.123.0) (2026-12-03)
+
+
+### Features
+
+* **streaming:** introduce native file search lifecycle events ([6719d5d](https://github.com/project-david-ai/projectdavid/commit/6719d5def8f117bd1f18440cecfe50ebceda2ff6))
+
 # [1.122.0](https://github.com/project-david-ai/projectdavid/compare/v1.121.0...v1.122.0) (2026-12-03)
 
 
