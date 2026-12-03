@@ -41,14 +41,11 @@ class Entity:
         self,
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
-        file_processor_kwargs: Optional[dict] = None,
     ):
         """
         Initialize the main client with configuration.
         Optionally, a configuration object can be injected to decouple from environment variables.
         """
-
-        self.file_processor_kwargs = file_processor_kwargs
 
         # -------- 1. Resolve key  -------------------------------------------------
         self.api_key = (
@@ -226,7 +223,6 @@ class Entity:
             self._vectors_client = VectorStoreClient(
                 base_url=self.base_url,
                 api_key=self.api_key,
-                file_processor_kwargs=self.file_processor_kwargs,
             )
 
         return self._vectors_client

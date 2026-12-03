@@ -9,20 +9,10 @@ python-dotenv
 pytest>=7.0.0
 isort
 requests
-# Document and file parsing
-pdfplumber~=0.11.6
-open_clip
 validators~=0.34.0
 
-# Embeddings and vector storage
-sentence-transformers~=4.0.1
-qdrant-client~=1.13.3
-
-ypython-docx
-python-pptx
-
 sseclient-py
-# Entity SDK and shared models (from Test PyPI)
-projectdavid_common>=0.74.0
-projectdavid
+# Local SDK and shared models
+projectdavid_common>=0.80.0
+-e .
 black

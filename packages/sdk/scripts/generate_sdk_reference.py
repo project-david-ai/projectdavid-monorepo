@@ -102,7 +102,7 @@ CLIENTS = (
         "vectors",
         "vectors",
         "VectorStoreClient",
-        "create_vector_store list_my_vector_stores retrieve_vector_store_sync get_or_create_file_search_store add_file_to_vector_store list_store_files update_vector_store_file_status delete_file_from_vector_store vector_file_search_raw delete_vector_store close aclose",
+        "create_vector_store list_my_vector_stores retrieve_vector_store_sync get_or_create_file_search_store attach_file add_file_to_vector_store retrieve_vector_store_file wait_for_ingestion list_store_files search_vector_store delete_file_from_vector_store delete_vector_store close aclose",
     ),
     (
         "mcp",

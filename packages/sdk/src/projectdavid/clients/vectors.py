@@ -1,74 +1,56 @@
-"""projectdavid.clients.vector_store_client
----------------------------------------
-
-Token-scoped HTTP client + optional local embedding compute for vector-store operations.
-"""
+"""Token-scoped HTTP client for platform-managed vector ingestion and search."""
 
 import asyncio
+import math
+import mimetypes
 import os
-import uuid
-import warnings
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Optional, Union
 
 import httpx
 from dotenv import load_dotenv
 from projectdavid_common import UtilsInterface, ValidationInterface
-from pydantic import BaseModel, Field
-
-from projectdavid.clients.file_processor import FileProcessor
 
 load_dotenv()
-log = UtilsInterface.LoggingUtility()
+
+DEFAULT_EMBEDDING_MODEL = (
+    "microsoft/harrier-oss-v1-0.6b" "@f9b9dc8d367d443f2479d27aa5d8d2850c0774ee"
+)
+DEFAULT_VECTOR_SIZE = 1024
 
 
-def summarize_hits(query: str, hits: List[Dict[str, Any]]) -> str:
-    lines = [f"• {h['meta_data']['file_name']} (score {h['score']:.2f})" for h in hits]
+class VectorStoreClientError(Exception):
+    """Raised on a vector API or ingestion lifecycle failure."""
+
+
+class NativeVectorStoreRead(ValidationInterface.VectorStoreRead):
+    embedding_model: Optional[str] = None
+
+
+class NativeAttachmentRead(ValidationInterface.VectorStoreFileRead):
+    source_file_id: Optional[str] = None
+    indexed_chunk_count: Optional[int] = None
+    attempt_count: int = 0
+    source_available: Optional[bool] = None
+
+
+def summarize_hits(query: str, hits: list[dict[str, Any]]) -> str:
+    lines = [
+        f"• {((hit.get('meta_data') or hit.get('metadata') or {}).get('file_name', 'Unknown file'))} "
+        f"(score {hit['score']:.2f})"
+        for hit in hits
+    ]
     return f"Top files for **{query}**:\n" + "\n".join(lines)
 
 
-# --------------------------------------------------------------------------- #
-#  Exceptions
-# --------------------------------------------------------------------------- #
-class VectorStoreClientError(Exception):
-    """Raised on any client-side or API error."""
-
-
-# --------------------------------------------------------------------------- #
-#  Helper schema
-# --------------------------------------------------------------------------- #
-class VectorStoreFileUpdateStatusInput(BaseModel):
-    status: ValidationInterface.StatusEnum = Field(
-        ..., description="The new status for the file record."
-    )
-    error_message: Optional[str] = Field(
-        None, description="Error message if status is 'failed'."
-    )
-
-
-# --------------------------------------------------------------------------- #
-#  Main client
-# --------------------------------------------------------------------------- #
 class VectorStoreClient:
-    """
-    HTTP vector-storage client with optional local embeddings.
+    """Native vector operations; no local extraction, embeddings or Qdrant access."""
 
-    • All API requests scoped by X-API-Key.
-    • create_vector_store() no longer takes user_id; ownership from token.
-    • Assistant ↔ vector-store attach/detach removed — orchestration is
-      handled exclusively via the tool_resources field.
-    """
-
-    # ------------------------------------------------------------------ #
-    #  Construction / cleanup
-    # ------------------------------------------------------------------ #
     def __init__(
         self,
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
-        *,
-        vector_store_host: Optional[str] = None,
-        file_processor_kwargs: Optional[dict] = None,
     ):
         self.base_url = (
             base_url or os.getenv("PROJECTDAVID_BASE_URL") or os.getenv("BASE_URL", "")
@@ -76,32 +58,12 @@ class VectorStoreClient:
         self.api_key = api_key or os.getenv("API_KEY")
         if not self.base_url:
             raise VectorStoreClientError("BASE_URL is required.")
-
-        self._base_headers: Dict[str, str] = {"Content-Type": "application/json"}
-        if self.api_key:
-            self._base_headers["X-API-Key"] = self.api_key
-        else:
-            log.warning("No API key — protected routes will fail.")
-
+        self._base_headers = {"X-API-Key": self.api_key} if self.api_key else {}
+        self.identifier_service = UtilsInterface.IdentifierService()
         self._sync_api_client = httpx.Client(
             base_url=self.base_url, headers=self._base_headers, timeout=30.0
         )
 
-        # Local helpers ---------------------------------------------------
-        if vector_store_host is not None:
-            warnings.warn(
-                "vector_store_host is deprecated and ignored; Qdrant topology is server-owned.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        self.identifier_service = UtilsInterface.IdentifierService()
-
-        # Using stripped-down version until we move forward with multi-modal stores
-        self.file_processor = FileProcessor(**(file_processor_kwargs or {}))
-
-        log.info("VectorStoreClient → %s", self.base_url)
-
-    # Context support ------------------------------------------------------ #
     def __enter__(self):
         return self
 
@@ -114,305 +76,86 @@ class VectorStoreClient:
     async def __aexit__(self, *_exc):
         await self.aclose()
 
-    # Cleanup -------------------------------------------------------------- #
-    async def aclose(self):
-        await asyncio.to_thread(self._sync_api_client.close)
-
     def close(self):
-        try:
-            loop = asyncio.get_running_loop()
-            if loop.is_running():
-                warnings.warn(
-                    "close() inside running loop — use `await aclose()`",
-                    RuntimeWarning,
-                )
-                self._sync_api_client.close()
-                return
-        except RuntimeError:
-            pass
-        asyncio.run(self.aclose())
+        self._sync_api_client.close()
 
-    # Low-level HTTP helpers ---------------------------------------------- #
-    async def _parse_response(self, resp: httpx.Response) -> Any:
+    async def aclose(self):
+        await asyncio.to_thread(self.close)
+
+    @staticmethod
+    def _parse_response(response: httpx.Response):
         try:
-            resp.raise_for_status()
-            return None if resp.status_code == 204 else resp.json()
+            response.raise_for_status()
+            return None if response.status_code == 204 else response.json()
         except httpx.HTTPStatusError as exc:
-            log.error("API %d – %s", exc.response.status_code, exc.response.text)
             raise VectorStoreClientError(
-                f"API {exc.response.status_code}: {exc.response.text}"
+                f"API {response.status_code}: {response.text}"
             ) from exc
-        except Exception as exc:
-            raise VectorStoreClientError(f"Invalid response: {resp.text}") from exc
+        except ValueError as exc:
+            raise VectorStoreClientError("Invalid API response") from exc
 
-    async def _request(self, method: str, url: str, **kwargs) -> Any:
-        retries = 3 if method.upper() in {"GET", "DELETE"} else 1
-        for attempt in range(1, retries + 1):
+    async def _request(self, method: str, url: str, **kwargs):
+        # Never replay a mutation when the server may have committed it.
+        retries = 3 if method.upper() == "GET" else 1
+        timeout = kwargs.pop("timeout", 30.0)
+        for attempt in range(retries):
             try:
                 async with httpx.AsyncClient(
                     base_url=self.base_url,
                     headers=self._base_headers,
-                    timeout=30.0,
+                    timeout=timeout,
                 ) as client:
-                    resp = await client.request(method, url, **kwargs)
-                    return await self._parse_response(resp)
-            except (
-                httpx.TimeoutException,
-                httpx.NetworkError,
-                httpx.HTTPStatusError,
-            ) as exc:
-                retryable = isinstance(
-                    exc, (httpx.TimeoutException, httpx.NetworkError)
-                ) or (
-                    isinstance(exc, httpx.HTTPStatusError)
-                    and exc.response.status_code >= 500
-                )
-                if retryable and attempt < retries:
-                    backoff = 2 ** (attempt - 1)
-                    log.warning(
-                        "Retry %d/%d %s %s in %ds – %s",
-                        attempt,
-                        retries,
-                        method,
-                        url,
-                        backoff,
-                        exc,
-                    )
-                    await asyncio.sleep(backoff)
+                    response = await client.request(method, url, **kwargs)
+                if response.status_code >= 500 and attempt + 1 < retries:
+                    await asyncio.sleep(2**attempt)
                     continue
-                raise VectorStoreClientError(str(exc)) from exc
+                return self._parse_response(response)
+            except httpx.TransportError as exc:
+                if attempt + 1 == retries:
+                    raise VectorStoreClientError(str(exc)) from exc
+                await asyncio.sleep(2**attempt)
         raise VectorStoreClientError("Request failed after retries")
-
-    # ── Internal async ops ───────────────────────────────────────────────── #
-
-    async def _create_vs_async(
-        self,
-        name: str,
-        vector_size: int,
-        distance_metric: str,
-        config: Optional[Dict[str, Any]],
-    ) -> ValidationInterface.VectorStoreRead:
-        shared_id = self.identifier_service.generate_vector_id()
-        payload = {
-            "shared_id": shared_id,
-            "name": name,
-            "vector_size": vector_size,
-            "distance_metric": distance_metric.upper(),
-            "config": config or {},
-        }
-        resp = await self._request("POST", "/v1/vector-stores", json=payload)
-        return ValidationInterface.VectorStoreRead.model_validate(resp)
-
-    async def _create_vs_for_user_async(
-        self,
-        owner_id: str,
-        name: str,
-        vector_size: int,
-        distance_metric: str,
-        config: Optional[Dict[str, Any]],
-    ) -> ValidationInterface.VectorStoreRead:
-        shared_id = self.identifier_service.generate_vector_id()
-        payload = {
-            "shared_id": shared_id,
-            "name": name,
-            "vector_size": vector_size,
-            "distance_metric": distance_metric.upper(),
-            "config": config or {},
-        }
-        resp = await self._request(
-            "POST",
-            "/v1/vector-stores",
-            json=payload,
-            params={"owner_id": owner_id},
-        )
-        return ValidationInterface.VectorStoreRead.model_validate(resp)
-
-    async def _list_my_vs_async(self) -> List[ValidationInterface.VectorStoreRead]:
-        resp = await self._request("GET", "/v1/vector-stores")
-        return [ValidationInterface.VectorStoreRead.model_validate(r) for r in resp]
-
-    async def _list_vs_by_user_async(
-        self, user_id: str
-    ) -> List[ValidationInterface.VectorStoreRead]:
-        resp = await self._request(
-            "GET",
-            "/v1/vector-stores/admin/by-user",
-            params={"owner_id": user_id},
-        )
-        return [ValidationInterface.VectorStoreRead.model_validate(r) for r in resp]
-
-    async def _add_file_async(
-        self, vector_store_id: str, p: Path, meta: Optional[Dict[str, Any]]
-    ) -> ValidationInterface.VectorStoreFileRead:
-        processed = await self.file_processor.process_file(p)
-        texts, vectors = processed["chunks"], processed["vectors"]
-        line_data = processed.get("line_data") or []
-
-        base_md = (meta or {}) | {
-            "source": str(p),
-            "file_path": str(p),
-            "file_name": p.name,
-        }
-        file_record_id = f"vsf_{uuid.uuid4()}"
-
-        chunk_md = []
-        for i, txt in enumerate(texts):
-            payload = {**base_md, "chunk_index": i, "file_id": file_record_id}
-            if i < len(line_data):
-                payload.update(line_data[i])
-            chunk_md.append(payload)
-
-        resp = await self._request(
-            "POST",
-            f"/v1/vector-stores/{vector_store_id}/vectors",
-            json={
-                "texts": texts,
-                "vectors": [v.tolist() if hasattr(v, "tolist") else v for v in vectors],
-                "metadata": chunk_md,
-                "file": {
-                    "file_id": file_record_id,
-                    "file_name": p.name,
-                    "file_path": str(p),
-                    "status": "completed",
-                    "meta_data": meta or {},
-                },
-            },
-        )
-        return ValidationInterface.VectorStoreFileRead.model_validate(resp["file"])
-
-    async def _search_vs_async(
-        self,
-        vector_store_id: str,
-        query_text: str,
-        top_k: int,
-        filters: Optional[Dict] = None,
-        vector_store_host: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
-        if vector_store_host is not None:
-            warnings.warn(
-                "vector_store_host is deprecated and ignored; Qdrant topology is server-owned.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        store = self.retrieve_vector_store_sync(vector_store_id)
-
-        if store.vector_size == 1024:
-            vec = self.file_processor.encode_clip_text(query_text).tolist()
-            vector_field = "caption_vector"
-        else:
-            vec = self.file_processor.encode_text(query_text).tolist()
-            vector_field = None
-
-        return await self._request(
-            "POST",
-            f"/v1/vector-stores/{vector_store_id}/search",
-            json={
-                "query_vector": vec,
-                "top_k": top_k,
-                "filters": filters,
-                "vector_field": vector_field,
-            },
-        )
-
-    async def _delete_vs_async(self, vector_store_id: str, permanent: bool):
-        await self._request(
-            "DELETE",
-            f"/v1/vector-stores/{vector_store_id}",
-            params={"permanent": permanent},
-        )
-        return {
-            "vector_store_id": vector_store_id,
-            "status": "deleted",
-            "permanent": permanent,
-            "qdrant_result": None,
-        }
-
-    async def _delete_file_async(self, vector_store_id: str, file_path: str):
-        await self._request(
-            "DELETE",
-            f"/v1/vector-stores/{vector_store_id}/files",
-            params={"file_path": file_path},
-        )
-        return {
-            "vector_store_id": vector_store_id,
-            "file_path": file_path,
-            "status": "deleted",
-            "qdrant_result": None,
-        }
-
-    async def _list_store_files_async(
-        self, vector_store_id: str
-    ) -> List[ValidationInterface.VectorStoreFileRead]:
-        resp = await self._request("GET", f"/v1/vector-stores/{vector_store_id}/files")
-        return [
-            ValidationInterface.VectorStoreFileRead.model_validate(item)
-            for item in resp
-        ]
-
-    async def _update_file_status_async(
-        self,
-        vector_store_id: str,
-        file_id: str,
-        status: ValidationInterface.StatusEnum,
-        error_message: Optional[str] = None,
-    ) -> ValidationInterface.VectorStoreFileRead:
-        payload = VectorStoreFileUpdateStatusInput(
-            status=status, error_message=error_message
-        ).model_dump(exclude_none=True)
-        resp = await self._request(
-            "PATCH",
-            f"/v1/vector-stores/{vector_store_id}/files/{file_id}",
-            json=payload,
-        )
-        return ValidationInterface.VectorStoreFileRead.model_validate(resp)
-
-    # ── Sync facade ──────────────────────────────────────────────────────── #
 
     def _run_sync(self, coro):
         try:
-            loop = asyncio.get_running_loop()
-            if loop.is_running():
-                raise VectorStoreClientError("Sync call inside running loop")
+            asyncio.get_running_loop()
         except RuntimeError:
-            pass
-        return asyncio.run(coro)
+            return asyncio.run(coro)
+        coro.close()
+        raise VectorStoreClientError("Sync call inside running loop")
 
-    # ── Private helpers ──────────────────────────────────────────────────── #
-
-    @staticmethod
-    def _normalise_hits(raw_hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """
-        Ensure each hit dict contains a top-level 'meta_data' key so that all
-        downstream components (reranker, synthesizer, envelope builder) can
-        rely on a stable schema.
-        """
-        normalised: List[Dict[str, Any]] = []
-        for h in raw_hits:
-            md = h.get("meta_data") or h.get("metadata") or {}
-            normalised.append(
-                {
-                    "text": h["text"],
-                    "score": h["score"],
-                    "meta_data": md,
-                    "vector_id": h.get("vector_id", h.get("id")),
-                    "store_id": h.get("store_id"),
-                }
-            )
-        return normalised
-
-    # ── Public API ───────────────────────────────────────────────────────── #
+    async def _create_store(
+        self, name, vector_size, distance_metric, config, embedding_model, owner_id=None
+    ):
+        if not embedding_model:
+            raise ValueError("A native embedding model is required")
+        payload = {
+            "shared_id": self.identifier_service.generate_vector_id(),
+            "name": name,
+            "vector_size": vector_size,
+            "distance_metric": distance_metric.upper(),
+            "config": config or {},
+            "embedding_model": embedding_model,
+        }
+        kwargs = {"params": {"owner_id": owner_id}} if owner_id is not None else {}
+        response = await self._request(
+            "POST", "/v1/vector-stores", json=payload, **kwargs
+        )
+        return NativeVectorStoreRead.model_validate(response)
 
     def create_vector_store(
         self,
         name: str,
         *,
-        vector_size: int = 384,
-        distance_metric: str = "Cosine",
-        config: Optional[Dict[str, Any]] = None,
-    ) -> ValidationInterface.VectorStoreRead:
-        """Create a new store owned by *this* API key."""
+        vector_size: int = DEFAULT_VECTOR_SIZE,
+        distance_metric: str = "COSINE",
+        config: Optional[dict[str, Any]] = None,
+        embedding_model: str = DEFAULT_EMBEDDING_MODEL,
+    ) -> NativeVectorStoreRead:
         return self._run_sync(
-            self._create_vs_async(name, vector_size, distance_metric, config)
+            self._create_store(
+                name, vector_size, distance_metric, config, embedding_model
+            )
         )
 
     def create_vector_store_for_user(
@@ -420,151 +163,198 @@ class VectorStoreClient:
         owner_id: str,
         name: str,
         *,
-        vector_size: int = 384,
-        distance_metric: str = "Cosine",
-        config: Optional[Dict[str, Any]] = None,
-    ) -> ValidationInterface.VectorStoreRead:
-        """
-        **Admin-only** helper → create a store on behalf of *owner_id*.
-
-        The caller's API-key must belong to an admin; otherwise the
-        request will be rejected by the server with HTTP 403.
-        """
+        vector_size: int = DEFAULT_VECTOR_SIZE,
+        distance_metric: str = "COSINE",
+        config: Optional[dict[str, Any]] = None,
+        embedding_model: str = DEFAULT_EMBEDDING_MODEL,
+    ) -> NativeVectorStoreRead:
+        """Admin-only creation on behalf of another user."""
         return self._run_sync(
-            self._create_vs_for_user_async(
-                owner_id, name, vector_size, distance_metric, config
+            self._create_store(
+                name, vector_size, distance_metric, config, embedding_model, owner_id
             )
         )
 
-    def list_my_vector_stores(self) -> List[ValidationInterface.VectorStoreRead]:
-        """List all non-deleted stores owned by *this* API-key's user."""
-        return self._run_sync(self._list_my_vs_async())
+    async def _list_stores(self, owner_id=None):
+        if owner_id is None:
+            response = await self._request("GET", "/v1/vector-stores")
+        else:
+            response = await self._request(
+                "GET", "/v1/vector-stores/admin/by-user", params={"owner_id": owner_id}
+            )
+        return [NativeVectorStoreRead.model_validate(item) for item in response]
 
-    def get_stores_by_user(
-        self,
-        _user_id: str,
-    ) -> List[ValidationInterface.VectorStoreRead]:
-        """
-        ⚠️ **Deprecated** – prefer impersonating the user's API-key or using
-        the newer RBAC endpoints, but keep working for legacy code.
-        """
-        warnings.warn(
-            "`get_stores_by_user()` is deprecated; use `list_my_vector_stores()` or "
-            "`VectorStoreClient(list_my_vector_stores)` with an impersonated key.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._run_sync(self._list_vs_by_user_async(_user_id))
+    def list_my_vector_stores(self) -> list[NativeVectorStoreRead]:
+        return self._run_sync(self._list_stores())
+
+    def get_stores_by_user(self, _user_id: str) -> list[NativeVectorStoreRead]:
+        return self._run_sync(self._list_stores(_user_id))
+
+    def retrieve_vector_store_sync(self, vector_store_id: str) -> NativeVectorStoreRead:
+        response = self._sync_api_client.get(f"/v1/vector-stores/{vector_store_id}")
+        return NativeVectorStoreRead.model_validate(self._parse_response(response))
 
     def get_or_create_file_search_store(self, user_id: Optional[str] = None) -> str:
-        """
-        Return the *oldest* vector-store named **file_search** for ``user_id``;
-        create one if none exist.
-
-        Parameters
-        ----------
-        user_id : Optional[str]
-            • If **None**  → operate on *this* API-key's stores
-            • If not None → *admin-only* – look up / create on behalf of ``user_id``
-
-        Returns
-        -------
-        str
-            The vector-store **id**.
-        """
-        if user_id is None:
-            stores = self.list_my_vector_stores()
-        else:
-            stores = self.get_stores_by_user(_user_id=user_id)
-
-        file_search_stores = [s for s in stores if s.name == "file_search"]
-
-        if file_search_stores:
-            chosen = min(file_search_stores, key=lambda s: (s.created_at or 0))
-            log.info(
-                "Re-using existing 'file_search' store %s for user %s",
-                chosen.id,
-                user_id or "<self>",
-            )
-            return chosen.id
-
-        if user_id is None:
-            new_store = self.create_vector_store(name="file_search")
-        else:
-            new_store = self.create_vector_store_for_user(
-                owner_id=user_id,
-                name="file_search",
-            )
-
-        log.info(
-            "Created new 'file_search' store %s for user %s",
-            new_store.id,
-            user_id or "<self>",
+        stores = (
+            self.list_my_vector_stores()
+            if user_id is None
+            else self.get_stores_by_user(user_id)
         )
-        return new_store.id
+        compatible = [
+            store
+            for store in stores
+            if store.name == "file_search"
+            and store.embedding_model == DEFAULT_EMBEDDING_MODEL
+            and store.vector_size == DEFAULT_VECTOR_SIZE
+            and store.distance_metric.upper() == "COSINE"
+        ]
+        if compatible:
+            return min(compatible, key=lambda store: store.created_at or 0).id
+        if user_id is None:
+            return self.create_vector_store("file_search").id
+        return self.create_vector_store_for_user(user_id, "file_search").id
+
+    async def _attach_file(self, vector_store_id, source_file_id):
+        response = await self._request(
+            "POST",
+            f"/v1/vector-stores/{vector_store_id}/files",
+            json={"source_file_id": source_file_id},
+        )
+        return NativeAttachmentRead.model_validate(response)
+
+    def attach_file(
+        self, vector_store_id: str, source_file_id: str
+    ) -> NativeAttachmentRead:
+        """Admit an existing uploaded source; return its server-managed association."""
+        return self._run_sync(self._attach_file(vector_store_id, source_file_id))
+
+    async def _upload_and_attach(self, vector_store_id, path):
+        mime_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        with path.open("rb") as source:
+            uploaded = await self._request(
+                "POST",
+                "/v1/uploads",
+                data={"purpose": "assistants"},
+                files={"file": (path.name, source, mime_type)},
+                timeout=180.0,
+            )
+        source_id = uploaded["id"]
+        try:
+            return await self._attach_file(vector_store_id, source_id)
+        except Exception as exc:
+            raise VectorStoreClientError(
+                f"Source uploaded as {source_id}; attachment not confirmed: {exc}"
+            ) from exc
 
     def add_file_to_vector_store(
-        self,
-        vector_store_id: str,
-        file_path: Union[str, Path],
-        user_metadata: Optional[Dict[str, Any]] = None,
-    ) -> ValidationInterface.VectorStoreFileRead:
-        p = Path(file_path)
-        if not p.is_file():
-            raise FileNotFoundError(f"File not found: {p}")
-        return self._run_sync(self._add_file_async(vector_store_id, p, user_metadata))
+        self, vector_store_id: str, file_path: Union[str, Path]
+    ) -> NativeAttachmentRead:
+        """Upload original bytes and admit ingestion; does not wait for indexing."""
+        path = Path(file_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"File not found: {path}")
+        return self._run_sync(self._upload_and_attach(vector_store_id, path))
 
-    def delete_vector_store(
-        self,
-        vector_store_id: str,
-        permanent: bool = False,
-    ) -> Dict[str, Any]:
-        return self._run_sync(self._delete_vs_async(vector_store_id, permanent))
+    async def _retrieve_attachment(self, vector_store_id, association_id):
+        response = await self._request(
+            "GET", f"/v1/vector-stores/{vector_store_id}/files/{association_id}"
+        )
+        return NativeAttachmentRead.model_validate(response)
 
-    def delete_file_from_vector_store(
-        self,
-        vector_store_id: str,
-        file_path: str,
-    ) -> Dict[str, Any]:
-        return self._run_sync(self._delete_file_async(vector_store_id, file_path))
-
-    def list_store_files(
-        self,
-        vector_store_id: str,
-    ) -> List[ValidationInterface.VectorStoreFileRead]:
-        return self._run_sync(self._list_store_files_async(vector_store_id))
-
-    def update_vector_store_file_status(
-        self,
-        vector_store_id: str,
-        file_id: str,
-        status: ValidationInterface.StatusEnum,
-        error_message: Optional[str] = None,
-    ) -> ValidationInterface.VectorStoreFileRead:
+    def retrieve_vector_store_file(
+        self, vector_store_id: str, association_id: str
+    ) -> NativeAttachmentRead:
         return self._run_sync(
-            self._update_file_status_async(
-                vector_store_id, file_id, status, error_message
-            )
+            self._retrieve_attachment(vector_store_id, association_id)
         )
 
-    def retrieve_vector_store_sync(
+    async def _list_files(self, vector_store_id):
+        response = await self._request(
+            "GET", f"/v1/vector-stores/{vector_store_id}/files"
+        )
+        return [NativeAttachmentRead.model_validate(item) for item in response]
+
+    def list_store_files(self, vector_store_id: str) -> list[NativeAttachmentRead]:
+        return self._run_sync(self._list_files(vector_store_id))
+
+    def wait_for_ingestion(
         self,
         vector_store_id: str,
-    ) -> ValidationInterface.VectorStoreRead:
-        resp = self._sync_api_client.get(f"/v1/vector-stores/{vector_store_id}")
-        resp.raise_for_status()
-        return ValidationInterface.VectorStoreRead.model_validate(resp.json())
+        association_id: str,
+        *,
+        timeout: float = 900.0,
+        poll_interval: float = 3.0,
+    ) -> NativeAttachmentRead:
+        """Poll until the server reports completion, failure, or the polling deadline."""
+        if not all(math.isfinite(v) and v > 0 for v in (timeout, poll_interval)):
+            raise ValueError("timeout and poll_interval must be finite and positive")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            attachment = self.retrieve_vector_store_file(
+                vector_store_id, association_id
+            )
+            status = getattr(attachment.status, "value", attachment.status)
+            if status == "completed":
+                return attachment
+            if status in {"failed", "cancelled", "deleted", "expired"}:
+                raise VectorStoreClientError(
+                    f"Ingestion {association_id}: {status}; {getattr(attachment, 'error_message', None) or ''}"
+                )
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(poll_interval, remaining))
+        raise TimeoutError(
+            f"Ingestion {association_id} did not complete within {timeout}s"
+        )
 
-    def vector_file_search_raw(
+    def search_vector_store(
         self,
         vector_store_id: str,
         query_text: str,
         top_k: int = 5,
-        filters: Optional[Dict] = None,
-        vector_store_host: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        filters: Optional[dict[str, Any]] = None,
+        *,
+        score_threshold: float = 0.0,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
         return self._run_sync(
-            self._search_vs_async(
-                vector_store_id, query_text, top_k, filters, vector_store_host
+            self._request(
+                "POST",
+                f"/v1/vector-stores/{vector_store_id}/search",
+                json={
+                    "query_text": query_text,
+                    "top_k": top_k,
+                    "filters": filters,
+                    "score_threshold": score_threshold,
+                    "offset": offset,
+                },
+                timeout=180.0,
             )
         )
+
+    def delete_file_from_vector_store(self, vector_store_id: str, association_id: str):
+        """Detach by association ID, never by local path; retain the source file."""
+        self._run_sync(
+            self._request(
+                "DELETE", f"/v1/vector-stores/{vector_store_id}/files/{association_id}"
+            )
+        )
+        return {
+            "vector_store_id": vector_store_id,
+            "association_id": association_id,
+            "status": "deleted",
+        }
+
+    def delete_vector_store(self, vector_store_id: str, permanent: bool = False):
+        self._run_sync(
+            self._request(
+                "DELETE",
+                f"/v1/vector-stores/{vector_store_id}",
+                params={"permanent": permanent},
+            )
+        )
+        return {
+            "vector_store_id": vector_store_id,
+            "status": "deleted",
+            "permanent": permanent,
+        }
