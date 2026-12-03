@@ -16,6 +16,7 @@ from projectdavid.events import (
     ContentEvent,
     DecisionEvent,
     EngineerStatusEvent,
+    FileSearchStatusEvent,
     HotCodeEvent,
     PlanEvent,
     ReasoningEvent,
@@ -372,6 +373,7 @@ class SynchronousInferenceStream:
                             parsed.get("type")
                             in {
                                 "web_status",
+                                "file_search_status",
                                 "research_status",
                                 "scratchpad_status",
                                 "code_status",
@@ -549,6 +551,16 @@ class SynchronousInferenceStream:
                 origin_run_id=chunk.get("origin_run_id"),
                 url=chunk.get("url"),
                 favicon=chunk.get("favicon"),
+            )
+
+        elif c_type == "file_search_status":
+            return FileSearchStatusEvent(
+                run_id=str(self.run_id or ""),
+                status=str(chunk.get("status", "running")),
+                tool=str(chunk.get("tool") or ""),
+                message=str(chunk.get("message") or ""),
+                tool_call_id=chunk.get("tool_call_id"),
+                origin_run_id=chunk.get("origin_run_id"),
             )
 
         elif c_type == "engineer_status":

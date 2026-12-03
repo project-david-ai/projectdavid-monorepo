@@ -23,6 +23,7 @@ class StreamEvent:
             "PlanEvent": "plan",
             "ToolCallRequestEvent": "tool_call_manifest",
             "WebStatusEvent": "web_status",
+            "FileSearchStatusEvent": "file_search_status",
             "WebMediaEvent": "web_media",
             "ResearchStatusEvent": "research_status",
             "ScratchpadEvent": "scratchpad_status",
@@ -164,6 +165,17 @@ class WebStatusEvent(StreamEvent):
     origin_run_id: Optional[str] = None
     url: Optional[str] = None
     favicon: Optional[str] = None
+
+
+@dataclass
+class FileSearchStatusEvent(StreamEvent):
+    """Represents a native file search lifecycle update."""
+
+    status: str
+    message: Optional[str] = None
+    tool: Optional[str] = None
+    tool_call_id: Optional[str] = None
+    origin_run_id: Optional[str] = None
 
 
 class _WebMediaOptional(TypedDict, total=False):

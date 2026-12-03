@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from projectdavid import FileSearchStatusEvent
 from projectdavid.clients.synchronous_inference_wrapper import (
     SynchronousInferenceStream,
 )
@@ -111,3 +112,26 @@ def test_terminal_error_mapping_unchanged(stream):
     assert event.status == "failed"
     assert event.message == "Inference failed."
     assert event.favicon is None
+
+
+@pytest.mark.parametrize("status", ["running", "success", "warning", "error"])
+@pytest.mark.parametrize("envelope", ["bare", "content", "delegation"])
+def test_file_search_status_round_trip(stream, status, envelope):
+    payload = {
+        "type": "file_search_status",
+        "run_id": "run_parent",
+        "origin_run_id": "run_worker",
+        "tool_call_id": "call_123",
+        "tool": "file_search",
+        "status": status,
+        "message": "File search lifecycle update.",
+    }
+    chunk = payload
+    if envelope == "content":
+        chunk = {"type": "content", "content": json.dumps(payload)}
+    elif envelope == "delegation":
+        chunk = {"stream_type": "delegation", "chunk": payload.copy()}
+    event = stream._map_chunk_to_event(chunk)
+    assert isinstance(event, FileSearchStatusEvent)
+    assert not isinstance(event, WebStatusEvent)
+    assert event.to_dict() == payload
