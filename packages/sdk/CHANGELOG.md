@@ -1,3 +1,15 @@
+# [1.121.0](https://github.com/project-david-ai/projectdavid/compare/v1.120.0...v1.121.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **streaming:** narrow web media correlation identifier types ([43706cf](https://github.com/project-david-ai/projectdavid/commit/43706cfd7bb0a64f573029dafb6e721eecf5f49c))
+
+
+### Features
+
+* **streaming:** support typed web image and video events ([21cb211](https://github.com/project-david-ai/projectdavid/commit/21cb211b05ff67b9b1d8258332ad05b105b20c46))
+
 # [1.120.0](https://github.com/project-david-ai/projectdavid/compare/v1.119.0...v1.120.0) (2026-11-27)
 
 
