@@ -1,3 +1,10 @@
+# [1.122.0](https://github.com/project-david-ai/projectdavid/compare/v1.121.0...v1.122.0) (2026-12-03)
+
+
+### Features
+
+* release native vector ingestion SDK ([557399d](https://github.com/project-david-ai/projectdavid/commit/557399dfe572ed95ec5caa2243a67a89df28cb61))
+
 # [1.121.0](https://github.com/project-david-ai/projectdavid/compare/v1.120.0...v1.121.0) (2026-12-01)
 
 
