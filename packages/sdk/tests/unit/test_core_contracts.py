@@ -9,7 +9,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from projectdavid import Entity
+from projectdavid import Entity, FileSearchStatusEvent
 from projectdavid.clients.assistants_client import AssistantsClient
 from projectdavid.clients.inference_client import InferenceClient
 from projectdavid.clients.runs import RunsClient
@@ -422,3 +422,42 @@ def test_existing_execution_event_routing(chunk, event_type):
     stream = SynchronousInferenceStream(Mock())
     event = stream._map_chunk_to_event(chunk)
     assert (type(event).__name__ if event else None) == event_type
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_file_search_status_survives_sse_transport(monkeypatch, wrapped):
+    payloads = [
+        {
+            "type": "file_search_status",
+            "run_id": REQUEST["run_id"],
+            "origin_run_id": REQUEST["run_id"],
+            "tool_call_id": "call_search",
+            "tool": "file_search",
+            "status": status,
+            "message": message,
+        }
+        for status, message in (
+            ("running", "Searching files..."),
+            ("success", "File search complete."),
+        )
+    ]
+    chunks = [
+        {"type": "content", "content": json.dumps(payload)} if wrapped else payload
+        for payload in payloads
+    ]
+    chunks.append({"type": "content", "content": "answer"})
+    body = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+    install_async_transport(
+        monkeypatch, lambda request: httpx.Response(200, text=body + "data: [DONE]\n\n")
+    )
+    with InferenceClient(
+        base_url="https://core.test", api_key="platform-test-key"
+    ) as client:
+        stream = SynchronousInferenceStream(client)
+        stream.setup(**{k: v for k, v in REQUEST.items() if k != "model"})
+        events = list(stream.stream_events(model=MODEL))
+    assert len(events) == 3
+    assert all(isinstance(event, FileSearchStatusEvent) for event in events[:2])
+    assert [event.to_dict() for event in events[:2]] == payloads
+    assert isinstance(events[2], ContentEvent)
+    assert events[2].content == "answer"
