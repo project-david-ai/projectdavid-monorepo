@@ -21,14 +21,10 @@ dependencies = [
     "python-dotenv>=1.0.1,<2.0",
     "aiofiles>=23.2.1,<25.0",
     "projectdavid_common>=0.80.0",
-    "qdrant-client>=1.0.0,<2.0.0",
-    "pdfplumber>=0.11.0,<0.12.0",
     "validators>=0.29.0,<0.35.0",
     "nest-asyncio>=1.6.0,<2.0",
     "requests>=2.31.0,<3.0",
     "sseclient-py>=1.7.2,<2.0",
-    "python-docx>=1.1.0,<2.0",
-    "python-pptx>=1.0.0,<2.0",
 ]
 
 classifiers = [
@@ -40,11 +36,6 @@ classifiers = [
     "License :: Other/Proprietary License",
     "Operating System :: OS Independent"
 ]
-
-[project.optional-dependencies]
-embeddings = ["sentence-transformers>=3.0,<6.0"]
-# Compatibility with the extra already used by Core image requirements.
-text-embeddings = ["sentence-transformers>=3.0,<6.0"]
 
 [tool.setuptools.package-data]
 "projectdavid" = ["py.typed"]
