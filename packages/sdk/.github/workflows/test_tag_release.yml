@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - '**'
+  pull_request:
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
@@ -75,21 +77,39 @@ jobs:
     name: 🚀 Tag, Build, and Publish
     runs-on: ubuntu-latest
     needs: test
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
+    # The stable App's own main release and normal dev fast-forward pushes
+    # may run lint/tests, but must not start another release. Only its
+    # explicit divergent-dev merge is eligible for prerelease processing.
+    if: >-
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && github.actor == vars.SDK_RELEASE_MAINTAINER)) &&
+      (github.run_attempt == '1' || github.triggering_actor == vars.SDK_RELEASE_MAINTAINER) &&
+      (github.event_name != 'push' || github.actor != 'projectdavid-sdk-release[bot]' ||
+       (github.ref == 'refs/heads/dev' && startsWith(github.event.head_commit.message, 'chore(sync): merge main into dev')))
+    environment: ${{ github.ref_name == 'dev' && 'staging' || 'production' }}
     permissions:
-      contents: write
-      actions: write
-      id-token: write
+      contents: read
     concurrency:
       group: sdk-release-${{ github.repository }}
       cancel-in-progress: false
       queue: max
     steps:
+      - name: Obtain branch-specific release App token
+        id: release-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars[github.ref_name == 'dev' && 'SDK_PRERELEASE_APP_CLIENT_ID' || 'SDK_RELEASE_APP_CLIENT_ID'] }}
+          private-key: ${{ secrets[github.ref_name == 'dev' && 'SDK_PRERELEASE_APP_PRIVATE_KEY' || 'SDK_RELEASE_APP_PRIVATE_KEY'] }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
       - name: 🧾 Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ steps.release-token.outputs.token }}
 
       - name: Verify validated commit is still current
         id: gate
@@ -134,7 +154,7 @@ jobs:
       - name: 🔢 Run Semantic Release
         if: steps.gate.outputs.active == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.release-token.outputs.token }}
         run: npx semantic-release
 
       - name: Verify release tag and select package version
@@ -169,7 +189,7 @@ jobs:
         id: target
         if: steps.version.outputs.value != ''
         run: |
-          if [[ "$GITHUB_REF_NAME" == main || "$GITHUB_REF_NAME" == master ]]; then
+          if [[ "$GITHUB_REF_NAME" == main ]]; then
             echo "repo_url=$PROD_PYPI_URL" >> "$GITHUB_OUTPUT"
             echo "token_name=PROD_PYPI_TOKEN" >> "$GITHUB_OUTPUT"
           else
@@ -188,8 +208,6 @@ jobs:
 
       - name: Synchronize main back into dev
         if: steps.gate.outputs.active == 'true' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -216,7 +234,7 @@ jobs:
             if ! git -C "$worktree" \
               -c user.name=github-actions[bot] \
               -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
-              merge --no-edit "$main_head"; then
+              merge --no-edit -m "chore(sync): merge main into dev" "$main_head"; then
               git -C "$worktree" merge --abort || true
               echo "::error::Unexpected main-to-dev conflict; no branch updated."
               exit 1
@@ -225,5 +243,5 @@ jobs:
             git worktree remove "$worktree"
           fi
 
-          # GITHUB_TOKEN pushes do not trigger push CI. Explicitly validate the new dev head.
-          gh workflow run "Lint, Test, Tag, and Publish" --ref dev
+          # The release App push triggers dev CI automatically.
+          # Do not also dispatch the workflow: that would duplicate the release run.
