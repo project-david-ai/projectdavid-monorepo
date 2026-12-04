@@ -9,6 +9,7 @@ on:
 # Runs from the default branch. Never check out or execute dev/fork code.
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: auto-pr-${{ github.repository }}-dev
@@ -23,6 +24,7 @@ jobs:
       github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    environment: automation
     steps:
       - name: Verify current dev passed CI and has changes
         id: check
@@ -35,6 +37,14 @@ jobs:
             if (run.conclusion !== 'success' || !['push', 'workflow_dispatch'].includes(run.event) ||
                 run.head_branch !== 'dev' ||
                 run.head_repository?.full_name !== `${repo.owner}/${repo.repo}`) return;
+            // A skipped release job must not authorize promotion (e.g. unauthorized dispatch).
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100
+            });
+            if (!jobs.some(job => job.name === '🚀 Tag, Build, and Publish' && job.conclusion === 'success')) {
+              core.info('No successful release job in this workflow attempt; not promoting.');
+              return;
+            }
             const {data: ref} = await github.rest.git.getRef({...repo, ref: 'heads/dev'});
             const approvedHead = ref.object.sha;
             // Only the exact current dev SHA that passed CI is eligible.
