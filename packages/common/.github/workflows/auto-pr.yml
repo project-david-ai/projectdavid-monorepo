@@ -28,6 +28,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
 
     runs-on: ubuntu-latest
+    environment: automation
 
     steps:
       - name: Verify tested SHA is current and ahead of main
@@ -74,6 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
 
@@ -87,6 +89,13 @@ jobs:
 
           if [[ -n "$existing" ]]; then
             echo "Existing dev → main PR #$existing will track new commits"
+            exit 0
+          fi
+
+          current_sha="$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')"
+          ahead="$(gh api "repos/$GH_REPO/compare/main...dev" --jq '.ahead_by')"
+          if [[ "$current_sha" != "$TESTED_SHA" || "$ahead" -eq 0 ]]; then
+            echo "Dev changed or is already promoted; no PR created."
             exit 0
           fi
 
