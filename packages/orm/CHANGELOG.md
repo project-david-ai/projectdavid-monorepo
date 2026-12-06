@@ -1,3 +1,10 @@
+# [1.20.0](https://github.com/project-david-ai/projectdavid-orm/compare/v1.19.0...v1.20.0) (2026-12-06)
+
+
+### Features
+
+* **orm:** add durable generated artifact associations ([beaaff2](https://github.com/project-david-ai/projectdavid-orm/commit/beaaff26163b14347240b477672e6b74ebe580b7))
+
 # [1.19.0](https://github.com/project-david-ai/projectdavid-orm/compare/v1.18.0...v1.19.0) (2026-12-02)
 
 
