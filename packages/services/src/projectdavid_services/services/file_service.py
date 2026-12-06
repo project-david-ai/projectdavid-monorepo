@@ -3,8 +3,10 @@ import hashlib
 import hmac
 import io
 import os
+import shutil
+import tempfile
 from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
@@ -86,52 +88,102 @@ class FileService:
     # Upload  (user_id always comes from the auth token in the router)
     # ──────────────────────────────────────────────────────────────────
 
-    def upload_file(self, file, request) -> File:
-        mime_type = self.validate_file_type(
-            file.filename, getattr(file, "content_type", None)
-        )
+    def upload_file(
+        self,
+        file,
+        request,
+        *,
+        before_commit: Optional[Callable[[Session, File], None]] = None,
+    ) -> File:
+        """Persist a file and optionally stage related records atomically.
+
+        The trusted caller's hook receives this session and the flushed File.
+        It may validate and stage database rows, but must not commit, roll back,
+        close the session, or perform external side effects. FileService owns
+        the transaction. Existing callers need not supply a hook.
+        """
+        remote_path = None
+        upload_attempted = False
+        commit_attempted = False
         try:
-            temp_file_path = f"/tmp/{file.filename}"  # nosec B108
-            with open(temp_file_path, "wb") as f:
-                file.file.seek(0)
-                f.write(file.file.read())
-            file_metadata = File(
-                id=self.identifier_service.generate_file_id(),
-                object="file",
-                bytes=os.path.getsize(temp_file_path),
-                created_at=datetime.now(),
-                expires_at=None,
-                filename=file.filename,
-                purpose=request.purpose,
-                user_id=request.user_id,  # always auth_key.user_id, set in router
-                mime_type=mime_type,
+            filename = file.filename
+            if (
+                not isinstance(filename, str)
+                or not filename
+                or filename in {".", ".."}
+                or "/" in filename
+                or "\\" in filename
+                or any(ord(char) < 32 or ord(char) == 127 for char in filename)
+            ):
+                raise HTTPException(status_code=400, detail="Invalid filename.")
+            mime_type = self.validate_file_type(
+                filename, getattr(file, "content_type", None)
             )
-            self.db.add(file_metadata)
-            self.db.flush()
-            unique_filename = f"{file_metadata.id}_{file.filename}"
-            self.samba_client.upload_file(temp_file_path, unique_filename)
-            file_storage = FileStorage(
-                file_id=file_metadata.id,
-                storage_system="samba",
-                storage_path=unique_filename,
-                is_primary=True,
-                created_at=datetime.now(),
-            )
-            self.db.add(file_storage)
+            # Never use the caller's filename as a local temporary path.
+            with tempfile.TemporaryDirectory(prefix="pd-upload-") as temp_dir:
+                temp_file_path = os.path.join(temp_dir, "payload")
+                with open(temp_file_path, "wb") as f:
+                    file.file.seek(0)
+                    shutil.copyfileobj(file.file, f)
+                file_metadata = File(
+                    id=self.identifier_service.generate_file_id(),
+                    object="file",
+                    bytes=os.path.getsize(temp_file_path),
+                    created_at=datetime.now(),
+                    expires_at=None,
+                    filename=filename,
+                    purpose=request.purpose,
+                    user_id=request.user_id,
+                    mime_type=mime_type,
+                )
+                self.db.add(file_metadata)
+                self.db.flush()
+                remote_path = f"{file_metadata.id}_{filename}"
+                self.db.add(
+                    FileStorage(
+                        file_id=file_metadata.id,
+                        storage_system="samba",
+                        storage_path=remote_path,
+                        is_primary=True,
+                        created_at=datetime.now(),
+                    )
+                )
+                if before_commit is not None:
+                    before_commit(self.db, file_metadata)
+                # Detect database constraint failures before writing to SMB.
+                self.db.flush()
+                upload_attempted = True
+                result = self.samba_client.upload_file(temp_file_path, remote_path)
+                if result is False:
+                    raise RuntimeError("Storage upload failed.")
+            commit_attempted = True
             self.db.commit()
             self.db.refresh(file_metadata)
-            os.remove(temp_file_path)
             return file_metadata
-        except HTTPException:
-            raise
-        except Exception as e:
+        except Exception as exc:
             self.db.rollback()
-            logging_utility.error(f"Error uploading file: {str(e)}")
+            if upload_attempted and not commit_attempted:
+                try:
+                    self.samba_client.delete_file(remote_path)
+                except Exception:
+                    logging_utility.error("Failed to clean up incomplete file upload.")
+            elif commit_attempted:
+                # A failed commit acknowledgment may conceal a successful commit.
+                # Do not delete bytes that a committed File might reference.
+                logging_utility.error(
+                    "File upload commit/refresh outcome requires review."
+                )
+            if isinstance(exc, HTTPException):
+                raise
+            logging_utility.error("File upload failed: %s", type(exc).__name__)
             raise HTTPException(
-                status_code=500, detail=f"Failed to upload file: {str(e)}"
-            )
+                status_code=500, detail="Failed to upload file."
+            ) from exc
         finally:
-            file.file.close()
+            try:
+                file.file.close()
+            except Exception:
+                logging_utility.warning("Failed to close upload stream.")
 
     # ──────────────────────────────────────────────────────────────────
     # Delete  — ownership enforced
