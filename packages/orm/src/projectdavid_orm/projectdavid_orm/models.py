@@ -912,6 +912,45 @@ class File(Base):
     )
 
 
+class GeneratedArtifact(Base):
+    """Durable association between a tool action and a canonical file.
+
+    Run and tenant provenance are derived from the action and file. The
+    registration service must verify that both belong to the authenticated
+    run owner before inserting, and validate the message's run and thread
+    before assigning message_id. Foreign keys alone do not enforce those
+    cross-resource invariants.
+    """
+
+    __tablename__ = "generated_artifacts"
+
+    action_id = Column(
+        String(64),
+        ForeignKey("actions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    file_id = Column(
+        String(64),
+        ForeignKey("files.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    message_id = Column(
+        String(64),
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    action = relationship("Action")
+    file = relationship("File")
+    message = relationship("Message")
+
+    __table_args__ = (
+        Index("idx_generated_artifacts_file_id", "file_id"),
+        Index("idx_generated_artifacts_message_id", "message_id"),
+    )
+
+
 class FileStorage(Base):
     __tablename__ = "file_storage"
     id = Column(Integer, primary_key=True, autoincrement=True)

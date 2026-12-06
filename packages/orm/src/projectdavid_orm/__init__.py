@@ -9,6 +9,7 @@ from .ormInterface import (
     File,
     FileStorage,
     FineTunedModel,
+    GeneratedArtifact,
     GPUAllocation,
     InferenceDeployment,
     Message,
@@ -47,6 +48,7 @@ __all__ = [
     # File system
     "File",
     "FileStorage",
+    "GeneratedArtifact",
     "VectorStore",
     "VectorStoreFile",
     # Training pipeline
