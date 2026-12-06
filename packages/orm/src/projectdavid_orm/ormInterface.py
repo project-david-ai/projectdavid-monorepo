@@ -34,6 +34,8 @@ class OrmInterface:
     Scratchpad = Scratchpad
     # File model
     File = File
+    # Generated artifact association
+    GeneratedArtifact = GeneratedArtifact
     # FileStorage model
     FileStorage = FileStorage
     # VectorStore model
