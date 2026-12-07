@@ -92,6 +92,5 @@ def test_public_models_document_read_only_usage(model):
     prop = model.model_json_schema()["properties"]["usage"]
     assert prop["readOnly"] is True
     assert any(
-        branch.get("$ref", "").endswith("/RunUsageSummary")
-        for branch in prop["anyOf"]
+        branch.get("$ref", "").endswith("/RunUsageSummary") for branch in prop["anyOf"]
     )

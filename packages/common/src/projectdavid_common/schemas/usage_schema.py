@@ -43,7 +43,13 @@ class UsageAttempt(RunTokenCounts):
     started_at_us: Optional[_NonNegative]
     finished_at_us: Optional[_NonNegative]
     transport_status: Literal[
-        "pending", "streaming", "completed", "failed", "incomplete", "cancelled", "closed"
+        "pending",
+        "streaming",
+        "completed",
+        "failed",
+        "incomplete",
+        "cancelled",
+        "closed",
     ]
     authority: Literal["provider_reported", "estimated", "unavailable"]
     usage_is_final: Optional[StrictBool]
