@@ -1,3 +1,10 @@
+# [1.21.0](https://github.com/project-david-ai/projectdavid-orm/compare/v1.20.0...v1.21.0) (2026-12-08)
+
+
+### Features
+
+* **accounting:** introduce tenant-owned inference usage ledger ([dac7370](https://github.com/project-david-ai/projectdavid-orm/commit/dac7370f48557126f7ff8f5fd2e374c690709b73))
+
 # [1.20.0](https://github.com/project-david-ai/projectdavid-orm/compare/v1.19.0...v1.20.0) (2026-12-06)
 
 
