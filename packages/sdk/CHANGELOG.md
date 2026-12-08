@@ -1,3 +1,10 @@
+# [1.124.0](https://github.com/project-david-ai/projectdavid/compare/v1.123.0...v1.124.0) (2026-12-08)
+
+
+### Features
+
+* **accounting:** introduce typed tenant usage SDK client ([fe9d780](https://github.com/project-david-ai/projectdavid/commit/fe9d780f4763045c69a08f5ffc29c312bef42cd1))
+
 # [1.123.0](https://github.com/project-david-ai/projectdavid/compare/v1.122.0...v1.123.0) (2026-12-03)
 
 
