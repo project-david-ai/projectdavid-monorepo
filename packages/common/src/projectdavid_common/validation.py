@@ -82,6 +82,7 @@ from projectdavid_common.schemas.runs_schema import (
     RunReadDetailed,
     RunStatus,
     RunStatusUpdate,
+    RunUsageSummary,
     TruncationStrategy,
 )
 from projectdavid_common.schemas.scratchpads_schema import (
@@ -231,6 +232,7 @@ class ValidationInterface:
     TruncationStrategy = TruncationStrategy
     RunStatusUpdate = RunStatusUpdate
     RunListResponse = RunListResponse
+    RunUsageSummary = RunUsageSummary
 
     # Execution ledger schemas
     ExecutionActorRead = ExecutionActorRead

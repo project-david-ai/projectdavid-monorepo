@@ -4,9 +4,9 @@ Keeps client / server / SDK in sync with the new user_id column on runs.
 """
 
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from projectdavid_common.schemas.actions_schema import ActionRead
 
@@ -30,6 +30,76 @@ class RunStatus(str, Enum):
 class TruncationStrategy(str, Enum):
     auto = "auto"
     disabled = "disabled"
+
+
+# --------------------------------------------------------------------------- #
+#  Read-only inference accounting; no billing or estimated/provider mixing.
+# --------------------------------------------------------------------------- #
+_NonNegative = Annotated[int, Field(ge=0, strict=True)]
+
+
+class RunTokenCounts(BaseModel):
+    """Known token sums only. Null means no observation, not zero tokens."""
+
+    input_tokens: Optional[_NonNegative]
+    output_tokens: Optional[_NonNegative]
+    total_tokens: Optional[_NonNegative]
+    cached_input_tokens: Optional[_NonNegative]
+    reasoning_output_tokens: Optional[_NonNegative]
+
+
+class RunTokenCoverage(BaseModel):
+    """Coverage for one token field relative to all recorded attempts."""
+
+    observed_attempts: _NonNegative
+    final_attempts: _NonNegative
+    unknown_attempts: _NonNegative
+
+
+class RunTokenFieldCoverage(BaseModel):
+    input_tokens: RunTokenCoverage
+    output_tokens: RunTokenCoverage
+    total_tokens: RunTokenCoverage
+    cached_input_tokens: RunTokenCoverage
+    reasoning_output_tokens: RunTokenCoverage
+
+
+class RunUsageMeasurement(RunTokenCounts):
+    attempt_count: _NonNegative
+    coverage: RunTokenFieldCoverage
+
+
+class RunUsageBreakdown(RunTokenCounts):
+    """Top-level token counts are provider observations, never estimates."""
+
+    attempt_count: _NonNegative
+    in_flight_attempts: _NonNegative
+    unavailable_attempts: _NonNegative
+    provider_reported: RunUsageMeasurement
+    estimated: RunUsageMeasurement
+
+
+class RunUsageSummary(RunUsageBreakdown):
+    """Lifetime of this Run plus attempts naming it as their verified root."""
+
+    scope: Literal["run_and_root_descendants"]
+    coverage_scope: Literal["recorded_attempts_only"]
+    direct: RunUsageBreakdown
+    delegated: RunUsageBreakdown
+
+
+def _read_run_usage(value):
+    # Older servers exposed a caller-writable JSON field. Do not promote that
+    # unversioned data into the authoritative accounting contract. A payload
+    # claiming the new contract must still pass full schema validation.
+    if value is None or isinstance(value, RunUsageSummary):
+        return value
+    if isinstance(value, dict) and ("scope" in value or "coverage_scope" in value):
+        return value
+    return None
+
+
+RunUsageRead = Annotated[Optional[RunUsageSummary], BeforeValidator(_read_run_usage)]
 
 
 # --------------------------------------------------------------------------- #
@@ -67,7 +137,7 @@ class Run(BaseModel):
     tools: List[Dict[str, Any]] = Field(default_factory=list)
     # Accept 'auto' or None on read
     truncation_strategy: Optional[TruncationStrategy] = None
-    usage: Optional[Any]
+    usage: RunUsageRead = Field(default=None, json_schema_extra={"readOnly": True})
     temperature: float
     top_p: float
     tool_resources: Dict[str, Any]
@@ -144,7 +214,7 @@ class RunReadDetailed(BaseModel):
     tools: List[Dict[str, Any]] = Field(default_factory=list)
     # Accept 'auto' or None on read
     truncation_strategy: Optional[TruncationStrategy] = None
-    usage: Optional[Any] = None
+    usage: RunUsageRead = Field(default=None, json_schema_extra={"readOnly": True})
     temperature: float
     top_p: float
     tool_resources: Dict[str, Any]
