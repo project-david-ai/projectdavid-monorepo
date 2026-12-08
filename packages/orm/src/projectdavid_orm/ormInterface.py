@@ -24,6 +24,8 @@ class OrmInterface:
     Message = Message
     # Run model
     Run = Run
+    # Inference consumption ledger
+    InferenceUsageAttempt = InferenceUsageAttempt
     # Assistant model
     Assistant = Assistant
     # Action model
