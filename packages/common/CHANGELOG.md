@@ -1,3 +1,11 @@
+# [0.82.0](https://github.com/project-david-ai/entities-common/compare/v0.81.0...v0.82.0) (2026-12-08)
+
+
+### Features
+
+* **accounting:** introduce public usage API contracts ([ac8b9b0](https://github.com/project-david-ai/entities-common/commit/ac8b9b060050b8352e9e0eaefedfb0c4df970561))
+* **accounting:** introduce typed run usage contracts ([2633a76](https://github.com/project-david-ai/entities-common/commit/2633a76fac22c0ed8c2e72b8e32097da97837b61))
+
 # [0.81.0](https://github.com/project-david-ai/entities-common/compare/v0.80.0...v0.81.0) (2026-11-26)
 
 
