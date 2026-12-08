@@ -24,11 +24,13 @@ from .ormInterface import (
     VectorStoreFile,
 )
 from .projectdavid_orm.base import Base
+from .projectdavid_orm.inference_usage import InferenceUsageAttempt
 from .projectdavid_orm.ingestion_activity import IngestionActivity
 from .projectdavid_orm.models import AccountErasure
 from .projectdavid_orm.provider_keys import ProviderKey
 
 __all__ = [
+    "InferenceUsageAttempt",
     "IngestionActivity",
     "Base",
     "OrmInterface",
