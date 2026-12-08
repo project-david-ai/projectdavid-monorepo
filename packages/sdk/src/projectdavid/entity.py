@@ -24,6 +24,7 @@ from .clients.synchronous_inference_wrapper import SynchronousInferenceStream
 from .clients.threads_client import ThreadsClient
 from .clients.tools import ToolsClient
 from .clients.training_client import TrainingClient
+from .clients.usage_client import UsageClient
 from .clients.users_client import UsersClient
 from .clients.vectors import VectorStoreClient
 from .utils.run_monitor import HttpRunMonitor
@@ -75,6 +76,7 @@ class Entity:
         self._provider_keys_client: Optional[ProviderKeysClient] = None
 
         self._runs_client: Optional[RunsClient] = None
+        self._usage_client: Optional[UsageClient] = None
         self._scratchpads_client: Optional[ScratchpadsClient] = None
         self._actions_client: Optional[ActionsClient] = None
         self._tools_client: Optional[ToolsClient] = None
@@ -152,6 +154,14 @@ class Entity:
         if self._runs_client is None:
             self._runs_client = RunsClient(base_url=self.base_url, api_key=self.api_key)
         return self._runs_client
+
+    @property
+    def usage(self) -> UsageClient:
+        if self._usage_client is None:
+            self._usage_client = UsageClient(
+                base_url=self.base_url, api_key=self.api_key
+            )
+        return self._usage_client
 
     @property
     def scratchpads(self) -> ScratchpadsClient:
