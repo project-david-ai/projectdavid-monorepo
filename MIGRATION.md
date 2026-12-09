@@ -15,6 +15,7 @@ the operational baseline until the cutover below.
 | Registries | Nothing publishes: `RELEASES_ENABLED` and `PUBLISH_ENABLED` are unset, no secrets exist, no PyPI trusted publisher points here. |
 | Settings (rulesets, environments, Apps) | Written down as files in `.github/settings/`, **not applied**. An admin has to apply them. |
 | Tags | Created locally by the import, **not pushed** (see Cutover, step 4). |
+| Branches | Only `main` and `dev`. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
 | Private monorepo (portal) | Not started: the two portal repositories were not reachable. |
 
 ## What the import did
@@ -39,9 +40,19 @@ For each legacy repository (`main` and `dev`, plus every tag):
 | projectdavid-core | apps/core | 1,753 | 164 |
 
 The import is deterministic: the same legacy commits always give the same ids here. That is what
-makes the catch-up at cutover an ordinary merge and what lets open legacy branches be ported with
-their history. **Never squash or rebase a pull request that carries imported commits**; use a merge
-commit (the rulesets allow nothing else), or the commits stop being the legacy commits.
+makes the catch-up at cutover an ordinary merge (and would let an unmerged legacy branch be ported
+with its history, though none is needed). **Never squash or rebase a pull request that carries
+imported commits**; use a merge commit (the rulesets allow nothing else), or the commits stop being
+the legacy commits.
+
+## Branches
+
+This repository keeps two long-lived branches, `main` and `dev`, and nothing else. The import took
+only those two from each legacy repository, plus the tags; no legacy feature branch was copied, and
+they stay untouched in the legacy repositories. The other branches that ever exist are short-lived
+pull request branches, which the repository deletes on merge (the release-please branch behind each
+release pull request, the platform pin, the catch-up pull request of the cutover, and the ones people
+open). `.github/settings/repository.json` sets `main` as the default branch and turns the deletion on.
 
 ## What to validate before the cutover
 
@@ -98,6 +109,9 @@ Do this when you are satisfied with the validation. The legacy pipelines stay on
 - C. On PyPI, add a trusted publisher to each of the five projects: this repository, workflow
   `release.yml`, environment `pypi-<package>`. Keep the legacy token publishing path alone.
 - D. Rehearse (validation step 5).
+- E. Merge the legacy feature branches you want to keep into the legacy `dev` (or drop them). Only
+  `main` and `dev` are carried over: what reached the legacy `dev` before the freeze arrives with
+  step 2, and unmerged work is reopened from `dev` here.
 
 **On the day**
 
@@ -118,10 +132,12 @@ Do this when you are satisfied with the validation. The legacy pipelines stay on
 4. **Push the tags**: `python tools/migration/import_history.py tags --workdir /tmp/cutover --push`
    (dry run without `--push`). It recreates the prefixed tags on the identical commits and pushes
    only those the remote lacks. The tag ruleset must allow the pushing account.
-5. **Port open work**: for each legacy branch that is still open,
+5. **Open legacy branches: normally nothing to do** (see E above). Only if a branch must keep its
+   exact history,
    `python tools/migration/import_history.py port --branch core:feat/some-branch --into port/core-some-branch`
-   and open a pull request from the new branch. Pull request numbers (`#123`) in imported commit
-   messages and changelogs still refer to the legacy repository's numbering.
+   makes one temporary branch to open a pull request into `dev` from; it is deleted when the pull
+   request merges. Pull request numbers (`#123`) in imported commit messages and changelogs still
+   refer to the legacy repository's numbering.
 6. **Switch on**: set `RELEASES_ENABLED=true`; check that nothing unexpected is opened (the plan
    should match what you expect from the unreleased commits); then set `PUBLISH_ENABLED=true`.
 7. **First release**: merge one release pull request (pick a package with a small change), watch
@@ -161,9 +177,11 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
 - SDK TestPyPI prereleases, staging images (decision 3).
 - The private portal monorepo (below).
 - Dependabot for the pinned actions and the release-please lock file.
-- A weekly job that resolves each package at its lowest declared floors (`uv --resolution
-  lowest-direct`), because core's requirement files state three different floors for
-  `projectdavid-common`.
+- Floors: core's requirement files state three different floors for `projectdavid-common`. A weekly
+  job that resolves each package at its lowest declared versions (`uv --resolution lowest-direct`)
+  would catch that, but it is not built: many dependencies (`pymysql`, `pydantic`, `httpx`,
+  `python-dotenv` and others) declare no lower bound at all, so the job would test ancient releases
+  nobody supports. Declare floors first, then add the job.
 - Ruff findings in core (60 today, all auto-fixable): pull requests are strict on the files they
   touch, pushes only report.
 

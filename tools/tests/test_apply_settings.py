@@ -35,6 +35,25 @@ class PlanTests(unittest.TestCase):
                 self.assertIn("non_fast_forward", rules)
                 self.assertIn("deletion", rules)
 
+    def test_repository_settings_make_main_the_default_and_delete_merged_branches(self):
+        patches = [c for c in aps.plan("o/r", {}, None, []) if c["method"] == "PATCH"]
+        self.assertEqual([c["path"] for c in patches], ["repos/o/r"])
+        body = patches[0]["body"]
+        self.assertEqual(body["default_branch"], "main")
+        self.assertTrue(body["delete_branch_on_merge"])
+        self.assertEqual((body["allow_merge_commit"], body["allow_squash_merge"], body["allow_rebase_merge"]),
+                         (True, False, False))
+        self.assertEqual([k for k in body if k.startswith("$")], [], "comment keys must not reach the API")
+
+    def test_rulesets_come_before_merged_branches_start_being_deleted(self):
+        # "Promote dev to main" has dev as its head branch. With "delete merged branches" on, the
+        # deletion rule of the dev ruleset is what keeps dev alive, so it has to exist first.
+        calls = aps.plan("o/r", {}, None, [])
+        patch_at = next(i for i, c in enumerate(calls) if c["method"] == "PATCH")
+        ruleset_at = [i for i, c in enumerate(calls) if c["path"].endswith("/rulesets")]
+        self.assertTrue(ruleset_at)
+        self.assertLess(max(ruleset_at), patch_at)
+
     def test_release_app_bypasses_dev_and_tags_only(self):
         calls = aps.plan("o/r", {}, 777, [])
         for call in calls:

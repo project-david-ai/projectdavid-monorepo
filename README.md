@@ -35,6 +35,7 @@ the root `.github/`) and are retired at cutover.
 ```
 packages/…, apps/core     the imported code, byte-identical to the legacy repositories
 .github/workflows/        ci.yml, _core.yml, release.yml, promote.yml
+.github/actions/          free-disk-space (room for the huge inference image build)
 tools/ci/                 which packages a change touches, per-package lint/test/build, checks
 tools/release/            release helpers (released packages, core image pins, baseline reset)
 tools/migration/          history import, catch-up sync, tag push, verification
@@ -65,10 +66,13 @@ python -m unittest discover -s tools/tests -t tools/tests
 python tools/migration/verify_import.py --workdir /tmp/verify
 ```
 
-## Pull requests
+## Branches and pull requests
 
-Branches follow the legacy model: work lands on `dev`, a "Promote dev to main" pull request moves
-verified work to `main`, and releases are cut from `main`. `ci-gate` is the only status check a
+There are two long-lived branches, `main` and `dev`, and no others: no feature, per-package or
+baseline branches live here. Work lands on `dev` through pull requests, a "Promote dev to main" pull
+request moves verified work to `main`, and releases are cut from `main`. A pull request needs a head
+branch while it is open (yours, or one a release job creates); the repository deletes it when the
+pull request is merged. `ci-gate` is the only status check a
 branch ruleset needs to require; it passes when every job that had to run passed and fails when
 any failed or was cancelled. Commit messages are conventional commits, which release-please reads
 (see [RELEASING.md](RELEASING.md)).

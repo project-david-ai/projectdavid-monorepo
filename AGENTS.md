@@ -22,6 +22,8 @@ still the source of truth and still release. See [MIGRATION.md](MIGRATION.md).
   with a merge commit. Do not rewrite `main` or `dev`.
 - Keep the public and private boundary: nothing from the private portal repositories or the private
   organisation governance repository is copied here.
+- Only `main` and `dev` are long-lived. Do not push probe, baseline, scratch or feature branches; a
+  pull request gets a short-lived head branch that is deleted when it merges.
 
 ## Working on the scaffolding
 
@@ -36,5 +38,5 @@ Scaffolding is everything outside `packages/` and `apps/`: `.github/`, `tools/`,
 - Run the tests with `python -m unittest discover -s tools/tests -t tools/tests` (needs `pyyaml`;
   the importer round trip needs `git-filter-repo` and is skipped without it).
 - Third-party actions are pinned by commit id with the version in a comment. Keep it that way.
-- A change to `.github/workflows/ci.yml`, `_core.yml` or `tools/ci/**` runs every package's CI,
+- A change to `.github/workflows/ci.yml`, `_core.yml`, `.github/actions/**` or `tools/ci/**` runs every package's CI,
   including all core image builds. Batch such changes.

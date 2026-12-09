@@ -6,8 +6,11 @@
       --release-app-id 123456 --reviewer some-login
 
 Needs `gh` signed in as a repository administrator. Rulesets are matched by name and updated if
-they exist; environments are created or updated (PUT is idempotent). Nothing is ever deleted, no
-variable or secret is touched, and RELEASES_ENABLED / PUBLISH_ENABLED are left unset.
+they exist; then the repository settings (default branch `main`, merge commits only, delete the
+branch of a merged pull request) are sent in one PATCH; environments are created or updated (PUT is
+idempotent). The rulesets go first on purpose: they are what stops "delete merged branches" from
+deleting `dev`, the head branch of "Promote dev to main". Nothing is ever deleted, no variable or
+secret is touched, and RELEASES_ENABLED / PUBLISH_ENABLED are left unset.
 """
 from __future__ import annotations
 
@@ -48,6 +51,9 @@ def plan(repo: str, existing_rulesets: dict[str, int], release_app_id: int | Non
         else:
             calls.append({"method": "POST", "path": f"repos/{repo}/rulesets", "body": ruleset,
                           "note": f"create ruleset {name}"})
+    settings = {k: v for k, v in load(SETTINGS / "repository.json").items() if not k.startswith("$")}
+    calls.append({"method": "PATCH", "path": f"repos/{repo}", "body": settings,
+                  "note": "repository: default branch main, merge commits only, delete merged pull request branches"})
     for name, spec in load(SETTINGS / "environments.json")["environments"].items():
         body: dict = {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
         if spec.get("reviewers") and reviewer_ids:

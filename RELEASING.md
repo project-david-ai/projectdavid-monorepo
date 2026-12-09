@@ -25,6 +25,14 @@ thing that runs is a dry-run plan; every job that writes anywhere is switched of
 Which package a commit belongs to is decided by the files it touches, not by its scope. A commit
 that touches `packages/orm` and `packages/services` releases both.
 
+## Branches
+
+Only `main` and `dev` are permanent. The release jobs create short-lived branches because a pull
+request needs one: `release-please--branches--main--components--<package>` for each release pull
+request, `chore/pin-core-images-<minor>` for the platform pin, and `sync/main-into-dev-<sha>` only if
+the `dev` ruleset refuses the direct push of `sync-dev`. The repository deletes each one when its pull
+request is merged (`.github/settings/repository.json`).
+
 ## Commit messages
 
 | Commit | Effect on the package it touches |

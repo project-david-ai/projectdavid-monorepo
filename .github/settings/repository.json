@@ -1,0 +1,8 @@
+{
+  "$comment": "Repository-level settings, sent as one PATCH after the rulesets. Only main and dev are long-lived: main is the default branch, merge commits are the only merge method (imported history must never be squashed or rebased), and the branch of a merged pull request is deleted. The dev and main rulesets forbid deleting those two branches, which is what keeps 'Promote dev to main' (head branch: dev) from deleting dev.",
+  "default_branch": "main",
+  "allow_merge_commit": true,
+  "allow_squash_merge": false,
+  "allow_rebase_merge": false,
+  "delete_branch_on_merge": true
+}

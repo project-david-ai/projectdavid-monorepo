@@ -50,7 +50,7 @@ entry would silently skip a job.
 1. A package is *directly* changed when a file under its directory changed.
 2. Every package that depends on it, directly or not, is *impacted* too: a change in
    `packages/orm` runs common, services, sdk and core.
-3. A change to the CI tooling itself (`ci.yml`, `_core.yml`, `tools/ci/**`) impacts everything.
+3. A change to the CI tooling itself (`ci.yml`, `_core.yml`, `.github/actions/**`, `tools/ci/**`) impacts everything.
 4. If the base commit is unknown (first push of a branch, a manual run) everything runs.
 
 Impacted libraries get lint, a test matrix over their Python versions and a build check (sdist and
@@ -106,7 +106,8 @@ an `Imported-From: <repository>@<original id>` trailer, tags were prefixed (`v1.
 `orm-v1.2.3` because 142 tag names occur in two or more of the legacy repositories) and the six
 histories were joined under one root commit by one merge each. The rewrite is deterministic, so
 running it again over the same legacy commits gives the same commit ids; that is why the catch-up
-at cutover is an ordinary merge and why an open legacy branch can be ported with its ancestry.
+at cutover is an ordinary merge (and why an unmerged legacy branch could be ported with its ancestry
+if one ever had to be; none is needed, because only `main` and `dev` live here).
 `tools/migration/verify_import.py` proves the result from git objects alone.
 
 ## Decisions worth knowing
