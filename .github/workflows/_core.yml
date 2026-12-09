@@ -172,11 +172,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The inference image starts from the vLLM image, which does not fit on the runner's root disk
+      # (the first full run died with "no space left on device"), so its Docker storage moves to /mnt.
       - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force
-          df -h /
+        uses: ./.github/actions/free-disk-space
+        with:
+          docker-to-mnt: ${{ matrix.component == 'inference' }}
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
@@ -191,3 +192,7 @@ jobs:
           platforms: linux/amd64
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+      - name: Disk report
+        if: failure()
+        run: df -h / /mnt || true

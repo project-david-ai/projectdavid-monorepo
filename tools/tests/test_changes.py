@@ -35,7 +35,8 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(result["impacted"], ["core"])
 
     def test_tooling_change_runs_everything(self):
-        for path in ("tools/ci/changes.py", ".github/workflows/ci.yml", ".github/workflows/_core.yml"):
+        for path in ("tools/ci/changes.py", ".github/workflows/ci.yml", ".github/workflows/_core.yml",
+                     ".github/actions/free-disk-space/action.yml"):
             result = self.impacted(path)
             self.assertTrue(result["all"], path)
             self.assertEqual(set(result["impacted"]), set(self.registry["packages"]))

@@ -184,6 +184,7 @@
   "global_triggers": [
     ".github/workflows/ci.yml",
     ".github/workflows/_core.yml",
+    ".github/actions/**",
     "tools/ci/**"
   ]
 }
