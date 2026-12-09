@@ -1,0 +1,129 @@
+minimum_pre_commit_version: "4.2.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.5.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.2
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.4.0
+    hooks:
+      - id: ruff
+        name: Ruff (Core)
+        files: ^apps/core/
+        args: [--fix]
+
+      - id: ruff
+        name: Ruff (Platform)
+        files: ^packages/platform/
+        args: [--fix]
+
+  - repo: https://github.com/pycqa/isort
+    rev: 5.13.2
+    hooks:
+      - id: isort
+        name: isort (Core)
+        files: ^apps/core/
+        args: [--settings-path, apps/core]
+        exclude: ^apps/core/(tests/integration/|tests/conftest\.py$|src/api/training/worker\.py$)
+
+      - id: isort
+        name: isort (ORM)
+        files: ^packages/orm/
+        args: [--settings-path, packages/orm]
+
+      - id: isort
+        name: isort (Common)
+        files: ^packages/common/
+        args: [--settings-path, packages/common]
+
+      - id: isort
+        name: isort (Services)
+        files: ^packages/services/
+        args: [--settings-path, packages/services]
+
+      - id: isort
+        name: isort (SDK)
+        files: ^packages/sdk/
+        args: [--settings-path, packages/sdk]
+
+      - id: isort
+        name: isort (Platform)
+        files: ^packages/platform/
+        args: [--settings-path, packages/platform]
+
+  - repo: https://github.com/psf/black
+    rev: 24.1.1
+    hooks:
+      - id: black
+        name: Black (Core)
+        files: ^apps/core/
+
+      - id: black
+        name: Black (ORM)
+        files: ^packages/orm/
+
+      - id: black
+        name: Black (Common)
+        files: ^packages/common/
+
+      - id: black
+        name: Black (Services)
+        files: ^packages/services/
+
+      - id: black
+        name: Black (SDK)
+        files: ^packages/sdk/
+
+      - id: black
+        name: Black (Platform)
+        files: ^packages/platform/
+
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.7.7
+    hooks:
+      - id: bandit
+        name: Bandit (Core)
+        files: ^apps/core/
+        exclude: ^apps/core/(tests|scripts)/
+        args: [-s, B101, -c, apps/core/.bandit.yml]
+
+      - id: bandit
+        name: Bandit (ORM)
+        files: ^packages/orm/
+        exclude: ^packages/orm/(tests|scripts)/
+        args: [-c, packages/orm/.bandit.yml]
+
+      - id: bandit
+        name: Bandit (Common)
+        files: ^packages/common/
+        exclude: ^packages/common/(tests|scripts)/
+        args: [-c, packages/common/.bandit.yml]
+
+      - id: bandit
+        name: Bandit (Services)
+        files: ^packages/services/
+        exclude: ^packages/services/(tests|scripts)/
+        args: [-c, packages/services/.bandit.yml]
+
+      - id: bandit
+        name: Bandit (SDK)
+        files: ^packages/sdk/
+        exclude: ^packages/sdk/(tests|scripts)/
+
+      - id: bandit
+        name: Bandit (Platform)
+        files: ^packages/platform/
+        exclude: ^packages/platform/(tests|scripts)/
+        args: [-s, B101]
