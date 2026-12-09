@@ -24,16 +24,24 @@ class PlanTests(unittest.TestCase):
         updates = [c for c in calls if c["method"] == "PUT" and "/rulesets/" in c["path"]]
         self.assertEqual([c["path"] for c in updates], ["repos/o/r/rulesets/42"])
 
-    def test_branch_rulesets_require_only_ci_gate_from_github_actions_and_merge_commits(self):
-        for call in aps.plan("o/r", {}, None, []):
-            body = call["body"]
-            if call["path"].endswith("/rulesets") and body["target"] == "branch":
-                rules = {r["type"]: r.get("parameters", {}) for r in body["rules"]}
-                self.assertEqual(rules["required_status_checks"]["required_status_checks"],
-                                 [{"context": "ci-gate", "integration_id": 15368}])
-                self.assertEqual(rules["pull_request"]["allowed_merge_methods"], ["merge"])
-                self.assertIn("non_fast_forward", rules)
-                self.assertIn("deletion", rules)
+    @staticmethod
+    def ruleset(name):
+        return next(c["body"] for c in aps.plan("o/r", {}, None, [])
+                    if c["path"].endswith("/rulesets") and c["body"]["name"] == name)
+
+    def test_main_requires_only_ci_gate_from_github_actions_and_merge_commits(self):
+        rules = {r["type"]: r.get("parameters", {}) for r in self.ruleset("Main")["rules"]}
+        self.assertEqual(rules["required_status_checks"]["required_status_checks"],
+                         [{"context": "ci-gate", "integration_id": 15368}])
+        self.assertEqual(rules["pull_request"]["allowed_merge_methods"], ["merge"])
+        self.assertEqual(rules["pull_request"]["required_approving_review_count"], 1)
+        self.assertIn("non_fast_forward", rules)
+        self.assertIn("deletion", rules)
+
+    def test_dev_takes_direct_pushes_but_cannot_be_rewritten_or_deleted(self):
+        # Day-to-day work happens on dev. Required status checks and pull requests would refuse a
+        # direct push, so only main carries them.
+        self.assertEqual({r["type"] for r in self.ruleset("Dev")["rules"]}, {"deletion", "non_fast_forward"})
 
     def test_repository_settings_make_main_the_default_and_delete_merged_branches(self):
         patches = [c for c in aps.plan("o/r", {}, None, []) if c["method"] == "PATCH"]

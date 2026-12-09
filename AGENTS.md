@@ -18,6 +18,7 @@ still the source of truth and still release. See [MIGRATION.md](MIGRATION.md).
 - Never publish. `RELEASES_ENABLED` and `PUBLISH_ENABLED` stay unset, no workflow may write to a
   registry without both switches and a protected `environment:` (`tools/ci/check_publish_guards.py`
   fails the build otherwise), and secrets never go into a workflow file.
+- Work on `dev`. `main` is frozen until the cutover: do not commit, merge, fast-forward or push to it.
 - Never squash or rebase imported history. Pull requests that carry imported commits are merged
   with a merge commit. Do not rewrite `main` or `dev`.
 - Keep the public and private boundary: nothing from the private portal repositories or the private

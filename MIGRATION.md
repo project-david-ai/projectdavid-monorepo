@@ -15,7 +15,7 @@ the operational baseline until the cutover below.
 | Registries | Nothing publishes: `RELEASES_ENABLED` and `PUBLISH_ENABLED` are unset, no secrets exist, no PyPI trusted publisher points here. |
 | Settings (rulesets, environments, Apps) | Written down as files in `.github/settings/`, **not applied**. An admin has to apply them. |
 | Tags | Created locally by the import, **not pushed** (see Cutover, step 4). |
-| Branches | Only `main` and `dev`, with identical content: `dev` is the source of truth and `main` was fast-forwarded to it. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
+| Branches | Only `main` and `dev`. They hold identical content today (`dev` is the source of truth and `main` was fast-forwarded to it); from here on `main` is frozen until the cutover and all work happens on `dev`. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
 | Private monorepo (portal) | Not started: the two portal repositories were not reachable. |
 
 ## What the import did
@@ -63,8 +63,9 @@ the remote the release plan falls back to the baseline commit and lists nothing 
 identical commit opened 0 pull requests). Once the tags are pushed (cutover step 4) release-please finds
 each package's last release by tag and should plan a minor `services` release for the `feat` commit,
 which is the release the legacy pipeline would make when it promotes its own `dev`; that cannot be
-observed before the tags exist. From here on the normal flow applies: work lands on `dev`, and `main`
-catches up through "Promote dev to main", so the two differ whenever something has not been promoted yet.
+observed before the tags exist. From here on `main` is frozen until the cutover: coding, testing and the
+pipelines all run on `dev`, and the cutover promotes `dev` to `main` (step 0 of the runbook). The two
+branches therefore differ as soon as work lands on `dev`.
 
 ## What to validate before the cutover
 
@@ -129,6 +130,10 @@ Do this when you are satisfied with the validation. The legacy pipelines stay on
 
 **On the day**
 
+0. **Promote `dev` to `main`.** `main` has been frozen, so this is the first change to it. Open the pull
+   request by hand (`gh pr create --base main --head dev --title "Promote dev to main"`; the automatic
+   one stays off until `RELEASES_ENABLED` is set), review what it carries (everything done on `dev`
+   since the import) and merge it with a **merge commit**.
 1. **Freeze the legacy repositories**: stop merging into their `main` and `dev`. (A freeze is only
    needed for the minutes between steps 2 and 5; anything merged later is caught up again.)
 2. **Catch up**, in a clone of this repository, on a branch so it goes through a pull request that
@@ -176,8 +181,15 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
 2. **Platform pins as a `fix(platform):` pull request** so the platform releases itself after a core
    minor release. The legacy `chore(deps) [skip ci]` commit never triggered a platform release, so
    pins shipped 14 hours to 3.3 days late. Alternative: keep `chore(deps)` and release by hand.
-3. **SDK TestPyPI prereleases and `dev-<sha>` staging images** are not ported. Say if you want them
-   (a job on `dev` that builds `X.Y.Z.devN`) or want to drop them.
+3. **SDK TestPyPI prereleases and `dev-<sha8>` staging images** are not ported, so nothing publishes
+   from `dev`. Nothing uses them any more: the step that pinned the images into the staging compose
+   repository was removed from core's CI on 2026-12-04, no workflow I could read (core, SDK, the
+   libraries, platform, the two portal repositories and web-infrastructure) deploys to a development
+   server (the only server any of them deploys to is the portal's production VM), and outside the
+   workflows the only traces of TestPyPI are an optional extra index in the `requirements.txt` of the
+   SDK and of common. Say if you want them back (two jobs in `ci.yml`, a version helper and a `staging`
+   environment), or tell me where a real development environment runs and I will add a deploy job
+   for it.
 4. **The documentation site** is not imported (phase 3). It is a Node app deployed through the web
    infrastructure repository.
 5. **Who may bypass the rulesets** (the release App for `dev` and the tags is assumed) and whether to
@@ -190,7 +202,7 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
 
 ## Not ported yet, and follow-ups
 
-- SDK TestPyPI prereleases, staging images (decision 3).
+- Publishing from `dev` (SDK TestPyPI prereleases, `dev-<sha8>` images) and a development server (decision 3).
 - The private portal monorepo (below).
 - Dependabot for the pinned actions and the release-please lock file.
 - Floors: core's requirement files state three different floors for `projectdavid-common`. A weekly

@@ -33,6 +33,9 @@ request, `chore/pin-core-images-<minor>` for the platform pin, and `sync/main-in
 the `dev` ruleset refuses the direct push of `sync-dev`. The repository deletes each one when its pull
 request is merged (`.github/settings/repository.json`).
 
+Until the cutover `main` does not move at all. Coding and testing happen on `dev`; the cutover
+promotes `dev` to `main`, and from then on `main` is what releases to production.
+
 ## Commit messages
 
 | Commit | Effect on the package it touches |
@@ -57,7 +60,7 @@ major.
 | Changelog | written by semantic-release | written by release-please into the same `CHANGELOG.md` files |
 | Platform pins after a core release | pushed to the platform's `main` with a personal access token, `chore(deps)` | pull request `fix(platform): pin core images to :X.Y`, so the platform releases itself instead of waiting for someone to write a `fix(platform):` commit |
 | PyPI credentials | one token per repository | trusted publishing (or one token per `pypi-<package>` environment) |
-| SDK TestPyPI dev prereleases, `dev-<sha>` staging images | built on `dev` | **not ported yet**, see MIGRATION.md |
+| SDK TestPyPI dev prereleases, `dev-<sha>` staging images | built on `dev` | **not ported**: nothing uses them any more, so nothing publishes from `dev` (MIGRATION.md, decision 3) |
 | Recovery workflows (re-publish an existing tag) | `workflow_dispatch` with a tag | re-run the failed job; uploads use `skip-existing`, so it is idempotent |
 
 Two version constants are stale in the legacy code and stay as they are, except where noted:
