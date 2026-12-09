@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "projectdavid-services"
+version = "1.2.2"
+description = "Shared service classes for ProjectDavid services"
+readme = "README.md"
+authors = [
+  { name = "Francis N.", email = "engineering@projectdavid.co.uk" }
+]
+license = { text = "PolyForm Noncommercial License 1.0.0" }
+keywords = ["services", "sqlalchemy", "projectdavid", "internal"]
+requires-python = ">=3.10"
+
+
+dependencies = [
+  "sqlalchemy>=2.0.0",
+  "PyMySQL",
+  "pydantic>=2.0.0",
+  "python-dotenv",
+  "python-multipart",
+  "pysmb",
+  "projectdavid-orm>=1.6.2"
+]
+
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=7.0.0",
+  "black==24.1.1",
+  "isort==5.13.2",
+  "bandit==1.7.7",
+  "mypy>=1.0",
+  "pre-commit",
+  "httpx"
+]
+
+[project.urls]
+Homepage = "https://github.com/project-david-ai/projectdavid-services"
+Documentation = "https://docs.projectdavid.co.uk/docs"
+Changelog = "https://github.com/project-david-ai/projectdavid-services/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["projectdavid_services", "projectdavid_services.*"]
+
+[tool.black]
+line-length = 88
+target-version = ["py310", "py311", "py312"]
+
+[tool.flake8]
+max-line-length = 88
+extend-ignore = ["E203"]
+exclude = [".venv", ".git", "__pycache__", "build", "dist"]
+
+[tool.isort]
+profile = "black"
+line_length = 88
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = false
+warn_unused_configs = true
+ignore_missing_imports = true
+exclude = ["tests/"]

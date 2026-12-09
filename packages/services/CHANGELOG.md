@@ -1,0 +1,152 @@
+## [1.2.2](https://github.com/project-david-ai/projectdavid-services/compare/v1.2.1...v1.2.2) (2026-11-16)
+
+
+### Bug Fixes
+
+* **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
+
+## [1.2.1](https://github.com/project-david-ai/projectdavid-services/compare/v1.2.0...v1.2.1) (2026-04-05)
+
+
+### Bug Fixes
+
+* **deps:** relax projectdavid-orm pin to minimum version constraint ([b798e17](https://github.com/project-david-ai/projectdavid-services/commit/b798e17cb8c10d3437edf0fcaa12ec08ca3e2971))
+* **imports:** replace internal ORM path with top-level package import ([12309f5](https://github.com/project-david-ai/projectdavid-services/commit/12309f54e5f4fce5b414f703ace83b64353a95f7))
+
+# [1.2.0](https://github.com/project-david-ai/projectdavid-services/compare/v1.1.0...v1.2.0) (2026-03-29)
+
+
+### Bug Fixes
+
+* bump "projectdavid-orm==1.2.0" ([5ea125d](https://github.com/project-david-ai/projectdavid-services/commit/5ea125d1b5a1b1802256b6a3dcee8977ef1d4b1e))
+* bump "projectdavid-orm==1.4.0" ([8084080](https://github.com/project-david-ai/projectdavid-services/commit/8084080ee32c8b473bbc4d1863e7e43efcb86194))
+* bump projectdavid-orm to 1.1.10 in pyproject.toml ([c15e980](https://github.com/project-david-ai/projectdavid-services/commit/c15e980421404e954c3915e0ebbbc842563d0c78))
+* bump projectdavid-orm to 1.1.12 in pyproject.toml ([d349f11](https://github.com/project-david-ai/projectdavid-services/commit/d349f11bfd7f6ed605927f52095641e089cd69e0))
+
+
+### Features
+
+* bump projectdavid-orm to 1.6.0, Gold Standard CI, PolyForm licence, COMMERCIAL.md, SECURITY.md, pre-commit, mypy ([f8d7115](https://github.com/project-david-ai/projectdavid-services/commit/f8d71153e768a85a02c6033732d9ea9319a56617))
+* bump projectdavid-orm to 1.6.1 ([f3d8f31](https://github.com/project-david-ai/projectdavid-services/commit/f3d8f3141b4a39d813aaa8c63f5a2c8cc85c65b0))
+
+# [1.1.0](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.12...v1.1.0) (2026-03-29)
+
+
+### Bug Fixes
+
+* bump "projectdavid-orm==1.5.0" ([984aae0](https://github.com/project-david-ai/projectdavid-services/commit/984aae0537d749f0b7d267cda9e04d6f36b2b1e9))
+
+
+### Features
+
+* bump projectdavid-orm to 1.6.0, Gold Standard CI, PolyForm licence, COMMERCIAL.md, SECURITY.md, pre-commit, mypy ([45f6082](https://github.com/project-david-ai/projectdavid-services/commit/45f6082c329c9fb205d6f7b97de1000164c5e31c))
+
+## [1.0.12](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.11...v1.0.12) (2026-03-23)
+
+
+### Bug Fixes
+
+* bump "projectdavid-orm==1.2.0" ([d168a33](https://github.com/project-david-ai/projectdavid-services/commit/d168a3316fefc9acc4a47a21cece4d4a21e003f0))
+* bump "projectdavid-orm==1.4.0" ([dff054d](https://github.com/project-david-ai/projectdavid-services/commit/dff054de0261c46e3a97b1e63b66bdcc7ba491ed))
+* bump projectdavid-orm to 1.1.10 in pyproject.toml ([e2366b0](https://github.com/project-david-ai/projectdavid-services/commit/e2366b083eb4191062c1ad7d44e596d6b8c65ee6))
+* bump projectdavid-orm to 1.1.12 in pyproject.toml ([dbdab52](https://github.com/project-david-ai/projectdavid-services/commit/dbdab52511eab8897bb24e31d3588be3295943da))
+
+## [1.0.11](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.10...v1.0.11) (2026-03-22)
+
+
+### Bug Fixes
+
+* bump "projectdavid-orm==1.2.0" ([638620c](https://github.com/project-david-ai/projectdavid-services/commit/638620ca147959196b720cfc3629138259b760d2))
+* bump projectdavid-orm to 1.1.10 in pyproject.toml ([518c42d](https://github.com/project-david-ai/projectdavid-services/commit/518c42d216180fc368a7e7ac7de62ad9a37c2834))
+* bump projectdavid-orm to 1.1.12 in pyproject.toml ([85bbc7d](https://github.com/project-david-ai/projectdavid-services/commit/85bbc7d04ea9943add8cf6acfc66893eb7a619a8))
+
+## [1.0.10](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.9...v1.0.10) (2026-03-21)
+
+
+### Bug Fixes
+
+* bump projectdavid-orm to 1.1.12 in pyproject.toml ([ba5a0a6](https://github.com/project-david-ai/projectdavid-services/commit/ba5a0a6f73199590f791ef939955c42e6439b8ea))
+
+## [1.0.9](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.8...v1.0.9) (2026-03-20)
+
+
+### Bug Fixes
+
+* bump projectdavid-orm to 1.1.10 in pyproject.toml ([608c1c4](https://github.com/project-david-ai/projectdavid-services/commit/608c1c4cf6d9135c2cd1ab521f46ffe2e088e932))
+
+## [1.0.8](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.7...v1.0.8) (2026-03-19)
+
+
+### Bug Fixes
+
+* bump projectdavid-orm==1.1.9 ([61c820d](https://github.com/project-david-ai/projectdavid-services/commit/61c820d73710d0c9b004f13a1a7d6efb8eb892f8))
+
+## [1.0.7](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.6...v1.0.7) (2026-03-19)
+
+
+### Bug Fixes
+
+* relax content type check in `validate_file_type` method ([1b83b29](https://github.com/project-david-ai/projectdavid-services/commit/1b83b2981c1bdfa324e2aaf04271c996cdc495cc))
+* remove unused FastAPI dependency from pyproject.toml ([600554e](https://github.com/project-david-ai/projectdavid-services/commit/600554edb8b2a660c6609a3757061d25b8baf028))
+* remove version constraint for fastapi in pyproject.toml ([954cc53](https://github.com/project-david-ai/projectdavid-services/commit/954cc539fb90da72a525b62f54693211c0ea584f))
+* update README to reflect package rename to `projectdavid-services` ([fa451c9](https://github.com/project-david-ai/projectdavid-services/commit/fa451c910a0871354004a4c05027ca5a07fc6429))
+
+## [1.0.6](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.5...v1.0.6) (2026-03-19)
+
+
+### Bug Fixes
+
+* pin versions for projectdavid_common and projectdavid-orm in pyproject.toml ([5bd30c2](https://github.com/project-david-ai/projectdavid-services/commit/5bd30c2a49d5591f3133e2dca5a65ad39e4a846f))
+* pin versions for projectdavid_common and projectdavid-orm in pyproject.toml ([952a923](https://github.com/project-david-ai/projectdavid-services/commit/952a923ac3fbbf77e4a254fc82ce2e6e5e4df7ce))
+
+## [1.0.5](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.4...v1.0.5) (2026-03-19)
+
+
+### Bug Fixes
+
+* pin versions for projectdavid_common and projectdavid-orm in pyproject.toml ([81e2409](https://github.com/project-david-ai/projectdavid-services/commit/81e240997f0afa120d5f1a0ae2e226b3f878a249))
+* pin versions for projectdavid_common and projectdavid-orm in pyproject.toml ([6985464](https://github.com/project-david-ai/projectdavid-services/commit/6985464cdd027f6a036b530161fa32962a8ec8c9))
+
+## [1.0.4](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.3...v1.0.4) (2026-03-18)
+
+
+### Bug Fixes
+
+* remove unused FastAPI dependency from pyproject.toml ([5b075ef](https://github.com/project-david-ai/projectdavid-services/commit/5b075eff7bd96be2c12ad3ea9f0d3396dc7875b8))
+
+## [1.0.3](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.2...v1.0.3) (2026-03-18)
+
+
+### Bug Fixes
+
+* remove version constraint for fastapi in pyproject.toml ([2ef59d3](https://github.com/project-david-ai/projectdavid-services/commit/2ef59d3933814d678567d79274f0d904d3c0c4c4))
+
+## [1.0.2](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.1...v1.0.2) (2026-03-18)
+
+
+### Bug Fixes
+
+* update README to reflect package rename to `projectdavid-services` ([f946bd7](https://github.com/project-david-ai/projectdavid-services/commit/f946bd7df468d2427dcb4f21bea506a6a97a61bc))
+
+## [1.0.1](https://github.com/project-david-ai/projectdavid-services/compare/v1.0.0...v1.0.1) (2026-03-18)
+
+
+### Bug Fixes
+
+* update GitHub Actions workflow permissions and cleanup comments ([3ed5113](https://github.com/project-david-ai/projectdavid-services/commit/3ed51137fb0eef0f65af371875f7458dbe6b1760))
+
+# 1.0.0 (2026-03-18)
+
+
+### Features
+
+* removed ORM models and renamed package to `projectdavid-services`. ([ae680b2](https://github.com/project-david-ai/projectdavid-services/commit/ae680b28fc0bb5db7405e3c9f353f6d7fd7bf6de))
+
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
