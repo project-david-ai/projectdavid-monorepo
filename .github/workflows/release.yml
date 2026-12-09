@@ -1,0 +1,380 @@
+name: Release
+
+# Releases with release-please in manifest mode: every package has its own release PR, its own
+# version and its own tag (orm-v1.21.1). See RELEASING.md.
+#
+# Until cutover only the `plan` job runs. It is a dry run that reads the repository and prints
+# what the next release PRs would contain. Every other job is behind two repository variables
+# that are unset (tools/ci/check_publish_guards.py enforces this on every pull request):
+#
+#   RELEASES_ENABLED  release PRs, tags, GitHub releases, platform pin PRs, main -> dev sync
+#   PUBLISH_ENABLED   upload to PyPI and push images to Docker Hub (needs RELEASES_ENABLED too)
+#
+# Setting only RELEASES_ENABLED rehearses the whole flow without being able to reach a registry.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Branch to plan the release for (dry run: it is read, nothing is created)"
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Release plan (dry run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Install release-please (pinned by tools/release/package-lock.json)
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/release
+
+      - name: What would be released
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target_branch || github.ref_name }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Release plan for \`$TARGET\`"
+            echo
+            echo "Dry run: nothing is created. Versions come from conventional commits since the baseline in release-please-config.json."
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          tools/release/node_modules/.bin/release-please release-pr --dry-run \
+            --token "$GITHUB_TOKEN" --repo-url "$GITHUB_REPOSITORY" --target-branch "$TARGET" \
+            --config-file release-please-config.json --manifest-file .release-please-manifest.json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release PRs, tags and GitHub releases
+    needs: plan
+    if: vars.RELEASES_ENABLED == 'true' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      has_libraries: ${{ steps.released.outputs.has_libraries }}
+      libraries: ${{ steps.released.outputs.libraries }}
+      core_version: ${{ steps.released.outputs.core_version }}
+      core_tag: ${{ steps.released.outputs.core_tag }}
+      core_any_image: ${{ steps.core.outputs.any }}
+      core_matrix: ${{ steps.core.outputs.matrix }}
+      core_unchanged: ${{ steps.core.outputs.unchanged_repositories }}
+    steps:
+      - name: Mint the release App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/release
+
+      # First the tags and GitHub releases for release PRs that were merged, then the release PRs
+      # for everything that has landed since.
+      - name: release-please
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          tools/release/node_modules/.bin/release-please github-release \
+            --token "$GH_TOKEN" --repo-url "$GITHUB_REPOSITORY" --target-branch main \
+            --config-file release-please-config.json --manifest-file .release-please-manifest.json
+          tools/release/node_modules/.bin/release-please release-pr \
+            --token "$GH_TOKEN" --repo-url "$GITHUB_REPOSITORY" --target-branch main \
+            --config-file release-please-config.json --manifest-file .release-please-manifest.json
+
+      - name: Which packages were released at this commit
+        id: released
+        run: |
+          git fetch --tags --force origin
+          python tools/release/released.py --commit "$GITHUB_SHA" --github-output
+
+      # Images are rebuilt only for what changed since the previous core release; the rest is
+      # re-tagged from :latest, exactly as the legacy core pipeline did.
+      - name: Which core images changed since the previous core release
+        id: core
+        if: steps.released.outputs.core_tag != ''
+        env:
+          CORE_TAG: ${{ steps.released.outputs.core_tag }}
+        run: |
+          previous="$(git describe --tags --abbrev=0 --match 'core-v[0-9]*' "${CORE_TAG}^" 2>/dev/null || true)"
+          echo "previous core release: ${previous:-none (every image is rebuilt)}"
+          python tools/ci/core_components.py --base "$previous" --head "$CORE_TAG" --github-output
+
+  publish-python:
+    name: PyPI ${{ matrix.package }} ${{ matrix.version }}
+    needs: release
+    if: >-
+      vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.outputs.has_libraries == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi-${{ matrix.package }}
+    permissions:
+      contents: read
+      id-token: write   # PyPI trusted publishing; PYPI_API_TOKEN in the environment is the fallback
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.release.outputs.libraries) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ matrix.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+
+      - name: Build and check the release tag
+        run: python tools/ci/build_check.py ${{ matrix.package }} --outdir dist --expect-version ${{ matrix.version }}
+
+      - name: Publish ${{ matrix.package }} ${{ matrix.version }}
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: dist/
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
+
+  core-images:
+    name: Image ${{ matrix.component }}
+    needs: release
+    if: >-
+      vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.outputs.core_any_image == 'true'
+    runs-on: ubuntu-latest
+    environment: dockerhub-production
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.release.outputs.core_matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release.outputs.core_tag }}
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Tags for ${{ matrix.component }}
+        id: tags
+        env:
+          VERSION: ${{ needs.release.outputs.core_version }}
+          REPOSITORIES: ${{ toJSON(matrix.repositories) }}
+        run: |
+          set -euo pipefail
+          minor="${VERSION%.*}"; major="${VERSION%%.*}"; short="${GITHUB_SHA::7}"
+          {
+            echo 'list<<EOF'
+            for repo in $(jq -r '.[]' <<<"$REPOSITORIES"); do
+              for tag in "$VERSION" "$minor" "$major" latest "sha-$short"; do echo "$repo:$tag"; done
+            done
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push ${{ matrix.component }}
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: apps/core
+          file: apps/core/${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          platforms: linux/amd64
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+  core-retag:
+    name: Re-tag unchanged images
+    needs: [release, core-images]
+    if: >-
+      ${{ !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.outputs.core_version != '' && needs.core-images.result != 'failure' }}
+    runs-on: ubuntu-latest
+    environment: dockerhub-production
+    permissions:
+      contents: read
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Re-tag from :latest
+        env:
+          VERSION: ${{ needs.release.outputs.core_version }}
+          UNCHANGED: ${{ needs.release.outputs.core_unchanged }}
+        run: |
+          set -euo pipefail
+          minor="${VERSION%.*}"; major="${VERSION%%.*}"; short="${GITHUB_SHA::7}"
+          for repo in $(jq -r '.[]' <<<"$UNCHANGED"); do
+            echo "re-tagging $repo"
+            docker buildx imagetools create \
+              --tag "$repo:$VERSION" --tag "$repo:$minor" --tag "$repo:$major" --tag "$repo:latest" --tag "$repo:sha-$short" \
+              "$repo:latest"
+          done
+
+  pin-platform:
+    name: Pin core images in the platform (pull request)
+    needs: [release, core-images, core-retag]
+    if: >-
+      ${{ !cancelled() && vars.RELEASES_ENABLED == 'true' && needs.release.outputs.core_version != '' &&
+      needs.core-images.result != 'failure' && needs.core-retag.result != 'failure' }}
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Mint the release App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: dev
+          token: ${{ steps.app.outputs.token }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      # The legacy pipeline pushed this straight to the platform's main branch with a personal
+      # access token. Here it is an ordinary pull request. Its title is a `fix(platform)` commit
+      # on purpose: the platform then gets its own release, instead of waiting for someone to
+      # write one (the legacy pins reached users 14 hours to 3 days late).
+      - name: Open the pin pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.release.outputs.core_version }}
+        run: |
+          set -euo pipefail
+          python tools/release/pin_core_images.py --version "$VERSION" --github-output | tee pin.log
+          minor="${VERSION%.*}"
+          if git diff --quiet; then
+            echo "Nothing to pin."
+            exit 0
+          fi
+          branch="chore/pin-core-images-$minor"
+          git config user.name "Project David Release"
+          git config user.email "ci@projectdavid.ai"
+          git checkout -b "$branch"
+          git add -A packages/platform
+          git commit -m "fix(platform): pin core images to :$minor (core v$VERSION)" \
+            -m "Compose files now point at the rolling :$minor tag, as the legacy release step did."
+          git push --force-with-lease origin "$branch"
+          gh pr create --base dev --head "$branch" \
+            --title "fix(platform): pin core images to :$minor (core v$VERSION)" \
+            --body "Automated by the release workflow after core v$VERSION was published. Review and merge into dev."
+
+  sync-dev:
+    name: Merge main back into dev
+    needs: release
+    if: vars.RELEASES_ENABLED == 'true' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Mint the release App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      # Same rules as the legacy pipelines: fast-forward when dev has nothing main lacks, merge
+      # when both moved, stop on a conflict. If the branch ruleset refuses the direct push, the
+      # merge goes to a branch and a pull request instead.
+      - name: Synchronise
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "Project David Release"
+          git config user.email "ci@projectdavid.ai"
+          git fetch origin main dev
+          main_head="$(git rev-parse origin/main)"
+          dev_head="$(git rev-parse origin/dev)"
+          if [[ "$main_head" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main moved on; the newer run synchronises dev."
+            exit 0
+          fi
+          if git merge-base --is-ancestor "$main_head" "$dev_head"; then
+            echo "dev already contains main."
+            exit 0
+          fi
+          if git merge-base --is-ancestor "$dev_head" "$main_head"; then
+            git checkout --detach "$main_head"
+          else
+            git checkout --detach "$dev_head"
+            if ! git merge --no-edit -m "chore(sync): merge main into dev" "$main_head"; then
+              git merge --abort || true
+              echo "::error::main and dev conflict; resolve it through a reviewed pull request."
+              exit 1
+            fi
+          fi
+          if git push origin HEAD:refs/heads/dev; then
+            echo "dev updated."
+          else
+            branch="sync/main-into-dev-${main_head:0:8}"
+            git push --force-with-lease origin "HEAD:refs/heads/$branch"
+            gh pr create --base dev --head "$branch" --title "chore(sync): merge main into dev" \
+              --body "The ruleset refused a direct push to dev, so the synchronisation is a pull request."
+          fi

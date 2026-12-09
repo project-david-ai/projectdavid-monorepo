@@ -1,0 +1,209 @@
+name: CI
+
+# Path-aware CI for the whole repository. `changes` works out which packages a change touches,
+# including everything that depends on them (tools/ci/changes.py), and only those are linted,
+# tested and build-checked. `ci-gate` is the single check a branch ruleset has to require: it
+# fails when any job failed and passes when jobs were skipped because nothing relevant changed.
+# Nothing in this workflow publishes anything.
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:   # runs everything
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      any: ${{ steps.packages.outputs.any }}
+      all: ${{ steps.packages.outputs.all }}
+      packages: ${{ steps.packages.outputs.packages }}
+      has_libraries: ${{ steps.packages.outputs.has_libraries }}
+      lint_matrix: ${{ steps.packages.outputs.lint_matrix }}
+      test_matrix: ${{ steps.packages.outputs.test_matrix }}
+      libraries: ${{ steps.packages.outputs.libraries }}
+      pkg_core: ${{ steps.packages.outputs.pkg_core }}
+      core_matrix: ${{ steps.core.outputs.matrix }}
+      core_any_image: ${{ steps.core.outputs.any }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Choose what to compare
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base=""
+          if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"; fi
+          if [ "$EVENT" = "push" ]; then base="$PUSH_BEFORE"; fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Impacted packages
+        id: packages
+        run: python tools/ci/changes.py --base "${{ steps.base.outputs.base }}" --head HEAD --github-output
+
+      - name: Core images affected
+        id: core
+        run: python tools/ci/core_components.py --base "${{ steps.base.outputs.base }}" --head HEAD --github-output
+
+  repo-checks:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install "pyyaml==6.0.3" "git-filter-repo==2.47.0"
+
+      - name: Registry, release config and manifest agree
+        run: python tools/ci/check_registry.py
+
+      - name: Nothing can publish without the release switch
+        run: python tools/ci/check_publish_guards.py
+
+      - name: Tooling tests (CI helpers, release helpers, history importer round trip)
+        run: python -m unittest discover -s tools/tests -t tools/tests -v
+
+      # Built from source with Go, whose module checksum database authenticates the download.
+      - name: Lint the workflows with actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$(go env GOPATH)/bin/actionlint" -color
+
+  lint:
+    name: lint (${{ matrix.package }})
+    needs: changes
+    if: needs.changes.outputs.has_libraries == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.lint_matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The last version listed becomes `python`, which runs the tooling; uv uses the other one.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: |
+            ${{ matrix.python }}
+            3.12
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+          cache-suffix: lint-${{ matrix.package }}
+          cache-dependency-glob: packages/${{ matrix.package }}/pyproject.toml
+
+      - name: Lint ${{ matrix.package }}
+        run: python tools/ci/run_package.py ${{ matrix.package }} lint --python ${{ matrix.python }}
+
+  test:
+    name: test (${{ matrix.package }}, py${{ matrix.python }})
+    needs: changes
+    if: needs.changes.outputs.has_libraries == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.test_matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: |
+            ${{ matrix.python }}
+            3.12
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+          cache-suffix: test-${{ matrix.package }}-${{ matrix.python }}
+          cache-dependency-glob: packages/${{ matrix.package }}/pyproject.toml
+
+      - name: Test ${{ matrix.package }}
+        run: python tools/ci/run_package.py ${{ matrix.package }} test --python ${{ matrix.python }}
+
+  build:
+    name: build (${{ matrix.package }})
+    needs: changes
+    if: needs.changes.outputs.has_libraries == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.changes.outputs.libraries) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+
+      - name: Build and check ${{ matrix.package }} (sdist, wheel, twine check; nothing is uploaded)
+        run: python tools/ci/build_check.py ${{ matrix.package }}
+
+  core:
+    name: core
+    needs: changes
+    if: needs.changes.outputs.pkg_core == 'true'
+    uses: ./.github/workflows/_core.yml
+    with:
+      components: ${{ needs.changes.outputs.core_matrix }}
+      any_image: ${{ needs.changes.outputs.core_any_image }}
+
+  ci-gate:
+    name: ci-gate
+    # The one required check. `always()` so it still runs (and fails) when an upstream job failed.
+    if: always()
+    needs: [changes, repo-checks, lint, test, build, core]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decide
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          for name, info in needs.items():
+              print(f"{name:14} {info['result']}")
+          # These two must have run and passed; the others may be skipped when nothing relevant changed.
+          bad = [n for n in ("changes", "repo-checks") if needs[n]["result"] != "success"]
+          bad += [n for n, i in needs.items() if i["result"] in ("failure", "cancelled")]
+          if bad:
+              sys.exit("ci-gate failed because of: " + ", ".join(sorted(set(bad))))
+          print("ci-gate passed")
+          PY

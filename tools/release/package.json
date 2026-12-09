@@ -1,0 +1,8 @@
+{
+  "name": "projectdavid-release-tooling",
+  "private": true,
+  "description": "Pins release-please and its dependency tree (package-lock.json) so release runs are reproducible. Used by .github/workflows/release.yml with `npm ci`.",
+  "dependencies": {
+    "release-please": "17.12.0"
+  }
+}

@@ -1,0 +1,77 @@
+name: Promote dev to main
+
+# After CI passes on a push to dev, open (or keep) one "Promote dev to main" pull request.
+# A person reviews and merges it; nothing is merged or published automatically. This is the
+# monorepo version of the auto-pr workflow every legacy repository has. It writes to the
+# repository, so it stays off until RELEASES_ENABLED is set (see MIGRATION.md).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-dev-to-main
+  cancel-in-progress: false
+
+jobs:
+  create-pr:
+    name: Propose the verified dev commit
+    if: >-
+      vars.RELEASES_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: automation
+    steps:
+      - name: Check that the tested commit is still dev and is ahead of main
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')"
+          if [[ "$current" != "$TESTED_SHA" ]]; then
+            echo "Stale CI run; a newer dev commit has to pass CI first."
+            exit 0
+          fi
+          ahead="$(gh api "repos/$GH_REPO/compare/main...dev" --jq '.ahead_by')"
+          if [[ "$ahead" -eq 0 ]]; then
+            echo "Nothing on dev to promote."
+            exit 0
+          fi
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+
+      - name: Mint the automation App token
+        if: steps.verify.outputs.eligible == 'true'
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ vars.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+
+      - name: Create or reuse the dev to main pull request
+        if: steps.verify.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          existing="$(gh pr list --repo "$GH_REPO" --base main --head dev --state open --json number --jq '.[0].number // ""')"
+          if [[ -n "$existing" ]]; then
+            echo "Pull request #$existing already tracks dev."
+            exit 0
+          fi
+          gh pr create --repo "$GH_REPO" --base main --head dev \
+            --title "Promote dev to main" \
+            --body "Automated from a successful dev CI run. Review the checks and merge by hand. Nothing is merged or published automatically."

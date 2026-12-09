@@ -1,0 +1,47 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "$comment": "release-please manifest mode: one release PR per package, component tags like orm-v1.21.0 (the same names the history import gave the legacy tags). Edit together with tools/ci/packages.json; tools/ci/check_registry.py proves they agree. See RELEASING.md.",
+  "release-type": "python",
+  "bootstrap-sha": "ffea9f2f95968619173371b27aeaa5b3fab169ae",
+  "separate-pull-requests": true,
+  "include-component-in-tag": true,
+  "include-v-in-tag": true,
+  "tag-separator": "-",
+  "bump-minor-pre-major": false,
+  "bump-patch-for-minor-pre-major": false,
+  "draft": false,
+  "prerelease": false,
+  "packages": {
+    "packages/orm": {
+      "component": "orm",
+      "package-name": "projectdavid-orm"
+    },
+    "packages/common": {
+      "component": "common",
+      "package-name": "projectdavid-common"
+    },
+    "packages/services": {
+      "component": "services",
+      "package-name": "projectdavid-services"
+    },
+    "packages/sdk": {
+      "component": "sdk",
+      "package-name": "projectdavid"
+    },
+    "packages/platform": {
+      "component": "platform",
+      "package-name": "projectdavid-platform"
+    },
+    "apps/core": {
+      "component": "core",
+      "package-name": "entities_api",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "src/api/sandbox/pyproject.toml",
+          "jsonpath": "$.project.version"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "$comment": "Legacy repositories merged into this monorepo. Order matters: it is the first-parent order of the import merges (libraries before the things that consume them).",
+  "monorepo": "wildfly8/projectdavid-monorepo",
+  "visibility": "public",
+  "branches": ["main", "dev"],
+  "sources": [
+    {"name": "orm",      "repo": "project-david-ai/projectdavid-orm",      "prefix": "packages/orm"},
+    {"name": "common",   "repo": "project-david-ai/entities-common",       "prefix": "packages/common"},
+    {"name": "services", "repo": "project-david-ai/projectdavid-services", "prefix": "packages/services"},
+    {"name": "sdk",      "repo": "project-david-ai/projectdavid",          "prefix": "packages/sdk"},
+    {"name": "platform", "repo": "project-david-ai/projectdavid-platform", "prefix": "packages/platform"},
+    {"name": "core",     "repo": "project-david-ai/projectdavid-core",     "prefix": "apps/core"}
+  ],
+  "deferred": [
+    {"name": "docs", "repo": "project-david-ai/projectdavid-docs", "prefix": "apps/docs", "reason": "Phase 3 decision: Node app released through web-infrastructure; PRs 4 and 5 still open."}
+  ]
+}
