@@ -99,8 +99,14 @@ branches therefore differ as soon as work lands on `dev`.
   (orm 16 files, common 47, sdk 39, platform 20, services 11 against legacy `dev`).
 - **Tooling**: the tests in `tools/tests` pass, including a round trip of the importer on throw-away
   repositories (first import, verification, catch-up sync, porting an open branch, tag push).
-- **CI in Actions**: see the run list of this repository; the results at the time of writing are in
-  the report that accompanies this document.
+- **CI in Actions**: a full run (workflow dispatch, which builds all six core images) is green: 37 of
+  37 jobs in 43 minutes, on a commit whose pipeline files are identical to today's `dev`. The image
+  checks took ingestion 2.5 min, router 6.1, api 8.5, sandbox 10.4, training 22.9 and inference 40.4.
+  The push runs on `dev` since then are green too. An earlier full run failed only on the inference
+  image, which ran out of disk. Two things changed before the green run: the `free-disk-space` action
+  went in, and the repository became public (its runners have a 145 GB disk and no separate `/mnt`,
+  against 72 GB plus `/mnt` before). Which of the two fixed it is not known, so if the repository ever
+  goes private again, look at that job first.
 - **Release plan in Actions**: runs with the baseline and no tags. With synthetic commits it planned
   orm 1.21.1, common 1.0.0 (`feat!`), services 1.2.3 (a commit touching two packages), sdk 1.125.0,
   platform 1.49.3 and core 1.71.0 including the second version in `src/api/sandbox/pyproject.toml`.
