@@ -26,7 +26,7 @@ infrastructure and the documentation site (deployed on its own, a later decision
 |---|---|
 | orm | none |
 | common | orm |
-| services | orm (and common on `dev`, an unreleased change) |
+| services | orm (and common, from unreleased work carried over from the legacy `dev`) |
 | sdk | common |
 | core | orm, common, services, sdk |
 | platform | none, but it pins core's image tags (see RELEASING.md) |
@@ -114,7 +114,7 @@ if one ever had to be; none is needed, because only `main` and `dev` live here).
 
 | Decision | Why |
 |---|---|
-| Package directories stay byte-identical to the legacy repositories until cutover | the catch-up import is then a plain merge, and every wheel can be compared with the legacy build |
+| Package directories stay byte-identical to the legacy repositories until cutover (legacy `main`, except `services`, which is legacy `dev`) | the catch-up import is then a plain merge, and every wheel can be compared with the legacy build |
 | Scaffolding lives at the root and in `tools/` | nothing inside a package has to change to be released from here |
 | One required check, `ci-gate` | path-filtered jobs and required checks do not mix otherwise |
 | release-please instead of semantic-release | semantic-release is not path-aware; release-please attributes commits by path and keeps one tag per package |

@@ -9,13 +9,13 @@ the operational baseline until the cutover below.
 | Area | State |
 |---|---|
 | History | Imported, with every commit, tag and file. Verified from git objects (below). |
-| Package contents | Byte-identical to the legacy repositories as of the import. |
+| Package contents | Byte-identical to the legacy repositories as of the import: legacy `main` everywhere except `services`, which carries its unreleased legacy `dev` work (three commits, five files). |
 | CI | Path-aware, one required check (`ci-gate`). Running in Actions. |
 | Releases | release-please configured and planning in dry-run mode. Every writing job is switched off. |
 | Registries | Nothing publishes: `RELEASES_ENABLED` and `PUBLISH_ENABLED` are unset, no secrets exist, no PyPI trusted publisher points here. |
 | Settings (rulesets, environments, Apps) | Written down as files in `.github/settings/`, **not applied**. An admin has to apply them. |
 | Tags | Created locally by the import, **not pushed** (see Cutover, step 4). |
-| Branches | Only `main` and `dev`. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
+| Branches | Only `main` and `dev`, with identical content: `dev` is the source of truth and `main` was fast-forwarded to it. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
 | Private monorepo (portal) | Not started: the two portal repositories were not reachable. |
 
 ## What the import did
@@ -26,9 +26,10 @@ For each legacy repository (`main` and `dev`, plus every tag):
 - every commit got a trailer `Imported-From: project-david-ai/<repo>@<original commit id>`;
 - tags were prefixed with the source name (`v1.2.3` became `orm-v1.2.3`), because 142 tag names
   occur in two or more legacy repositories;
-- the six histories were joined under one empty root commit with one merge each. `main` equals
-  the legacy `main` of every repository; `dev` is `main` plus a merge of the legacy `dev` tips
-  that are ahead (only `services` is, by 3 unreleased commits).
+- the six histories were joined under one empty root commit with one merge each. The import built
+  `main` from the legacy `main` of every repository and `dev` as `main` plus a merge of the legacy
+  `dev` tips that are ahead (only `services` is, by 3 unreleased commits). Afterwards `main` was
+  fast-forwarded to `dev` (no new commit, no rewrite), so both branches hold exactly the same content.
 
 | Source | Directory | Commits | Tags |
 |---|---|---|---|
@@ -54,10 +55,19 @@ pull request branches, which the repository deletes on merge (the release-please
 release pull request, the platform pin, the catch-up pull request of the cutover, and the ones people
 open). `.github/settings/repository.json` sets `main` as the default branch and turns the deletion on.
 
+`main` and `dev` hold identical content (the same commit). `dev` is the source of truth because it
+contains everything `main` had plus the three unreleased `services` commits of the legacy `dev`
+(the merge of `feat/durable-generated-artifacts`, a file-upload change, and a CI alignment commit), so
+making `main` match it loses nothing and rewrites nothing. One consequence: the release plan now lists a
+pending `services` release (the `feat` commit), which is the release the legacy pipeline would make when
+it promotes its own `dev`. From here on the normal flow applies: work lands on `dev`, and `main` catches
+up through "Promote dev to main", so the two differ whenever something has not been promoted yet.
+
 ## What to validate before the cutover
 
 1. **The import.** In a clone of this repository:
-   `python tools/migration/verify_import.py --workdir /tmp/verify` (add `--branch dev` for dev).
+   `python tools/migration/verify_import.py --workdir /tmp/verify` (it checks `main`; `--branch dev`
+   checks `dev`, which gives the same result while the two are identical).
    It clones the legacy repositories read-only and proves, from git objects alone, that each
    directory has the same tree id as the legacy tip, that every legacy commit appears exactly once
    (found by its trailer), that every tag is present on the identical content, and whether legacy
@@ -78,8 +88,9 @@ open). `.github/settings/repository.json` sets `main` as the default branch and 
 ## Verified so far (2026-12-09)
 
 - **Import**: `verify_import.py` passes on `main` and on `dev`: all six trees equal, 6,221 legacy
-  commits all present exactly once, 941 tags present and identical. `dev` differs from the import
-  only under `packages/services` (the three unreleased legacy commits).
+  commits all present exactly once, 941 tags present and identical. Both branches differ from the
+  legacy `main` only under `packages/services` (the three unreleased legacy `dev` commits, five files);
+  the report says which legacy branch each directory equals as imported (`services` equals legacy `dev`).
 - **Packages**: the wheel built from each directory is file-for-file identical to the legacy build
   (orm 16 files, common 47, sdk 39, platform 20, services 11 against legacy `dev`).
 - **Tooling**: the tests in `tools/tests` pass, including a round trip of the importer on throw-away
@@ -127,6 +138,8 @@ Do this when you are satisfied with the validation. The legacy pipelines stay on
    ```
    then the same on `dev` (`import_history.py sync` merges legacy `dev` there). Without the
    `sync_manifest.py` step, legacy releases made since the first import would be released again.
+   `main` here already carries the unreleased legacy `dev` commits of `services` (the same commit
+   ids), so when legacy promotes them they merge as no-ops.
 3. **Verify**: `python tools/migration/verify_import.py --workdir /tmp/cutover --require-current` on
    `main` and `dev`. It must pass and report that legacy has nothing newer.
 4. **Push the tags**: `python tools/migration/import_history.py tags --workdir /tmp/cutover --push`
@@ -192,8 +205,9 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
 - **Core's ingestion image pins old siblings**: its hashed requirement file has `projectdavid-orm==1.19.0`,
   `projectdavid-common==0.81.0` and `projectdavid-services==1.2.2` while the libraries are at 1.21.0,
   0.82.0 and 1.2.2.
-- **Services declares `projectdavid-common` and `fastapi` only on `dev`** (unreleased). The registry
-  carries the edge; on `main` the registry check notes it and does not fail.
+- **Services declares `projectdavid-common` and `fastapi` only in its unreleased legacy `dev` work**
+  (now on both branches here). The registry carries the edge; where a branch lacks the declaration the
+  registry check notes it and does not fail.
 - **Stale version constants**: sdk `_version.py` says 0.3.0, platform `__init__.py` says 1.3.0.
 - The legacy platform repository has a committed `projectdavid_platform.egg-info`.
 
