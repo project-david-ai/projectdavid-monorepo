@@ -1,0 +1,75 @@
+import json
+import re
+import unittest
+
+import yaml
+
+import _paths  # noqa: F401
+import registry as reg
+
+import sys
+sys.path.insert(0, str(_paths.ROOT / "tools" / "github"))
+import apply_settings as aps  # noqa: E402
+
+
+class PlanTests(unittest.TestCase):
+    def test_creates_every_ruleset_when_none_exist(self):
+        calls = aps.plan("o/r", {}, None, [])
+        rulesets = [c for c in calls if c["path"].endswith("/rulesets")]
+        self.assertEqual(sorted(c["body"]["name"] for c in rulesets), ["Dev", "Main", "Release tags"])
+        self.assertTrue(all(c["method"] == "POST" for c in rulesets))
+
+    def test_updates_a_ruleset_that_exists_by_name(self):
+        calls = aps.plan("o/r", {"Main": 42}, None, [])
+        updates = [c for c in calls if c["method"] == "PUT" and "/rulesets/" in c["path"]]
+        self.assertEqual([c["path"] for c in updates], ["repos/o/r/rulesets/42"])
+
+    def test_branch_rulesets_require_only_ci_gate_from_github_actions_and_merge_commits(self):
+        for call in aps.plan("o/r", {}, None, []):
+            body = call["body"]
+            if call["path"].endswith("/rulesets") and body["target"] == "branch":
+                rules = {r["type"]: r.get("parameters", {}) for r in body["rules"]}
+                self.assertEqual(rules["required_status_checks"]["required_status_checks"],
+                                 [{"context": "ci-gate", "integration_id": 15368}])
+                self.assertEqual(rules["pull_request"]["allowed_merge_methods"], ["merge"])
+                self.assertIn("non_fast_forward", rules)
+                self.assertIn("deletion", rules)
+
+    def test_release_app_bypasses_dev_and_tags_only(self):
+        calls = aps.plan("o/r", {}, 777, [])
+        for call in calls:
+            if call["path"].endswith("/rulesets"):
+                body = call["body"]
+                has = any(a["actor_id"] == 777 for a in body["bypass_actors"])
+                self.assertEqual(has, body["name"] in {"Dev", "Release tags"}, body["name"])
+
+    def test_reviewers_only_where_the_file_asks_for_them(self):
+        calls = aps.plan("o/r", {}, None, [5])
+        by_env = {c["path"].rsplit("/", 1)[1]: c["body"] for c in calls
+                  if c["method"] == "PUT" and "/environments/" in c["path"]}
+        self.assertIn("reviewers", by_env["pypi-sdk"])
+        self.assertIn("reviewers", by_env["dockerhub-production"])
+        self.assertNotIn("reviewers", by_env["release"])
+
+    def test_every_environment_a_workflow_uses_is_defined(self):
+        defined = set(json.loads((aps.SETTINGS / "environments.json").read_text())["environments"])
+        registry = reg.load_registry()
+        libraries = [k for k, p in registry["packages"].items() if p["kind"] == "library"]
+        used = set()
+        for path in (_paths.ROOT / ".github" / "workflows").glob("*.y*ml"):
+            workflow = yaml.safe_load(path.read_text())
+            for job in (workflow.get("jobs") or {}).values():
+                env = job.get("environment")
+                if not env:
+                    continue
+                name = env if isinstance(env, str) else env.get("name", "")
+                if "${{" in name:
+                    used |= {re.sub(r"\$\{\{.*?\}\}", lib, name) for lib in libraries}
+                else:
+                    used.add(name)
+        self.assertEqual(used - defined, set(), "environments used by workflows but missing from environments.json")
+        self.assertEqual(defined - used, set(), "environments defined but never used by a workflow")
+
+
+if __name__ == "__main__":
+    unittest.main()

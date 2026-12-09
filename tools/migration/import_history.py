@@ -18,6 +18,7 @@ Subcommands
   filter  rewrite each mirror into its monorepo subdirectory
   build   create a brand-new monorepo from the filtered repositories (first import only)
   sync    merge newer legacy commits into a branch of an existing monorepo (cutover catch-up)
+  tags    recreate the prefixed legacy tags in a clone and (--push) publish them
   port    bring open legacy branches into one new monorepo branch
 
 Requires git >= 2.34 and git-filter-repo (`pip install git-filter-repo`).
@@ -190,7 +191,9 @@ def fetch_filtered(repo: Path, workdir: Path, source: dict, branches: list[str])
     target = filtered_path(workdir, source)
     refspecs = [f"+refs/heads/{b}:{import_ref(source['name'], b)}" for b in branches
                 if git("rev-parse", "--verify", "--quiet", f"refs/heads/{b}", git_dir=target, check=False)]
-    refspecs.append("+refs/tags/*:refs/tags/*")
+    # No `+` on the tag refspec: a legacy tag that was moved after the first import is refused
+    # (git reports "would clobber existing tag") instead of silently pointing somewhere new.
+    refspecs.append("refs/tags/*:refs/tags/*")
     git("fetch", "--quiet", "--no-tags", str(target), *refspecs, cwd=repo)
 
 
@@ -295,6 +298,39 @@ def cmd_sync(args: argparse.Namespace) -> None:
     print("sync    done. Next: python tools/release/sync_manifest.py, then tools/migration/verify_import.py")
 
 
+def cmd_tags(args: argparse.Namespace) -> None:
+    """Bring the prefixed legacy tags into this repository and, with --push, publish them.
+
+    Tags are not part of a branch, so a clone made from the remote has none. The import is
+    deterministic, so filtering the legacy repositories again gives tags on the very same commits;
+    this command does that and then pushes only the tags the remote does not have yet.
+    """
+    config = load_config(args.config)
+    workdir = Path(args.workdir)
+    repo = Path(args.repo)
+    sources = pick_sources(config, args.only)
+    if not args.skip_fetch:
+        cmd_fetch(argparse.Namespace(config=args.config, workdir=args.workdir, only=args.only,
+                                     base_url=args.base_url))
+    for source in sources:
+        run_filter(workdir, source, config["branches"])
+        fetch_filtered(repo, workdir, source, config["branches"])
+    prefixes = tuple(f"{s['name']}-" for s in sources)
+    local = [t for t in git("for-each-ref", "--format=%(refname:strip=2)", "refs/tags", cwd=repo).splitlines()
+             if t.startswith(prefixes)]
+    remote_out = git("ls-remote", "--tags", "--refs", args.remote, cwd=repo)
+    remote = {line.split("refs/tags/", 1)[1] for line in remote_out.splitlines() if "refs/tags/" in line}
+    missing = sorted(set(local) - remote)
+    print(f"tags    {len(local)} imported tags here, {len(remote)} tags on {args.remote}, {len(missing)} to push")
+    if not args.push:
+        print("tags    dry run; add --push to publish them (needs a token that may create tags)")
+        return
+    for start in range(0, len(missing), 50):
+        batch = missing[start:start + 50]
+        git("push", args.remote, *[f"refs/tags/{t}:refs/tags/{t}" for t in batch], cwd=repo)
+        print(f"tags    pushed {start + len(batch)}/{len(missing)}")
+
+
 def cmd_port(args: argparse.Namespace) -> None:
     """Port open legacy branches (one per source) into one new monorepo branch."""
     config = load_config(args.config)
@@ -355,6 +391,14 @@ def main() -> None:
     p.add_argument("--legacy-branch", help="legacy branch to merge (default: dev on dev, main otherwise)")
     p.add_argument("--skip-fetch", action="store_true")
     p.set_defaults(func=cmd_sync)
+
+    p = sub.add_parser("tags", help="bring the prefixed legacy tags here and optionally push them")
+    common(p)
+    p.add_argument("--repo", default=".")
+    p.add_argument("--remote", default="origin")
+    p.add_argument("--push", action="store_true", help="push the tags the remote lacks")
+    p.add_argument("--skip-fetch", action="store_true")
+    p.set_defaults(func=cmd_tags)
 
     p = sub.add_parser("port", help="port open legacy branches into one new branch")
     common(p)

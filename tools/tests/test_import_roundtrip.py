@@ -146,6 +146,26 @@ class RoundTrip(unittest.TestCase):
         ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", "main", "port/open"], cwd=self.mono, env=ENV)
         self.assertEqual(ancestor.returncode, 0, "port/open must contain main as an ancestor")
 
+    def test_4_tags_are_recreated_in_a_fresh_clone_and_pushed(self):
+        remote = self.tmp / "remote.git"
+        git("init", "--quiet", "--bare", str(remote))
+        git("push", "--quiet", str(remote), "main", "dev", cwd=self.mono)  # branches only, like the real remote
+        clone = self.tmp / "clone"
+        git("clone", "--quiet", str(remote), str(clone))
+        self.assertEqual(git("tag", "--list", cwd=clone), "", "a clone of a remote without tags has none")
+        dry = script("import_history.py", "tags", *self.common, "--repo", str(clone), "--skip-fetch")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("3 to push", dry.stdout)
+        pushed = script("import_history.py", "tags", *self.common, "--repo", str(clone), "--skip-fetch", "--push")
+        self.assertEqual(pushed.returncode, 0, pushed.stdout + pushed.stderr)
+        remote_tags = git("ls-remote", "--tags", "--refs", str(remote)).splitlines()
+        self.assertEqual(sorted(line.split("refs/tags/")[1] for line in remote_tags),
+                         ["alpha-v1.0.0", "alpha-v1.1.0", "beta-v1.0.0"])
+        for tag in ("alpha-v1.0.0", "alpha-v1.1.0", "beta-v1.0.0"):  # the very same commits as in the original import
+            self.assertEqual(git("rev-parse", f"{tag}^{{commit}}", cwd=clone), git("rev-parse", f"{tag}^{{commit}}", cwd=self.mono))
+        again = script("import_history.py", "tags", *self.common, "--repo", str(clone), "--skip-fetch")
+        self.assertIn("0 to push", again.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
