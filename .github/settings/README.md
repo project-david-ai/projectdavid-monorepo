@@ -28,8 +28,8 @@ updated.
 "Automatically delete head branches" removes the short-lived branches of merged pull requests
 (release pull requests, the platform pin, your own). "Promote dev to main" has `dev` as its head
 branch, so the script applies the rulesets first: the `Dev` and `Main` rulesets forbid deleting those
-branches and name no administrator as a bypass actor, and GitHub documents that rulesets stop automatic
-deletion. After the first promotion check that `dev` is still there; if GitHub removed it, use
+branches and name no administrator as a bypass actor, and GitHub documents that such rules can prevent
+automatic deletion. After the first promotion check that `dev` is still there; if GitHub removed it, use
 "Restore branch" on the merged pull request and turn the setting off.
 
 ## What it deliberately does not do
