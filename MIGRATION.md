@@ -241,3 +241,60 @@ repositories could not be read from the environment this was built in (the Claud
 not installed on the organisation). The backend and frontend change together (18 of 20 feature or
 fix commits within an hour of each other), which is the strongest case for merging them. Once access
 is granted this is a few hours of work, not a redesign.
+
+
+## Independent migration audit — 2026-12-09
+
+The founder independently reproduced and verified the migration
+using the existing migration tooling on Windows PowerShell 5.1.
+
+### Verification results
+
+| Component | Verified commits | Verified tags |
+|---|---:|---:|
+| ORM | 146 | 39 |
+| Common | 568 | 162 |
+| Services | 60 | 18 |
+| SDK | 3229 | 468 |
+| Platform | 465 | 90 |
+| Core | 1753 | 164 |
+| Total | 6221 | 941 |
+
+- All six imported source trees passed integrity verification.
+- No missing, duplicate or extraneous commits in the verified histories.
+- All 941 historical tags were reconstructed and independently verified.
+- No existing branch history was rewritten.
+- No modifications to the migration tooling were required.
+
+### Historical tag publication
+
+Publication uses atomic batches of 50 tags without force pushing.
+
+- Verified local tags: 941.
+- Published remote tags: 200.
+- Outstanding tags: 741.
+
+GitHub push protection intercepted a historical Hugging Face
+credential inherited from the legacy Core repository.
+
+### Security remediation
+
+- Four historical commits contained one unique credential.
+- 72 historical tags contain the identified affected ancestry.
+- Hugging Face credential revocation API returned HTTP 202.
+- No credential values were printed or recorded in the audit.
+- Repository-wide push protection was not disabled.
+
+HTTP 202 confirms acceptance of the revocation request.
+
+### Outstanding acceptance criteria
+
+- Resolve the specific GitHub push-protection finding.
+- Establish revocation status of the historical migration database credential.
+- Complete publication of the remaining historical tags.
+- Verify exact local and remote tag reference equality.
+- Verify release automation remained inactive during restoration.
+
+The historical migration integrity audit has passed.
+Remote tag publication remains partially complete.
+
