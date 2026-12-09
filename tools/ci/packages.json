@@ -1,0 +1,190 @@
+{
+  "$comment": "Single registry of everything that is built, tested and released from this repository. tools/ci/check_registry.py proves it matches every pyproject.toml, release-please-config.json and the workflows, so edit it together with them.",
+  "packages": {
+    "orm": {
+      "path": "packages/orm",
+      "kind": "library",
+      "dist": "projectdavid-orm",
+      "internal": [],
+      "python": [
+        "3.10",
+        "3.11",
+        "3.12"
+      ],
+      "lint_python": "3.11",
+      "extras": [
+        "dev"
+      ],
+      "lint": [
+        "black --check .",
+        "isort --check .",
+        "bandit -r src/ -c .bandit.yml || true",
+        "mypy src/ --ignore-missing-imports || true"
+      ],
+      "test": [
+        "pytest tests/ --ignore=tests/e2e -v"
+      ]
+    },
+    "common": {
+      "path": "packages/common",
+      "kind": "library",
+      "dist": "projectdavid-common",
+      "internal": [
+        "orm"
+      ],
+      "python": [
+        "3.10",
+        "3.11",
+        "3.12"
+      ],
+      "lint_python": "3.11",
+      "extras": [
+        "dev"
+      ],
+      "lint": [
+        "black --check .",
+        "isort --check .",
+        "bandit -r src/ -c .bandit.yml || true",
+        "mypy src/ --ignore-missing-imports || true"
+      ],
+      "test": [
+        "pytest tests/"
+      ]
+    },
+    "services": {
+      "path": "packages/services",
+      "kind": "library",
+      "dist": "projectdavid-services",
+      "internal": [
+        "common",
+        "orm"
+      ],
+      "python": [
+        "3.10",
+        "3.11",
+        "3.12"
+      ],
+      "lint_python": "3.11",
+      "extras": [
+        "dev"
+      ],
+      "lint": [
+        "black --check .",
+        "isort --check .",
+        "bandit -r src/ -c .bandit.yml || true",
+        "mypy src/ --ignore-missing-imports || true"
+      ],
+      "test": [
+        "pytest tests/ --ignore=tests/e2e -v"
+      ]
+    },
+    "sdk": {
+      "path": "packages/sdk",
+      "kind": "library",
+      "dist": "projectdavid",
+      "internal": [
+        "common"
+      ],
+      "python": [
+        "3.10",
+        "3.11",
+        "3.12"
+      ],
+      "lint_python": "3.12",
+      "extras": [
+        "dev"
+      ],
+      "extra_requirements": [
+        "black==24.1.1",
+        "isort==5.13.2",
+        "bandit",
+        "safety",
+        "mypy",
+        "types-requests",
+        "types-aiofiles",
+        "pytest"
+      ],
+      "lint": [
+        "black --check .",
+        "isort --check .",
+        "mypy src/projectdavid",
+        "bandit -r src/ -x tests/",
+        "safety check || true"
+      ],
+      "test": [
+        "pytest tests/"
+      ]
+    },
+    "platform": {
+      "path": "packages/platform",
+      "kind": "library",
+      "dist": "projectdavid-platform",
+      "internal": [],
+      "python": [
+        "3.10",
+        "3.11",
+        "3.12"
+      ],
+      "lint_python": "3.12",
+      "extras": [
+        "dev"
+      ],
+      "extra_requirements": [
+        "black==24.1.1",
+        "isort==5.13.2",
+        "ruff==0.4.0",
+        "mypy",
+        "bandit",
+        "safety",
+        "types-requests",
+        "types-aiofiles",
+        "types-PyYAML",
+        "pytest",
+        "pytest-cov"
+      ],
+      "requirements_files": [
+        "requirements.txt"
+      ],
+      "lint": [
+        "black --check .",
+        "isort --check .",
+        "ruff check .",
+        "mypy projectdavid_platform --ignore-missing-imports",
+        "bandit -r projectdavid_platform -x tests/ -s B101",
+        "safety check || true"
+      ],
+      "test": [
+        "pytest tests/ --cov=projectdavid_platform --cov-report=term-missing"
+      ]
+    },
+    "core": {
+      "path": "apps/core",
+      "kind": "app",
+      "dist": "entities_api",
+      "internal": [
+        "common",
+        "orm",
+        "services",
+        "sdk"
+      ],
+      "python": [
+        "3.11",
+        "3.12"
+      ],
+      "lint_python": "3.11",
+      "dependency_files": [
+        "api_unhashed_reqs.txt",
+        "sandbox_reqs_unhashed.txt",
+        "training_reqs_unhashed.txt",
+        "ingestion_requirements.in",
+        "ingestion_reqs_hashed.txt"
+      ]
+    }
+  },
+  "global_triggers": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/_core.yml",
+    ".github/actions/**",
+    "tools/ci/**"
+  ]
+}

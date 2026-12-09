@@ -1,0 +1,198 @@
+name: Core (reusable)
+
+# Lint, test and build-check the core application (apps/core). Called by ci.yml when core, or
+# a package core depends on, changed. This workflow never pushes an image anywhere: publishing
+# lives in release.yml and is switched off until the cutover (see MIGRATION.md).
+
+on:
+  workflow_call:
+    inputs:
+      components:
+        description: 'Matrix {"include":[{"component":"api","dockerfile":"docker/api/Dockerfile"}]} of the images the change affects'
+        type: string
+        default: '{"include":[]}'
+      any_image:
+        description: "'true' when at least one image must be build-checked"
+        type: string
+        default: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: core lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/core
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/core/**/*_reqs_*.txt
+
+      - name: Install linters
+        run: uv pip install --system "ruff==0.4.0" "black==24.1.1" "isort==5.13.2" bandit mypy
+
+      # Same rule as the legacy pipeline: a pull request must be clean on the files it touches,
+      # while the existing ruff findings elsewhere (60 today, all auto-fixable) are reported
+      # but do not fail pushes. The legacy job rewrote files with `ruff --fix` on push; this one
+      # never modifies the checkout.
+      - name: Ruff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            git diff --relative --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD -- '*.py' |
+              xargs -0 -r ruff check --output-format=github --
+          else
+            ruff check . --output-format=github --exit-zero
+          fi
+
+      - name: Black
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            git diff --relative --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD -- '*.py' |
+              xargs -0 -r black --check --
+          else
+            black --check .
+          fi
+
+      - name: isort
+        run: isort --check . --skip-glob "tests/integration/*" --skip "tests/conftest.py" --skip "src/api/training/worker.py"
+
+      - name: Bandit
+        run: bandit -r src/ -x tests/ -s B101 -c .bandit.yml
+
+      - name: Mypy (informational, as before)
+        run: mypy src --ignore-missing-imports || true
+
+      - name: Hadolint (informational, as before)
+        run: |
+          for dockerfile in docker/*/Dockerfile; do
+            echo "== $dockerfile"
+            docker run --rm -i hadolint/hadolint:v2.12.0 < "$dockerfile" || true
+          done
+
+  test:
+    name: core tests (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+          cache-suffix: py${{ matrix.python }}
+          cache-dependency-glob: apps/core/**/*_reqs_*.txt
+
+      # Siblings (orm, common, services, sdk) are installed from this checkout, so a pull request
+      # that changes a library is tested together with core. The third-party requirement files are
+      # installed as they are, minus the sibling entries (tools/ci/deps.py strip).
+      - name: Install requirements
+        run: |
+          set -euo pipefail
+          tools="$GITHUB_WORKSPACE/tools/ci"
+          cd apps/core
+          mkdir -p "$RUNNER_TEMP/req"
+          for file in api_unhashed_reqs.txt api_reqs_hashed.txt sandbox_reqs_unhashed.txt sandbox_reqs_hashed.txt; do
+            python "$tools/deps.py" strip "$file" > "$RUNNER_TEMP/req/$file"
+          done
+          uv pip install --system -r "$RUNNER_TEMP/req/api_unhashed_reqs.txt"
+          uv pip install --system --require-hashes -r "$RUNNER_TEMP/req/api_reqs_hashed.txt"
+          uv pip install --system -r "$RUNNER_TEMP/req/sandbox_reqs_unhashed.txt"
+          uv pip install --system --require-hashes -r "$RUNNER_TEMP/req/sandbox_reqs_hashed.txt"
+          # What the siblings themselves need (for example the SDK's sseclient-py). Installing a sibling
+          # from PyPI used to bring these along; installing it from source with --no-deps does not.
+          python "$tools/deps.py" requirements core --exclude-self > "$RUNNER_TEMP/req/siblings.txt"
+          uv pip install --system -r "$RUNNER_TEMP/req/siblings.txt"
+          uv pip install --system pytest pytest-cov
+          cd "$GITHUB_WORKSPACE"
+          # shellcheck disable=SC2046  # the editable arguments must be split into words
+          uv pip install --system --no-deps $(python tools/ci/deps.py internal core --editable --exclude-self)
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - name: Cache Rust build artifacts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/core/rust/fc_parser/target
+          key: ${{ runner.os }}-rust-fc-parser-${{ matrix.python }}-${{ hashFiles('apps/core/rust/fc_parser/Cargo.toml', 'apps/core/rust/fc_parser/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-fc-parser-${{ matrix.python }}-
+
+      - name: Build the fc_parser Rust extension
+        working-directory: apps/core/rust/fc_parser
+        run: |
+          uv pip install --system maturin
+          maturin build --release
+          uv pip install --system target/wheels/*.whl
+
+      - name: Pytest
+        working-directory: apps/core
+        run: pytest tests/ --cov=src --cov-report=term-missing
+
+  images:
+    name: image check (${{ matrix.component }})
+    needs: test
+    if: inputs.any_image == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.components) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The inference image starts from the vLLM image, which does not fit on the runner's root disk
+      # (the first full run died with "no space left on device"), so its Docker storage moves to /mnt.
+      - name: Free disk space
+        uses: ./.github/actions/free-disk-space
+        with:
+          docker-to-mnt: ${{ matrix.component == 'inference' }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      # Build context is apps/core, which is what the repository root was before the move, so
+      # every COPY in the Dockerfiles resolves as it did. push is false: nothing leaves the runner.
+      - name: Build ${{ matrix.component }} (no push)
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: apps/core
+          file: apps/core/${{ matrix.dockerfile }}
+          push: false
+          platforms: linux/amd64
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+      - name: Disk report
+        if: failure()
+        run: df -h / /mnt || true

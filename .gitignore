@@ -1,0 +1,7 @@
+# Scaffolding only. Each package keeps its own .gitignore, which still applies inside its directory.
+__pycache__/
+*.pyc
+node_modules/
+.venv/
+/dist/
+/build/

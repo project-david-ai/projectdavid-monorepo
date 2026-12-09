@@ -1,0 +1,62 @@
+{
+  "$comment": "Which core images a change affects. Patterns are relative to apps/core/ and were ported from the legacy ci.yml (dorny/paths-filter, predicate 'some-with-excludes': a file counts when it matches one pattern and none of the '!' patterns). tools/ci/core_components.py applies them; the legacy semantic check for pyproject.toml (a version bump alone is not a rebuild) is kept.",
+  "root": "apps/core",
+  "components": {
+    "api": {
+      "dockerfile": "docker/api/Dockerfile",
+      "repositories": ["thanosprime/projectdavid-core-api"],
+      "paths": [
+        "src/**", "!src/api/sandbox/pyproject.toml", "docker/api/**", "api_reqs_hashed.txt",
+        "api_unhashed_reqs.txt", "api_requirements.in", "migrations/**", "alembic.ini",
+        "setup.py", "setup.cfg", "rust/delta_normalizer/**", "rust/fc_parser/**", "rust/request_router/**"
+      ]
+    },
+    "sandbox": {
+      "dockerfile": "docker/sandbox/Dockerfile",
+      "repositories": ["thanosprime/projectdavid-core-sandbox"],
+      "paths": [
+        "src/api/sandbox/**", "!src/api/sandbox/pyproject.toml", "docker/sandbox/**",
+        "docker/common/wait-for-it.sh", "sandbox_reqs_hashed.txt", "sandbox_reqs_unhashed.txt",
+        "sandbox_requirements.in"
+      ]
+    },
+    "training": {
+      "dockerfile": "docker/training/Dockerfile",
+      "repositories": ["thanosprime/projectdavid-core-training-api", "thanosprime/projectdavid-core-training-worker"],
+      "paths": [
+        "src/api/training/**", "docker/training/**", "training_reqs_hashed.txt",
+        "training_reqs_unhashed.txt", "training_requirements.in"
+      ]
+    },
+    "inference": {
+      "dockerfile": "docker/inference/Dockerfile",
+      "repositories": ["thanosprime/projectdavid-core-inference-worker"],
+      "paths": [
+        "src/api/training/inference_worker.py", "src/api/training/runtime_capabilities.py",
+        "src/api/training/models/**", "src/api/training/db/**", "src/api/training/services/**",
+        "docker/inference/**"
+      ]
+    },
+    "router": {
+      "dockerfile": "docker/router/Dockerfile",
+      "repositories": ["thanosprime/projectdavid-core-router"],
+      "paths": ["rust/request_router/**", "rust/router/**", "docker/router/**"]
+    },
+    "ingestion": {
+      "dockerfile": "docker/ingestion/Dockerfile",
+      "repositories": ["thanosprime/projectdavid-core-ingestion-worker"],
+      "paths": [
+        "src/api/entities_api/**", "src/__init__.py", "src/api/__init__.py", "docker/ingestion/**",
+        "ingestion_requirements.in", "ingestion_reqs_hashed.txt"
+      ],
+      "repo_paths": [".github/workflows/_core.yml", "tools/ci/core_components.py", "tools/ci/core_components.json"]
+    }
+  },
+  "shared": {
+    "paths": [".dockerignore", "projectdavid_common/**", "docker/common/**", "!docker/common/wait-for-it.sh"]
+  },
+  "version_files": {
+    "api": "pyproject.toml",
+    "sandbox": "src/api/sandbox/pyproject.toml"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$comment": "Deployment environments. `branches` limits which branch may deploy to it; `reviewers` adds required reviewers (pass --reviewer LOGIN to apply_settings.py). Variables and secrets are never set from here.",
+  "environments": {
+    "release": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": false
+    },
+    "automation": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": false
+    },
+    "pypi-orm": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
+    },
+    "pypi-common": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
+    },
+    "pypi-services": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
+    },
+    "pypi-sdk": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
+    },
+    "pypi-platform": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
+    },
+    "dockerhub-production": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
+    }
+  }
+}

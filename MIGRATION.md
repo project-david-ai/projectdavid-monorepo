@@ -1,0 +1,208 @@
+# Migration from the legacy repositories
+
+This is the plan, the evidence and the runbook for moving the public Project David code from six
+repositories into this one. The legacy repositories and their pipelines are untouched and remain
+the operational baseline until the cutover below.
+
+## Where things stand
+
+| Area | State |
+|---|---|
+| History | Imported, with every commit, tag and file. Verified from git objects (below). |
+| Package contents | Byte-identical to the legacy repositories as of the import. |
+| CI | Path-aware, one required check (`ci-gate`). Running in Actions. |
+| Releases | release-please configured and planning in dry-run mode. Every writing job is switched off. |
+| Registries | Nothing publishes: `RELEASES_ENABLED` and `PUBLISH_ENABLED` are unset, no secrets exist, no PyPI trusted publisher points here. |
+| Settings (rulesets, environments, Apps) | Written down as files in `.github/settings/`, **not applied**. An admin has to apply them. |
+| Tags | Created locally by the import, **not pushed** (see Cutover, step 4). |
+| Branches | Only `main` and `dev`. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
+| Private monorepo (portal) | Not started: the two portal repositories were not reachable. |
+
+## What the import did
+
+For each legacy repository (`main` and `dev`, plus every tag):
+
+- the history was rewritten into its directory (`git filter-repo --to-subdirectory-filter`);
+- every commit got a trailer `Imported-From: project-david-ai/<repo>@<original commit id>`;
+- tags were prefixed with the source name (`v1.2.3` became `orm-v1.2.3`), because 142 tag names
+  occur in two or more legacy repositories;
+- the six histories were joined under one empty root commit with one merge each. `main` equals
+  the legacy `main` of every repository; `dev` is `main` plus a merge of the legacy `dev` tips
+  that are ahead (only `services` is, by 3 unreleased commits).
+
+| Source | Directory | Commits | Tags |
+|---|---|---|---|
+| projectdavid-orm | packages/orm | 146 | 39 |
+| entities-common | packages/common | 568 | 162 |
+| projectdavid-services | packages/services | 60 | 18 |
+| projectdavid | packages/sdk | 3,229 | 468 |
+| projectdavid-platform | packages/platform | 465 | 90 |
+| projectdavid-core | apps/core | 1,753 | 164 |
+
+The import is deterministic: the same legacy commits always give the same ids here. That is what
+makes the catch-up at cutover an ordinary merge (and would let an unmerged legacy branch be ported
+with its history, though none is needed). **Never squash or rebase a pull request that carries
+imported commits**; use a merge commit (the rulesets allow nothing else), or the commits stop being
+the legacy commits.
+
+## Branches
+
+This repository keeps two long-lived branches, `main` and `dev`, and nothing else. The import took
+only those two from each legacy repository, plus the tags; no legacy feature branch was copied, and
+they stay untouched in the legacy repositories. The other branches that ever exist are short-lived
+pull request branches, which the repository deletes on merge (the release-please branch behind each
+release pull request, the platform pin, the catch-up pull request of the cutover, and the ones people
+open). `.github/settings/repository.json` sets `main` as the default branch and turns the deletion on.
+
+## What to validate before the cutover
+
+1. **The import.** In a clone of this repository:
+   `python tools/migration/verify_import.py --workdir /tmp/verify` (add `--branch dev` for dev).
+   It clones the legacy repositories read-only and proves, from git objects alone, that each
+   directory has the same tree id as the legacy tip, that every legacy commit appears exactly once
+   (found by its trailer), that every tag is present on the identical content, and whether legacy
+   has moved on since. Expected last line: `PASSED: every legacy commit, tag and file is present and identical`.
+2. **The packages.** `python tools/ci/build_check.py <package> --compare-with <legacy clone>` builds
+   the wheel here and there and compares every file by SHA-256. Done for the five libraries (below).
+3. **CI behaviour.** Open a throwaway pull request that touches one file in `packages/orm` and see
+   that common, services, sdk and core run too and platform does not; open one that touches only
+   `packages/platform`; open one that only edits a README and see `ci-gate` pass with nothing else
+   run. The logic is `tools/ci/changes.py`, covered by `tools/tests`.
+4. **The release plan.** Actions, Release, Run workflow (use `main`, set `target_branch`). On a
+   branch with a `fix(orm): ...` and a `feat(sdk): ...` commit it plans orm 1.21.1 and sdk 1.125.0.
+5. **The rehearsal.** After creating the release App and `release` environment
+   ([RELEASING.md](RELEASING.md)), set only `RELEASES_ENABLED=true` and watch release pull requests,
+   tags, the platform pin pull request and the sync into `dev` happen, with no way to reach a registry.
+6. **Settings.** Review `.github/settings/` and run `python tools/github/apply_settings.py --help`.
+
+## Verified so far (2026-12-09)
+
+- **Import**: `verify_import.py` passes on `main` and on `dev`: all six trees equal, 6,221 legacy
+  commits all present exactly once, 941 tags present and identical. `dev` differs from the import
+  only under `packages/services` (the three unreleased legacy commits).
+- **Packages**: the wheel built from each directory is file-for-file identical to the legacy build
+  (orm 16 files, common 47, sdk 39, platform 20, services 11 against legacy `dev`).
+- **Tooling**: the tests in `tools/tests` pass, including a round trip of the importer on throw-away
+  repositories (first import, verification, catch-up sync, porting an open branch, tag push).
+- **CI in Actions**: see the run list of this repository; the results at the time of writing are in
+  the report that accompanies this document.
+- **Release plan in Actions**: runs with the baseline and no tags. With synthetic commits it planned
+  orm 1.21.1, common 1.0.0 (`feat!`), services 1.2.3 (a commit touching two packages), sdk 1.125.0,
+  platform 1.49.3 and core 1.71.0 including the second version in `src/api/sandbox/pyproject.toml`.
+
+**Not verified, and why.** The publishing paths (PyPI upload, image push, `sync-dev`, the platform
+pin pull request, promotion) have never run: they are switched off, and the credentials, Apps and
+trusted publishers they need do not exist. The pin tool and the released-package detection are
+unit tested; the workflow steps around them are exercised by the first rehearsal. Repository
+settings could not be written from the environment this was built in, so nothing in
+`.github/settings/` has been applied or tested against the live API. Tags could not be pushed.
+
+## Cutover runbook
+
+Do this when you are satisfied with the validation. The legacy pipelines stay on until step 8.
+
+**Before the day (any time)**
+
+- A. Apply the settings: `python tools/github/apply_settings.py --repo <org>/projectdavid-monorepo`
+  (dry run), then with `--apply`, as an organisation admin.
+- B. Create the Apps, environments, variables and secrets listed in [RELEASING.md](RELEASING.md).
+- C. On PyPI, add a trusted publisher to each of the five projects: this repository, workflow
+  `release.yml`, environment `pypi-<package>`. Keep the legacy token publishing path alone.
+- D. Rehearse (validation step 5).
+- E. Merge the legacy feature branches you want to keep into the legacy `dev` (or drop them). Only
+  `main` and `dev` are carried over: what reached the legacy `dev` before the freeze arrives with
+  step 2, and unmerged work is reopened from `dev` here.
+
+**On the day**
+
+1. **Freeze the legacy repositories**: stop merging into their `main` and `dev`. (A freeze is only
+   needed for the minutes between steps 2 and 5; anything merged later is caught up again.)
+2. **Catch up**, in a clone of this repository, on a branch so it goes through a pull request that
+   is merged with a **merge commit**:
+   ```bash
+   git checkout -b cutover/catch-up main
+   python tools/migration/import_history.py sync --workdir /tmp/cutover        # legacy main into main
+   python tools/release/sync_manifest.py --write --bootstrap HEAD              # versions and baseline
+   git add -A && git commit -m "chore: reset the release baseline after the catch-up import"
+   ```
+   then the same on `dev` (`import_history.py sync` merges legacy `dev` there). Without the
+   `sync_manifest.py` step, legacy releases made since the first import would be released again.
+3. **Verify**: `python tools/migration/verify_import.py --workdir /tmp/cutover --require-current` on
+   `main` and `dev`. It must pass and report that legacy has nothing newer.
+4. **Push the tags**: `python tools/migration/import_history.py tags --workdir /tmp/cutover --push`
+   (dry run without `--push`). It recreates the prefixed tags on the identical commits and pushes
+   only those the remote lacks. The tag ruleset must allow the pushing account.
+5. **Open legacy branches: normally nothing to do** (see E above). Only if a branch must keep its
+   exact history,
+   `python tools/migration/import_history.py port --branch core:feat/some-branch --into port/core-some-branch`
+   makes one temporary branch to open a pull request into `dev` from; it is deleted when the pull
+   request merges. Pull request numbers (`#123`) in imported commit messages and changelogs still
+   refer to the legacy repository's numbering.
+6. **Switch on**: set `RELEASES_ENABLED=true`; check that nothing unexpected is opened (the plan
+   should match what you expect from the unreleased commits); then set `PUBLISH_ENABLED=true`.
+7. **First release**: merge one release pull request (pick a package with a small change), watch
+   `publish-python`, and confirm the file on PyPI. Do core last: its release rebuilds images.
+8. **Retire the legacy pipelines**: disable (do not delete) their release workflows, and add a
+   notice to each legacy README that development moved. Update the `Homepage`, `Documentation` and
+   `Changelog` URLs in the package metadata with the next ordinary release of each package. Remove
+   the inert nested `.github/` folders and `.releaserc*` files from the package directories in the
+   same change.
+
+**Rollback.** Until step 6 nothing public changed: stop and the legacy repositories carry on.
+After step 6, roll *forward* if you can. If you must go back, set both variables to `false`,
+resume the legacy pipelines, and first align the legacy version with the highest version released
+from here (PyPI never accepts a version twice). Never run both pipelines for one package.
+
+## Decisions for you
+
+1. **`feat!` and `BREAKING CHANGE` release a major version here.** The legacy analyzers ignored `!`
+   (so a `feat!:` released a minor). Keep (my recommendation), or add a rule to downgrade it.
+2. **Platform pins as a `fix(platform):` pull request** so the platform releases itself after a core
+   minor release. The legacy `chore(deps) [skip ci]` commit never triggered a platform release, so
+   pins shipped 14 hours to 3.3 days late. Alternative: keep `chore(deps)` and release by hand.
+3. **SDK TestPyPI prereleases and `dev-<sha>` staging images** are not ported. Say if you want them
+   (a job on `dev` that builds `X.Y.Z.devN`) or want to drop them.
+4. **The documentation site** is not imported (phase 3). It is a Node app deployed through the web
+   infrastructure repository.
+5. **Who may bypass the rulesets** (the release App for `dev` and the tags is assumed) and whether to
+   add `CODEOWNERS` and a security policy at the root.
+6. **Root licence.** The six package licences are identical (PolyForm Noncommercial 1.0.0); the root
+   `LICENSE` is a copy of that file. Remove or change it if that is not what you want.
+7. **Core images from workspace sources.** Core's images still install the siblings from PyPI. Building
+   them from this checkout would let a library change reach an image before the library is
+   released. Not part of the move.
+
+## Not ported yet, and follow-ups
+
+- SDK TestPyPI prereleases, staging images (decision 3).
+- The private portal monorepo (below).
+- Dependabot for the pinned actions and the release-please lock file.
+- Floors: core's requirement files state three different floors for `projectdavid-common`. A weekly
+  job that resolves each package at its lowest declared versions (`uv --resolution lowest-direct`)
+  would catch that, but it is not built: many dependencies (`pymysql`, `pydantic`, `httpx`,
+  `python-dotenv` and others) declare no lower bound at all, so the job would test ancient releases
+  nobody supports. Declare floors first, then add the job.
+- Ruff findings in core (60 today, all auto-fixable): pull requests are strict on the files they
+  touch, pushes only report.
+
+## Findings along the way
+
+- **Builds will break on 2027-02-18.** Every package declares `license = { text = ... }` and, for sdk and
+  platform, a `License ::` classifier; current setuptools warns that both stop working then.
+- **Core's ingestion image pins old siblings**: its hashed requirement file has `projectdavid-orm==1.19.0`,
+  `projectdavid-common==0.81.0` and `projectdavid-services==1.2.2` while the libraries are at 1.21.0,
+  0.82.0 and 1.2.2.
+- **Services declares `projectdavid-common` and `fastapi` only on `dev`** (unreleased). The registry
+  carries the edge; on `main` the registry check notes it and does not fail.
+- **Stale version constants**: sdk `_version.py` says 0.3.0, platform `__init__.py` says 1.3.0.
+- The legacy platform repository has a committed `projectdavid_platform.egg-info`.
+
+## The private monorepo
+
+Same design for the private repositories: `projectdavid-portal` with `apps/backend` and
+`apps/frontend`, imported with the same tool (`tools/migration/sources.json` is the only file that
+differs), the same CI shape and release-please. It is not built because the two portal
+repositories could not be read from the environment this was built in (the Claude GitHub App is
+not installed on the organisation). The backend and frontend change together (18 of 20 feature or
+fix commits within an hour of each other), which is the strongest case for merging them. Once access
+is granted this is a few hours of work, not a redesign.

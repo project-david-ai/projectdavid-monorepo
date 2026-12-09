@@ -1,0 +1,8 @@
+{
+  "packages/orm": "1.21.0",
+  "packages/common": "0.82.0",
+  "packages/services": "1.2.2",
+  "packages/sdk": "1.124.0",
+  "packages/platform": "1.49.2",
+  "apps/core": "1.70.1"
+}
