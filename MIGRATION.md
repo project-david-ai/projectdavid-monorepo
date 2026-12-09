@@ -58,10 +58,13 @@ open). `.github/settings/repository.json` sets `main` as the default branch and 
 `main` and `dev` hold identical content (the same commit). `dev` is the source of truth because it
 contains everything `main` had plus the three unreleased `services` commits of the legacy `dev`
 (the merge of `feat/durable-generated-artifacts`, a file-upload change, and a CI alignment commit), so
-making `main` match it loses nothing and rewrites nothing. One consequence: the release plan now lists a
-pending `services` release (the `feat` commit), which is the release the legacy pipeline would make when
-it promotes its own `dev`. From here on the normal flow applies: work lands on `dev`, and `main` catches
-up through "Promote dev to main", so the two differ whenever something has not been promoted yet.
+making `main` match it loses nothing and rewrites nothing. A consequence for releases: with no tags on
+the remote the release plan falls back to the baseline commit and lists nothing (the plan run on the
+identical commit opened 0 pull requests). Once the tags are pushed (cutover step 4) release-please finds
+each package's last release by tag and should plan a minor `services` release for the `feat` commit,
+which is the release the legacy pipeline would make when it promotes its own `dev`; that cannot be
+observed before the tags exist. From here on the normal flow applies: work lands on `dev`, and `main`
+catches up through "Promote dev to main", so the two differ whenever something has not been promoted yet.
 
 ## What to validate before the cutover
 
