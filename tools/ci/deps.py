@@ -9,6 +9,7 @@ out of the resolver's hands:
 
   requirements <pkg>   the third-party requirements of <pkg> and of every internal package it
                        needs, plus <pkg>'s own extras. Internal distributions are left out.
+                       With --exclude-self only the siblings' requirements are listed.
   internal <pkg>       the internal packages to install editable with --no-deps, dependencies
                        first, ending with <pkg> itself.
   strip FILE...        copy requirement files with internal distributions removed (handles
@@ -29,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import registry as reg  # noqa: E402
 
 
-def external_requirements(registry: dict, key: str, extras: list[str]) -> list[str]:
+def external_requirements(registry: dict, key: str, extras: list[str], include_self: bool = True) -> list[str]:
     internal = reg.internal_dists(registry)
     result: list[str] = []
     seen: set[str] = set()
@@ -43,6 +44,8 @@ def external_requirements(registry: dict, key: str, extras: list[str]) -> list[s
             result.append(requirement)
 
     for member in reg.topological(registry, [key]):
+        if member == key and not include_self:
+            continue
         pkg = registry["packages"][member]
         package_dir = reg.ROOT / pkg["path"]
         if not (package_dir / "pyproject.toml").exists():
@@ -95,6 +98,8 @@ def main() -> None:
     p = sub.add_parser("requirements")
     p.add_argument("package")
     p.add_argument("--extra", action="append", default=[])
+    p.add_argument("--exclude-self", action="store_true",
+                   help="only what the sibling packages need (for core, whose own requirement files are installed separately)")
 
     p = sub.add_parser("internal")
     p.add_argument("package")
@@ -111,7 +116,7 @@ def main() -> None:
     if args.command == "requirements":
         if args.package not in registry["packages"]:
             sys.exit(f"unknown package {args.package}")
-        print("\n".join(external_requirements(registry, args.package, args.extra)))
+        print("\n".join(external_requirements(registry, args.package, args.extra, include_self=not args.exclude_self)))
     elif args.command == "internal":
         if args.package not in registry["packages"]:
             sys.exit(f"unknown package {args.package}")

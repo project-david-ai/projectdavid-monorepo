@@ -36,6 +36,13 @@ class StripTests(unittest.TestCase):
             for requirement in deps.external_requirements(self.registry, key, ["dev"]):
                 self.assertNotIn(reg.requirement_name(requirement), internal, f"{key}: {requirement}")
 
+    def test_exclude_self_lists_only_what_the_siblings_need(self):
+        with_self = set(deps.external_requirements(self.registry, "core", []))
+        siblings_only = set(deps.external_requirements(self.registry, "core", [], include_self=False))
+        self.assertIn("sseclient-py>=1.7.2,<2.0", siblings_only)  # the SDK's own dependency
+        self.assertLessEqual(siblings_only, with_self)
+        self.assertEqual(deps.external_requirements(self.registry, "orm", [], include_self=False), [])
+
     def test_requirement_name_normalises(self):
         self.assertEqual(reg.requirement_name("Projectdavid_Common[extra]>=1; python_version>'3'"), "projectdavid-common")
         self.assertIsNone(reg.requirement_name("--hash=sha256:abc"))

@@ -52,13 +52,22 @@ class RegistryTests(unittest.TestCase):
         path.write_text(json.dumps(registry))
         self.assertTrue(any("sdk: depends on common" in p for p in check_registry.check(tmp)))
 
-    def test_stale_registry_edge_is_reported(self):
+    def test_extra_registry_edge_is_a_note_not_a_failure(self):
         tmp = self.make_copy()
         path = tmp / "tools" / "ci" / "packages.json"
         registry = json.loads(path.read_text())
-        registry["packages"]["orm"]["internal"] = ["common"]
+        registry["packages"]["platform"]["internal"] = ["orm"]  # platform does not depend on orm
         path.write_text(json.dumps(registry))
-        self.assertTrue(check_registry.check(tmp))  # a stale edge (and the cycle it makes) is caught
+        self.assertEqual(check_registry.check(tmp), [])
+        self.assertTrue(any("platform" in note and "orm" in note for note in check_registry.extra_edges(tmp)))
+
+    def test_dependency_cycle_is_reported(self):
+        tmp = self.make_copy()
+        path = tmp / "tools" / "ci" / "packages.json"
+        registry = json.loads(path.read_text())
+        registry["packages"]["orm"]["internal"] = ["common"]  # common already needs orm
+        path.write_text(json.dumps(registry))
+        self.assertTrue(any("cycle" in p for p in check_registry.check(tmp)))
 
     def test_component_mismatch_is_reported(self):
         tmp = self.make_copy()

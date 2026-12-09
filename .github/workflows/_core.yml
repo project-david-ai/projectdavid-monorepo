@@ -124,8 +124,13 @@ jobs:
           uv pip install --system --require-hashes -r "$RUNNER_TEMP/req/api_reqs_hashed.txt"
           uv pip install --system -r "$RUNNER_TEMP/req/sandbox_reqs_unhashed.txt"
           uv pip install --system --require-hashes -r "$RUNNER_TEMP/req/sandbox_reqs_hashed.txt"
+          # What the siblings themselves need (for example the SDK's sseclient-py). Installing a sibling
+          # from PyPI used to bring these along; installing it from source with --no-deps does not.
+          python "$tools/deps.py" requirements core --exclude-self > "$RUNNER_TEMP/req/siblings.txt"
+          uv pip install --system -r "$RUNNER_TEMP/req/siblings.txt"
           uv pip install --system pytest pytest-cov
           cd "$GITHUB_WORKSPACE"
+          # shellcheck disable=SC2046  # the editable arguments must be split into words
           uv pip install --system --no-deps $(python tools/ci/deps.py internal core --editable --exclude-self)
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

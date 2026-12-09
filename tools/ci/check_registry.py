@@ -6,7 +6,7 @@ entry silently skips a job. This check fails when:
 
   * a registry package has no pyproject.toml, or its `dist` is not the project name in it;
   * a package depends on a sibling that the registry does not list as `internal`
-    (or the registry lists an edge that no dependency file really declares);
+    (the other direction, an edge nobody declares, is only a note: it costs CI time, never coverage);
   * release-please-config.json, .release-please-manifest.json and the registry disagree about
     paths, components or versions;
   * a package's version in the manifest differs from its pyproject.toml.
@@ -88,8 +88,6 @@ def check(root: Path = reg.ROOT) -> list[str]:
         listed = set(pkg["internal"])
         for missing in sorted(found - listed):
             problems.append(f"{key}: depends on {missing} but the registry does not list it under `internal`")
-        for stale in sorted(listed - found):
-            problems.append(f"{key}: the registry lists {stale} under `internal` but no dependency file declares it")
 
     # 3. release-please config, manifest and registry agree
     config_path, manifest_path = root / CONFIG, root / MANIFEST
@@ -127,6 +125,21 @@ def check(root: Path = reg.ROOT) -> list[str]:
     return problems
 
 
+def extra_edges(root: Path = reg.ROOT) -> list[str]:
+    """Registry edges that no dependency file declares. Harmless (they only add CI work), so they are
+    reported but do not fail: a branch can legitimately lag, for example `main` before an unreleased
+    change on `dev` that adds a dependency has been promoted."""
+    registry = reg.load_registry(root / "tools" / "ci" / "packages.json")
+    notes = []
+    for key, pkg in registry["packages"].items():
+        if not (root / pkg["path"] / "pyproject.toml").exists():
+            continue
+        found, _ = declared_internal(registry, key, root)
+        for stale in sorted(set(pkg["internal"]) - found):
+            notes.append(f"{key}: the registry lists {stale} under `internal` but no dependency file on this branch declares it")
+    return notes
+
+
 def main() -> None:
     problems = check()
     if problems:
@@ -136,6 +149,9 @@ def main() -> None:
         sys.exit(1)
     registry = reg.load_registry()
     print(f"registry check passed: {len(registry['packages'])} packages, release config and manifest agree")
+    for note in extra_edges():
+        print(f"  note: {note}")
+        print(f"::notice::{note}")
 
 
 if __name__ == "__main__":
