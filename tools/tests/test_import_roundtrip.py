@@ -103,6 +103,12 @@ class RoundTrip(unittest.TestCase):
         self.assertNotEqual(git("rev-parse", "alpha-v1.0.0", cwd=self.mono), git("rev-parse", "beta-v1.0.0", cwd=self.mono))
         message = git("log", "-1", "--format=%B", "alpha-v1.0.0", cwd=self.mono)
         self.assertRegex(message, r"Imported-From: own/alpha@[0-9a-f]{40}")
+        # verify says which legacy branch each directory equals: both for alpha, only main for beta on main
+        self.assertRegex(result.stdout, r"alpha\s+drift\s+info packages/alpha on main is byte-identical to legacy main and dev as imported")
+        self.assertRegex(result.stdout, r"beta\s+drift\s+info apps/beta on main is byte-identical to legacy main as imported")
+        on_dev = self.verify("--branch", "dev")
+        self.assertEqual(on_dev.returncode, 0, on_dev.stdout + on_dev.stderr)
+        self.assertRegex(on_dev.stdout, r"beta\s+drift\s+info apps/beta on dev is byte-identical to legacy dev as imported")
         # dev holds main plus the commit that exists only on legacy beta dev
         self.assertTrue((self.mono / "apps" / "beta").exists())
         self.assertEqual(git("show", "dev:apps/beta/src/dev_only.py", cwd=self.mono), "z = 3")

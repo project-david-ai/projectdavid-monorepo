@@ -12,8 +12,9 @@ It needs no trust in the import tool. For every source it takes the legacy repos
                      monorepo holds no imported commit that the legacy repository lacks.
   3. Tags            every legacy tag exists as <name>-<tag>, on the commit that carries the
                      legacy commit id, with the same directory tree.
-  4. Drift           (informational) whether the directory on the chosen branch still equals
-                     what was imported, and whether legacy has newer commits or tags.
+  4. Drift           (informational) which legacy branch the directory on the chosen branch
+                     equals as imported (main, dev, or both), and whether legacy has newer
+                     commits or tags.
 
 Usage:
   python tools/migration/verify_import.py --workdir /tmp/verify            # fetches legacy repos
@@ -157,16 +158,27 @@ def verify_source(repo: Path, workdir: Path, config: dict, source: dict, branch:
         report.info(name, "newer tags", f"{len(not_imported)} legacy tag(s) newer than the import: {not_imported[:5]}")
 
     # 4. drift and freshness (informational unless --require-current).
-    tip_tree = ih.git("rev-parse", f"{branch}:{prefix}", cwd=repo, check=False)
-    if tip_tree == mono_tree:
-        report.info(name, "drift", f"{prefix} on {branch} is byte-identical to the import")
-    elif tip_tree:
-        changed = lines(ih.git("diff", "--name-only", mono_tree, tip_tree, cwd=repo))
-        report.info(name, "drift", f"{len(changed)} file(s) under {prefix} changed since import on {branch}: {changed[:4]}")
     imported_anywhere = dict(mapping)
     for mono_branch in config["branches"]:
         if ih.git("rev-parse", "--verify", "--quiet", f"refs/heads/{mono_branch}", cwd=repo, check=False):
             imported_anywhere.update(trailer_map(repo, mono_branch, legacy_repo))
+    tip_tree = ih.git("rev-parse", f"{branch}:{prefix}", cwd=repo, check=False)
+    # Which legacy branch does the directory on this branch equal, as imported? Both branches here can
+    # hold the legacy dev tips (main and dev were made identical on purpose), so name every match.
+    equal_to: list[str] = []
+    for legacy_branch in config["branches"]:
+        legacy_head = ih.git("rev-parse", "--verify", "--quiet", f"refs/heads/{legacy_branch}", git_dir=mirror, check=False)
+        mono_commit = imported_anywhere.get(legacy_head) if legacy_head else None
+        if (mono_commit and mono_commit != "DUPLICATE" and tip_tree
+                and ih.git("rev-parse", f"{mono_commit}:{prefix}", cwd=repo, check=False) == tip_tree):
+            equal_to.append(legacy_branch)
+    if equal_to:
+        report.info(name, "drift", f"{prefix} on {branch} is byte-identical to legacy {' and '.join(equal_to)} as imported")
+    elif tip_tree == mono_tree:
+        report.info(name, "drift", f"{prefix} on {branch} is byte-identical to the import")
+    elif tip_tree:
+        changed = lines(ih.git("diff", "--name-only", mono_tree, tip_tree, cwd=repo))
+        report.info(name, "drift", f"{len(changed)} file(s) under {prefix} changed since import on {branch}: {changed[:4]}")
     for legacy_branch in config["branches"]:
         ref = f"refs/heads/{legacy_branch}"
         if not ih.git("rev-parse", "--verify", "--quiet", ref, git_dir=mirror, check=False):
