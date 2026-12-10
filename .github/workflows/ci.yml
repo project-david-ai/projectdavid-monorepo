@@ -123,7 +123,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/repo:ro" \
             --workdir /repo \
             ghcr.io/gitleaks/gitleaks:v8.24.2 \
-            git --redact \
+            git --redact --verbose \
             --log-opts="--full-history --diff-merges=first-parent ${BASE}..HEAD" .
 
       - name: Validate changed files with pre-commit

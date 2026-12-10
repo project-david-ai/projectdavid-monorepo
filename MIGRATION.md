@@ -323,4 +323,3 @@ Completed 9 December 2026.
 - Intermediate commit topology verification was not independently confirmed.
 - Other historical external provider credential revocations remain unverified.
 - Previously published database credential history remains unchanged.
-
