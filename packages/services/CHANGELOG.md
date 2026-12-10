@@ -5,6 +5,21 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.3.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.2.2...services-v1.3.0) (2026-12-10)
+
+
+### Features
+
+* release native vector ingestion SDK ([c30ed5b](https://github.com/project-david-ai/projectdavid-monorepo/commit/c30ed5b2f969ef6ce3c5b27e1f7a021c14cb8cb6))
+* **services:** support transactional file upload extensions ([5791e32](https://github.com/project-david-ai/projectdavid-monorepo/commit/5791e3275315995b5517d8abc5a4f1d0595ba247))
+* transactional generated artifact uploads ([481df17](https://github.com/project-david-ai/projectdavid-monorepo/commit/481df17a830afc3ea29eca109e1bad01047b3cfa))
+
+
+### Bug Fixes
+
+* **platform:** distribute core 1.66 production images ([7f6d01b](https://github.com/project-david-ai/projectdavid-monorepo/commit/7f6d01b8b0e05d6cfdc8311d5cd04d2bf8024dda))
+* **platform:** publish updated Core 1.69 image pins ([51a5f20](https://github.com/project-david-ai/projectdavid-monorepo/commit/51a5f20b9a0bed9614d5c1802f5f4ee042d4614b))
+
 ## [1.2.1](https://github.com/project-david-ai/projectdavid-services/compare/v1.2.0...v1.2.1) (2026-04-05)
 
 
