@@ -298,3 +298,29 @@ HTTP 202 confirms acceptance of the revocation request.
 The historical migration integrity audit has passed.
 Remote tag publication remains partially complete.
 
+
+### Historical release restoration — final outcome
+
+Completed 9 December 2026.
+
+- All 941 historical release tags successfully published.
+- 72 unpublished Core tags surgically sanitised to remove the
+  historical integration test environment file.
+- All 72 release snapshots verified against their originals,
+  excluding the deliberately removed credential-bearing file.
+- All 890 non-target references preserved.
+- Existing published branches and tags left unchanged.
+- Historical Hugging Face token rejected with HTTP 401.
+- Historical database credential rejected by current production MySQL.
+- Gitleaks findings reduced from 14 to zero.
+- Remote tag object identities verified against the sanitised repository.
+- No force pushes or push protection exemptions.
+
+#### Audit limitations
+
+- Sanitised commits and affected tag object identities necessarily changed.
+- Gitleaks reported 347 scanned commits against 366 unpublished commits.
+- Intermediate commit topology verification was not independently confirmed.
+- Other historical external provider credential revocations remain unverified.
+- Previously published database credential history remains unchanged.
+
