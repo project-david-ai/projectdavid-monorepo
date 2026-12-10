@@ -1,0 +1,188 @@
+# Feature Specification: Identity and access
+
+**Feature Branch**: `002-identity-access`
+
+**Created**: 2026-12-10
+
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+
+**Input**: The Identity and access bounded context of the platform baseline
+([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
+`dev` (commit 25af2f7). Do not modify the existing code.
+
+Identity and access owns users, their API keys and account erasure. It is upstream of every
+other context: it authenticates each request, resolves the owner every other rule is decided
+against, and holds the erasure quarantine that every admission path must honour. Its rules are
+the invariants `INV-IAM-01` to `INV-IAM-09` and the process invariant `PI-02` in
+[contracts/invariants.md](contracts/invariants.md), proved by tests in
+`tests/invariants/test_iam.py`. Where the code does not keep a rule, the rule still stands and
+the shortfall is a registered gap.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Only valid keys get in (Priority: P1)
+
+A tenant creates API keys and uses them to call the platform. The plaintext secret is shown
+once, only its salted hash is stored, and a request is admitted only with an active, unexpired,
+fully verified key of an account that is not being erased. Service (protected) keys exist for
+the platform's own use and stay outside self-service key management.
+
+**Why this priority**: every other rule assumes that the authenticated owner is real.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_iam.py -k "api_key or
+authentication or protected_keys"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a newly created key, **When** its row is read, **Then** it holds a bcrypt hash and
+   never the plaintext (INV-IAM-01).
+2. **Given** a key that is inactive, expired, wrong after its prefix, or owned by an account
+   with an erasure receipt, **When** it authenticates, **Then** it is refused; **Given** a valid
+   key, **Then** exactly its owner is resolved (INV-IAM-02).
+3. **Given** a protected service key, **When** its owner uses self-service key management,
+   **Then** the key cannot be created, listed, revealed or revoked there (INV-IAM-03).
+
+---
+
+### User Story 2 - Erasure stops everything at once (Priority: P1)
+
+An administrator starts erasure of an account. In one idempotent transaction the platform
+writes a pending erasure receipt and revokes every key, protected keys included, without
+deleting data. From then on the account authenticates nowhere and no run, execution or
+accounting attempt starts for it, while other tenants are unaffected.
+
+**Why this priority**: erasure is a legal obligation; work that slips past the fence recreates
+the data being erased.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_iam.py -k "erasure or
+unknown_user"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an account with ordinary and protected keys, **When** erasure begins twice,
+   **Then** one pending receipt exists, every key is inactive, the user row still exists and
+   every admission path refuses the account (PI-02).
+2. **Given** a user with a pending or complete receipt, **When** any mutation is attempted,
+   **Then** it is refused with 409; **Given** an unknown user, **Then** 404 (INV-IAM-04).
+3. **Given** a receipt, **When** its key is inspected, **Then** it is a domain-separated,
+   versioned SHA-256 of the user id and the user id is not stored (INV-IAM-05).
+
+---
+
+### User Story 3 - Profiles change only through the rightful people (Priority: P2)
+
+A user signs in through an external identity provider and edits their own profile;
+administrators manage other users. An external identity maps to one user, privilege and
+verification flags never change through self-service, and an accepted change is kept.
+
+**Why this priority**: privilege escalation through a profile edit would bypass every tenant
+rule, but the routes are narrow.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_iam.py -k
+"external_identity or self_service or update"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a user linked to provider identity X, **When** a second user is linked to X,
+   **Then** it is refused (INV-IAM-06).
+2. **Given** a non-administrator, **When** they update another user, **Then** it is refused;
+   **When** they send `is_admin` or `email_verified` for themselves, **Then** neither changes
+   (INV-IAM-07).
+3. **Given** a permitted profile update, **When** it is accepted, **Then** it is persisted, or
+   else it is rejected (INV-IAM-09; fails today: GAP-05).
+
+---
+
+### User Story 4 - Foreign ids reveal nothing (Priority: P2)
+
+A tenant who guesses or learns another tenant's resource id gets exactly the answer they would
+get for an id that does not exist.
+
+**Why this priority**: an existence oracle confirms which ids are real and helps target the
+other gaps; it exposes no content by itself.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_iam.py -k cross_tenant`.
+
+**Acceptance Scenarios**:
+
+1. **Given** B's run, thread, message, assistant or file, **When** A requests it by id, **Then**
+   A gets 404, the same as for a missing id (INV-IAM-08; fails today: GAP-10, which answers 403).
+
+### Edge Cases
+
+- Erasure while requests are in flight: quarantine admits no new request, and completion is
+  refused (409) while already admitted requests are still counted, so the receipt stays pending
+  and erasure can be retried.
+- Erasure of an account that still has non-terminal runs, sandboxes, datasets, training jobs or
+  fine-tuned models: completion is refused (409) and the receipt stays pending; nothing is
+  deleted half-way.
+- Concurrency between erasure and key issuance: both lock the user row, then the receipt, then
+  the keys. The suite runs on SQLite, which ignores row locks, so this order is reviewed, not
+  proved.
+- Keys share an 8-character lookup prefix; admission always verifies the full secret against the
+  hash (mutant M-IAM-03 trusts the prefix and is killed).
+- The protected-key listing guard is layered (query filter and post-check); M-IAM-07 removes
+  both.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** (secret storage): An API key secret MUST be stored only as a salted, slow hash and
+  returned in plaintext only once, at creation. Invariant: INV-IAM-01.
+- **FR-002** (authentication): Authentication MUST admit only an active, unexpired key whose full
+  secret verifies and whose owner has no erasure receipt, and MUST resolve exactly that key's
+  owner. Invariant: INV-IAM-02.
+- **FR-003** (protected keys): Self-service key management MUST NOT create, list, reveal or
+  revoke protected keys. Invariant: INV-IAM-03.
+- **FR-004** (mutation fence): A user with an erasure receipt MUST admit no mutation (409), an
+  unknown user MUST be not found (404), and every mutation path MUST take this fence in its own
+  transaction. Invariant: INV-IAM-04.
+- **FR-005** (receipt privacy): The erasure receipt MUST be keyed by a domain-separated,
+  versioned SHA-256 of the user id and MUST NOT store the user id. Invariant: INV-IAM-05.
+- **FR-006** (external identity): An external identity MUST map to at most one user.
+  Invariant: INV-IAM-06.
+- **FR-007** (profile authority): Only an administrator MUST change another user, and
+  verification and privilege flags MUST NOT change through self-service. Invariant: INV-IAM-07.
+- **FR-008** (non-disclosure): A foreign id MUST answer exactly like a missing id (404).
+  Invariant: INV-IAM-08 (violated: GAP-10).
+- **FR-009** (profile durability): A permitted profile update MUST be persisted or rejected,
+  never acknowledged and dropped. Invariant: INV-IAM-09 (violated: GAP-05).
+- **FR-010** (quarantine first): Erasure MUST start with one idempotent transaction that writes
+  the pending receipt and revokes every key without deleting data, after which authentication,
+  run admission, ledger admission and accounting all refuse the account. Invariant: PI-02.
+
+### Key Entities *(include if feature involves data)*
+
+- **User** (aggregate root): external identity, profile, `is_admin`, `email_verified`.
+- **ApiKey** (aggregate root): prefix, bcrypt hash, owner, active, protected and expiry flags.
+- **AccountErasure** (aggregate root): the pseudonymous receipt, `pending` or `complete`.
+
+Full model: [data-model.md](data-model.md).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: All 10 invariants of this context (9 aggregate, 1 process) are proved by at least
+  one test (13 test functions); checked by `test_registry.py`.
+- **SC-002**: All 18 required identity mutants are killed; checked by
+  `python mutation/run_kill_list.py --context identity`.
+- **SC-003**: After remediation, the 2 open gaps (GAP-05 and GAP-10, both medium) are closed, each
+  detected by its strict expected failure turning into an unexpected pass.
+- **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
+  PI-03 and INV-LED-08 in the contexts that own them).
+
+## Assumptions
+
+- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
+  `projectdavid-core` and `projectdavid-services` repositories first (AGENTS.md forbids edits
+  under `apps/` and `packages/`).
+- Answering 404 for foreign ids is the intended contract: the services package's
+  `FileService._assert_owner` docstring promises non-disclosure and training jobs already answer
+  404 (research decision D5 in [001 research](../001-platform-baseline/research.md)).
+- Sign-in through external identity providers happens before the API and is out of scope; this
+  spec starts at the user row and the API key.
+- Erasure completion (deleting resources after quarantine) is specified only as far as the
+  invariants reach: the quarantine, the receipt and the fence. Its full reconciliation is
+  reviewed, not tested.

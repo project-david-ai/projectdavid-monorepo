@@ -1,0 +1,122 @@
+# Tasks: Platform domain invariant baseline
+
+**Input**: Design documents from `/specs/001-platform-baseline/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/
+
+**Tests**: requested (every invariant needs a test and the suite needs a required kill list).
+
+**Organization**: Phases 1 to 8 record the baseline that this branch delivers (done). The
+Convergence phase lists the work that makes the code meet the constitution: one task per gap.
+Because AGENTS.md forbids edits under `packages/` and `apps/` until the cutover, each
+remediation task lands in the legacy repository named in brackets and reaches this monorepo
+through the catch-up import; its gap test then passes unexpectedly and the task's last step is
+to flip the catalogue entry. Each remediation task is also listed in the tasks.md of the bounded
+context it belongs to, under the id in "context tasks" (for example `003: T008` is T008 of
+[specs/003-conversation](../003-conversation/tasks.md)); this file keeps the order across
+contexts. GAP-15 and GAP-16 (T040, T038) belong to the platform's architecture rules, which this
+spec owns.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependency)
+- **[Story]**: the user story in spec.md (US1 to US6)
+
+## Phase 1: Setup
+
+- [X] T001 Install SpecKit 1.5.0 and initialise it in place with the Claude integration (`.specify/`, `.claude/skills/speckit-*`)
+- [X] T002 Create the suite skeleton with its own configuration in `tests/invariants/pytest.ini`
+
+## Phase 2: Foundational
+
+- [X] T003 SQLite harness, factories and the `INVARIANTS_CODE_ROOT` switch in `tests/invariants/conftest.py`
+- [X] T004 [P] Strict-xfail gap helper and call helpers in `tests/invariants/invariant_support.py`
+- [X] T005 [P] Invariant catalogue in `tests/invariants/invariants.yaml` and its reader `tests/invariants/catalogue.py`
+- [X] T006 Constitution v1.0.0 in `.specify/memory/constitution.md`
+
+## Phase 3: User Story 1 - My data stays mine (P1)
+
+- [X] T007 [P] [US1] Identity and access tests in `tests/invariants/test_iam.py`
+- [X] T008 [P] [US1] Conversation tests in `tests/invariants/test_conversation.py`
+- [X] T009 [P] [US1] Assistant tests in `tests/invariants/test_assistants.py`
+- [X] T010 [P] [US1] Run tests in `tests/invariants/test_runs.py`
+- [X] T011 [P] [US1] Knowledge tests in `tests/invariants/test_knowledge.py`
+- [X] T012 [P] [US1] Training tests in `tests/invariants/test_training.py`
+
+## Phase 4: User Story 2 - Erasure stops everything at once (P1)
+
+- [X] T013 [US2] Quarantine process test (PI-02) in `tests/invariants/test_iam.py`, fences in `test_runs.py`, `test_execution_ledger.py`, `test_inference_accounting.py`
+
+## Phase 5: User Story 3 - Evidence can be trusted (P2)
+
+- [X] T014 [P] [US3] Execution ledger tests in `tests/invariants/test_execution_ledger.py`
+- [X] T015 [P] [US3] Usage accounting tests in `tests/invariants/test_inference_accounting.py`
+- [X] T016 [P] [US3] Provider key and credential tests in `tests/invariants/test_credentials.py`
+
+## Phase 6: User Story 4 - Tools cannot be turned against the platform (P2)
+
+- [X] T017 [US4] Outbound policy, MCP and web reader tests in `tests/invariants/test_tooling.py`
+
+## Phase 7: User Stories 5 and 6 - One run language; licensing (P3)
+
+- [X] T018 [P] [US5] SDK and vocabulary tests in `tests/invariants/test_sdk.py`, import-root check in `test_structure.py`
+- [X] T019 [P] [US6] License tests in `tests/invariants/test_distribution.py`
+
+## Phase 8: Polish and cross-cutting
+
+- [X] T020 Required kill list (116 mutants) in `tests/invariants/mutation/kill_list.yaml` and runner `mutation/run_kill_list.py`
+- [X] T021 Kill list as part of the suite in `tests/invariants/test_kill_list.py`; code-root proof in `test_harness.py`
+- [X] T022 Traceability checks in `tests/invariants/test_registry.py`
+- [X] T023 Generated contracts via `tests/invariants/render_contracts.py` into `contracts/`
+- [X] T024 Spec, plan, research, data model, quickstart, checklist and `gap-report.md`
+- [X] T045 One spec per bounded context (`specs/002-identity-access` to `specs/012-client-sdk`), each with a generated `contracts/invariants.md`, `run_kill_list.py --context`, and registry checks that every context's spec names its invariants, gaps and aggregates
+
+**Checkpoint**: 73 invariants proved, 17 gaps registered (16 strict expected failures), 116 of
+116 mutants killed, registry green.
+
+## Phase 9: Convergence (remediation of registered gaps)
+
+Order: critical, then high, then the rest. Each task ends by flipping the invariant's status and
+the gap entry in `tests/invariants/invariants.yaml`, adding a required mutant for the new guard
+in `mutation/kill_list.yaml`, and re-rendering the contracts.
+
+### Critical
+
+- [ ] T025 [US1] GAP-01: authorise `GET /v1/threads/{id}` (owner or participant, else 404) in `ThreadService.get_thread` [legacy: projectdavid-core] (proves INV-CNV-02) [context tasks: 003: T008]
+- [ ] T026 [US4] GAP-04: route every web reader navigation and sub-request through `outbound_network_policy` with address pinning in `services/web_reader.py` [legacy: projectdavid-core] (proves PI-06) [context tasks: 009: T007]
+
+### High
+
+- [ ] T027 [P] [US1] GAP-02: derive the user from the API key in `list_user_threads` and `list_user_thread_records` [legacy: projectdavid-core] (INV-CNV-03) [context tasks: 003: T009]
+- [ ] T028 [P] [US1] GAP-03: set `sender_id` from the principal for user messages in `MessageService.create_message`; review erasure's `sender_id` deletion afterwards [legacy: projectdavid-core] (INV-CNV-07) [context tasks: 003: T010]
+- [ ] T029 [P] [US1] GAP-06: filter `deleted_at` on metadata, base64 and signed download routes in `routers/files_router.py` [legacy: projectdavid-core] (INV-KNW-02) [context tasks: 008: T008]
+- [ ] T030 [P] [US5] GAP-09: compare against the published status strings in `HttpRunMonitor` [legacy: projectdavid (SDK)] (PI-11) [context tasks: 012: T004]
+
+### Medium and low
+
+- [ ] T031 [P] [US1] GAP-10: answer 404 for foreign ids in runs, threads, messages, assistants and files (`_assert_owner` helpers) [legacy: projectdavid-core, projectdavid-services] (INV-IAM-08) [context tasks: 002: T008]
+- [ ] T032 [P] [US1] GAP-05: align Core's `UserUpdate` serializer with the editable User columns or answer 422 [legacy: projectdavid-core] (INV-IAM-09) [context tasks: 002: T009]
+- [ ] T033 [P] [US1] GAP-11: assign a new metadata dict in `ThreadService.update_thread` [legacy: projectdavid-core] (INV-CNV-01) [context tasks: 003: T011]
+- [ ] T034 [P] [US1] GAP-12: populate `owner_id` in `_create_thread_read_detailed` [legacy: projectdavid-core] (INV-CNV-01) [context tasks: 003: T012]
+- [ ] T035 [P] [US3] GAP-13: drop terminal timestamps from `MUTABLE_RUN_FIELDS`; only status transitions write them [legacy: projectdavid-core] (INV-RUN-04) [context tasks: 005: T008]
+- [ ] T036 [P] [US1] GAP-07: bound `expires_in` in `generate_signed_url` [legacy: projectdavid-core] (PI-10) [context tasks: 008: T010]
+- [ ] T037 [P] [US1] GAP-14: remove the `default_secret_key` fallback and the incompatible signers (or share Core's) [legacy: projectdavid-services] (PI-10) [context tasks: 008: T009]
+- [ ] T038 [P] [US1] GAP-16: return fixed 500 messages with a correlation id in the services `FileService` [legacy: projectdavid-services] (INV-ARC-03)
+- [ ] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [legacy: projectdavid-platform] (INV-DST-02) [context tasks: 011: T006]
+- [ ] T040 GAP-15: one import root for Core modules plus a lint rule [legacy: projectdavid-core] (INV-ARC-01)
+- [ ] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [legacy: projectdavid-core] (INV-LED-05) [context tasks: 006: T008]
+
+### Suite operations (this repository)
+
+- [ ] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI
+- [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]
+- [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, `create_thread` with `participant_ids=None`, naive license timestamps) [context tasks: 003: T013, 011: T007]
+
+## Dependencies and execution order
+
+- Phases 1 to 8 are complete.
+- T025 to T041 are independent of each other except T028 before re-checking erasure, and T037
+  before T036 if the signers are unified. Each needs the legacy fix to be imported (MIGRATION.md
+  catch-up) before its catalogue flip lands here.
+- T042 should land before the cutover so that every later change to `packages/` and `apps/`
+  runs the suite.

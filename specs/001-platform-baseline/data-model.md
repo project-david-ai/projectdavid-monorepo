@@ -1,0 +1,138 @@
+# Domain model: Project David platform
+
+Reverse-engineered from `packages/orm` (the shared persistence model), `packages/common` (the
+published request and response language), `apps/core` (the services that enforce the rules) and
+`packages/sdk` (the main client). Invariant ids refer to
+[contracts/invariants.md](contracts/invariants.md); the catalogue behind it is
+`tests/invariants/invariants.yaml`. Each context's own spec holds its detailed data model
+(`specs/0NN-<context>/data-model.md`); this file keeps the map and the flows between contexts.
+
+## Context map
+
+| Context | Aggregates (root: members) | Main code | Relationship | Spec |
+|---|---|---|---|---|
+| Identity and access | User; ApiKey; AccountErasure (receipt) | `services/api_key_service.py`, `erasure_state.py`, `account_erasure.py`, `dependencies.py` | Upstream of every context: supplies the authenticated owner and the quarantine fence | [002](../002-identity-access/spec.md) |
+| Conversation | Thread: Message, participants; Scratchpad | `threads_service.py`, `message_service.py`, `scratchpad_resource_service.py` | Customer of identity; supplier of runs | [003](../003-conversation/spec.md) |
+| Agent configuration | Assistant: tools, MCP-managed tools, shares | `assistants_service.py`, `mcp_tool_config.py` | Customer of identity and tooling | [004](../004-agent-configuration/spec.md) |
+| Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language | [005](../005-run-execution/spec.md) |
+| Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
+| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py` | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
+| Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity; supplier of runs (retrieval) | [008](../008-knowledge/spec.md) |
+| Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network | [009](../009-tool-integration/spec.md) |
+| Training | TrainingJob | `apps/core/src/api/training/services/training_service.py` | Customer of identity | [010](../010-training/spec.md) |
+| Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
+| Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
+| Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
+
+`projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
+validation language used by Core, the services package and the SDK. That kernel is why a
+vocabulary split (GAP-09) or a second import spelling (GAP-15) can break several contexts at once.
+
+## Aggregates
+
+### Identity and access
+
+- **User** (root): id, email, oauth provider and provider user id, `is_admin`,
+  `email_verified`. Invariants: one external identity per user (INV-IAM-06); privilege and
+  verification change only through administrators (INV-IAM-07); updates persist or fail
+  (INV-IAM-09, violated: GAP-05); a user with a receipt admits no mutation (INV-IAM-04).
+- **ApiKey** (root): prefix (8 characters, unique), bcrypt hash, owner, `is_active`,
+  `is_protected`, `expires_at`. Invariants: hash-only storage (INV-IAM-01), admission rule
+  (INV-IAM-02), protected keys outside self-service (INV-IAM-03).
+- **AccountErasure** (root): receipt keyed by `sha256("core-account-erasure:v1:" + user_id)`,
+  state `pending` or `complete` (INV-IAM-05). Process invariant PI-02 (quarantine first).
+
+### Conversation
+
+- **Thread** (root): owner (fixed at creation), participants, metadata, **Message** entities
+  (role, content, attachments, sender, `sequence_no`). Invariants: INV-CNV-01 to 08. Messages are
+  inside the Thread boundary because ownership, ordering and attachment rules are all decided by
+  the thread.
+- **Scratchpad** (root): one per thread, owner = thread owner (INV-CNV-09).
+
+### Agent configuration
+
+- **Assistant** (root): owner, shares (users), model, tools, MCP-managed tools, `is_protected`
+  (playground), soft deletion. Invariants: INV-AGT-01 to 04.
+
+### Run execution
+
+- **Run** (root): owner, thread, assistant, effective model, status
+  (`queued`, `in_progress`, `action_required` (enum member `pending_action`), `cancelling`,
+  `completed`, `failed`, `cancelled`, `expired`), terminal timestamps, usage (read model),
+  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 07.
+- Lifecycle (state machine): `queued -> in_progress -> {action_required <-> in_progress} ->
+  {completed | failed | cancelled | expired}`; a terminal run may re-enter an active epoch only
+  through the ledger's explicit new attempt, and a cancelled run never transitions again
+  (INV-RUN-05). Status writes go through `_apply_status_transition`, which moves timestamps with
+  the status (INV-RUN-04).
+
+### Execution ledger
+
+- **ExecutionEpoch** (root): run, root run, owner, epoch number, state (active or terminal),
+  outcome. INV-LED-01, INV-LED-02, INV-LED-08.
+- **ExecutionActor** (root): epoch, role, ephemeral flag, state (active, retired), assistant
+  snapshot. INV-LED-03, INV-LED-04.
+- **ExecutionEvent** (append-only): epoch, type, allow-listed scalar details, opaque evidence
+  reference and digest, `previous_digest`, `record_digest`. INV-LED-05, INV-LED-06.
+- **RunDelegation** (root): parent epoch, child epoch, parent Action, initiating actor.
+  INV-LED-07.
+- Evidence retention holds pin a root run against purge (PI-12).
+
+### Inference accounting
+
+- **InferenceUsageAttempt** (root): attempt id, owner, provider, models, run lineage (run, root
+  run, epoch, actor, provider key), transport status (`pending -> streaming -> terminal`),
+  authority (`provider_reported`, `estimated`, `unavailable`), token counts, finality.
+  INV-INF-01 to 03, PI-03, PI-04.
+- **ProviderKey** (root): owner, provider, keyed fingerprint, credential reference, revocation.
+  INV-INF-04, INV-INF-05, INV-INF-07, PI-09.
+- **Credential** (root): owner, kind, encryption version, encrypted payload. INV-INF-06.
+
+### Knowledge
+
+- **File** (root): owner, storage locator (Samba), purpose, `deleted_at`, `expires_at`.
+  INV-KNW-01, INV-KNW-02. Signed download links are a value object (file id, expiry,
+  real-name flag, HMAC signature) governed by PI-10.
+- **VectorStore** (root): owner, status, embedding identity, **VectorStoreFile** associations
+  (status, ingestion generation, lease, attempt count, chunk count). INV-KNW-03 to 05, PI-08.
+
+### Tool integration
+
+- **McpServerRegistration** (root): owner, canonical URL (identity), auth, enabled flag.
+  INV-TOL-02, INV-TOL-03, INV-TOL-04.
+- **OutboundOrigin** (value object): scheme, lower-cased host, port; constructed only through
+  `origin()`, which rejects ambiguity (INV-TOL-02). Public addresses: INV-TOL-01.
+- **McpConnection** (session): one authorised origin, one pinned address (INV-TOL-05).
+
+### Training, distribution, SDK
+
+- **TrainingJob** (root): owner, status, cancellation (INV-TRN-01, INV-TRN-02).
+- **License** (value object validated offline): Ed25519-signed payload, expiry, grace marker
+  (INV-DST-01, INV-DST-02).
+- **RunMonitor** (SDK): polls a run and must recognise every published status (PI-11).
+
+## Process invariants (cross-context policies)
+
+| Id | Flow | Contexts | Status |
+|---|---|---|---|
+| PI-01 | Run admission takes the quarantine fence first | identity, runs | enforced |
+| PI-02 | Erasure quarantines first, every admission path honours it | identity, runs, ledger, accounting | enforced |
+| PI-03 | Dispatch once, observe once, fenced by quarantine | identity, runs, accounting | enforced |
+| PI-04 | Recovery only with proof of inactivity, never invented usage | runs, accounting | enforced |
+| PI-05 | Reconciliation classifies without treating inactivity as proof | runs, ledger | enforced |
+| PI-06 | Model-directed web reads pass the outbound policy | runs, tooling | violated (GAP-04) |
+| PI-07 | Lineage readable only by the run owner | identity, runs, ledger | enforced |
+| PI-08 | Ingestion fenced by generation and lease, bounded retries | identity, knowledge | enforced |
+| PI-09 | Provider secret released only for an active matching key | identity, accounting | enforced |
+| PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | partial (GAP-07, GAP-14) |
+| PI-11 | The SDK monitor recognises every published status | runs, sdk | violated (GAP-09) |
+| PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
+
+## Lock order (reviewed, not tested)
+
+The code documents one canonical lock order for work that can race with erasure: **User row,
+erasure receipt, then the resource** (thread, run, credential). Run admission additionally locks
+the thread before reading active runs, and provider key resolution locks the key row against
+revocation. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`, so these orders are
+recorded here and in research.md rather than proved.

@@ -1,0 +1,46 @@
+# Data model: Agent configuration
+
+Reverse-engineered from `packages/orm` (`models.py`), `packages/common`
+(`assistants_schema.py`), Core's `assistants_service.py` and `mcp_tool_config.py`. Invariant ids
+refer to [contracts/invariants.md](contracts/invariants.md).
+
+## Aggregates
+
+### Assistant (root)
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `id` | client-chosen or server-assigned | unique; ids starting with `asst_playground_` are reserved (INV-AGT-03) |
+| `owner_id` | the creator | only the owner reads, changes, shares or deletes (INV-AGT-01) |
+| shares (`user_assistants`) | users the owner shared it with | use, never management (INV-AGT-01) |
+| `is_protected` | the owner's playground assistant | only with the owner's derived id and protected key (INV-AGT-02) |
+| `deleted_at` | soft deletion | a soft-deleted assistant answers 404 everywhere (INV-AGT-01) |
+| `tool_configs`, `tool_resources` | ordinary tools and resources | replaced by generic updates |
+| `name`, `description`, `model`, `instructions`, generation settings, agent mode flags, `meta_data` | configuration | owner-editable |
+
+**AssistantMcpTool** (entity inside Assistant, table `assistant_mcp_tools`): `registration_id`,
+`remote_name`, `canonical_id`, `provider_name`, `enabled`. Created and removed only through the
+MCP management API; `merge_user_tools_preserving_managed` keeps them intact through a generic
+update (INV-AGT-04).
+
+### Playground id (value)
+
+`playground_assistant_id(user_id) = "asst_playground_" + sha256(user_id)[:48]`. The protected
+assistant of a user must carry exactly this id; any other protected assistant answers 404 on
+the protected path (INV-AGT-02). Bootstrapping returns the existing playground assistant when
+there is one.
+
+## Relationships to other contexts
+
+| Context | Relationship |
+|---|---|
+| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner, protected keys, erasure fence |
+| Tool integration ([009](../009-tool-integration/spec.md)) | Upstream: MCP registrations manage the assistant's MCP tools |
+| Run execution ([005](../005-run-execution/spec.md)) | Downstream: runs execute an assistant the run owner may access |
+| Knowledge ([008](../008-knowledge/spec.md)) | `tool_resources` may name vector stores; retrieval is authorised against the run owner there |
+
+## State and lifecycle
+
+created -> configured by the owner (and, for MCP tools, by MCP management) -> soft-deleted
+(`deleted_at`) or permanently deleted by the owner. The playground assistant is created by
+bootstrap and is never deleted through ordinary user APIs.

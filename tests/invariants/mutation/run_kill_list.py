@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Run the required mutation kill list of the domain invariant suite.
+
+Each mutant in ``kill_list.yaml`` is a small, deliberate fault in production code that breaks
+one catalogued invariant (``invariants.yaml``). The runner copies the production source trees
+into a temporary code root, applies one mutant there, and runs the tests the kill list maps to
+that mutant with ``INVARIANTS_CODE_ROOT`` pointing at the copy. The checkout is never written.
+
+A mutant is *killed* when its tests fail (pytest exit code 1) and *survives* when they pass
+(exit code 0). Any other outcome (a collection error, no tests, a timeout, a fragment that no
+longer matches the code) is an *error*. The list is required: the run succeeds only when every
+selected mutant is killed.
+
+Before any mutant runs, the mapped tests must pass against an unmutated copy (the pre-flight),
+so a kill can only come from the mutation.
+
+Examples
+  python mutation/run_kill_list.py                    # every mutant, one job per CPU (max 4)
+  python mutation/run_kill_list.py --check            # validate the list, run nothing
+  python mutation/run_kill_list.py M-IAM-01 M-RUN-03  # selected mutants
+  python mutation/run_kill_list.py --context runs     # the mutants of one bounded context
+  python mutation/run_kill_list.py --jobs 2 --json /tmp/kill-report.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import yaml
+
+MUTATION_DIR = Path(__file__).resolve().parent
+SUITE_DIR = MUTATION_DIR.parent
+REPO_ROOT = SUITE_DIR.parents[1]
+KILL_LIST = MUTATION_DIR / "kill_list.yaml"
+CATALOGUE = SUITE_DIR / "invariants.yaml"
+
+# The production trees the suite imports (see SOURCE_DIRS in ../conftest.py), copied as-is.
+CODE_TREES = (
+    "apps/core/src",
+    "packages/orm/src",
+    "packages/common/src",
+    "packages/services/src",
+    "packages/sdk/src",
+    "packages/platform/projectdavid_platform",
+)
+# The pre-flight also proves that the copy, not the checkout, is what the suite imports.
+PREFLIGHT_TESTS = (
+    "test_harness.py::test_production_code_is_imported_from_the_code_root",
+)
+TIMEOUT_SECONDS = 300
+
+
+class KillListError(ValueError):
+    """The kill list is malformed or no longer matches the production code."""
+
+
+@dataclass
+class Result:
+    id: str
+    invariant: str
+    outcome: str  # killed | survived | error
+    seconds: float = 0.0
+    detail: str = ""
+    failing: list[str] = field(default_factory=list)
+
+    def describe(self) -> str:
+        text = f"{self.id} ({self.invariant}): {self.outcome} in {self.seconds:.1f}s"
+        if self.failing:
+            text += "; failed: " + ", ".join(self.failing)
+        if self.detail and self.outcome != "killed":
+            text += "\n" + self.detail
+        return text
+
+
+def load(path: Path = KILL_LIST) -> list[dict]:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    mutants = data.get("mutants") if isinstance(data, dict) else None
+    if not isinstance(mutants, list) or not mutants:
+        raise KillListError(f"{path} has no `mutants` list")
+    seen: set[str] = set()
+    for mutant in mutants:
+        missing = {"id", "invariant", "file", "edits", "tests", "rationale"} - set(
+            mutant
+        )
+        if missing:
+            raise KillListError(f"{mutant.get('id', mutant)} lacks {sorted(missing)}")
+        if mutant["id"] in seen:
+            raise KillListError(f"duplicate mutant id {mutant['id']}")
+        seen.add(mutant["id"])
+        if not mutant["edits"] or not mutant["tests"]:
+            raise KillListError(f"{mutant['id']} needs at least one edit and one test")
+        for edit in mutant["edits"]:
+            if (
+                not edit.get("find")
+                or "replace" not in edit
+                or edit["find"] == edit["replace"]
+            ):
+                raise KillListError(f"{mutant['id']} has an edit without a real change")
+    return mutants
+
+
+def edits_by_file(mutant: dict) -> dict[str, list[dict]]:
+    """A mutant's edits grouped by file; an edit may name its own ``file`` (layered guards)."""
+    grouped: dict[str, list[dict]] = {}
+    for edit in mutant["edits"]:
+        grouped.setdefault(edit.get("file", mutant["file"]), []).append(edit)
+    return grouped
+
+
+def mutate(source: str, edits: list[dict], mutant_id: str, path: str) -> str:
+    """Apply edits to one file; each fragment must occur exactly its declared number of times."""
+    for edit in edits:
+        expected = int(edit.get("count", 1))
+        found = source.count(edit["find"])
+        if found != expected:
+            raise KillListError(
+                f"{mutant_id}: {edit['find']!r} occurs {found} times in {path}, "
+                f"expected {expected}"
+            )
+        source = source.replace(edit["find"], edit["replace"])
+    return source
+
+
+def check(mutants: list[dict], root: Path = REPO_ROOT) -> None:
+    """Validate every mutant against the code under ``root`` without running anything."""
+    for mutant in mutants:
+        for path, edits in edits_by_file(mutant).items():
+            target = root / path
+            if not target.is_file():
+                raise KillListError(f"{mutant['id']}: {path} does not exist")
+            if not any(path.startswith(tree + "/") for tree in CODE_TREES):
+                raise KillListError(
+                    f"{mutant['id']}: {path} is outside the copied trees"
+                )
+            mutated = mutate(
+                target.read_text(encoding="utf-8"), edits, mutant["id"], path
+            )
+            # A mutant must be valid Python (bytes, so a UTF-8 BOM is handled like the interpreter).
+            compile(mutated.encode("utf-8"), str(target), "exec")
+        for node in mutant["tests"]:
+            module = node.split("::", 1)[0]
+            if not (SUITE_DIR / module).is_file() or "::" not in node:
+                raise KillListError(f"{mutant['id']}: test {node} does not exist")
+
+
+def _copy_code(destination: Path) -> None:
+    for tree in CODE_TREES:
+        shutil.copytree(
+            REPO_ROOT / tree,
+            destination / tree,
+            # A plain copy (fresh mtimes) without caches, so no stale bytecode can shadow
+            # a mutated source file.
+            copy_function=shutil.copy,
+            ignore=shutil.ignore_patterns(
+                "__pycache__", "*.pyc", "*.so", ".pytest_cache"
+            ),
+        )
+
+
+def _pytest(root: Path, nodes: list[str]) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    env["INVARIANTS_CODE_ROOT"] = str(root)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-x",
+            "-q",
+            "--tb=line",
+            "--no-header",
+            *nodes,
+        ],
+        cwd=SUITE_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT_SECONDS,
+    )
+
+
+def _failing(output: str) -> list[str]:
+    return sorted(
+        {
+            line.split(" ", 2)[1]
+            for line in output.splitlines()
+            if line.startswith("FAILED ") and len(line.split(" ")) > 1
+        }
+    )
+
+
+def _run_one(mutant: dict, root: Path) -> Result:
+    originals = {
+        path: (root / path).read_text(encoding="utf-8")
+        for path in edits_by_file(mutant)
+    }
+    started = time.monotonic()
+    try:
+        for path, edits in edits_by_file(mutant).items():
+            mutated = mutate(originals[path], edits, mutant["id"], path)
+            (root / path).write_text(mutated, encoding="utf-8")
+        completed = _pytest(root, list(mutant["tests"]))
+    except subprocess.TimeoutExpired:
+        return Result(
+            mutant["id"],
+            mutant["invariant"],
+            "error",
+            time.monotonic() - started,
+            f"timed out after {TIMEOUT_SECONDS}s",
+        )
+    except KillListError as exc:
+        return Result(mutant["id"], mutant["invariant"], "error", 0.0, str(exc))
+    finally:
+        for path, text in originals.items():
+            (root / path).write_text(text, encoding="utf-8")
+    seconds = time.monotonic() - started
+    output = (completed.stdout + completed.stderr).strip()
+    tail = "\n".join(output.splitlines()[-15:])
+    if completed.returncode == 1:
+        return Result(
+            mutant["id"], mutant["invariant"], "killed", seconds, tail, _failing(output)
+        )
+    if completed.returncode == 0:
+        return Result(
+            mutant["id"],
+            mutant["invariant"],
+            "survived",
+            seconds,
+            "every mapped test passed against the mutant\n" + tail,
+        )
+    return Result(
+        mutant["id"],
+        mutant["invariant"],
+        "error",
+        seconds,
+        f"pytest exited with {completed.returncode}\n{tail}",
+    )
+
+
+def _digest(paths: set[str]) -> dict[str, str]:
+    return {
+        p: hashlib.sha256((REPO_ROOT / p).read_bytes()).hexdigest()
+        for p in sorted(paths)
+    }
+
+
+def context_mutants(context: str, mutants: list[dict]) -> list[str]:
+    """The ids of the mutants that break an invariant owned by ``context``."""
+    catalogue = yaml.safe_load(CATALOGUE.read_text(encoding="utf-8"))
+    if context not in catalogue["contexts"]:
+        raise KillListError(
+            f"unknown context {context!r}; one of {sorted(catalogue['contexts'])}"
+        )
+    owned = {inv["id"] for inv in catalogue["invariants"] if inv["context"] == context}
+    return [m["id"] for m in mutants if m["invariant"] in owned]
+
+
+def run(
+    selected: list[str] | None = None, jobs: int | None = None, echo=None
+) -> dict[str, Result]:
+    """Run the selected mutants (all by default) and return their results by id."""
+    mutants = load()
+    if selected:
+        unknown = set(selected) - {m["id"] for m in mutants}
+        if unknown:
+            raise KillListError(f"unknown mutants: {sorted(unknown)}")
+        mutants = [m for m in mutants if m["id"] in set(selected)]
+    check(mutants)
+    jobs = max(1, min(jobs or min(os.cpu_count() or 1, 4), len(mutants)))
+    before = _digest({path for m in mutants for path in edits_by_file(m)})
+
+    with tempfile.TemporaryDirectory(prefix="invariant-mutants-") as scratch:
+        roots: queue.Queue[Path] = queue.Queue()
+        for index in range(jobs):
+            root = Path(scratch) / f"root{index}"
+            _copy_code(root)
+            roots.put(root)
+
+        nodes = sorted(
+            {node for m in mutants for node in m["tests"]} | set(PREFLIGHT_TESTS)
+        )
+        preflight = _pytest(Path(scratch) / "root0", nodes)
+        if preflight.returncode != 0:
+            tail = "\n".join(
+                (preflight.stdout + preflight.stderr).strip().splitlines()[-25:]
+            )
+            raise KillListError(
+                "pre-flight failed: the mapped tests must pass on unmutated code\n"
+                + tail
+            )
+
+        def work(mutant: dict) -> Result:
+            root = roots.get()
+            try:
+                result = _run_one(mutant, root)
+            finally:
+                roots.put(root)
+            if echo:
+                echo(result)
+            return result
+
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(work, mutants))
+
+    if _digest(set(before)) != before:
+        raise KillListError("a production file in the checkout changed during the run")
+    return {result.id: result for result in results}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("mutants", nargs="*", help="mutant ids (default: all)")
+    parser.add_argument(
+        "--context",
+        action="append",
+        default=[],
+        help="add the mutants of this bounded context (invariants.yaml); repeatable",
+    )
+    parser.add_argument(
+        "--check", action="store_true", help="validate the list and exit"
+    )
+    parser.add_argument(
+        "--jobs", type=int, help="parallel code roots (default: CPUs, max 4)"
+    )
+    parser.add_argument("--json", type=Path, help="write the results to this file")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.check:
+            mutants = load()
+            check(mutants)
+            print(f"kill list OK: {len(mutants)} mutants match the code")
+            return 0
+        selected = list(args.mutants)
+        for context in args.context:
+            ids = context_mutants(context, load())
+            if not ids:
+                print(f"context {context} has no required mutants")
+            selected += [i for i in ids if i not in selected]
+        if args.context and not selected:
+            return 0
+        started = time.monotonic()
+        results = run(
+            selected or None,
+            args.jobs,
+            echo=lambda r: print(r.describe(), flush=True),
+        )
+    except KillListError as exc:
+        print(f"kill list error: {exc}", file=sys.stderr)
+        return 2
+
+    counts = {
+        k: sum(r.outcome == k for r in results.values())
+        for k in ("killed", "survived", "error")
+    }
+    print(
+        f"\n{counts['killed']} killed, {counts['survived']} survived, {counts['error']} errors "
+        f"of {len(results)} mutants in {time.monotonic() - started:.0f}s"
+    )
+    if args.json:
+        args.json.write_text(
+            json.dumps([asdict(r) for r in results.values()], indent=2) + "\n"
+        )
+    return 0 if counts["killed"] == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

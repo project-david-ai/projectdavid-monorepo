@@ -1,0 +1,190 @@
+# Feature Specification: Execution ledger
+
+**Feature Branch**: `006-execution-ledger`
+
+**Created**: 2026-12-10
+
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+
+**Input**: The Execution ledger bounded context of the platform baseline
+([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
+`dev` (commit 25af2f7). Do not modify the existing code.
+
+The Execution ledger records how runs actually executed: one epoch per run attempt, the actors
+(assistant slots) that worked in it, an append-only event chain, the delegations from a parent
+run's action to a child run, and evidence retention holds. It conforms to Run execution
+([005](../005-run-execution/spec.md)), honours the erasure fence of Identity and access
+([002](../002-identity-access/spec.md)) and feeds lineage to Inference accounting
+([007](../007-inference-accounting/spec.md)). Its rules are the invariants `INV-LED-01` to
+`INV-LED-08` and the process invariants `PI-05` and `PI-07` in
+[contracts/invariants.md](contracts/invariants.md), proved by tests in
+`tests/invariants/test_execution_ledger.py`.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Each attempt is recorded once and stays recorded (Priority: P1)
+
+Operators and billing read which attempt of a run did what. Epochs are numbered per run, a
+finished epoch is never reused, its outcome is written once, and actor slots keep one role,
+one lifecycle and one identity snapshot.
+
+**Why this priority**: billing disputes and incident reviews depend on attempts that cannot be
+merged, reopened or relabelled after the fact.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_execution_ledger.py -k
+"epoch or actor"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a run with a terminal epoch, **When** execution reserves again without an explicit
+   new attempt, **Then** the ledger refuses; with one, **Then** the next epoch number is used
+   (INV-LED-01).
+2. **Given** a terminal epoch, **When** a different outcome is written, **Then** it is a
+   conflict; the same outcome again is accepted without re-stamping the end time (INV-LED-02).
+3. **Given** an actor slot, **When** it is reserved again with another role or another lifecycle
+   policy, after it was retired, or in a finished epoch, **Then** the ledger refuses
+   (INV-LED-03); **When** its assistant snapshot is rewritten, **Then** the ledger refuses
+   (INV-LED-04).
+
+---
+
+### User Story 2 - Events form a chain that can be checked (Priority: P1)
+
+Every event of an epoch links to its predecessor's digest and carries only allow-listed scalar
+details and an opaque evidence reference, normalised and retained by evidence class.
+
+**Why this priority**: the chain is the platform's tamper evidence; unrestricted details would
+leak URLs or tokens into long-retained records.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_execution_ledger.py -k
+events`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an epoch's events, **When** each record digest is recomputed from the event and its
+   predecessor's digest, **Then** the chain verifies, and altering any event breaks it
+   (INV-LED-05).
+2. **Given** an event with a detail field outside the allow list, a nested, over-long or
+   multi-line value, a URL as evidence reference, a malformed digest or an unknown evidence
+   class, **When** it is appended, **Then** it is refused and nothing is stored (INV-LED-06).
+3. **Given** an event of an evidence class, **When** it is stored, **Then** its retention
+   follows the class (structured 365 days, tool output 30 days, security 180 days) (INV-LED-06).
+
+---
+
+### User Story 3 - Delegation and lineage stay inside one tenant (Priority: P1)
+
+A run can delegate work to a child run. The delegation names an action of the parent run, the
+child is a different run under the same root and owner, and only that owner can read the
+lineage.
+
+**Why this priority**: lineage joins runs; a cross-tenant join would expose another tenant's
+execution and attribute its usage wrongly.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_execution_ledger.py -k
+"delegat or lineage"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a delegated run, **When** its epoch is reserved, **Then** it shares its root run's
+   owner (INV-LED-01).
+2. **Given** a delegation to the parent itself or citing an action of an unrelated run, **When**
+   it is linked, **Then** it is refused (INV-LED-07).
+3. **Given** A's run and a child run under A's root, **When** B reads their lineage, **Then**
+   B gets 404, the same as for a missing run (PI-07).
+
+---
+
+### User Story 4 - Erasure and reconciliation never invent outcomes (Priority: P2)
+
+No new execution starts for an account under erasure. The reconciler reports inconsistencies
+and repairs only runs whose own status is already terminal; inactivity alone never proves that
+a run was abandoned.
+
+**Why this priority**: a reconciler that guesses would end live runs or bill invented outcomes.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_execution_ledger.py -k
+"erasure or reconciliation"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an owner under erasure, **When** an epoch or actor is reserved, **Then** it is
+   refused (INV-LED-08).
+2. **Given** a run waiting on the client (`action_required`), **When** it is classified,
+   **Then** it is awaiting the user and never age-expired; **Given** a long-inactive active run,
+   **Then** it is only suspect (PI-05).
+3. **Given** live runs and terminal runs with incomplete ledger finalisation, **When** repair is
+   applied, **Then** only the terminal runs' ledger rows change (PI-05).
+
+### Edge Cases
+
+- The hash chain detects alteration only against a trusted anchor, which the product does not
+  keep (GAP-17, documentation only: an absent capability, not a failing test).
+- Layered owner checks: reservation checks the run's owner and the root's owner; lineage reads
+  check the owner before and after resolving the root. M-LED-02 and M-PI07-01 remove both layers.
+- Concurrency: the service documents its lock order (admission prefix user -> erasure receipt,
+  then run -> root run -> latest epoch, epoch -> actor, epoch -> latest event). SQLite ignores
+  row locks, so the order is reviewed, not proved.
+- Evidence retention holds pin a root run against purge (PI-12, owned by
+  [005](../005-run-execution/spec.md)).
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** (epochs): Epochs MUST be numbered per run, a terminal epoch MUST NOT be reused
+  without an explicit new attempt, and a delegated run MUST share its root run's owner.
+  Invariant: INV-LED-01.
+- **FR-002** (outcome): An epoch's terminal outcome MUST be written once; a different outcome
+  MUST be a conflict. Invariant: INV-LED-02.
+- **FR-003** (actor slots): An actor slot MUST keep one role and one lifecycle policy, and a
+  retired slot MUST NOT be recycled. Invariant: INV-LED-03.
+- **FR-004** (identity snapshot): An actor's assistant snapshot MUST be write-once.
+  Invariant: INV-LED-04.
+- **FR-005** (hash chain): Each event's record digest MUST cover the event and its predecessor's
+  digest within the epoch. Invariant: INV-LED-05 (enforced; GAP-17 documents the missing anchor
+  and verifier).
+- **FR-006** (evidence hygiene): Events MUST carry only allow-listed scalar details and opaque
+  evidence references (no URLs or signed tokens), normalised and retained by evidence class.
+  Invariant: INV-LED-06.
+- **FR-007** (delegation): A delegation MUST link an action of the parent run to a different
+  child run under the same root and owner. Invariant: INV-LED-07.
+- **FR-008** (erasure fence): New execution MUST be refused for an owner under erasure.
+  Invariant: INV-LED-08.
+- **FR-009** (reconciliation): Reconciliation MUST classify run and ledger state without
+  treating inactivity as proof of termination, and MUST repair only runs whose canonical status
+  is already terminal. Invariant: PI-05.
+- **FR-010** (lineage privacy): Execution lineage MUST be readable only by the owner of the run,
+  resolved to its root. Invariant: PI-07.
+
+### Key Entities *(include if feature involves data)*
+
+- **ExecutionEpoch** (aggregate root): one attempt of a run; owner, root run, number, state,
+  terminal outcome.
+- **ExecutionActor** (aggregate root): a slot in an epoch; role, ephemeral flag, state, assistant
+  and model snapshots.
+- **ExecutionEvent** (append-only): typed, class-retained evidence with a digest chain.
+- **RunDelegation** (aggregate root): parent epoch, child epoch, parent action, initiating actor.
+- **EvidenceRetentionHold**: pins a root run's evidence.
+
+Full model: [data-model.md](data-model.md).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: All 10 invariants of this context (8 aggregate, 2 process) are proved by at least
+  one test (13 test functions); checked by `test_registry.py`.
+- **SC-002**: All 16 required ledger mutants are killed; checked by
+  `python mutation/run_kill_list.py --context ledger`.
+- **SC-003**: After remediation, GAP-17 is closed: the latest digest of each epoch is anchored
+  outside the database and a verifier ships with the product.
+
+## Assumptions
+
+- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
+  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- MySQL/InnoDB is the intended concurrency engine (the service says so); the suite proves the
+  rules on SQLite and leaves races to review.
+- The reconciler runs only when an operator selects dry run or ledger-only apply; there is no
+  scheduler.
