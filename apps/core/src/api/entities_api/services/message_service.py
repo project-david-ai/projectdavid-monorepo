@@ -21,7 +21,7 @@ logging_utility = LoggingUtility()
 
 class MessageService:
     def __init__(self):
-        self.message_chunks: Dict[str, List[str]] = {}
+        self.message_chunks: Dict[str | tuple[str, str], List[str]] = {}
         logging_utility.info(f"Initialized MessageService. Source: {__file__}")
 
     # ──────────────────────────────────────────────────────────────────────────
@@ -38,6 +38,32 @@ class MessageService:
         elif db_msg.meta_data is None:
             db_msg.meta_data = {}
         return db_msg
+
+    def _project_message_reads(self, db, messages, thread_id, user_id):
+        """Public history only: do not put generated attachments in the LLM cache."""
+        from src.api.entities_api.services.generated_artifact_history import (
+            project_generated_attachments,
+        )
+
+        reads = [
+            validator.MessageRead.model_validate(self._prepare_for_read(message))
+            for message in messages
+        ]
+        projected = project_generated_attachments(
+            db, messages, thread_id=thread_id, owner_id=user_id
+        )
+        for index, read in enumerate(reads):
+            artifacts = projected.get(read.id)
+            if not artifacts:
+                continue
+            ids = {artifact["file_id"] for artifact in artifacts}
+            attachments = [
+                item for item in read.attachments if item.get("file_id") not in ids
+            ]
+            reads[index] = read.model_copy(
+                update={"attachments": attachments + artifacts}
+            )
+        return reads
 
     def _assert_thread_owner(self, db: Any, thread_id: str, user_id: str) -> "Thread":
         db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
@@ -196,9 +222,15 @@ class MessageService:
             → LLM PATH — called at LLM consumption time only
             → db and authoritative thread owner must be provided
         """
+        from src.api.entities_api.services.generated_artifact_history import (
+            is_artifact_recovery_message,
+        )
+
         formatted_messages: List[Dict[str, Any]] = []
 
         for db_message in messages:
+            if is_artifact_recovery_message(db_message):
+                continue
             role = db_message.role
 
             if role == "tool":
@@ -422,6 +454,10 @@ class MessageService:
     def _reject_reserved_metadata(message: validator.MessageCreate) -> None:
         if "web_media" in (message.meta_data or {}):
             raise HTTPException(status_code=422, detail="Reserved web_media metadata")
+        if "generated_artifact_recovery" in (message.meta_data or {}):
+            raise HTTPException(
+                status_code=422, detail="Reserved generated_artifact_recovery metadata"
+            )
 
     def create_message(
         self,
@@ -475,9 +511,9 @@ class MessageService:
     def retrieve_message(self, message_id: str, user_id: str) -> validator.MessageRead:
         with SessionLocal() as db:
             db_message = self._assert_message_owner(db, message_id, user_id)
-            return validator.MessageRead.model_validate(
-                self._prepare_for_read(db_message)
-            )
+            return self._project_message_reads(
+                db, [db_message], db_message.thread_id, user_id
+            )[0]
 
     def list_messages(
         self,
@@ -495,10 +531,7 @@ class MessageService:
                 else query.order_by(Message.sequence_no.desc())
             )
             db_messages = query.limit(limit).all()
-            messages = [
-                validator.MessageRead.model_validate(self._prepare_for_read(m))
-                for m in db_messages
-            ]
+            messages = self._project_message_reads(db, db_messages, thread_id, user_id)
             return validator.MessagesList(
                 data=messages,
                 first_id=messages[0].id if messages else None,
@@ -566,19 +599,48 @@ class MessageService:
         *,
         user_id: Optional[str] = None,
         web_media_run_id: Optional[str] = None,
+        run_id: Optional[str] = None,
+        bind_generated_artifacts: bool = False,
     ) -> Optional[validator.MessageRead]:
+        if bind_generated_artifacts and (
+            not run_id or user_id is not None or role != "assistant"
+        ):
+            raise ValueError(
+                "Generated artifact binding is internal assistant output only"
+            )
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_thread_owner(db, thread_id, user_id)
 
-            if thread_id not in self.message_chunks:
-                self.message_chunks[thread_id] = []
-            self.message_chunks[thread_id].append(content)
+            if run_id is not None:
+                if user_id is not None or role != "assistant":
+                    raise ValueError(
+                        "Run correlation is internal assistant output only"
+                    )
+                run = db.get(Run, run_id)
+                thread = db.get(Thread, thread_id)
+                if (
+                    run is None
+                    or thread is None
+                    or not run.user_id
+                    or run.thread_id != thread_id
+                    or run.assistant_id != assistant_id
+                    or run.user_id != thread.owner_id
+                ):
+                    raise ValueError("Assistant output does not match its Run")
+                if web_media_run_id is not None and web_media_run_id != run_id:
+                    raise ValueError(
+                        "Web media Run does not match assistant output Run"
+                    )
+
+            # Keep concurrent internal Runs from sharing a thread-only buffer.
+            buffer_key = (thread_id, run_id) if run_id is not None else thread_id
+            self.message_chunks.setdefault(buffer_key, []).append(content)
 
             if not is_last_chunk:
                 return None
 
-            complete_message = "".join(self.message_chunks.pop(thread_id, []))
+            complete_message = "".join(self.message_chunks.pop(buffer_key, []))
             metadata = {}
             if web_media_run_id is not None:
                 if user_id is not None or role != "assistant":
@@ -598,11 +660,19 @@ class MessageService:
                 meta_data=metadata,
                 object="message",
                 role=role,
+                run_id=run_id,
                 thread_id=thread_id,
                 sender_id=sender_id,
             )
             try:
-                db.add(db_message)
+                if bind_generated_artifacts:
+                    from src.api.entities_api.services.generated_artifact_history import (
+                        bind_pending_generated_artifacts,
+                    )
+
+                    bind_pending_generated_artifacts(db, db_message)
+                else:
+                    db.add(db_message)
                 db.commit()
                 db.refresh(db_message)
             except Exception:
