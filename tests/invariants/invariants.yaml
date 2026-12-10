@@ -1,0 +1,997 @@
+# Domain invariant catalogue of the Project David platform (reverse-engineered baseline).
+#
+# The single source of truth for the invariants of specs/001-platform-baseline and the
+# constitution (.specify/memory/constitution.md). Rendered for people by render_contracts.py
+# into specs/001-platform-baseline/contracts/invariants.md; test_registry.py keeps this file,
+# the test markers and the kill list consistent.
+#
+# kind      aggregate (one consistency boundary, INV-<CTX>-NN), process (spans contexts, PI-NN)
+#           or architecture (INV-ARC-NN, the whole code base)
+# status    enforced (the code upholds it; every test passes), partial (some tests are strict
+#           expected failures that encode a gap), violated (only gap tests: the code does not
+#           uphold it). The status is checked against the tests, never asserted by hand.
+# code      where the rule lives or must live (path, or path::symbol)
+# mutation_exempt  why an enforced rule has no required mutant (rare)
+version: 1
+constitution: .specify/memory/constitution.md
+spec: specs/001-platform-baseline/spec.md
+
+contexts:
+  identity:
+    name: Identity and access
+    aggregates: [User, ApiKey, AccountErasure]
+  conversation:
+    name: Conversation
+    aggregates: [Thread, Scratchpad]
+  agent:
+    name: Agent configuration
+    aggregates: [Assistant]
+  runs:
+    name: Run execution
+    aggregates: [Run]
+  ledger:
+    name: Execution ledger
+    aggregates: [ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation]
+  accounting:
+    name: Inference accounting and credentials
+    aggregates: [InferenceUsageAttempt, ProviderKey, Credential]
+  knowledge:
+    name: Knowledge (files, vector stores, ingestion)
+    aggregates: [File, VectorStore]
+  tooling:
+    name: Tool integration and outbound network
+    aggregates: [McpServerRegistration, OutboundOrigin, McpConnection]
+  training:
+    name: Training
+    aggregates: [TrainingJob]
+  distribution:
+    name: Distribution and licensing
+    aggregates: [License]
+  sdk:
+    name: Client SDK (published language consumer)
+    aggregates: [RunMonitor]
+  platform:
+    name: Platform architecture (cross-cutting)
+    aggregates: []
+
+invariants:
+  # ------------------------------------------------------------------ identity
+  - id: INV-IAM-01
+    kind: aggregate
+    context: identity
+    aggregate: ApiKey
+    rule: >-
+      An API key secret is stored only as a salted, slow hash (bcrypt). The plaintext is
+      returned once at creation and is never persisted or derivable from the stored row.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/api_key_service.py::create_key
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::ApiKey
+  - id: INV-IAM-02
+    kind: aggregate
+    context: identity
+    aggregate: ApiKey
+    rule: >-
+      Authentication admits only an active, unexpired key whose full secret verifies against
+      its hash and whose owner has no erasure receipt; it resolves exactly that key's owner.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
+  - id: INV-IAM-03
+    kind: aggregate
+    context: identity
+    aggregate: ApiKey
+    rule: >-
+      Protected (service) keys are never created, listed, revealed or revoked through
+      self-service key management.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/api_key_service.py::ApiKeyService
+  - id: INV-IAM-04
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: >-
+      A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown
+      user is not found (404), and every mutation path takes this fence in its own transaction.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user
+  - id: INV-IAM-05
+    kind: aggregate
+    context: identity
+    aggregate: AccountErasure
+    rule: >-
+      An erasure receipt is keyed by a domain-separated, versioned SHA-256 of the user id and
+      never stores the user id itself.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/erasure_state.py::subject_hash
+  - id: INV-IAM-06
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: An external identity (provider, provider user id) maps to at most one user.
+    status: enforced
+    code:
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::User
+  - id: INV-IAM-07
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: >-
+      Only an administrator changes another user, and verification and privilege flags never
+      change through self-service.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/users_router.py::update_user
+      - apps/core/src/api/entities_api/serializers.py::UserUpdate
+  - id: INV-IAM-08
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: >-
+      A tenant cannot learn whether another tenant's resource exists: a foreign id answers
+      exactly like a missing id (404).
+    status: violated
+    gaps: [GAP-10]
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
+      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+  - id: INV-IAM-09
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: A permitted profile update is persisted or rejected, never acknowledged and dropped.
+    status: violated
+    gaps: [GAP-05]
+    code:
+      - apps/core/src/api/entities_api/routers/users_router.py::update_user
+      - apps/core/src/api/entities_api/services/user_service.py::update_user
+  - id: PI-02
+    kind: process
+    context: identity
+    spans: [identity, runs, ledger, accounting]
+    rule: >-
+      Account erasure starts with a durable quarantine: one idempotent transaction writes the
+      pending receipt and revokes every key (protected ones included) without deleting data,
+      after which authentication, run admission, ledger admission and accounting all refuse new
+      work for that account while other tenants are unaffected.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
+  # ------------------------------------------------------------------ conversation
+  - id: INV-CNV-01
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: >-
+      Ownership of a thread is fixed at creation (the creator, who is also a participant) and
+      cannot be reassigned. Only the owner changes or deletes the thread, every accepted change
+      is persisted, and reads report the owner.
+    status: partial
+    gaps: [GAP-11, GAP-12]
+    code:
+      - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/threads_service.py::create_thread
+  - id: INV-CNV-02
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: Only the owner and the participants of a thread can read it.
+    status: partial
+    gaps: [GAP-01]
+    mutation_exempt: >-
+      The read path carries no authorization logic to mutate (that is GAP-01); the enforced
+      test only guards the owner's and participants' access against over-restriction.
+    code:
+      - apps/core/src/api/entities_api/routers/threads_router.py::get_thread
+  - id: INV-CNV-03
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: A user lists only the threads they own or participate in.
+    status: partial
+    gaps: [GAP-02]
+    code:
+      - apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user
+      - apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads
+  - id: INV-CNV-04
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: >-
+      Messages are created, listed, read and deleted only by the thread owner; refused writes
+      persist nothing.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner
+  - id: INV-CNV-05
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: A message attaches only live files owned by the author.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::_owned_attachment_exists
+  - id: INV-CNV-06
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: Server-owned message metadata (web media) cannot be written by clients.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata
+  - id: INV-CNV-07
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: A user message is attributed to the authenticated principal, never to a body field.
+    status: violated
+    gaps: [GAP-03]
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::create_message
+  - id: INV-CNV-08
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: Messages are ordered by their persistence sequence, never by a client or wall clock.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+  - id: INV-CNV-09
+    kind: aggregate
+    context: conversation
+    aggregate: Scratchpad
+    rule: A thread has at most one scratchpad, created and read only by the thread owner.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/scratchpad_resource_service.py::_owned_thread
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::Scratchpad
+  # ------------------------------------------------------------------ agent
+  - id: INV-AGT-01
+    kind: aggregate
+    context: agent
+    aggregate: Assistant
+    rule: >-
+      Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant
+      is gone for every user API.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
+  - id: INV-AGT-02
+    kind: aggregate
+    context: agent
+    aggregate: Assistant
+    rule: >-
+      A protected (playground) assistant carries its owner's derived id, is reachable only
+      through its owner's protected key and is never manageable through ordinary user APIs.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
+  - id: INV-AGT-03
+    kind: aggregate
+    context: agent
+    aggregate: Assistant
+    rule: Assistant ids are unique and the playground id namespace is reserved.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+  - id: INV-AGT-04
+    kind: aggregate
+    context: agent
+    aggregate: Assistant
+    rule: >-
+      MCP-managed tools change only through their MCP registration; a generic update can
+      neither alter nor drop them.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/mcp_tool_config.py::merge_user_tools_preserving_managed
+  # ------------------------------------------------------------------ runs
+  - id: INV-RUN-01
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: A thread has at most one non-terminal run; a finished run never blocks the next.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+  - id: INV-RUN-02
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A run is admitted only on a thread the caller owns with an assistant the caller owns or
+      was shared; its id, owner, status and clock are assigned by the server.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::create_run
+  - id: INV-RUN-03
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      The effective model is resolved once at admission (explicit override, else the
+      assistant's model), trimmed, and never blank.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::create_run
+  - id: INV-RUN-04
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      Status and terminal timestamps move together: a run carries exactly the timestamp of its
+      current terminal status and none while active.
+    status: partial
+    gaps: [GAP-13]
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition
+  - id: INV-RUN-05
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: A finished run cannot be cancelled, and cancellation is irreversible.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::cancel_run
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_status
+  - id: INV-RUN-06
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      Only the owner reads, patches or cancels a run; only lifecycle fields are writable and
+      usage is read-only (it comes from the attempt ledger).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
+  - id: INV-RUN-07
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: Only an administrator sets a run's status through the API.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/runs_router.py
+  - id: PI-01
+    kind: process
+    context: runs
+    spans: [identity, runs]
+    rule: >-
+      Run admission takes the account quarantine fence before any other check (lock order
+      user, receipt, thread), so an account under erasure cannot start work.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::create_run
+  - id: PI-12
+    kind: process
+    context: runs
+    spans: [runs, ledger]
+    rule: >-
+      Retention purge never deletes a run that owns or roots an execution epoch, is the origin
+      of an execution event, is under an evidence retention hold or parents a delegation.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs
+  # ------------------------------------------------------------------ ledger
+  - id: INV-LED-01
+    kind: aggregate
+    context: ledger
+    aggregate: ExecutionEpoch
+    rule: >-
+      Epochs are numbered per run, a terminal epoch is never reused (a new attempt is explicit),
+      and a delegated run shares its root run's owner.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::reserve_epoch
+  - id: INV-LED-02
+    kind: aggregate
+    context: ledger
+    aggregate: ExecutionEpoch
+    rule: An epoch's terminal outcome is written once; a different outcome is a conflict.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService
+  - id: INV-LED-03
+    kind: aggregate
+    context: ledger
+    aggregate: ExecutionActor
+    rule: An actor slot has one role and one lifecycle policy, and a retired slot is never recycled.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService
+  - id: INV-LED-04
+    kind: aggregate
+    context: ledger
+    aggregate: ExecutionActor
+    rule: An actor's identity snapshot (assistant) is write-once.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService
+  - id: INV-LED-05
+    kind: aggregate
+    context: ledger
+    aggregate: ExecutionEvent
+    rule: >-
+      Events of an epoch form a hash chain: each record digest covers the event and its
+      predecessor's digest, so any alteration is detectable against a trusted anchor.
+    status: enforced
+    gaps: [GAP-17]
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
+  - id: INV-LED-06
+    kind: aggregate
+    context: ledger
+    aggregate: ExecutionEvent
+    rule: >-
+      Events carry only allow-listed scalar details and opaque evidence references (no URLs or
+      signed tokens), normalised and retained by evidence class.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
+  - id: INV-LED-07
+    kind: aggregate
+    context: ledger
+    aggregate: RunDelegation
+    rule: >-
+      A delegation links an Action of the parent run to a different child run under the same
+      root and owner.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::link_delegation
+  - id: INV-LED-08
+    kind: aggregate
+    context: ledger
+    aggregate: ExecutionEpoch
+    rule: New execution is refused for an owner under erasure.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::_require_admissible_owner
+  - id: PI-05
+    kind: process
+    context: ledger
+    spans: [runs, ledger]
+    rule: >-
+      Reconciliation classifies run and ledger state without treating inactivity as proof of
+      termination, and repairs only runs whose canonical status is already terminal.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::classify
+      - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::reconcile_terminal
+  - id: PI-07
+    kind: process
+    context: ledger
+    spans: [identity, runs, ledger]
+    rule: Execution lineage is readable only by the owner of the run, resolved to its root.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/runs_router.py::_ledger_owned_root
+  # ------------------------------------------------------------------ accounting
+  - id: INV-INF-01
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Usage evidence is never self-contradictory (total = input + output, components within
+      the total, cached within input, reasoning within output, authority consistent with the
+      counts), in the service and in the database.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_outcome
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/inference_usage.py::InferenceUsageAttempt
+  - id: INV-INF-02
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      An attempt belongs to one owner, its identity is immutable (an exact replay returns it,
+      any difference conflicts) and its lineage is verified against live rows the owner owns.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage
+  - id: INV-INF-03
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Run usage is summarised only from the owner's attempt ledger, conflicted attempts are
+      excluded, and the summary never writes the run.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py
+  - id: INV-INF-04
+    kind: aggregate
+    context: accounting
+    aggregate: ProviderKey
+    rule: >-
+      A provider key fingerprint is an HMAC under a configured 32-byte key, bound to owner and
+      provider; without a valid key, registration fails closed.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/provider_key_service.py::_fingerprint
+  - id: INV-INF-05
+    kind: aggregate
+    context: accounting
+    aggregate: ProviderKey
+    rule: Provider keys are owner-scoped and revocation is permanent (the secret is destroyed).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+  - id: INV-INF-06
+    kind: aggregate
+    context: accounting
+    aggregate: Credential
+    rule: >-
+      Credentials are encrypted at rest and resolved only for their owner and kind; a wrong or
+      missing key fails closed.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/credential_service.py::CredentialService
+  - id: INV-INF-07
+    kind: aggregate
+    context: accounting
+    aggregate: ProviderKey
+    rule: A provider secret is write-only; no read model, log representation or listing carries it.
+    status: enforced
+    code:
+      - packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py::ProviderKeyCreate
+  - id: PI-03
+    kind: process
+    context: accounting
+    spans: [identity, runs, accounting]
+    rule: >-
+      Each inference attempt is dispatched at most once and observed at most once, and
+      accounting admission is fenced by account quarantine.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::claim_attempt
+  - id: PI-04
+    kind: process
+    context: accounting
+    spans: [runs, accounting]
+    rule: >-
+      Recovery of a stuck attempt needs explicit proof that the worker is inactive, never
+      replaces a terminal observation and never invents token counts.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::InferenceUsageService
+  - id: PI-09
+    kind: process
+    context: accounting
+    spans: [identity, accounting]
+    rule: >-
+      A provider secret is released only for the owner's active key of the requested provider,
+      and usage lineage refuses revoked or mismatched keys.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+  # ------------------------------------------------------------------ knowledge
+  - id: INV-KNW-01
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: File metadata and content are readable only by the owner.
+    status: enforced
+    code:
+      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+  - id: INV-KNW-02
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and
+      gets no new download links.
+    status: partial
+    gaps: [GAP-06]
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source
+      - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
+  - id: INV-KNW-03
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: A vector store is usable only by its owner while it is active.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store
+  - id: INV-KNW-04
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      Search sees only published generations of live, owned sources; a caller filter can only
+      narrow that set.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store
+  - id: INV-KNW-05
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      Only live, owned, size-bounded sources enter a managed store, and admission is
+      idempotent.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/lifecycle.py::_eligible
+  - id: PI-08
+    kind: process
+    context: knowledge
+    spans: [identity, knowledge]
+    rule: >-
+      Ingestion claims are fenced by generation and lease, a generation is published only with
+      a verified chunk count, and failures retry with bounded backoff, then fail with a fixed
+      public message.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+  - id: PI-10
+    kind: process
+    context: knowledge
+    spans: [identity, knowledge]
+    rule: >-
+      A download link is minted only by the owner of a live file, is signed with a configured
+      secret in Core's format, cannot be altered, expires within a bounded lifetime, and every
+      signer fails closed without its secret.
+    status: partial
+    gaps: [GAP-07, GAP-14]
+    code:
+      - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
+      - apps/core/src/api/entities_api/routers/files_router.py::_verify_sig
+  # ------------------------------------------------------------------ tooling
+  - id: INV-TOL-01
+    kind: aggregate
+    context: tooling
+    aggregate: OutboundOrigin
+    rule: >-
+      Only ordinary global unicast addresses are public (no private, shared, loopback,
+      link-local, multicast, reserved, mapped, tunnelled or cloud wire-server addresses).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py::public_address
+  - id: INV-TOL-02
+    kind: aggregate
+    context: tooling
+    aggregate: OutboundOrigin
+    rule: >-
+      An outbound origin is unambiguous (http or https, a plain host, a valid port, no
+      credentials, no encoded or control characters) and an MCP registration's identity is its
+      canonical URL.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py::origin
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_normalize_url
+  - id: INV-TOL-03
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: MCP registrations are owner-scoped.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_owned_registration
+  - id: INV-TOL-04
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      An MCP destination must use HTTPS and resolve only to public addresses, unless an
+      operator allow-list names its exact origin and networks.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_mcp_destination
+  - id: INV-TOL-05
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      An MCP connection is pinned to one authorised origin and one resolved address for its
+      lifetime (one lookup, original Host and SNI kept, cross-origin requests blocked).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+  - id: PI-06
+    kind: process
+    context: tooling
+    spans: [runs, tooling]
+    rule: >-
+      A model-directed web read during a run passes the same outbound policy as MCP traffic:
+      it never reaches internal, loopback or metadata addresses.
+    status: violated
+    gaps: [GAP-04]
+    code:
+      - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
+  # ------------------------------------------------------------------ training
+  - id: INV-TRN-01
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: A training job is visible and cancellable only by its owner (others get 404).
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/training_service.py::get_training_job
+  - id: INV-TRN-02
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: Cancellation never rewrites a finished job and is idempotent.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/training_service.py::cancel_training_job
+  # ------------------------------------------------------------------ distribution
+  - id: INV-DST-01
+    kind: aggregate
+    context: distribution
+    aggregate: License
+    rule: >-
+      Only a license signed by the trust anchor and unexpired is valid, and the unlicensed
+      grace period is finite.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/license_validator.py::validate_license
+  - id: INV-DST-02
+    kind: aggregate
+    context: distribution
+    aggregate: License
+    rule: >-
+      Neither runtime configuration nor local state can replace the trust anchor or renew the
+      grace period.
+    status: violated
+    gaps: [GAP-08]
+    code:
+      - packages/platform/projectdavid_platform/license_validator.py::_get_public_key
+  # ------------------------------------------------------------------ sdk
+  - id: PI-11
+    kind: process
+    context: sdk
+    spans: [runs, sdk]
+    rule: >-
+      The SDK run monitor recognises every status the server publishes, including
+      action_required and each terminal status.
+    status: violated
+    gaps: [GAP-09]
+    code:
+      - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
+  # ------------------------------------------------------------------ architecture
+  - id: INV-ARC-01
+    kind: architecture
+    context: platform
+    rule: >-
+      Core modules are imported under one canonical package name, so every module (and every
+      singleton in it) exists once per process.
+    status: partial
+    gaps: [GAP-15]
+    mutation_exempt: >-
+      A static property of the source tree, proved by parsing it; there is no runtime behaviour
+      to mutate.
+    code:
+      - apps/core/src/api/entities_api
+  - id: INV-ARC-02
+    kind: architecture
+    context: platform
+    rule: >-
+      The run lifecycle is one published language: every context uses the same status
+      vocabulary and the same terminal set.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::TERMINAL_RUN_STATUSES
+      - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::TERMINAL
+  - id: INV-ARC-03
+    kind: architecture
+    context: platform
+    rule: >-
+      Errors that reach a client or a persisted public field are fixed messages; raw internal
+      exception text, hosts, credentials and other tenants' identifiers never leave the server.
+    status: partial
+    gaps: [GAP-16]
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
+      - apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+
+gaps:
+  - id: GAP-01
+    severity: critical
+    title: GET /v1/threads/{id} returns any tenant's thread, including participant details
+    invariants: [INV-CNV-02]
+    observed:
+      - apps/core/src/api/entities_api/routers/threads_router.py::get_thread
+      - apps/core/src/api/entities_api/services/threads_service.py::get_thread
+    impact: >-
+      Any authenticated user who knows or guesses a thread id reads its metadata and the
+      identities of its participants.
+    remediation: >-
+      Authorise the read in the service (owner or participant), answer 404 otherwise.
+    encoded_by: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
+  - id: GAP-02
+    severity: high
+    title: GET /v1/threads/user/{user_id}[/records] lists any user's threads
+    invariants: [INV-CNV-03]
+    observed:
+      - apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads
+      - apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records
+    impact: Any user enumerates the thread ids and records of any other user.
+    remediation: Derive the user from the authenticated key; refuse (404) a different user id.
+    encoded_by: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+  - id: GAP-03
+    severity: high
+    title: A message's sender_id is taken from the request body
+    invariants: [INV-CNV-07]
+    observed:
+      - apps/core/src/api/entities_api/services/message_service.py::create_message
+      - apps/core/src/api/entities_api/services/account_erasure.py
+    impact: >-
+      Users can attribute messages to other users. Account erasure deletes messages by
+      sender_id, so a forged sender makes erasing one user delete messages in another tenant's
+      thread, and leaves the erased author's forged messages behind.
+    remediation: Set sender_id from the authenticated principal for user messages.
+    encoded_by: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
+  - id: GAP-04
+    severity: critical
+    title: Model-directed web reads reach internal and metadata addresses (SSRF)
+    invariants: [PI-06]
+    observed:
+      - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
+    impact: >-
+      A prompt can make the platform fetch loopback, private-network or cloud metadata URLs and
+      return their content into the conversation. The favicon resolver and the MCP transport
+      already use the outbound policy; the web reader does not.
+    remediation: >-
+      Route every browser navigation and sub-request through the outbound network policy
+      (resolve, check every address, pin), as the MCP transport does.
+    encoded_by: [test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy]
+  - id: GAP-05
+    severity: medium
+    title: PUT /v1/users/{id} answers 200 but persists nothing
+    invariants: [INV-IAM-09]
+    observed:
+      - apps/core/src/api/entities_api/serializers.py::UserUpdate
+      - apps/core/src/api/entities_api/routers/users_router.py::update_user
+    impact: >-
+      Core's UserUpdate only has `name`, which is not a User column, so every profile update is
+      acknowledged and silently dropped; clients believe a change was saved.
+    remediation: Align the serializer with the User columns that users may change, or answer 422.
+    encoded_by: [test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped]
+  - id: GAP-06
+    severity: high
+    title: A soft-deleted file stays readable by id, as base64 and through earlier links
+    invariants: [INV-KNW-02]
+    observed:
+      - apps/core/src/api/entities_api/routers/files_router.py::retrieve_file_metadata
+      - apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
+    impact: Deleting a file does not stop access to it, contrary to user expectation and erasure.
+    remediation: Filter deleted_at on every read path, including the signed download route.
+    encoded_by: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+  - id: GAP-07
+    severity: medium
+    title: The caller chooses a signed link's lifetime without an upper bound
+    invariants: [PI-10]
+    observed:
+      - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
+    impact: A leaked link can stay valid for decades (the suite mints one for 32 years).
+    remediation: Bound expires_in (for example 1 to 3600 seconds) and reject larger values.
+    encoded_by: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+  - id: GAP-08
+    severity: medium
+    title: The license trust anchor and the grace period can be replaced locally
+    invariants: [INV-DST-02]
+    observed:
+      - packages/platform/projectdavid_platform/license_validator.py::_get_public_key
+      - packages/platform/projectdavid_platform/license_validator.py::validate_license
+    impact: >-
+      PDAVID_PUBLIC_KEY_B64 replaces the embedded public key, so anyone can self-sign a
+      license, and a future-dated grace marker keeps the grace period open forever.
+    remediation: >-
+      Pin the trust anchor in code (rotate by release), and reject grace markers dated in the
+      future or tie the grace period to signed state.
+    encoded_by:
+      - test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor
+      - test_distribution.py::test_local_state_cannot_renew_the_grace_period
+  - id: GAP-09
+    severity: high
+    title: The SDK run monitor never recognises action_required or a terminal status
+    invariants: [PI-11]
+    observed:
+      - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
+    impact: >-
+      TERMINAL_STATUSES is a tuple wrapping a set and ACTION_REQUIRED_STATUS is
+      ("pending_action",) while the server publishes "action_required", so membership tests
+      against status strings never match; clients polling with it never see tool calls or
+      completion.
+    remediation: Compare against the published status strings (or the shared enum values).
+    encoded_by: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion]
+  - id: GAP-10
+    severity: medium
+    title: Cross-tenant ids answer 403, which confirms they exist
+    invariants: [INV-IAM-08]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner
+      - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
+      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+    impact: >-
+      Runs, threads, messages, assistants and files form an existence oracle. The services
+      FileService docstring itself promises non-disclosure; training jobs already answer 404.
+    remediation: Answer 404 for foreign ids everywhere, as the training context does.
+    encoded_by: [test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id]
+  - id: GAP-11
+    severity: medium
+    title: PUT /v1/threads/{id} drops every metadata change after the first
+    invariants: [INV-CNV-01]
+    observed:
+      - apps/core/src/api/entities_api/services/threads_service.py::update_thread
+    impact: >-
+      The merged metadata dict is mutated in place, so the ORM sees no change and later
+      updates are acknowledged but not stored.
+    remediation: Assign a new dict (or flag the attribute modified) before commit.
+    encoded_by: [test_conversation.py::test_every_accepted_thread_update_is_persisted]
+  - id: GAP-12
+    severity: low
+    title: The detailed thread read never reports the thread's owner
+    invariants: [INV-CNV-01]
+    observed:
+      - apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed
+    impact: Clients cannot tell who may change a thread.
+    remediation: Populate owner_id in ThreadReadDetailed.
+    encoded_by: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
+  - id: GAP-13
+    severity: medium
+    title: PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change
+    invariants: [INV-RUN-04]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
+      - apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields
+    impact: A run can claim completed_at or failed_at while still in progress.
+    remediation: Remove terminal timestamps from MUTABLE_RUN_FIELDS; only transitions write them.
+    encoded_by: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+  - id: GAP-14
+    severity: medium
+    title: The services package signs links with a fallback secret and a payload Core rejects
+    invariants: [PI-10]
+    observed:
+      - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url
+      - packages/services/src/projectdavid_services/utilities/samba_client.py::get_file_as_signed_url
+    impact: >-
+      Without SIGNED_URL_SECRET it signs with "default_secret_key" (forgeable), and its payload
+      format differs from Core's verifier, so its links never work. Only dead code calls it today.
+    remediation: Remove the fallback, share one signer with Core, or delete the unused signers.
+    encoded_by: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+  - id: GAP-15
+    severity: medium
+    title: Core modules import each other under two package names
+    invariants: [INV-ARC-01]
+    observed:
+      - apps/core/src/api/entities_api/dependencies.py
+    impact: >-
+      53 modules import `entities_api.*` while the rest use `src.api.entities_api.*`; each
+      spelling loads its own copy of a module, so singletons, caches and locks are duplicated.
+    remediation: Use one import root everywhere and add a lint rule that forbids the other.
+    encoded_by: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+  - id: GAP-16
+    severity: medium
+    title: HTTP 500 responses carry raw internal exception text
+    invariants: [INV-ARC-03]
+    observed:
+      - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_base64
+    impact: Storage failures disclose internal hosts, share names and account names to clients.
+    remediation: Log the exception with a correlation id and return a fixed message.
+    encoded_by: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+  - id: GAP-17
+    severity: medium
+    title: The execution event hash chain has no in-product verifier or external anchor
+    invariants: [INV-LED-05]
+    observed:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
+    impact: >-
+      The chain detects alteration only when compared with a trusted anchor, which the product
+      does not keep (the service docstring says so); whoever can rewrite the table can rewrite
+      the whole chain consistently.
+    remediation: Periodically anchor the latest digest per epoch outside the database and ship a verifier.
+    encoded_by: []
+    doc_only: >-
+      An absent capability, not a behaviour a test can drive; the chain itself is proved by
+      test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain.
