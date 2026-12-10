@@ -3,19 +3,19 @@
 
 Until Shin has validated the monorepo and cut over, nothing here may reach PyPI, Docker Hub or
 the legacy repositories. That is guaranteed by layers; this check is the one that cannot be
-forgotten, because it runs on every pull request. Two repository variables are the switches,
-and both are unset until cutover:
+forgotten, because it runs on every pull request. Three repository variables are the switches:
 
-  RELEASES_ENABLED   automation may write to *this* repository: release PRs, tags, GitHub
-                     releases, promotion PRs, syncing main into dev. Setting only this one is
-                     a full rehearsal of the release flow that cannot touch any registry.
+  PROMOTIONS_ENABLED the promotion workflow may open a dev to main PR independently of releases.
+  RELEASES_ENABLED   release PRs, tags, GitHub releases, platform pins and main to dev sync.
+                     Setting only this one cannot touch any registry.
   PUBLISH_ENABLED    jobs may upload to PyPI or push images to Docker Hub (and must also have
                      RELEASES_ENABLED, because they run after a release).
 
 The rules:
 
   1. a job that writes to the repository needs  vars.RELEASES_ENABLED == 'true'  in its job-level
-     `if:`; a job that uploads to a registry needs that and  vars.PUBLISH_ENABLED == 'true';
+     `if:`; the narrowly scoped promotion job instead needs vars.PROMOTIONS_ENABLED == 'true';
+     a job that uploads to a registry needs RELEASES_ENABLED and PUBLISH_ENABLED;
   2. such a job must name an `environment:`, so credentials live in a protected environment and
      never in repository-wide secrets;
   3. a workflow that runs on pull_request or pull_request_target must contain no such job.
@@ -37,6 +37,7 @@ except ImportError:  # pragma: no cover
     sys.exit("PyYAML is required: pip install pyyaml")
 
 ROOT = Path(__file__).resolve().parents[2]
+PROMOTIONS = "vars.PROMOTIONS_ENABLED == 'true'"
 RELEASES = "vars.RELEASES_ENABLED == 'true'"
 PUBLISH = "vars.PUBLISH_ENABLED == 'true'"
 REQUIRED = {"repo": [RELEASES], "registry": [RELEASES, PUBLISH]}
@@ -105,6 +106,31 @@ def job_level(job: dict) -> tuple[str, str] | None:
     return next((f for f in found if f[0] == "registry"), found[0])
 
 
+def promotion_only(name: str, job_id: str, job: dict, workflow: dict) -> bool:
+    """Allow the promotion switch only for the existing PR-only automation job."""
+    if (name, job_id, job.get("environment")) != ("promote.yml", "create-pr", "automation"):
+        return False
+    if events(workflow) != {"workflow_run"}:
+        return False
+    for step in job.get("steps") or []:
+        level = step_level(step)
+        if not level:
+            continue
+        if str(step.get("uses", "")).startswith("actions/create-github-app-token@"):
+            permissions = {k: v for k, v in (step.get("with") or {}).items() if k.startswith("permission-")}
+            if permissions != {"permission-contents": "read", "permission-pull-requests": "write"}:
+                return False
+        elif level != ("repo", "run: gh pr create"):
+            return False
+        # Check every detected shell write, not just the first match returned by step_level.
+        run = str(step.get("run", "")).replace("\\\n", " ")
+        for pattern in REPO_RUN:
+            for match in re.finditer(pattern, run):
+                if not re.fullmatch(r"gh\s+pr\s+create", match.group(0)):
+                    return False
+    return True
+
+
 def check_workflow(name: str, workflow: dict) -> list[str]:
     problems: list[str] = []
     on_pr = bool(events(workflow) & {"pull_request", "pull_request_target"})
@@ -117,7 +143,10 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
         if on_pr:
             problems.append(f"{where} writes ({why}) in a workflow that runs on pull requests")
         condition = str(job.get("if", ""))
-        for guard in REQUIRED[kind]:
+        required = REQUIRED[kind]
+        if kind == "repo" and promotion_only(name, job_id, job, workflow):
+            required = [PROMOTIONS]
+        for guard in required:
             if guard not in condition:
                 problems.append(f"{where} writes ({why}) but its `if:` lacks {guard}")
         if not job.get("environment"):
