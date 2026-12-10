@@ -34,6 +34,22 @@ jobs:
 """
 
 
+PROMOTION = """
+on: {workflow_run: {workflows: [CI], types: [requested, completed], branches: [dev]}}
+jobs:
+  create-pr:
+    if: vars.PROMOTIONS_ENABLED == 'true'
+    environment: automation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          permission-contents: read
+          permission-pull-requests: write
+      - run: gh pr create --base main --head dev
+"""
+
+
 class GuardTests(unittest.TestCase):
     def test_guarded_job_with_environment_passes(self):
         self.assertEqual(problems(GUARDED), [])
@@ -49,6 +65,30 @@ class GuardTests(unittest.TestCase):
     def test_repository_writes_need_only_the_release_switch(self):
         self.assertEqual(problems(REPO_WRITE), [])
         self.assertTrue(problems(REPO_WRITE.replace("vars.RELEASES_ENABLED == 'true'", "github.ref == 'x'")))
+
+    def test_promotion_uses_its_own_switch(self):
+        self.assertEqual(problems(PROMOTION, "promote.yml"), [])
+        self.assertTrue(problems(PROMOTION.replace("PROMOTIONS_ENABLED", "RELEASES_ENABLED"), "promote.yml"))
+        self.assertTrue(problems(PROMOTION, "other.yml"))
+
+    def test_promotion_cannot_authorize_other_repository_writes(self):
+        for command in ("git push origin HEAD:dev", "git tag v1", "gh pr merge 1", "gh release create v1"):
+            text = PROMOTION.replace("gh pr create --base main --head dev", f"gh pr create --base main --head dev; {command}")
+            self.assertTrue(any("RELEASES_ENABLED" in p for p in problems(text, "promote.yml")), command)
+        text = PROMOTION.replace("permission-contents: read", "permission-contents: write")
+        self.assertTrue(problems(text, "promote.yml"))
+        text = PROMOTION.replace("environment: automation", "environment: release")
+        self.assertTrue(problems(text, "promote.yml"))
+
+    def test_promotion_cannot_authorize_registry_writes(self):
+        text = PROMOTION.replace("gh pr create --base main --head dev", "docker push x/y:1")
+        result = problems(text, "promote.yml")
+        self.assertTrue(any("RELEASES_ENABLED" in p for p in result))
+        self.assertTrue(any("PUBLISH_ENABLED" in p for p in result))
+
+    def test_promotion_cannot_run_on_pull_request(self):
+        text = PROMOTION.replace("on: {workflow_run: {workflows: [CI], types: [requested, completed], branches: [dev]}}", "on: pull_request")
+        self.assertTrue(any("pull requests" in p for p in problems(text, "promote.yml")))
 
     def test_missing_environment_fails(self):
         text = GUARDED.replace("    environment: pypi-orm\n", "")

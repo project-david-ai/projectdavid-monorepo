@@ -1,14 +1,15 @@
 name: Promote dev to main
 
-# After CI passes on a push to dev, open (or keep) one "Promote dev to main" pull request.
+# When CI is requested on a push to dev, open (or keep) one "Promote dev to main" pull request.
+# Completion is a fallback regardless of CI result. Required PR checks gate merging into main.
 # A person reviews and merges it; nothing is merged or published automatically. This is the
 # monorepo version of the auto-pr workflow every legacy repository has. It writes to the
-# repository, so it stays off until RELEASES_ENABLED is set (see MIGRATION.md).
+# repository, so it stays off until PROMOTIONS_ENABLED is set.
 
 on:
   workflow_run:
     workflows: [CI]
-    types: [completed]
+    types: [requested, completed]
     branches: [dev]
 
 permissions:
@@ -20,27 +21,26 @@ concurrency:
 
 jobs:
   create-pr:
-    name: Propose the verified dev commit
+    name: Propose the current dev commit
     if: >-
-      vars.RELEASES_ENABLED == 'true' &&
-      github.event.workflow_run.conclusion == 'success' &&
+      vars.PROMOTIONS_ENABLED == 'true' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     environment: automation
     steps:
-      - name: Check that the tested commit is still dev and is ahead of main
+      - name: Check that the triggering commit is still dev and is ahead of main
         id: verify
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           current="$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')"
-          if [[ "$current" != "$TESTED_SHA" ]]; then
-            echo "Stale CI run; a newer dev commit has to pass CI first."
+          if [[ "$current" != "$TRIGGER_SHA" ]]; then
+            echo "Stale CI run; a newer dev commit has its own CI run."
             exit 0
           fi
           ahead="$(gh api "repos/$GH_REPO/compare/main...dev" --jq '.ahead_by')"
@@ -74,4 +74,4 @@ jobs:
           fi
           gh pr create --repo "$GH_REPO" --base main --head dev \
             --title "Promote dev to main" \
-            --body "Automated from a successful dev CI run. Review the checks and merge by hand. Nothing is merged or published automatically."
+            --body "Automated from a dev push. Required PR checks must pass before merging by hand. Nothing is merged or published automatically."
