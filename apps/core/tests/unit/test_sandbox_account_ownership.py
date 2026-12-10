@@ -67,7 +67,7 @@ def admit(h, token, **kwargs):
 def test_run_identity_resolves_to_actual_owner(admission):
     h = admission
     result = admit(h, ticket(sub="run_run_1", scopes=["execution"]), mode="execute")
-    assert result == {"owner_id": "user_owner"}
+    assert result == {"owner_id": "user_owner", "run_id": "run_1"}
     h.tracked.assert_called_once_with("user_owner")
     h.receipt.assert_called_once_with(h.fresh, "user_owner")
 
@@ -279,3 +279,24 @@ def test_sandbox_admission_never_falls_back_when_core_denies(
     )
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(sandbox_client.admit_session("signed-ticket", mode="execute"))
+
+
+def test_direct_execution_remains_owner_only(admission):
+    result = admit(
+        admission, ticket(sub="user_owner", type="sandbox_access"), mode="execute"
+    )
+    assert result == {"owner_id": "user_owner"}
+
+
+def test_run_workspaces_persist_and_are_isolated(sandbox_client, tmp_path):
+    from pathlib import Path
+
+    one = Path(sandbox_client.create_workspace(str(tmp_path), "user_a", run_id="run_1"))
+    (one / "essay.md").write_text("intermediate")
+    two = Path(sandbox_client.create_workspace(str(tmp_path), "user_a", run_id="run_1"))
+    assert one == two
+    assert (two / "essay.md").read_text() == "intermediate"
+    for owner, run in [("user_a", "run_2"), ("user_b", "run_1")]:
+        other = Path(sandbox_client.create_workspace(str(tmp_path), owner, run_id=run))
+        assert other != one
+        assert not (other / "essay.md").exists()

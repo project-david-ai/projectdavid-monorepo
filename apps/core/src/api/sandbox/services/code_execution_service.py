@@ -12,20 +12,33 @@ from dotenv import load_dotenv
 from fastapi import WebSocket
 from sandbox.services.core_artifacts import create_workspace, upload_artifact
 from sandbox.services.logging_service import LoggingUtility
+from sandbox.services.run_workspaces import fingerprint, load_uploads, save_uploads
 
 load_dotenv()
 
 
 class StreamingCodeExecutionHandler:
-    def __init__(self, owner_id: str):
+    def __init__(
+        self,
+        owner_id: str,
+        *,
+        run_id: str | None = None,
+        framed_stdout: bool = False,
+        artifact_upload_token: str | None = None,
+    ):
         self.logging_utility = LoggingUtility()
         self.active_processes = {}
 
         # ───────────────────────── DIRS ──────────────────────────
         self.root_dir = os.getcwd()
         self.owner_id = owner_id
+        self.run_id = run_id
+        self.framed_stdout = framed_stdout
+        self.artifact_upload_token = artifact_upload_token
+        if artifact_upload_token is not None and (run_id is None or not framed_stdout):
+            raise ValueError("Scoped artifact upload requires a framed Run execution.")
         self.generated_files_dir = create_workspace(
-            os.path.join(self.root_dir, "account_executions"), owner_id
+            os.path.join(self.root_dir, "account_executions"), owner_id, run_id=run_id
         )
         self.mpl_cache_dir = os.path.abspath(os.path.join(self.root_dir, "mpl_cache"))
 
@@ -112,6 +125,7 @@ class StreamingCodeExecutionHandler:
         self, websocket: WebSocket, code: str, user_id: str
     ) -> None:
         tmp_path = None
+        proc = None
         try:
             if user_id != self.owner_id:
                 raise ValueError("Sandbox execution owner mismatch.")
@@ -159,19 +173,52 @@ class StreamingCodeExecutionHandler:
                 ]
             )
 
+            # Generated Python must not inherit the Sandbox service credentials.
+            child_env = {
+                key: value
+                for key, value in os.environ.items()
+                if key
+                in {
+                    "PATH",
+                    "HOME",
+                    "USER",
+                    "LOGNAME",
+                    "LANG",
+                    "PYTHONPATH",
+                    "MPLCONFIGDIR",
+                    "LD_LIBRARY_PATH",
+                    "SYSTEMROOT",
+                    "WINDIR",
+                    "TEMP",
+                    "TMP",
+                    "TMPDIR",
+                    "VIRTUAL_ENV",
+                    "CONDA_PREFIX",
+                }
+                or key.startswith("LC_")
+            }
             # Execution
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 cwd=self.generated_files_dir,  # Ensures files save to the right place
+                env=child_env,
             )
 
             self.active_processes[execution_id] = proc
-            await self._stream_process_output(proc, websocket, execution_id)
+            exit_code = await self._stream_process_output(proc, websocket, execution_id)
+            if exit_code != 0:
+                raise RuntimeError(f"Python execution exited with status {exit_code}.")
 
             # Upload files
-            uploaded_files = await self._upload_generated_files(user_id=user_id)
+            uploaded_files, failed_files = await self._upload_generated_files(
+                user_id=user_id
+            )
+            if failed_files:
+                await websocket.send_json(
+                    {"error": "Artifact upload failed: " + ", ".join(failed_files)}
+                )
 
             await websocket.send_json(
                 {
@@ -187,6 +234,13 @@ class StreamingCodeExecutionHandler:
             except Exception:
                 pass
         finally:
+            # Reap the process before unlocking or disposing its workspace.
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.communicate()
             # Cleanup
             if tmp_path and os.path.exists(tmp_path):
                 try:
@@ -194,10 +248,17 @@ class StreamingCodeExecutionHandler:
                 except Exception:
                     pass
             self.last_executed_script_path = None
-            try:
-                os.rmdir(self.generated_files_dir)
-            except OSError:
-                pass
+            if self.run_id is None:
+                try:
+                    shutil.rmtree(self.generated_files_dir)
+                except OSError:
+                    pass
+            else:
+                os.utime(
+                    os.path.dirname(self.generated_files_dir),
+                    None,
+                    follow_symlinks=False,
+                )
             try:
                 await websocket.close()
             except Exception:
@@ -205,28 +266,30 @@ class StreamingCodeExecutionHandler:
 
     async def _stream_process_output(
         self, proc, websocket: WebSocket, execution_id: str
-    ) -> None:
+    ) -> int:
         try:
             while True:
                 line = await asyncio.wait_for(proc.stdout.readline(), timeout=30)
                 if not line:
                     break
                 # Stream logs back to client
-                await websocket.send_text(line.decode(errors="replace"))
+                content = line.decode(errors="replace")
+                if self.framed_stdout:
+                    await websocket.send_json({"type": "stdout", "content": content})
+                else:
+                    await websocket.send_text(content)
 
+            exit_code = await proc.wait()
             await websocket.send_json(
                 {
                     "status": "process_complete",
-                    "exit_code": await proc.wait(),
+                    "exit_code": exit_code,
                     "execution_id": execution_id,
                 }
             )
-        except asyncio.TimeoutError:
-            proc.terminate()
-            await websocket.send_json({"error": "Execution timed out (30s limit)."})
-        except Exception as e:
-            self.logging_utility.error("Stream error: %s", str(e))
-            proc.terminate()
+            return exit_code
+        except asyncio.TimeoutError as exc:
+            raise RuntimeError("Execution output timed out (30s idle limit).") from exc
         finally:
             self.active_processes.pop(execution_id, None)
 
@@ -241,50 +304,49 @@ class StreamingCodeExecutionHandler:
         ]
         return not any(re.search(p, code) for p in blocked)
 
-    async def _upload_generated_files(self, user_id: str) -> list:
+    async def _upload_generated_files(self, user_id: str) -> tuple[list, list]:
         uploaded_files = []
+        failed_files = []
+        persistent = self.run_id is not None
+        previous = load_uploads(self.generated_files_dir) if persistent else {}
+        current = {}
 
-        async def upload_single_file(filename, file_path):
-            if os.path.islink(file_path) or not os.path.isfile(file_path):
-                return None
+        for filename in sorted(os.listdir(self.generated_files_dir)):
+            path = os.path.join(self.generated_files_dir, filename)
+            if path == self.last_executed_script_path:
+                continue
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
             try:
-                return await upload_artifact(user_id, filename, file_path)
+                digest = fingerprint(path) if persistent else None
+                if persistent and previous.get(filename) == digest:
+                    current[filename] = digest
+                    continue
+                if self.artifact_upload_token is not None:
+                    artifact = await upload_artifact(
+                        user_id, filename, path, upload_token=self.artifact_upload_token
+                    )
+                else:
+                    artifact = await upload_artifact(user_id, filename, path)
+                if (
+                    not isinstance(artifact, dict)
+                    or not isinstance(artifact.get("id"), str)
+                    or not artifact["id"]
+                    or not isinstance(artifact.get("filename"), str)
+                    or not artifact["filename"]
+                ):
+                    raise RuntimeError("Invalid artifact upload response.")
+                uploaded_files.append(artifact)
+                if persistent:
+                    current[filename] = digest
             except Exception:
+                failed_files.append(filename)
                 self.logging_utility.warning(
                     "Sandbox artifact upload failed: %s", filename
                 )
-                return None
 
-        tasks = []
-        if os.path.exists(self.generated_files_dir):
-            for fname in os.listdir(self.generated_files_dir):
-                fpath = os.path.join(self.generated_files_dir, fname)
+        if persistent:
+            # Only successful uploads are recorded; failures retry next call.
+            save_uploads(self.generated_files_dir, current)
 
-                # Skip the running script
-                if self.last_executed_script_path and os.path.abspath(
-                    fpath
-                ) == os.path.abspath(self.last_executed_script_path):
-                    continue
-
-                if os.path.isfile(fpath):
-                    tasks.append(upload_single_file(fname, fpath))
-
-        if tasks:
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-            for res in results:
-                if isinstance(res, dict) and res:
-                    uploaded_files.append(res)
-
-        # Aggressive Cleanup of generated files after upload
-        if os.path.exists(self.generated_files_dir):
-            for fname in os.listdir(self.generated_files_dir):
-                fpath = os.path.join(self.generated_files_dir, fname)
-                try:
-                    if os.path.isfile(fpath) or os.path.islink(fpath):
-                        os.remove(fpath)
-                    elif os.path.isdir(fpath):
-                        shutil.rmtree(fpath)
-                except Exception:
-                    pass
-
-        return uploaded_files
+        return uploaded_files, failed_files

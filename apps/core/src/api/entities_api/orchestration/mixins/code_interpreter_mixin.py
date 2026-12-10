@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import mimetypes
 import os
 import re
 import time
@@ -34,7 +33,9 @@ class CodeInterpreterMixin:
             "4. **DO NOT APOLOGIZE.** Immediately generate a new tool call with the corrected code."
         )
 
-    def _generate_sandbox_token(self, subject_id: str) -> str:
+    def _generate_sandbox_token(
+        self, subject_id: str, *, action_id: Optional[str] = None
+    ) -> str:
         secret = os.getenv("SANDBOX_AUTH_SECRET")
         if not secret:
             LOG.error(
@@ -48,7 +49,30 @@ class CodeInterpreterMixin:
             "exp": int(time.time()) + 60,
             "scopes": ["execution"],
         }
+        if action_id is not None:
+            payload["action_id"] = action_id
         return jwt.encode(payload, secret, algorithm="HS256")
+
+    @staticmethod
+    def _resolve_registered_artifact(run_id: str, action_id: str, file_id: str) -> dict:
+        from src.api.entities_api.db.database import SessionLocal
+        from src.api.entities_api.routers.files_router import _build_signed_url
+        from src.api.entities_api.services.generated_artifact_registration import (
+            read_registered_execution_artifact,
+        )
+
+        with SessionLocal() as db:
+            record = read_registered_execution_artifact(
+                db, run_id=run_id, action_id=action_id, file_id=file_id
+            )
+            return {
+                "type": "code_interpreter_file",
+                "filename": record.filename,
+                "file_id": record.id,
+                "url": _build_signed_url(record.id, 600, True),
+                "mime_type": record.mime_type or "application/octet-stream",
+                "base64": None,
+            }
 
     def _code_status(self, activity: str, state: str, run_id: str) -> str:
         """Emits a code interpreter status event conforming to the EVENT_CONTRACT."""
@@ -145,12 +169,19 @@ class CodeInterpreterMixin:
         decoder = json.JSONDecoder()
         stream_buffer = ""
         execution_had_error = False
+        saw_completion = False
+        stream_interrupted = False
+        saw_sandbox_error = False
 
         # 3. Stream Execution Output
         yield self._code_status("Executing code in sandbox...", "in_progress", run_id)
 
         try:
-            auth_token = self._generate_sandbox_token(subject_id=f"run_{run_id}")
+            if action is None or not action.id:
+                raise RuntimeError("Code interpreter action identity unavailable.")
+            auth_token = self._generate_sandbox_token(
+                subject_id=f"run_{run_id}", action_id=action.id
+            )
             sync_iter = iter(
                 self.code_execution_client.stream_output(code, token=auth_token)
             )
@@ -158,7 +189,7 @@ class CodeInterpreterMixin:
             def safe_next(it):
                 try:
                     return next(it)
-                except (StopIteration, Exception):
+                except StopIteration:
                     return None
 
             while True:
@@ -192,14 +223,11 @@ class CodeInterpreterMixin:
 
                     if ctype in ("hot_code_output", "stdout", "stderr", "console"):
                         if content is not None:
-                            clean_content = str(content).replace("\\n", "\n")
+                            clean_content = str(content)
                             hot_code_buffer.append(clean_content)
 
-                            is_error_line = (
-                                ctype == "stderr"
-                                or "Traceback" in clean_content
-                                or "Error:" in clean_content
-                            )
+                            # Framed stdout is data, not a trusted failure signal.
+                            is_error_line = ctype == "stderr"
 
                             if is_error_line:
                                 execution_had_error = True
@@ -221,9 +249,11 @@ class CodeInterpreterMixin:
 
                     elif ctype == "status":
                         if content == "complete":
+                            saw_completion = True
                             raw_files = payload.get("uploaded_files")
                             LOG.info(
-                                f"[FILE_DEBUG] Sandbox 'complete' status received. Raw Files Payload: {raw_files}"
+                                "CodeInterpreter: sandbox completion returned %s artifacts",
+                                len(raw_files) if isinstance(raw_files, list) else 0,
                             )
                             if isinstance(raw_files, list) and len(raw_files) > 0:
                                 uploaded_files.extend(raw_files)
@@ -239,7 +269,8 @@ class CodeInterpreterMixin:
                         )
 
                     elif ctype == "error":
-                        # Recoverable sandbox error — capture for LLM, surface as activity
+                        # A server error frame is authoritative, unlike stdout text.
+                        saw_sandbox_error = True
                         execution_had_error = True
                         LOG.error(f"CodeInterpreter ▸ Sandbox error chunk: {content}")
                         hot_code_buffer.append(f"[Code Exec Error] {content}")
@@ -251,106 +282,78 @@ class CodeInterpreterMixin:
 
         except Exception as stream_err:
             execution_had_error = True
-            LOG.error(f"CodeInterpreter ▸ Stream error: {stream_err}")
+            # The deployed client raises on socket close after a terminal error
+            # frame; retain that explicit error instead of relabeling it.
+            stream_interrupted = not saw_sandbox_error
+            LOG.error("CodeInterpreter stream failed: %s", type(stream_err).__name__)
+            if stream_interrupted:
+                hot_code_buffer.append("[Code Exec Error] Sandbox stream interrupted.")
             yield self._code_status(
-                "Sandbox stream interrupted — attempting recovery...",
+                (
+                    "Sandbox stream interrupted."
+                    if stream_interrupted
+                    else "Sandbox execution failed."
+                ),
                 "error",
                 run_id,
             )
 
-        # ------------------------------------------------------------------
-        # PHANTOM FILE DETECTION (Self-Healing Logic)
-        # ------------------------------------------------------------------
-        code_intent_save = any(
-            k in code for k in [".save(", ".to_csv(", ".to_excel(", "open(", ".write("]
-        )
-        is_reading_only = "r'" in code or 'r"' in code or "read_csv" in code
-
-        if (
-            code_intent_save
-            and not is_reading_only
-            and not uploaded_files
-            and not execution_had_error
-        ):
-            LOG.warning(
-                "CodeInterpreter ▸ Phantom File Detected. Code implies save, but sandbox returned nothing."
-            )
-            error_msg = (
-                "SYSTEM ERROR: Your code appears to save a file (detected '.save' or '.write'), "
-                "but the sandbox execution completed without returning any generated files.\n\n"
-                "Possible Fixes:\n"
-                "1. Did you save to the current directory? (Use `doc.save('filename.docx')`, NOT `/tmp/...`)\n"
-                "2. Did the script crash silently? Add `print('Finished saving')` to debug.\n"
-                "3. Retry execution ensuring the file is saved to the root path."
-            )
+        # A missing terminal frame is not a successful execution. An explicit
+        # sandbox error can legitimately terminate without a completion frame.
+        if not saw_completion and not saw_sandbox_error and not stream_interrupted:
             execution_had_error = True
-            hot_code_buffer.append(error_msg)
+            stream_interrupted = True
+            hot_code_buffer.append(
+                "Sandbox execution stream ended without a complete result."
+            )
 
-            # Surface as a recoverable activity — not a raw error chunk
-            yield self._code_status(
-                "File generation expected but not returned — requesting retry...",
-                "error",
-                run_id,
+        # Resolve canonical metadata from committed provenance before any live event.
+        seen_files = set()
+        for file_meta in uploaded_files:
+            file_id = file_meta.get("id") if isinstance(file_meta, dict) else None
+            if not isinstance(file_id, str) or not file_id:
+                execution_had_error = True
+                hot_code_buffer.append("[Code Exec Error] Invalid artifact manifest.")
+                continue
+            if file_id in seen_files:
+                continue
+            seen_files.add(file_id)
+            try:
+                artifact = await run_tracked_sync(
+                    self._resolve_registered_artifact, run_id, action.id, file_id
+                )
+            except Exception as exc:
+                execution_had_error = True
+                LOG.error("Artifact delivery rejected: %s", type(exc).__name__)
+                hot_code_buffer.append(
+                    "[Code Exec Error] Generated artifact registration could not be verified."
+                )
+                yield self._code_status(
+                    "Generated artifact could not be verified.", "error", run_id
+                )
+                continue
+            yield json.dumps(
+                {"stream_type": "code_execution", "run_id": run_id, "chunk": artifact}
             )
 
         # 4. Final Summary Calculation
         raw_output = "\n".join(hot_code_buffer).strip()
 
         if execution_had_error:
-            llm_content = self._format_level2_code_error(
-                raw_output or "Unknown execution failure."
-            )
+            if stream_interrupted:
+                llm_content = (
+                    "CODE EXECUTION FAILED: Sandbox transport interrupted. "
+                    "Execution outcome is unknown. Do not automatically retry or "
+                    "regenerate files. Report the failure."
+                )
+            else:
+                llm_content = self._format_level2_code_error(
+                    raw_output or "Unknown execution failure."
+                )
             user_content = raw_output or "❌ Code execution failed."
         else:
             llm_content = raw_output or "[Code executed successfully.]"
             user_content = llm_content
-
-        # 5. Process Files
-        LOG.info(
-            f"[FILE_DEBUG] Entering File Processing Loop. Total queue size: {len(uploaded_files)}"
-        )
-
-        for file_meta in uploaded_files:
-            file_id = file_meta.get("id")
-            filename = file_meta.get("filename")
-
-            if not file_id or not filename:
-                continue
-
-            mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-
-            try:
-                # Still utilizing the SDK for file storage/signed URLs
-                file_url = file_meta.get("url")
-                if not file_url:
-                    file_url = await run_tracked_sync(
-                        self.project_david_client.files.get_signed_url,
-                        file_id=file_id,
-                        use_real_filename=True,
-                    )
-
-                yield json.dumps(
-                    {
-                        "stream_type": "code_execution",
-                        "run_id": run_id,
-                        "chunk": {
-                            "type": "code_interpreter_file",
-                            "filename": filename,
-                            "file_id": file_id,
-                            "url": file_url,
-                            "mime_type": mime_type,
-                            "base64": None,
-                        },
-                    }
-                )
-
-            except Exception as e:
-                LOG.error(f"[FILE_DEBUG] Error generating URL: {e}", exc_info=True)
-                yield self._code_status(
-                    f"Could not generate download URL for {filename}",
-                    "error",
-                    run_id,
-                )
 
         # 6. Close out current stream — send clean user_content, never raw llm_content
         yield json.dumps(
