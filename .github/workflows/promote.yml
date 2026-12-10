@@ -118,9 +118,11 @@ jobs:
             echo "Current dev has not passed CI; its completion will retry preparation."
             exit 0
           fi
-          echo "eligible=true" >> "$GITHUB_OUTPUT"
-          echo "main=$main" >> "$GITHUB_OUTPUT"
-          echo "dev=$dev" >> "$GITHUB_OUTPUT"
+          {
+            echo "eligible=true"
+            echo "main=$main"
+            echo "dev=$dev"
+          } >> "$GITHUB_OUTPUT"
 
       # Never execute scripts or install dependencies from the unapproved dev tree
       # in this workflow_run job. Preparation runs the tooling from trusted main.
@@ -217,7 +219,7 @@ jobs:
           existing="$(git ls-remote --heads origin "refs/heads/$branch")"
           if [[ -n "$existing" ]]; then
             git fetch origin "refs/heads/$branch"
-            [[ "$(git rev-parse FETCH_HEAD^{tree})" == "$(git rev-parse HEAD^{tree})" ]]
+            [[ "$(git rev-parse "FETCH_HEAD^{tree}")" == "$(git rev-parse "HEAD^{tree}")" ]]
             existing_sha="$(git rev-parse FETCH_HEAD)"
             if [[ "$existing_sha" != "$DEV_SHA" ]]; then
               [[ "$(git rev-parse FETCH_HEAD^1)" == "$DEV_SHA" ]]
