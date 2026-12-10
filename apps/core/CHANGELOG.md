@@ -30,6 +30,15 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.70.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.70.1...core-v1.70.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **core:** persist Run-scoped code interpreter workspaces ([3cc8118](https://github.com/project-david-ai/projectdavid-monorepo/commit/3cc81185b977ddd33df33db3f6be6707f66d6647))
+* **core:** persistent Run-scoped code interpreter workspaces ([ae2342d](https://github.com/project-david-ai/projectdavid-monorepo/commit/ae2342d0fefca98d5c4d43997e5bae4b6c892ac1))
+* **core:** restore durable generated artifact infrastructure ([ec889bb](https://github.com/project-david-ai/projectdavid-monorepo/commit/ec889bb06f2375fa02da78e279e0dcbfbb13766b))
+
 ## [1.69.2](https://github.com/project-david-ai/projectdavid-core/compare/v1.69.1...v1.69.2) (2026-12-04)
 
 
