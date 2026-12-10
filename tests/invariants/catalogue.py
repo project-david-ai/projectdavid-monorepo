@@ -1,8 +1,9 @@
 """Read the invariant catalogue, the kill list and the suite's markers without importing code.
 
 Shared by ``test_registry.py`` (traceability checks) and ``render_contracts.py`` (the rendered
-contracts under ``specs/001-platform-baseline/contracts/``). Tests are found by parsing the test
-modules, so nothing here imports production code or runs a test.
+contracts: the whole catalogue under ``specs/001-platform-baseline/contracts/`` and each bounded
+context's slice under its own spec). Tests are found by parsing the test modules, so nothing here
+imports production code or runs a test.
 """
 
 from __future__ import annotations

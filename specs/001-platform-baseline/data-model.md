@@ -4,24 +4,25 @@ Reverse-engineered from `packages/orm` (the shared persistence model), `packages
 published request and response language), `apps/core` (the services that enforce the rules) and
 `packages/sdk` (the main client). Invariant ids refer to
 [contracts/invariants.md](contracts/invariants.md); the catalogue behind it is
-`tests/invariants/invariants.yaml`.
+`tests/invariants/invariants.yaml`. Each context's own spec holds its detailed data model
+(`specs/0NN-<context>/data-model.md`); this file keeps the map and the flows between contexts.
 
 ## Context map
 
-| Context | Aggregates (root: members) | Main code | Relationship |
-|---|---|---|---|
-| Identity and access | User; ApiKey; AccountErasure (receipt) | `services/api_key_service.py`, `erasure_state.py`, `account_erasure.py`, `dependencies.py` | Upstream of every context: supplies the authenticated owner and the quarantine fence |
-| Conversation | Thread: Message, participants; Scratchpad | `threads_service.py`, `message_service.py`, `scratchpad_resource_service.py` | Customer of identity; supplier of runs |
-| Agent configuration | Assistant: tools, MCP-managed tools, shares | `assistants_service.py`, `mcp_tool_config.py` | Customer of identity and tooling |
-| Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language |
-| Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage |
-| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py` | Customer of runs and ledger (lineage), of identity (quarantine) |
-| Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity; supplier of runs (retrieval) |
-| Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network |
-| Training | TrainingJob | `apps/core/src/api/training/services/training_service.py` | Customer of identity |
-| Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) |
-| Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language |
-| Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas |
+| Context | Aggregates (root: members) | Main code | Relationship | Spec |
+|---|---|---|---|---|
+| Identity and access | User; ApiKey; AccountErasure (receipt) | `services/api_key_service.py`, `erasure_state.py`, `account_erasure.py`, `dependencies.py` | Upstream of every context: supplies the authenticated owner and the quarantine fence | [002](../002-identity-access/spec.md) |
+| Conversation | Thread: Message, participants; Scratchpad | `threads_service.py`, `message_service.py`, `scratchpad_resource_service.py` | Customer of identity; supplier of runs | [003](../003-conversation/spec.md) |
+| Agent configuration | Assistant: tools, MCP-managed tools, shares | `assistants_service.py`, `mcp_tool_config.py` | Customer of identity and tooling | [004](../004-agent-configuration/spec.md) |
+| Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language | [005](../005-run-execution/spec.md) |
+| Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
+| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py` | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
+| Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity; supplier of runs (retrieval) | [008](../008-knowledge/spec.md) |
+| Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network | [009](../009-tool-integration/spec.md) |
+| Training | TrainingJob | `apps/core/src/api/training/services/training_service.py` | Customer of identity | [010](../010-training/spec.md) |
+| Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
+| Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
+| Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
 validation language used by Core, the services package and the SDK. That kernel is why a

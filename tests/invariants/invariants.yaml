@@ -1,9 +1,12 @@
 # Domain invariant catalogue of the Project David platform (reverse-engineered baseline).
 #
-# The single source of truth for the invariants of specs/001-platform-baseline and the
-# constitution (.specify/memory/constitution.md). Rendered for people by render_contracts.py
-# into specs/001-platform-baseline/contracts/invariants.md; test_registry.py keeps this file,
-# the test markers and the kill list consistent.
+# The single source of truth for the invariants of the constitution
+# (.specify/memory/constitution.md) and the Spec Kit specs. Each bounded context names its own
+# spec directory (`spec`); the platform's cross-cutting rules live in the baseline,
+# specs/001-platform-baseline. render_contracts.py renders the whole catalogue into
+# specs/001-platform-baseline/contracts/invariants.md and each context's slice into
+# <spec>/contracts/invariants.md; test_registry.py keeps this file, the test markers, the kill
+# list and the specs consistent.
 #
 # kind      aggregate (one consistency boundary, INV-<CTX>-NN), process (spans contexts, PI-NN)
 #           or architecture (INV-ARC-NN, the whole code base)
@@ -20,39 +23,51 @@ contexts:
   identity:
     name: Identity and access
     aggregates: [User, ApiKey, AccountErasure]
+    spec: specs/002-identity-access
   conversation:
     name: Conversation
     aggregates: [Thread, Scratchpad]
+    spec: specs/003-conversation
   agent:
     name: Agent configuration
     aggregates: [Assistant]
+    spec: specs/004-agent-configuration
   runs:
     name: Run execution
     aggregates: [Run]
+    spec: specs/005-run-execution
   ledger:
     name: Execution ledger
     aggregates: [ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation]
+    spec: specs/006-execution-ledger
   accounting:
     name: Inference accounting and credentials
     aggregates: [InferenceUsageAttempt, ProviderKey, Credential]
+    spec: specs/007-inference-accounting
   knowledge:
     name: Knowledge (files, vector stores, ingestion)
     aggregates: [File, VectorStore]
+    spec: specs/008-knowledge
   tooling:
     name: Tool integration and outbound network
     aggregates: [McpServerRegistration, OutboundOrigin, McpConnection]
+    spec: specs/009-tool-integration
   training:
     name: Training
     aggregates: [TrainingJob]
+    spec: specs/010-training
   distribution:
     name: Distribution and licensing
     aggregates: [License]
+    spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
     aggregates: [RunMonitor]
+    spec: specs/012-client-sdk
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
+    spec: specs/001-platform-baseline
 
 invariants:
   # ------------------------------------------------------------------ identity

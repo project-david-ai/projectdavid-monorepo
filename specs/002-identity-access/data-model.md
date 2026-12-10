@@ -1,0 +1,70 @@
+# Data model: Identity and access
+
+Reverse-engineered from `packages/orm` (`models.py`), Core's `dependencies.py`,
+`api_key_service.py`, `erasure_state.py`, `account_erasure.py` and `user_service.py`. Invariant
+ids refer to [contracts/invariants.md](contracts/invariants.md).
+
+## Aggregates
+
+### User (root)
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `id` | server-assigned id | |
+| `oauth_provider`, `provider_user_id` | external identity | unique together (`uq_user_oauth_provider_id`): one user per identity (INV-IAM-06) |
+| `email`, `full_name`, `given_name`, `family_name`, `picture_url` | profile | a permitted update persists or is rejected (INV-IAM-09, violated: GAP-05) |
+| `is_admin`, `email_verified` | privilege and verification | never changed through self-service (INV-IAM-07) |
+| `created_at`, `updated_at` | clocks | |
+
+Mutation fence (INV-IAM-04): `require_mutable_user` answers 404 for an unknown user and 409 for
+a user with an erasure receipt, inside the caller's transaction. Today it is called by the API
+key, user, assistant, run, execution ledger, usage accounting, vector store and ingestion paths.
+
+### ApiKey (root)
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `prefix` | 8-character lookup prefix | lookup only; never proof of possession |
+| `hashed_key` | bcrypt hash of the full secret | the only stored form of the secret (INV-IAM-01) |
+| `user_id` | owner | resolved by authentication (INV-IAM-02) |
+| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02) |
+| `is_protected` | platform service key | outside self-service management (INV-IAM-03) |
+| `key_name`, `created_at`, `last_used_at` | descriptive | |
+
+Admission (`get_api_key`): find by prefix, verify the full secret against the hash, require
+active and unexpired, require no erasure receipt for the owner, resolve the owner.
+
+### AccountErasure (root, the receipt)
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `subject_hash` | `sha256("core-account-erasure:v1:" + user_id)` | primary key; the user id is never stored (INV-IAM-05) |
+| `state` | `pending` or `complete` | pending from quarantine until reconciliation finishes |
+| `created_at`, `completed_at` | clocks (integers) | |
+
+## Erasure process (PI-02)
+
+1. **Quarantine** (`begin_erasure`, one idempotent transaction): lock the user row, lock the
+   receipt, write `pending`, deactivate every API key including protected ones. Nothing is
+   deleted.
+2. **Fence**: from the commit on, authentication (INV-IAM-02), run admission (PI-01, in
+   [005](../005-run-execution/spec.md)), ledger admission (INV-LED-08, in
+   [006](../006-execution-ledger/spec.md)) and accounting (PI-03, in
+   [007](../007-inference-accounting/spec.md)) refuse the account.
+3. **Reconcile** (`erase_user`): refuse with 409 while admitted requests are still active, runs
+   are not terminal, ingestion has not drained, or sandboxes, datasets, training jobs or
+   fine-tuned models remain; otherwise delete the account's resources and mark the receipt
+   `complete`. A refused attempt keeps the receipt `pending` for a retry.
+
+## Relationships to other contexts
+
+Upstream of every context: each one takes its owner from `get_api_key` and its erasure fence
+from `require_mutable_user` or the receipt. Erasure deletes messages by `sender_id`, which is why
+GAP-03 in [003](../003-conversation/spec.md) also weakens erasure.
+
+## Locks (reviewed, not tested)
+
+`account_erasure.py` documents the order shared with credential issuance: **user row, erasure
+receipt, then API credentials**. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`,
+so the order is reviewed rather than proved (task T043 in
+[001 tasks](../001-platform-baseline/tasks.md) adds a MySQL concurrency harness).

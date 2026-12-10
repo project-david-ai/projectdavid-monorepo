@@ -37,8 +37,30 @@ invisible, mutate both layers in one mutant.
 2. Add or change the tests; mark them `@pytest.mark.invariant("INV-...")`, and gap tests with
    `@gap("GAP-..", "...")` from `invariant_support`.
 3. Add a mutant to `mutation/kill_list.yaml` for every enforced invariant.
-4. `python render_contracts.py` to refresh `specs/001-platform-baseline/contracts/`.
-5. `python -m pytest` until everything is green.
+4. `python render_contracts.py` to refresh `specs/001-platform-baseline/contracts/` and the
+   `contracts/invariants.md` of every context spec.
+5. Update the context's spec if a requirement, a gap or a task changed (`test_registry.py`
+   checks that its spec names every invariant, its tasks name every gap and its data model
+   names every aggregate).
+6. `python -m pytest` until everything is green.
+
+## Work on one bounded context
+
+Each context has its own spec under `specs/` (the table in [spec.md](spec.md)), and its
+`contracts/invariants.md` starts with the commands that verify it, for example:
+
+```bash
+cd tests/invariants
+python -m pytest test_conversation.py
+python mutation/run_kill_list.py --context conversation
+python -m pytest test_registry.py
+```
+
+To run the Spec Kit commands (`/speckit-analyze`, `/speckit-converge`, `/speckit-implement`) on
+one context, point Spec Kit at its directory, for example
+`export SPECIFY_FEATURE_DIRECTORY=specs/003-conversation` (or set `feature_directory` in
+`.specify/feature.json`). Spec Kit features are directories here, not branches: AGENTS.md allows
+only `main`, `dev` and short-lived pull request branches.
 
 ## Point the suite at other code
 

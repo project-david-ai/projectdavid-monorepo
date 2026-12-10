@@ -82,6 +82,17 @@ list mutates both layers together (M-IAM-07, M-IAM-08, M-IAM-09, M-CNV-11, M-LED
 and one test was tightened so that the revocation flag is observable on its own (M-PI09-01 is
 killed through the error type).
 
+### D7. One spec per bounded context, one catalogue
+
+- **Decision**: every bounded context has its own Spec Kit feature directory (`specs/002` to
+  `specs/012`) with its spec, plan, data model, tasks and a generated slice of the catalogue;
+  `001-platform-baseline` stays the overview and owns the cross-cutting architecture rules, the
+  gap report and the kill list. The catalogue, the suite and the kill list stay single.
+- **Rationale**: a context's maintainers plan and remediate inside their own boundary, and Spec
+  Kit commands work on one feature at a time; one catalogue keeps ids, statuses and mutants
+  consistent across contexts, and the registry fails when a context spec stops naming its
+  invariants, gaps or aggregates.
+
 ## Coverage limits
 
 | Area | Status | Why |

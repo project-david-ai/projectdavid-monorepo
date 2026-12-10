@@ -1,0 +1,65 @@
+# Data model: Inference accounting and credentials
+
+Reverse-engineered from `packages/orm` (`inference_usage.py`, `provider_keys.py`,
+`models.py::Credential`), `packages/common` (`usage_schema.py`, `provider_keys_schemas.py`) and
+Core's usage, provider key and credential services. Invariant ids refer to
+[contracts/invariants.md](contracts/invariants.md).
+
+## Aggregates
+
+### InferenceUsageAttempt (root, table `inference_usage_attempts`)
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `attempt_id`, `owner_user_id` | identity and owner | immutable; exact replay returns the row, any difference conflicts (INV-INF-02) |
+| `provider`, `requested_model`, `upstream_model`, `provider_key_id`, `logical_request_id` | what was asked of whom | the provider key must be the owner's active key of that provider (PI-09) |
+| `run_id`, `root_run_id`, `thread_id`, requested and effective assistant, `execution_epoch_id`, `execution_actor_id` | lineage | verified against live rows the owner owns; stateless attempts carry none (INV-INF-02) |
+| `transport_status` | `pending` -> `streaming` -> `completed`, `failed`, `incomplete`, `cancelled` or `closed` | claimed once, finalised once (PI-03) |
+| `authority`, `usage_is_final`, `estimator` | `provider_reported`, `estimated` or `unavailable` | consistent with the counts (INV-INF-01) |
+| `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `reasoning_output_tokens` | counts | total = input + output; cached within input; reasoning within output; held by the service and by check constraints (INV-INF-01) |
+| `provider_response_id`, `invalid_usage_frames`, `conflicting_response_ids` | stream diagnostics | conflicted attempts are excluded from summaries (INV-INF-03) |
+| `created_at_us`, `started_at_us`, `finished_at_us` | clocks | finished only in a terminal transport status |
+
+Lifecycle: `reserve_attempt` (fenced by quarantine, PI-03) -> `claim_attempt` (first claim moves
+to `streaming`; later claims are refused) -> `finalize_attempt` (once; exact replay is a no-op;
+a different outcome conflicts) or `recover_abandoned_attempt` (only with
+`confirmed_inactive=True`; sets `incomplete`, authority `unavailable`, no counts; never replaces
+a terminal observation, PI-04).
+
+Run usage (INV-INF-03): `inference_usage_query_service.py` sums the owner's attempts for a run,
+excluding conflicted ones, and never writes the run row; the run's `usage` column is a read
+model.
+
+### ProviderKey (root, table `provider_keys`)
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `owner_id`, `provider`, `name` | owner-scoped key | foreign ids are not found (INV-INF-05) |
+| `fingerprint` | HMAC-SHA256 under `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY` (32 bytes), bound to owner and provider | no valid key: registration fails closed (INV-INF-04); deduplicates an owner's identical secrets |
+| `credential_id` | the encrypted secret | released only by `resolve_for_inference` for an active key of the requested provider (PI-09) |
+| `revoked_at` | permanent revocation | fingerprint cleared, ciphertext retired, never revived (INV-INF-05) |
+
+The secret itself is write-only: `ProviderKeyCreate` keeps it out of `repr` and serialisation,
+and no read model or listing carries the secret, the fingerprint or the credential id
+(INV-INF-07).
+
+### Credential (root, table `credentials`)
+
+`owner_id`, `kind`, `encryption_version`, `encrypted_payload` (Fernet under
+`PROJECT_DAVID_CREDENTIAL_KEY`). Resolved only for its owner and kind; a wrong or missing key
+fails closed (INV-INF-06). MCP registrations also reference credentials
+([009](../009-tool-integration/data-model.md)).
+
+## Relationships to other contexts
+
+| Context | Relationship |
+|---|---|
+| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner and quarantine fence (PI-02, PI-03) |
+| Run execution ([005](../005-run-execution/spec.md)) and Execution ledger ([006](../006-execution-ledger/spec.md)) | Upstream: lineage an attempt must match; usage flows back to runs as a read model |
+| Tool integration ([009](../009-tool-integration/spec.md)) | Shares the Credential aggregate for MCP authentication |
+
+## Locks (reviewed, not tested)
+
+Provider key resolution locks the key row against concurrent revocation; attempt operations lock
+the attempt row (`_locked`). SQLite ignores `SELECT ... FOR UPDATE`, so these are reviewed rather
+than proved (task T043 in [001 tasks](../001-platform-baseline/tasks.md)).

@@ -1,0 +1,149 @@
+# Feature Specification: Tool integration and outbound network
+
+**Feature Branch**: `009-tool-integration`
+
+**Created**: 2026-12-10
+
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+
+**Input**: The Tool integration bounded context of the platform baseline
+([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
+`dev` (commit 25af2f7). Do not modify the existing code.
+
+Tool integration is the anti-corruption layer between tenants, models and the network. It owns
+the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
+server registrations, and the pinned connections the platform opens to them; Run execution
+([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
+the invariants `INV-TOL-01` to `INV-TOL-05` and the process invariant `PI-06` in
+[contracts/invariants.md](contracts/invariants.md), proved by tests in
+`tests/invariants/test_tooling.py`. Where the code does not keep a rule, the rule still stands
+and the shortfall is a registered gap.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Models cannot make the platform fetch internal addresses (Priority: P1)
+
+During a run, a model reads web pages that a prompt or another page pointed it to. The platform
+fetches them only from public destinations, under the same policy as MCP traffic, whatever the
+URL or the DNS answer says.
+
+**Why this priority**: server-side request forgery reaches cloud instance metadata, the vector
+database and internal services of every tenant (GAP-04 is critical).
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k web_read`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a model-directed read of the cloud metadata address, a loopback service or a
+   private address, **When** the web reader runs, **Then** no request leaves the platform
+   (PI-06; fails today: GAP-04).
+
+---
+
+### User Story 2 - Only public, unambiguous destinations are reachable (Priority: P1)
+
+The outbound policy decides what is public and what an origin is. Only ordinary global unicast
+addresses are public, and an origin is a plain http or https host with a valid port and nothing
+that could be read two ways.
+
+**Why this priority**: every outbound path depends on these two definitions; a hole in either is
+a hole in every path.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k "public or
+ambiguous"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** private, shared, loopback, link-local, multicast, reserved, IPv4-mapped, tunnelled
+   or cloud wire-server addresses, **When** they are checked, **Then** none is public
+   (INV-TOL-01).
+2. **Given** an endpoint with credentials, a percent-encoded or control character in the host,
+   an unsupported scheme or an invalid port, **When** it is parsed as an origin, **Then** it is
+   rejected (INV-TOL-02).
+
+---
+
+### User Story 3 - My MCP servers are mine and reached safely (Priority: P1)
+
+A tenant registers MCP servers for their assistants. Registrations are owner-scoped, keyed by
+their canonical URL, must use HTTPS to public addresses unless an operator allow-lists the exact
+origin, and every connection is pinned to the address it resolved once.
+
+**Why this priority**: a registration is a URL the platform will connect to with the tenant's
+credentials; a rebinding or a laundered DNS answer turns it into an internal request.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k mcp`.
+
+**Acceptance Scenarios**:
+
+1. **Given** two spellings of one endpoint (case, default port, fragment), **When** the same
+   owner registers both, **Then** they are one registration; another port, path or owner makes
+   another registration, and the same endpoint with other authentication conflicts
+   (INV-TOL-02).
+2. **Given** A's registration, **When** B reads, changes or deletes it, **Then** B is refused
+   (INV-TOL-03).
+3. **Given** a plain-HTTP public endpoint, or a DNS answer with any non-public address among
+   public ones, **When** it is registered or connected, **Then** it is refused unless the
+   operator allow-list names its exact origin and networks (INV-TOL-04).
+4. **Given** an open MCP session, **When** a request goes to another origin or would resolve DNS
+   again, **Then** it is blocked; the original Host and SNI are kept on the pinned address
+   (INV-TOL-05).
+
+### Edge Cases
+
+- DNS rebinding: a name that resolves public at registration and private later is defeated by
+  resolving once per connection and pinning the address (M-TOL-10 re-resolves and is killed).
+- Mixed DNS answers: one public address must not launder private ones (M-TOL-07).
+- Operator exceptions: `PROJECT_DAVID_MCP_PRIVATE_ORIGINS` allow-lists exact private origins and
+  their networks; nothing else bypasses the policy.
+- The favicon resolver and the MCP transport already use the policy; the web reader does not
+  (GAP-04).
+- Real network traffic, the headless browser and DNS are replaced by stand-ins in the suite.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** (public addresses): Only ordinary global unicast addresses MUST count as public.
+  Invariant: INV-TOL-01.
+- **FR-002** (origins and identity): An outbound origin MUST be unambiguous, and an MCP
+  registration's identity MUST be its canonical URL. Invariant: INV-TOL-02.
+- **FR-003** (registration scope): MCP registrations MUST be owner-scoped. Invariant: INV-TOL-03.
+- **FR-004** (permitted destinations): An MCP destination MUST use HTTPS and resolve only to
+  public addresses, unless an operator allow-list names its exact origin and networks.
+  Invariant: INV-TOL-04.
+- **FR-005** (pinned connections): An MCP connection MUST be pinned to one authorised origin and
+  one resolved address for its lifetime. Invariant: INV-TOL-05.
+- **FR-006** (web reads): A model-directed web read MUST pass the same outbound policy as MCP
+  traffic and MUST NOT reach internal, loopback or metadata addresses. Invariant: PI-06
+  (violated: GAP-04).
+
+### Key Entities *(include if feature involves data)*
+
+- **McpServerRegistration** (aggregate root): owner, name, URL, normalised URL and identity key,
+  transport, authentication and credential, timeout, enabled flag.
+- **OutboundOrigin** (value object): scheme, lower-cased host, port.
+- **McpConnection** (session): one authorised origin and one pinned address.
+
+Full model: [data-model.md](data-model.md).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: All 6 invariants of this context (5 aggregate, 1 process) are proved by at least
+  one test (7 test functions); checked by `test_registry.py`.
+- **SC-002**: All 10 required tooling mutants are killed; checked by
+  `python mutation/run_kill_list.py --context tooling`.
+- **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
+  failure turning into an unexpected pass, and the web reader has its own required mutants.
+- **SC-004**: Every outbound path that a tenant or a model can influence goes through
+  `outbound_network_policy` (constitution principle VI).
+
+## Assumptions
+
+- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
+  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The operator allow-list is trusted configuration; tenants cannot change it.
+- Search providers and other outbound integrations that take no tenant- or model-chosen URL are
+  out of scope.

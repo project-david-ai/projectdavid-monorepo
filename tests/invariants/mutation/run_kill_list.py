@@ -18,6 +18,7 @@ Examples
   python mutation/run_kill_list.py                    # every mutant, one job per CPU (max 4)
   python mutation/run_kill_list.py --check            # validate the list, run nothing
   python mutation/run_kill_list.py M-IAM-01 M-RUN-03  # selected mutants
+  python mutation/run_kill_list.py --context runs     # the mutants of one bounded context
   python mutation/run_kill_list.py --jobs 2 --json /tmp/kill-report.json
 """
 
@@ -43,6 +44,7 @@ MUTATION_DIR = Path(__file__).resolve().parent
 SUITE_DIR = MUTATION_DIR.parent
 REPO_ROOT = SUITE_DIR.parents[1]
 KILL_LIST = MUTATION_DIR / "kill_list.yaml"
+CATALOGUE = SUITE_DIR / "invariants.yaml"
 
 # The production trees the suite imports (see SOURCE_DIRS in ../conftest.py), copied as-is.
 CODE_TREES = (
@@ -255,6 +257,17 @@ def _digest(paths: set[str]) -> dict[str, str]:
     }
 
 
+def context_mutants(context: str, mutants: list[dict]) -> list[str]:
+    """The ids of the mutants that break an invariant owned by ``context``."""
+    catalogue = yaml.safe_load(CATALOGUE.read_text(encoding="utf-8"))
+    if context not in catalogue["contexts"]:
+        raise KillListError(
+            f"unknown context {context!r}; one of {sorted(catalogue['contexts'])}"
+        )
+    owned = {inv["id"] for inv in catalogue["invariants"] if inv["context"] == context}
+    return [m["id"] for m in mutants if m["invariant"] in owned]
+
+
 def run(
     selected: list[str] | None = None, jobs: int | None = None, echo=None
 ) -> dict[str, Result]:
@@ -311,6 +324,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("mutants", nargs="*", help="mutant ids (default: all)")
     parser.add_argument(
+        "--context",
+        action="append",
+        default=[],
+        help="add the mutants of this bounded context (invariants.yaml); repeatable",
+    )
+    parser.add_argument(
         "--check", action="store_true", help="validate the list and exit"
     )
     parser.add_argument(
@@ -325,9 +344,17 @@ def main(argv: list[str] | None = None) -> int:
             check(mutants)
             print(f"kill list OK: {len(mutants)} mutants match the code")
             return 0
+        selected = list(args.mutants)
+        for context in args.context:
+            ids = context_mutants(context, load())
+            if not ids:
+                print(f"context {context} has no required mutants")
+            selected += [i for i in ids if i not in selected]
+        if args.context and not selected:
+            return 0
         started = time.monotonic()
         results = run(
-            args.mutants or None,
+            selected or None,
             args.jobs,
             echo=lambda r: print(r.describe(), flush=True),
         )

@@ -105,8 +105,9 @@ changed; per AGENTS.md, fixes belong in the legacy repositories (see the Converg
   training jobs already answer 404. Answer 404 everywhere.
 - **GAP-11**: `ThreadService.update_thread` mutates the stored metadata dict in place, so the
   ORM sees no change after the first update. Assign a new dict or flag it modified.
-- **GAP-13**: `update_run_fields` lets `completed_at`, `failed_at` and `cancelled_at` be patched
-  while the status is unchanged. Only status transitions should write them.
+- **GAP-13**: `update_run_fields` lets `completed_at` and `failed_at` (both in
+  `MUTABLE_RUN_FIELDS`) be patched while the status is unchanged. Only status transitions should
+  write them.
 - **GAP-14**: `FileService.get_file_as_signed_url` and `SambaClient.get_file_as_signed_url` sign
   with `"default_secret_key"` when `SIGNED_URL_SECRET` is unset, in a payload format Core's
   `_verify_sig` rejects. Only the unmounted `samba_router` calls them today; remove the fallback

@@ -1,0 +1,140 @@
+# Feature Specification: Agent configuration
+
+**Feature Branch**: `004-agent-configuration`
+
+**Created**: 2026-12-10
+
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+
+**Input**: The Agent configuration bounded context of the platform baseline
+([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
+`dev` (commit 25af2f7). Do not modify the existing code.
+
+Agent configuration owns assistants: their model, instructions and tools, the users they are
+shared with, the protected playground assistant each user can bootstrap, and the tools that MCP
+registrations manage on an assistant. It takes the owner from Identity and access
+([002](../002-identity-access/spec.md)) and the MCP-managed tools from Tool integration
+([009](../009-tool-integration/spec.md)), and Run execution
+([005](../005-run-execution/spec.md)) runs its assistants. Its rules are the invariants
+`INV-AGT-01` to `INV-AGT-04` in [contracts/invariants.md](contracts/invariants.md), proved by
+tests in `tests/invariants/test_assistants.py`. The code keeps all four today.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Only the owner manages an assistant (Priority: P1)
+
+A tenant creates an assistant and shares it with other users. Sharing grants use, not
+management: only the owner reads, changes, shares or deletes the assistant, and once the owner
+deletes it, it is gone from every user API.
+
+**Why this priority**: assistants carry the instructions and tools of every run that uses
+them; a stranger who could change them would steer the owner's runs.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_assistants.py -k
+"only_the_owner or soft_deleted"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** A's assistant shared with B, **When** B or stranger S reads, updates, shares or
+   deletes it, **Then** each call is refused and nothing changes; **When** A does, **Then** it
+   succeeds (INV-AGT-01).
+2. **Given** a soft-deleted assistant, **When** even its owner reads, updates, deletes or shares
+   it, **Then** each call answers 404 (INV-AGT-01).
+
+---
+
+### User Story 2 - The playground assistant belongs to its owner's protected key (Priority: P2)
+
+Each user can bootstrap one protected playground assistant whose id is derived from the user's
+id. Only the owner's protected key reaches it, ordinary user APIs cannot manage it, and nobody
+can claim an id in the playground namespace.
+
+**Why this priority**: the playground is a platform surface; a hijacked playground id would let
+one tenant intercept another tenant's playground runs.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_assistants.py -k
+"protected_assistant or playground"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** A's playground assistant, **When** A's ordinary key reads, updates or deletes it,
+   or another user's protected key reads it, **Then** each call answers 404 and the assistant
+   survives; **When** A's protected key reads or configures it, **Then** it succeeds
+   (INV-AGT-02).
+2. **Given** a protected assistant whose id is not its owner's derived id, **When** the owner's
+   protected key reads it, **Then** it answers 404 (INV-AGT-02).
+3. **Given** a client-chosen assistant id that already exists (even another tenant's) or starts
+   with the playground prefix, **When** an assistant is created with it, **Then** creation is
+   refused with 400 and the existing assistant keeps its owner (INV-AGT-03).
+
+---
+
+### User Story 3 - MCP-managed tools change only through MCP (Priority: P2)
+
+Tools that an MCP registration attached to an assistant stay in step with that registration. A
+generic assistant update may round-trip them unchanged but can neither alter nor remove them.
+
+**Why this priority**: a silently altered MCP tool spec would send model calls to a capability
+the registration never granted.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_assistants.py -k mcp`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an assistant with MCP-managed tools, **When** a generic update omits or rewrites
+   one of them, **Then** the managed tools are preserved exactly (INV-AGT-04).
+
+### Edge Cases
+
+- Sharing grants use in runs, never management; even a read through the management API answers
+  403 for a shared user today (GAP-10 in [002](../002-identity-access/spec.md) asks for 404).
+- An assistant can reference another tenant's vector store id; retrieval is still authorised
+  against the run owner in Knowledge ([008](../008-knowledge/spec.md)), so nothing leaks, but the
+  reference is accepted silently (an observation, not a gap).
+- Deletion is soft (`deleted_at`); a soft-deleted assistant must not come back through sharing
+  or listing.
+- The playground bootstrap is idempotent: an existing playground assistant is returned, not
+  duplicated.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** (management): Only the owner MUST read, change, share or delete an assistant, and a
+  soft-deleted assistant MUST be gone for every user API. Invariant: INV-AGT-01.
+- **FR-002** (playground): A protected assistant MUST carry its owner's derived id, MUST be
+  reachable only through its owner's protected key and MUST NOT be manageable through ordinary
+  user APIs. Invariant: INV-AGT-02.
+- **FR-003** (ids): Assistant ids MUST be unique and the playground id namespace
+  (`asst_playground_`) MUST be reserved. Invariant: INV-AGT-03.
+- **FR-004** (managed tools): MCP-managed tools MUST change only through their MCP registration;
+  a generic update MUST neither alter nor drop them. Invariant: INV-AGT-04.
+
+### Key Entities *(include if feature involves data)*
+
+- **Assistant** (aggregate root): owner, shares, model and generation settings, instructions,
+  tools, MCP-managed tools, protected flag, soft deletion.
+
+Full model: [data-model.md](data-model.md).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: All 4 agent invariants are proved by at least one test (6 test functions); checked
+  by `test_registry.py`.
+- **SC-002**: All 5 required agent mutants are killed; checked by
+  `python mutation/run_kill_list.py --context agent`.
+- **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
+  catalogued with a test.
+
+## Assumptions
+
+- The code on `dev` at 25af2f7 is the behaviour specified; changes land in the legacy
+  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- Whether a shared user may use an assistant in a run is decided by Run execution at admission
+  ([005](../005-run-execution/spec.md)); this context guarantees that sharing never grants
+  management.
+- A foreign id should answer like a missing one (INV-IAM-08 in
+  [002](../002-identity-access/spec.md)); assistants answer 403 today and are covered by GAP-10
+  there, not by a gap of this context.

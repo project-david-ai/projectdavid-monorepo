@@ -10,7 +10,7 @@ Sync Impact Report
   boundaries; Governance
 - Templates: .specify/templates/plan-template.md (Constitution Check reads these principles; no
   edit needed), spec-template.md and tasks-template.md (unchanged; specs/001-platform-baseline
-  shows the expected use)
+  and the bounded context specs specs/002 to specs/012 show the expected use)
 - Deferred: none. The known violations are not deferred items but registered gaps
   (specs/001-platform-baseline/gap-report.md), each encoded as a strict expected failure.
 -->
@@ -115,9 +115,14 @@ rule.
 ## Domain model and invariant catalogue
 
 - The domain model (bounded contexts, aggregates, value objects, process invariants) is
-  `specs/001-platform-baseline/data-model.md`. The catalogue `tests/invariants/invariants.yaml`
-  is the single source of truth for invariant ids, rules, status and gaps; the human-readable
-  contract `specs/001-platform-baseline/contracts/invariants.md` is generated from it.
+  `specs/001-platform-baseline/data-model.md` (the context map and the flows between contexts)
+  together with the data model in each bounded context's own spec. The catalogue
+  `tests/invariants/invariants.yaml` is the single source of truth for invariant ids, rules,
+  status and gaps; the human-readable contracts (the whole catalogue in
+  `specs/001-platform-baseline/contracts/invariants.md`, each context's slice in its spec) are
+  generated from it.
+- Every bounded context has its own spec under `specs/`, named in the catalogue; a new context
+  gets a new spec. The platform's cross-cutting rules live in `specs/001-platform-baseline`.
 - Invariant ids are stable. A retired invariant keeps its id with a note; a new one takes the
   next number in its context.
 - Severity of a gap: critical (cross-tenant data exposure or server-side request forgery

@@ -7,12 +7,16 @@ These checks keep the suite honest while code and documents change:
   ``violated``: gap tests only), and every gap is a strict expected failure or documented;
 * every invariant the code enforces has at least one required mutant, each mutant still matches
   the code, and the tests mapped to it prove the mutant's invariant;
-* the contracts under ``specs/001-platform-baseline/contracts/`` are rendered from the catalogue;
+* the contracts are rendered from the catalogue: the whole catalogue and the kill list under
+  ``specs/001-platform-baseline/contracts/``, each context's slice under its own spec;
+* every bounded context has its own Spec Kit spec (the platform's cross-cutting rules live in the
+  baseline), and each spec names its invariants, its gaps and its aggregates.
 """
 
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -35,6 +39,9 @@ CONTEXTS = CATALOGUE["contexts"]
 INDEX = scan_tests()
 MUTANTS = load_kill_list()
 ID = re.compile(r"^(INV-[A-Z]{3}-\d{2}|PI-\d{2})$")
+SPEC_DIR = re.compile(r"^specs/(\d{3})-[a-z0-9]+(?:-[a-z0-9]+)*$")
+SPEC_DOCUMENTS = ("spec.md", "plan.md", "data-model.md", "tasks.md")
+BASELINE = PurePosixPath(CATALOGUE["spec"]).parent.as_posix()
 
 
 def _runner():
@@ -162,11 +169,55 @@ def test_the_kill_list_matches_the_code_and_maps_to_proving_tests():
 
 def test_the_rendered_contracts_are_current():
     renderer = _renderer()
-    for name, text in renderer.render().items():
-        current = (CONTRACTS_DIR / name).read_text(encoding="utf-8")
+    rendered = renderer.render()
+    assert {
+        CONTRACTS_DIR.relative_to(REPO_ROOT).as_posix() + "/invariants.md",
+        CONTRACTS_DIR.relative_to(REPO_ROOT).as_posix() + "/mutation-kill-list.md",
+    } <= set(rendered)
+    for name, text in rendered.items():
+        target = REPO_ROOT / name
+        assert target.exists(), f"run `python render_contracts.py` to write {name}"
         assert (
-            current == text
-        ), f"run `python render_contracts.py` to refresh contracts/{name}"
+            target.read_text(encoding="utf-8") == text
+        ), f"run `python render_contracts.py` to refresh {name}"
+
+
+def test_each_bounded_context_has_its_own_spec():
+    specs = {key: context["spec"] for key, context in CONTEXTS.items()}
+    assert specs["platform"] == BASELINE, "the cross-cutting rules live in the baseline"
+    own = [spec for key, spec in specs.items() if key != "platform"]
+    assert len(own) == len(set(own)), "two contexts share a spec"
+    assert BASELINE not in own, "only the platform's rules live in the baseline"
+    numbers = []
+    for spec in set(specs.values()):
+        match = SPEC_DIR.match(spec)
+        assert match, f"{spec}: Spec Kit features are specs/NNN-short-name"
+        numbers.append(match.group(1))
+    assert len(numbers) == len(set(numbers)), "two specs share a feature number"
+
+
+@pytest.mark.parametrize("context", sorted(CONTEXTS))
+def test_each_context_spec_names_its_invariants_gaps_and_aggregates(context):
+    spec_dir = REPO_ROOT / CONTEXTS[context]["spec"]
+    for name in SPEC_DOCUMENTS:
+        assert (spec_dir / name).is_file(), f"{spec_dir.name}/{name} is missing"
+    spec = (spec_dir / "spec.md").read_text(encoding="utf-8")
+    tasks = (spec_dir / "tasks.md").read_text(encoding="utf-8")
+    model = (spec_dir / "data-model.md").read_text(encoding="utf-8")
+    owned = {inv["id"] for inv in INVARIANTS.values() if inv["context"] == context}
+    for invariant in sorted(owned):
+        assert re.search(
+            rf"\b{invariant}\b", spec
+        ), f"{spec_dir.name}/spec.md does not name {invariant}"
+    for gap in GAPS.values():
+        if owned & set(gap["invariants"]):
+            assert re.search(
+                rf"\b{gap['id']}\b", tasks
+            ), f"{spec_dir.name}/tasks.md has no task for {gap['id']}"
+    for aggregate in CONTEXTS[context]["aggregates"]:
+        assert re.search(
+            rf"\b{aggregate}\b", model
+        ), f"{spec_dir.name}/data-model.md does not model {aggregate}"
 
 
 def test_the_gap_report_covers_every_gap():

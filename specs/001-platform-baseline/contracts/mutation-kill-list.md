@@ -7,9 +7,10 @@ Each mutant is one deliberate fault in production code that breaks one invariant
 
 ```bash
 cd tests/invariants
-python mutation/run_kill_list.py            # all mutants, in parallel
-python mutation/run_kill_list.py M-RUN-01   # one mutant
-python -m pytest -m mutation                # the same, as part of the suite
+python mutation/run_kill_list.py                     # all mutants, in parallel
+python mutation/run_kill_list.py M-RUN-01            # one mutant
+python mutation/run_kill_list.py --context runs      # one bounded context
+python -m pytest -m mutation                         # the same, as part of the suite
 ```
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.

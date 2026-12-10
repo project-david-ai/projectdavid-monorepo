@@ -7,6 +7,8 @@ The non-negotiable rules of the platform's domain model, reverse-engineered from
 
 **Status** says what the code does today: *enforced* (every test passes), *partial* (part of the rule is a known gap) or *violated* (the code does not uphold the rule). Every invariant is proved by at least one test in `tests/invariants/`. A gap is a strict expected failure, so fixing it turns its test into an unexpected pass that fails the suite until the catalogue is updated. Every invariant the code enforces has at least one required mutant in the [kill list](mutation-kill-list.md).
 
+Each bounded context has its own Spec Kit spec, linked from its section below; that spec's `contracts/invariants.md` holds the context's slice of this catalogue. The platform's cross-cutting rules belong to this baseline.
+
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
@@ -19,6 +21,8 @@ The non-negotiable rules of the platform's domain model, reverse-engineered from
 104 test functions prove them, 17 gaps are registered and 116 mutants are required to be killed.
 
 ## Identity and access (`identity`)
+
+Spec: [`002-identity-access`](../../../specs/002-identity-access/spec.md).
 
 Aggregates: User, ApiKey, AccountErasure.
 
@@ -106,6 +110,8 @@ Account erasure starts with a durable quarantine: one idempotent transaction wri
 
 ## Conversation (`conversation`)
 
+Spec: [`003-conversation`](../../../specs/003-conversation/spec.md).
+
 Aggregates: Thread, Scratchpad.
 
 ### INV-CNV-01: aggregate Thread, partial
@@ -186,6 +192,8 @@ A thread has at most one scratchpad, created and read only by the thread owner.
 
 ## Agent configuration (`agent`)
 
+Spec: [`004-agent-configuration`](../../../specs/004-agent-configuration/spec.md).
+
 Aggregates: Assistant.
 
 ### INV-AGT-01: aggregate Assistant, enforced
@@ -221,6 +229,8 @@ MCP-managed tools change only through their MCP registration; a generic update c
 - Mutants: M-AGT-05
 
 ## Run execution (`runs`)
+
+Spec: [`005-run-execution`](../../../specs/005-run-execution/spec.md).
 
 Aggregates: Run.
 
@@ -298,6 +308,8 @@ Retention purge never deletes a run that owns or roots an execution epoch, is th
 - Mutants: M-PI12-01, M-PI12-02, M-PI12-03
 
 ## Execution ledger (`ledger`)
+
+Spec: [`006-execution-ledger`](../../../specs/006-execution-ledger/spec.md).
 
 Aggregates: ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation.
 
@@ -384,6 +396,8 @@ Execution lineage is readable only by the owner of the run, resolved to its root
 
 ## Inference accounting and credentials (`accounting`)
 
+Spec: [`007-inference-accounting`](../../../specs/007-inference-accounting/spec.md).
+
 Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 ### INV-INF-01: aggregate InferenceUsageAttempt, enforced
@@ -468,6 +482,8 @@ A provider secret is released only for the owner's active key of the requested p
 
 ## Knowledge (files, vector stores, ingestion) (`knowledge`)
 
+Spec: [`008-knowledge`](../../../specs/008-knowledge/spec.md).
+
 Aggregates: File, VectorStore.
 
 ### INV-KNW-01: aggregate File, enforced
@@ -530,6 +546,8 @@ A download link is minted only by the owner of a live file, is signed with a con
 
 ## Tool integration and outbound network (`tooling`)
 
+Spec: [`009-tool-integration`](../../../specs/009-tool-integration/spec.md).
+
 Aggregates: McpServerRegistration, OutboundOrigin, McpConnection.
 
 ### INV-TOL-01: aggregate OutboundOrigin, enforced
@@ -583,6 +601,8 @@ A model-directed web read during a run passes the same outbound policy as MCP tr
 
 ## Training (`training`)
 
+Spec: [`010-training`](../../../specs/010-training/spec.md).
+
 Aggregates: TrainingJob.
 
 ### INV-TRN-01: aggregate TrainingJob, enforced
@@ -602,6 +622,8 @@ Cancellation never rewrites a finished job and is idempotent.
 - Mutants: M-TRN-02
 
 ## Distribution and licensing (`distribution`)
+
+Spec: [`011-distribution-licensing`](../../../specs/011-distribution-licensing/spec.md).
 
 Aggregates: License.
 
@@ -624,6 +646,8 @@ Neither runtime configuration nor local state can replace the trust anchor or re
 
 ## Client SDK (published language consumer) (`sdk`)
 
+Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
+
 Aggregates: RunMonitor.
 
 ### PI-11: process across runs, sdk, violated
@@ -636,6 +660,8 @@ The SDK run monitor recognises every status the server publishes, including acti
 - Mutants: none (nothing enforces the rule yet)
 
 ## Platform architecture (cross-cutting) (`platform`)
+
+Spec: [`001-platform-baseline`](../../../specs/001-platform-baseline/spec.md).
 
 ### INV-ARC-01: architecture, partial
 

@@ -13,10 +13,14 @@ gap report. Production code is not changed: the suite imports it read-only, gaps
 strict expected failures, and remediation is planned as tasks for the legacy repositories
 (AGENTS.md forbids edits under `packages/` and `apps/` until the cutover).
 
+Each bounded context also has its own spec, `specs/002-identity-access` to
+`specs/012-client-sdk`, that narrows this baseline to one context with its own plan and tasks.
+This plan covers the shared method, the cross-cutting rules and the suite itself.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite (Core's images use 3.11 and 3.12; the packages
-support 3.9 to 3.12)
+require Python 3.10 or later, the platform CLI 3.9 or later)
 
 **Primary Dependencies**: FastAPI, SQLAlchemy 2, Pydantic 2, passlib/bcrypt, cryptography
 (Fernet, Ed25519), httpx; the suite adds pytest 8 and PyYAML only
@@ -69,7 +73,7 @@ behaviour; each failure is a registered gap with a remediation task in [tasks.md
 
 ```text
 specs/001-platform-baseline/
-├── spec.md                      # what the platform promises (user stories, FR, SC)
+├── spec.md                      # what the platform promises (user stories, FR, SC), index of the context specs
 ├── plan.md                      # this file
 ├── research.md                  # method, decisions, coverage limits
 ├── data-model.md                # DDD model: contexts, aggregates, process invariants
@@ -81,6 +85,11 @@ specs/001-platform-baseline/
 ├── checklists/
 │   └── requirements.md          # spec quality checklist
 └── tasks.md                     # done baseline tasks + Convergence remediation tasks
+
+specs/002-identity-access/ ... specs/012-client-sdk/   # one spec per bounded context
+├── spec.md, plan.md, data-model.md, tasks.md
+├── checklists/requirements.md
+└── contracts/invariants.md      # generated: the context's invariants, gaps and mutants
 ```
 
 ### Source Code (repository root)
@@ -94,7 +103,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── invariant_support.py         # gap() strict-xfail helper, outcome/http_status helpers
 ├── invariants.yaml              # the catalogue (single source of truth)
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
-├── render_contracts.py          # writes contracts/*.md
+├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── test_<context>.py            # 12 modules proving the invariants
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root

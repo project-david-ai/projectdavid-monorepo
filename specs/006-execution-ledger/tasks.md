@@ -1,0 +1,41 @@
+# Tasks: Execution ledger
+
+**Input**: Design documents from `/specs/006-execution-ledger/`
+
+**Prerequisites**: plan.md, spec.md, data-model.md, contracts/
+
+**Tests**: requested (every invariant needs a test and the suite needs a required kill list).
+
+**Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
+(Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `apps/`
+until the cutover, so each fix lands in the legacy repository in brackets and reaches this
+monorepo through the catch-up import. The same work is ordered across contexts in
+[001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependency)
+- **[Story]**: the user story in spec.md (US1 to US4)
+
+## Phase 1: Baseline (done)
+
+- [X] T001 Catalogue INV-LED-01 to INV-LED-08, PI-05 and PI-07 under context `ledger` in `tests/invariants/invariants.yaml`
+- [X] T002 [P] [US1] Prove epoch numbering, write-once outcomes, actor slots and snapshots (INV-LED-01 to INV-LED-04) in `tests/invariants/test_execution_ledger.py`
+- [X] T003 [P] [US2] Prove the per-epoch hash chain and evidence hygiene (INV-LED-05, INV-LED-06) in `tests/invariants/test_execution_ledger.py`
+- [X] T004 [P] [US3] Prove delegation and lineage privacy (INV-LED-01, INV-LED-07, PI-07) in `tests/invariants/test_execution_ledger.py`
+- [X] T005 [P] [US4] Prove the erasure fence and conservative reconciliation (INV-LED-08, PI-05) in `tests/invariants/test_execution_ledger.py`
+- [X] T006 Required mutants M-LED-01 to M-LED-13, M-PI05-01, M-PI05-02 and M-PI07-01 in `tests/invariants/mutation/kill_list.yaml`
+- [X] T007 Render [contracts/invariants.md](contracts/invariants.md) with `python tests/invariants/render_contracts.py`
+
+**Checkpoint**: 10 invariants proved by 13 test functions, 16 of 16 mutants killed; GAP-17
+documented.
+
+## Phase 2: Convergence (remediation of registered gaps)
+
+- [ ] T008 [US2] GAP-17 (medium): anchor the latest digest of each epoch outside the database and ship a chain verifier; then encode the verifier in a test that proves INV-LED-05 against the anchor, and drop GAP-17's `doc_only` entry [legacy: projectdavid-core] (001: T041)
+- [ ] T009 [P] [US1] Prove the documented lock orders under MySQL once the concurrency harness exists (part of 001: T043)
+
+## Dependencies and execution order
+
+- Phase 1 is complete.
+- T008 is independent. T009 depends on the MySQL concurrency harness of 001 T043.
