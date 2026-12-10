@@ -15,9 +15,14 @@ from fastapi import (
 from pydantic import BaseModel
 from sandbox.services.account_drain import DrainBlocked, activity, drain_account
 from sandbox.services.code_execution_service import StreamingCodeExecutionHandler
-from sandbox.services.core_artifacts import admit_session, verify_pending_erasure
+from sandbox.services.core_artifacts import (
+    admit_session,
+    admit_session_context,
+    verify_pending_erasure,
+)
 from sandbox.services.logging_service import LoggingUtility
 from sandbox.services.room_manager import RoomManager
+from sandbox.services.run_workspaces import workspace_lock
 from sandbox.services.shell_session import PersistentShellSession
 
 # Load environment variables
@@ -26,6 +31,7 @@ load_dotenv()
 logging_utility = LoggingUtility()
 v1_router = APIRouter()
 room_manager = RoomManager()
+CODE_EXECUTION_SUBPROTOCOL = "projectdavid.code.v2"
 
 
 async def validate_token(
@@ -50,12 +56,22 @@ async def websocket_execute(
     Handles code execution via WebSocket.
     Secured via JWT Query parameter.
     """
-    await websocket.accept()
+    framed_stdout = CODE_EXECUTION_SUBPROTOCOL in websocket.scope.get(
+        "subprotocols", []
+    )
+    if framed_stdout:
+        await websocket.accept(subprotocol=CODE_EXECUTION_SUBPROTOCOL)
+    else:
+        await websocket.accept()
 
     # 1. Security Check
-    user_id = await validate_token(websocket, token)
-    if not user_id:
-        return  # Connection closed inside validate_token
+    try:
+        admission = await admit_session_context(token, mode="execute")
+    except Exception:
+        logging_utility.warning("Sandbox admission rejected or unavailable")
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    user_id = admission.owner_id
 
     logging_utility.info(f"Execution connection established for User: {user_id}")
 
@@ -69,14 +85,40 @@ async def websocket_execute(
             await websocket.close(code=1003)
             return
 
-        # 2. Execute with Trusted Identity
-        # We ignore 'user_id' in parsed_data and use the one from the JWT
-        handler = StreamingCodeExecutionHandler(owner_id=user_id)
-        await handler.execute_code_streaming(
-            websocket=websocket,
-            code=parsed_data["code"],
-            user_id=user_id,
-        )
+        # Never accept owner or Run identity from the WebSocket payload.
+        async def execute(context):
+            if context.artifact_upload_token is not None and not framed_stdout:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+            handler = StreamingCodeExecutionHandler(
+                owner_id=user_id,
+                run_id=context.run_id,
+                framed_stdout=framed_stdout,
+                artifact_upload_token=context.artifact_upload_token,
+            )
+            await handler.execute_code_streaming(
+                websocket=websocket, code=parsed_data["code"], user_id=user_id
+            )
+
+        if admission.run_id is None:
+            await execute(admission)
+        else:
+            async with workspace_lock(user_id, admission.run_id):
+                # A queued call may outlive its ticket or the active Run.
+                # Revalidate after waiting, not against client-supplied metadata.
+                try:
+                    current = await admit_session_context(token, mode="execute")
+                    if (
+                        current.owner_id != admission.owner_id
+                        or current.run_id != admission.run_id
+                        or (current.artifact_upload_token is None)
+                        != (admission.artifact_upload_token is None)
+                    ):
+                        raise RuntimeError("Sandbox admission changed.")
+                except Exception:
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+                await execute(current)
 
     except json.JSONDecodeError:
         await websocket.send_json({"error": "Invalid JSON input"})
