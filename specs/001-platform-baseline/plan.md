@@ -1,0 +1,118 @@
+# Implementation Plan: Platform domain invariant baseline
+
+**Branch**: `001-platform-baseline` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `/specs/001-platform-baseline/spec.md`
+
+## Summary
+
+Reverse-engineer the brownfield monorepo into SpecKit artifacts: a constitution, a DDD domain
+model with aggregate and process invariants, an executable invariant suite in which every
+invariant has at least one test, a required mutation kill list that the suite must kill, and a
+gap report. Production code is not changed: the suite imports it read-only, gaps are encoded as
+strict expected failures, and remediation is planned as tasks for the legacy repositories
+(AGENTS.md forbids edits under `packages/` and `apps/` until the cutover).
+
+## Technical Context
+
+**Language/Version**: Python 3.12 for the suite (Core's images use 3.11 and 3.12; the packages
+support 3.9 to 3.12)
+
+**Primary Dependencies**: FastAPI, SQLAlchemy 2, Pydantic 2, passlib/bcrypt, cryptography
+(Fernet, Ed25519), httpx; the suite adds pytest 8 and PyYAML only
+
+**Storage**: MySQL in production (with Redis, Qdrant and Samba); the suite uses one SQLite
+database per test bound to Core's own `SessionLocal`, with two DDL adaptations (BIGINT keys as
+rowid aliases, `messages.sequence_no` assigned on insert) that emulate MySQL behaviour the code
+relies on
+
+**Testing**: pytest with `--import-mode=importlib`, strict xfail for gaps, a fragment-based
+mutation runner (`tests/invariants/mutation/run_kill_list.py`)
+
+**Target Platform**: Linux containers (Core API, workers, the training worker), the platform CLI
+on operator machines, the SDK on client machines
+
+**Project Type**: multi-package monorepo: a web service (Core) plus libraries (ORM, common,
+services, SDK) and a CLI (platform)
+
+**Performance Goals**: the whole suite, kill list included, in under 5 minutes on 4 cores
+(measured: about 40 seconds for the tests and about 2.5 minutes for the 116 mutants)
+
+**Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
+edit under `packages/` or `apps/`; no change to CI workflows (they would run every package's CI)
+
+**Scale/Scope**: 12 contexts, 73 invariants, 204 invariant test cases (425 with the registry, harness and kill-list cases), 116 mutants, 17 gaps
+
+## Constitution Check
+
+*GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
+v1.0.0.*
+
+| Principle | Today | Evidence |
+|---|---|---|
+| I Tenant isolation | Fails | GAP-01 (critical), GAP-02, GAP-03, GAP-06 (high), GAP-10 (medium) |
+| II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 weakens erasure completeness |
+| III Aggregates own their invariants | Fails partly | GAP-05, GAP-11, GAP-13 (medium), GAP-12 (low) |
+| IV Evidence append-only and verifiable | Passes with a gap | GAP-17 (no anchor or verifier for the hash chain) |
+| V Secrets never leave, errors say nothing | Fails partly | GAP-07, GAP-08, GAP-14, GAP-16 (medium) |
+| VI Outbound access policy-gated | Fails | GAP-04 (critical) |
+| VII One published language | Fails | GAP-09 (high), GAP-15 (medium) |
+| VIII Invariants are executable | Passes | every invariant has a test; 116 of 116 mutants killed; registry checks green |
+
+The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
+behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
+(Convergence phase). New work must not add gaps.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/001-platform-baseline/
+├── spec.md                      # what the platform promises (user stories, FR, SC)
+├── plan.md                      # this file
+├── research.md                  # method, decisions, coverage limits
+├── data-model.md                # DDD model: contexts, aggregates, process invariants
+├── quickstart.md                # run the suite, the kill list, the renderer
+├── gap-report.md                # the gap summary report
+├── contracts/
+│   ├── invariants.md            # generated from tests/invariants/invariants.yaml
+│   └── mutation-kill-list.md    # generated from tests/invariants/mutation/kill_list.yaml
+├── checklists/
+│   └── requirements.md          # spec quality checklist
+└── tasks.md                     # done baseline tasks + Convergence remediation tasks
+```
+
+### Source Code (repository root)
+
+```text
+.specify/                        # SpecKit 1.5.0 scaffold; memory/constitution.md
+.claude/skills/speckit-*/        # SpecKit agent skills (Claude integration)
+tests/invariants/                # the domain invariant suite (new; imports production code read-only)
+├── pytest.ini                   # local configuration, never the packages' own
+├── conftest.py                  # SQLite harness, factories, code-root switch
+├── invariant_support.py         # gap() strict-xfail helper, outcome/http_status helpers
+├── invariants.yaml              # the catalogue (single source of truth)
+├── catalogue.py                 # reads the catalogue, the kill list and the markers
+├── render_contracts.py          # writes contracts/*.md
+├── test_<context>.py            # 12 modules proving the invariants
+├── test_registry.py             # traceability checks
+├── test_harness.py              # the suite imports the configured code root
+├── test_kill_list.py            # the required kill list as part of the suite
+└── mutation/
+    ├── kill_list.yaml           # 116 required mutants
+    └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
+apps/core/, packages/*           # production code: unchanged
+```
+
+**Structure Decision**: the suite lives outside `packages/` and `apps/` so it neither edits the
+mirrored legacy code nor joins any package's CI matrix (`tools/ci/changes.py` maps only package
+paths and CI tooling). Wiring it into CI is a separate, maintainer-approved change (task T042).
+
+## Complexity Tracking
+
+| Decision | Why needed | Simpler alternative rejected because |
+|---|---|---|
+| Own mutation runner instead of mutmut or cosmic-ray | Each mutant must target a specific guard of a specific invariant, defeat layered guards together, run against a copy (the checkout is read-only by rule) and fail loudly when the code moves | Generic operators produce thousands of unrelated mutants, cannot express "remove both layers of this guard", and edit or instrument the source tree |
+| SQLite instead of MySQL | Offline, per-test isolation in milliseconds | A MySQL container needs network and Docker in CI and still would not exercise multi-session races without a concurrency harness |
+| Strict xfail for gaps | Encodes the requirement now, flips automatically when fixed | Skipping hides the gap; a failing test blocks the suite and gets deleted |

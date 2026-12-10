@@ -1,0 +1,250 @@
+# Feature Specification: Platform domain invariant baseline
+
+**Feature Branch**: `001-platform-baseline`
+
+**Created**: 2026-12-10
+
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+
+**Input**: User description: "Reverse engineer this brownfield monorepo into a SpecKit scaffold with
+a constitution, a DDD domain model with non-negotiable aggregate and process invariants, each
+covered by at least one test, a required mutation kill list, and a report on the gaps between
+the constitution and spec and the existing code. Do not modify the existing code."
+
+This specification describes what the platform already promises its tenants, as found in the
+code on `dev` (commit 25af2f7), stated as testable requirements. Where the code does not keep a
+promise, the requirement still stands and the shortfall is a registered gap
+([gap-report.md](gap-report.md)). Every requirement maps to catalogued invariants
+([contracts/invariants.md](contracts/invariants.md)), and every invariant maps to tests in
+`tests/invariants/`.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - My data stays mine (Priority: P1)
+
+A tenant uses API keys to create threads, messages, assistants, runs, files, vector stores, MCP
+registrations, provider keys and training jobs. No other tenant can read, change, list or detect
+any of it, and nothing the tenant sends can make the server act as someone else.
+
+**Why this priority**: tenant isolation is the precondition for selling a multi-tenant platform;
+one breach outweighs every feature.
+
+**Independent Test**: `pytest test_iam.py test_conversation.py test_assistants.py test_runs.py
+test_knowledge.py test_tooling.py test_training.py -m "not mutation"` with two users, asserting
+every cross-tenant call is refused like a missing id.
+
+**Acceptance Scenarios**:
+
+1. **Given** user A's thread, **When** user B reads, lists, updates or deletes it, **Then** B
+   gets the same answer as for a thread that does not exist and nothing changes.
+2. **Given** user A's message request naming B as sender, **When** it is stored, **Then** the
+   message is attributed to A.
+3. **Given** A's file, run, assistant or training job, **When** B asks for it by id, **Then** B
+   cannot tell that it exists.
+4. **Given** a soft-deleted file, **When** anyone requests its metadata, content or a new link,
+   **Then** the file is not served.
+
+---
+
+### User Story 2 - Erasure stops everything at once (Priority: P1)
+
+An administrator starts erasure of an account. From that moment no key of the account
+authenticates and no new run, execution, accounting attempt or key can start, while other
+tenants are unaffected and nothing is deleted until the erasure completes.
+
+**Why this priority**: erasure is a legal obligation; work that slips past the fence recreates
+the data being erased.
+
+**Independent Test**: `pytest test_iam.py -k erasure` plus the quarantine checks in
+`test_runs.py`, `test_execution_ledger.py` and `test_inference_accounting.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an account with ordinary and protected keys, **When** erasure begins (twice),
+   **Then** one pending receipt exists, every key is inactive and the user row still exists.
+2. **Given** a quarantined account, **When** it authenticates, starts a run, reserves an epoch
+   or reserves an inference attempt, **Then** each is refused.
+
+---
+
+### User Story 3 - Execution and usage evidence can be trusted (Priority: P2)
+
+Operators, auditors and billing read the execution ledger and the usage attempt ledger. Each
+record is written once, internally consistent, owned by one tenant and linked into a verifiable
+chain, and housekeeping never destroys it.
+
+**Why this priority**: billing disputes, incident reviews and audits depend on it, but it is
+not reachable by other tenants, so it ranks after isolation.
+
+**Independent Test**: `pytest test_execution_ledger.py test_inference_accounting.py
+test_credentials.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a terminal epoch, **When** someone writes a different outcome or reuses it without
+   a new attempt, **Then** the ledger refuses.
+2. **Given** usage counts where total is not input plus output, **When** they are recorded
+   through the service or written straight to the database, **Then** both refuse.
+3. **Given** an expired run that roots an epoch, has a retention hold or parents a delegation,
+   **When** the purge runs, **Then** the run survives.
+
+---
+
+### User Story 4 - Tools cannot be turned against the platform (Priority: P2)
+
+Tenants register MCP servers and models read web pages. The platform only connects to public
+destinations (or operator-approved private ones), over pinned connections, whatever a URL or
+DNS answer says.
+
+**Why this priority**: server-side request forgery reaches cloud metadata and internal services
+of every tenant.
+
+**Independent Test**: `pytest test_tooling.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an MCP URL that resolves to a private address, **When** it is registered or
+   connected, **Then** the connection is refused.
+2. **Given** a model-directed web read of a loopback, private or metadata URL, **When** the
+   reader runs, **Then** the request never leaves the platform.
+
+---
+
+### User Story 5 - Clients and contexts speak one run language (Priority: P3)
+
+SDK users poll runs and handle tool calls; internal contexts (runs, ledger, reconciler, erasure)
+decide when a run is finished.
+
+**Why this priority**: a vocabulary split causes stuck clients and wrong reconciliation, but
+not data exposure.
+
+**Independent Test**: `pytest test_sdk.py test_structure.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a run that reaches `action_required` or a terminal status, **When** the SDK monitor
+   polls it, **Then** the monitor reports it.
+2. **Given** the terminal status sets of every context, **When** they are compared, **Then**
+   they are equal.
+
+---
+
+### User Story 6 - Only licensed installations run beyond the grace period (Priority: P3)
+
+The platform CLI validates an offline license signed by Project David.
+
+**Why this priority**: commercial protection; no tenant data at stake.
+
+**Independent Test**: `pytest test_distribution.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a forged, expired or malformed license, **When** it is validated, **Then** it is
+   invalid; **Given** no license, **Then** the grace period ends.
+2. **Given** a replaced public key in the environment or a future-dated grace marker, **When**
+   validation runs, **Then** neither extends trust.
+
+### Edge Cases
+
+- Concurrency: two run admissions on one thread, revocation during resolution, erasure during
+  admission. The code serialises them with row locks (`SELECT ... FOR UPDATE`); the suite runs on
+  SQLite, which ignores those locks, so lock ordering is reviewed, not tested (see research.md).
+- Replays: an exact replay of an attempt reservation returns the original; any difference
+  conflicts.
+- Defense in depth: several guards exist twice (a query filter and a post-check, a service
+  check and a database constraint). The kill list mutates both layers where one alone is
+  invisible.
+- Missing configuration: signing, fingerprinting and encryption fail closed when their secret
+  is absent or malformed.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** (isolation): Every user-facing read, list, change and delete MUST be scoped to the
+  authenticated owner, and a foreign id MUST answer like a missing one. Invariants: INV-IAM-08,
+  INV-CNV-01 to 05, INV-AGT-01, INV-RUN-06, INV-KNW-01 to 03, INV-TOL-03, INV-TRN-01, PI-07.
+- **FR-002** (attribution): Owners, senders, ids, status and clocks MUST be assigned by the
+  server. Invariants: INV-CNV-01, INV-CNV-07, INV-RUN-02.
+- **FR-003** (authentication): Only active, unexpired, verified, unquarantined keys
+  authenticate; protected keys stay outside self-service; secrets are stored hashed.
+  Invariants: INV-IAM-01 to 03.
+- **FR-004** (erasure): Erasure MUST quarantine first and every admission path MUST honour the
+  quarantine. Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, PI-01, PI-02, PI-03.
+- **FR-005** (profiles): Only administrators change other users; privilege and verification
+  never change through self-service; accepted updates persist. Invariants: INV-IAM-06,
+  INV-IAM-07, INV-IAM-09.
+- **FR-006** (conversation integrity): Messages are owner-only, attach only owned live files,
+  cannot forge reserved metadata and keep persistence order; one scratchpad per thread.
+  Invariants: INV-CNV-04 to 06, INV-CNV-08, INV-CNV-09.
+- **FR-007** (assistants): Assistant ids are unique, the playground namespace and protected
+  assistants are reserved, MCP-managed tools change only through MCP. Invariants: INV-AGT-02 to 04.
+- **FR-008** (run lifecycle): One active run per thread, a resolved non-blank model, coherent
+  status and timestamps, final terminal states, read-only usage, admin-only status writes.
+  Invariants: INV-RUN-01 to 07.
+- **FR-009** (execution ledger): Epochs, actors, events and delegations follow their write-once
+  and lineage rules, and reconciliation never treats inactivity as proof. Invariants:
+  INV-LED-01 to 07, PI-05, PI-12.
+- **FR-010** (accounting): Usage evidence is consistent, owner-bound and immutable, summarised
+  only from the owner's ledger, dispatched once and recovered only with proof. Invariants:
+  INV-INF-01 to 03, PI-03, PI-04.
+- **FR-011** (secrets): Provider secrets and credentials are encrypted, write-only,
+  owner-scoped, released only for active matching keys; keyed operations fail closed.
+  Invariants: INV-INF-04 to 07, PI-09.
+- **FR-012** (knowledge): Search sees only published generations of live owned sources;
+  ingestion is fenced and retried with backoff; download links are owner-minted, unalterable,
+  bounded and fail closed. Invariants: INV-KNW-02 to 05, PI-08, PI-10.
+- **FR-013** (outbound): Every tenant- or model-influenced outbound access passes the outbound
+  policy and is pinned. Invariants: INV-TOL-01 to 05, PI-06.
+- **FR-014** (published language): One run vocabulary across contexts and the SDK; one import
+  root in Core; fixed public error messages. Invariants: INV-ARC-01 to 03, PI-11.
+- **FR-015** (licensing): Only trust-anchor-signed, unexpired licenses are valid; the grace
+  period is finite and cannot be renewed locally. Invariants: INV-DST-01, INV-DST-02.
+- **FR-016** (training): Training jobs are owner-only and cancellation never rewrites a finished
+  job. Invariants: INV-TRN-01, INV-TRN-02.
+- **FR-017** (executable invariants): Every invariant MUST be proved by at least one test, every
+  gap MUST be a strict expected failure or documented, and every enforced invariant MUST have a
+  required mutant that the suite kills. Constitution principle VIII.
+
+### Key Entities *(include if feature involves data)*
+
+- **User, ApiKey, AccountErasure** (identity): the tenant, its hashed credentials and the
+  pseudonymous erasure receipt.
+- **Thread** (with Message and participants) and **Scratchpad** (conversation).
+- **Assistant** (agent configuration, including MCP-managed tools).
+- **Run** (with Action) (run execution).
+- **ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation** (execution ledger), plus
+  evidence retention holds.
+- **InferenceUsageAttempt, ProviderKey, Credential** (accounting and secrets).
+- **File, VectorStore** (with VectorStoreFile associations) (knowledge).
+- **McpServerRegistration**, the **OutboundOrigin** value object and the pinned **McpConnection**
+  (tooling).
+- **TrainingJob** (training), **License** (distribution), **RunMonitor** (SDK).
+
+Full model: [data-model.md](data-model.md).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: 100% of catalogued invariants (73) are proved by at least one test; checked by
+  `test_registry.py`.
+- **SC-002**: 100% of required mutants (116) are killed; checked by `test_kill_list.py` and
+  `mutation/run_kill_list.py`.
+- **SC-003**: Every registered gap (17) is either encoded as a strict expected failure (16) or
+  documented with a reason (1), and fixing one is detected automatically.
+- **SC-004**: After remediation, zero critical and zero high gaps remain (today: 2 critical,
+  4 high).
+- **SC-005**: The suite runs offline in under 5 minutes on a 4-core machine, kill list included.
+
+## Assumptions
+
+- The code on `dev` at 25af2f7 is the behaviour being specified; the six legacy repositories
+  it mirrors are the source of truth until the cutover, so remediation lands there first.
+- Owner-scoped 404 for foreign ids is the intended contract: the services package's own
+  docstring promises non-disclosure and the training context already behaves that way.
+- Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process
+  stand-ins; behaviour that only exists in that infrastructure (row locks, Qdrant filters,
+  network) is specified but verified by review, not by this suite.
+- Private portal repositories and the private governance repository are out of scope and were
+  not read.

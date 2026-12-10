@@ -1,0 +1,97 @@
+# Research: Platform domain invariant baseline
+
+## Method
+
+1. **Scaffold**: SpecKit 1.5.0 (`specify-cli`, the latest release on 2026-12-10) initialised in
+   place with the Claude integration and POSIX scripts (`.specify/`, `.claude/skills/speckit-*`).
+   No existing file was touched.
+2. **Read the code** context by context: ORM models and constraints (`packages/orm`), the
+   validation language (`packages/common`), Core services, routers and daemons (`apps/core`), the
+   services package, the SDK and the platform CLI. Each guard that rejects, scopes or fences
+   something became a candidate invariant; each place where a sibling path skips that guard
+   became a candidate gap.
+3. **Classify** candidates as aggregate invariants (one consistency boundary), process
+   invariants (several contexts over a workflow) or architecture invariants, and group them by
+   bounded context ([data-model.md](data-model.md)).
+4. **Prove** each invariant with tests that drive the production code, and each gap with a
+   strict expected failure. A gap test asserts the requirement, so it fails today and passes
+   when the code is fixed.
+5. **Kill** each enforced invariant's guards with at least one required mutant, run against a
+   copy of the code. Survivors were treated as evidence of a weak test (six tests were
+   tightened) or of a layered guard (six mutants remove both layers).
+
+## Decisions
+
+### D1. Test harness: real code, in-process infrastructure
+
+- **Decision**: import production code read-only from a configurable code root; give every test
+  its own SQLite database bound to Core's `SessionLocal`; replace Redis, Samba, DNS and the
+  browser with in-process stand-ins.
+- **Rationale**: the invariants live in service code and database constraints; both run
+  unchanged on SQLite. Two DDL-only adaptations emulate MySQL behaviour the code relies on
+  (BIGINT auto-increment keys, `messages.sequence_no` assigned on insert), and SQLite foreign
+  keys are switched on.
+- **Alternatives**: MySQL in Docker (needs network and Docker, still no concurrency harness);
+  mocking services (would test the mocks).
+
+### D2. Gaps as strict expected failures
+
+- **Decision**: `invariant_support.gap()` marks a test `xfail(strict=True, raises=AssertionError)`
+  and links the gap id.
+- **Rationale**: the requirement is executable today, the suite stays green, an unrelated crash
+  is not mistaken for the gap (`raises=AssertionError`), and a fix fails the suite until the
+  catalogue changes the invariant's status.
+
+### D3. A fragment-based, invariant-targeted mutation runner
+
+- **Decision**: `mutation/run_kill_list.py` applies exact find-and-replace edits (with declared
+  occurrence counts, optionally across two files) to a temporary copy of the production trees,
+  runs only the mapped tests with `INVARIANTS_CODE_ROOT` pointing at the copy, and requires
+  pytest exit code 1. A pre-flight first proves that the mapped tests pass on an unmutated copy
+  and that the suite imports the copy (`test_harness.py`).
+- **Rationale**: the kill list is a contract ("this fault in this guard must be caught by these
+  tests"), so each mutant must be deliberate, reviewable and stable. Exact counts make a
+  refactor that moves the code fail the registry check instead of silently mutating nothing.
+- **Alternatives**: mutmut and cosmic-ray generate operator mutants across whole modules
+  (thousands, mostly unrelated to an invariant), rewrite or instrument the source tree, and
+  cannot express "remove both layers of this guard". They remain useful for exploratory
+  hunting; no exploratory run was made for this baseline.
+
+### D4. Single source of truth for the catalogue
+
+- **Decision**: `tests/invariants/invariants.yaml` holds ids, rules, status, code locations and
+  gaps; `contracts/invariants.md` and `contracts/mutation-kill-list.md` are generated; the
+  registry test fails when they are stale, when a status disagrees with the tests, when a code
+  location no longer exists, or when an enforced invariant lacks a mutant.
+- **Rationale**: documents and tests drift apart unless one is generated from the other.
+
+### D5. 404 for foreign ids is the contract
+
+- **Decision**: INV-IAM-08 requires foreign ids to answer like missing ones.
+- **Rationale**: the services package's `FileService._assert_owner` docstring states the intent
+  ("we never confirm the file exists to a caller who doesn't own it"), the training context and
+  several newer Core paths (lineage reads, usage summaries) already answer 404, and 403 turns
+  every id into an existence oracle. The older 403 paths are GAP-10.
+
+### D6. Layered guards
+
+Several guards exist twice (query filter and post-check, service check and unique constraint,
+two owner checks, ownership before and after root resolution, revocation flag and destroyed
+payload). A mutant of one layer is invisible, which is the point of the second layer. The kill
+list mutates both layers together (M-IAM-07, M-IAM-08, M-IAM-09, M-CNV-11, M-LED-02, M-PI07-01),
+and one test was tightened so that the revocation flag is observable on its own (M-PI09-01 is
+killed through the error type).
+
+## Coverage limits
+
+| Area | Status | Why |
+|---|---|---|
+| Row locks and lock order (MySQL `FOR UPDATE`) | Reviewed, not tested | SQLite ignores row locks; a concurrency harness on MySQL is follow-up work |
+| Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
+| Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine |
+| Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
+| Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
+
+Core's own unit tests were run once as a baseline in the same environment: 1404 passed, 11
+failed, 9 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension
+missing here, unrelated to this work.
