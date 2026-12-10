@@ -241,3 +241,86 @@ repositories could not be read from the environment this was built in (the Claud
 not installed on the organisation). The backend and frontend change together (18 of 20 feature or
 fix commits within an hour of each other), which is the strongest case for merging them. Once access
 is granted this is a few hours of work, not a redesign.
+
+
+## Independent migration audit — 2026-12-09
+
+The founder independently reproduced and verified the migration
+using the existing migration tooling on Windows PowerShell 5.1.
+
+### Verification results
+
+| Component | Verified commits | Verified tags |
+|---|---:|---:|
+| ORM | 146 | 39 |
+| Common | 568 | 162 |
+| Services | 60 | 18 |
+| SDK | 3229 | 468 |
+| Platform | 465 | 90 |
+| Core | 1753 | 164 |
+| Total | 6221 | 941 |
+
+- All six imported source trees passed integrity verification.
+- No missing, duplicate or extraneous commits in the verified histories.
+- All 941 historical tags were reconstructed and independently verified.
+- No existing branch history was rewritten.
+- No modifications to the migration tooling were required.
+
+### Historical tag publication
+
+Publication uses atomic batches of 50 tags without force pushing.
+
+- Verified local tags: 941.
+- Published remote tags: 200.
+- Outstanding tags: 741.
+
+GitHub push protection intercepted a historical Hugging Face
+credential inherited from the legacy Core repository.
+
+### Security remediation
+
+- Four historical commits contained one unique credential.
+- 72 historical tags contain the identified affected ancestry.
+- Hugging Face credential revocation API returned HTTP 202.
+- No credential values were printed or recorded in the audit.
+- Repository-wide push protection was not disabled.
+
+HTTP 202 confirms acceptance of the revocation request.
+
+### Outstanding acceptance criteria
+
+- Resolve the specific GitHub push-protection finding.
+- Establish revocation status of the historical migration database credential.
+- Complete publication of the remaining historical tags.
+- Verify exact local and remote tag reference equality.
+- Verify release automation remained inactive during restoration.
+
+The historical migration integrity audit has passed.
+Remote tag publication remains partially complete.
+
+
+### Historical release restoration — final outcome
+
+Completed 9 December 2026.
+
+- All 941 historical release tags successfully published.
+- 72 unpublished Core tags surgically sanitised to remove the
+  historical integration test environment file.
+- All 72 release snapshots verified against their originals,
+  excluding the deliberately removed credential-bearing file.
+- All 890 non-target references preserved.
+- Existing published branches and tags left unchanged.
+- Historical Hugging Face token rejected with HTTP 401.
+- Historical database credential rejected by current production MySQL.
+- Gitleaks findings reduced from 14 to zero.
+- Remote tag object identities verified against the sanitised repository.
+- No force pushes or push protection exemptions.
+
+#### Audit limitations
+
+- Sanitised commits and affected tag object identities necessarily changed.
+- Gitleaks reported 347 scanned commits against 366 unpublished commits.
+- Intermediate commit topology verification was not independently confirmed.
+- Other historical external provider credential revocations remain unverified.
+- Previously published database credential history remains unchanged.
+
