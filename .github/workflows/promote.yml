@@ -8,12 +8,13 @@ name: Promote dev to main
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Release]
     types: [requested, completed]
-    branches: [dev]
+    branches: [dev, main]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: promote-dev-to-main
@@ -24,7 +25,9 @@ jobs:
     name: Propose the current dev commit
     if: >-
       vars.PROMOTIONS_ENABLED == 'true' &&
+      vars.AUTONOMOUS_RELEASES_ENABLED != 'true' &&
       github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.name == 'CI' &&
       github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
@@ -75,3 +78,156 @@ jobs:
           gh pr create --repo "$GH_REPO" --base main --head dev \
             --title "Promote dev to main" \
             --body "Automated from a dev push. Required PR checks must pass before merging by hand. Nothing is merged or published automatically."
+
+  prepare-candidate:
+    name: Prepare a release candidate for human promotion
+    if: >-
+      vars.PROMOTIONS_ENABLED == 'true' && vars.RELEASES_ENABLED == 'true' &&
+      vars.AUTONOMOUS_RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      ((github.event.workflow_run.name == 'CI' && github.event.workflow_run.head_branch == 'dev') ||
+       (github.event.workflow_run.name == 'Release' && github.event.workflow_run.head_branch == 'main')) &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      GH_REPO: ${{ github.repository }}
+      TRUSTED_SHA: ${{ github.sha }}
+    steps:
+      - name: Verify current main is released and current dev has passed CI
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dev="$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')"
+          main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')"
+          [[ "$dev" =~ ^[0-9a-f]{40}$ && "$main" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$dev" == "$main" || "$main" != "$TRUSTED_SHA" ]]; then
+            echo "Stale or empty promotion; nothing to prepare."
+            exit 0
+          fi
+          previous="$(gh run list --workflow release.yml --branch main --commit "$main" --event push --limit 1 --json status,conclusion --jq '.[0] | select(.status == "completed" and .conclusion == "success") | .conclusion')"
+          if [[ "$previous" != success ]]; then
+            echo "The current main release has not completed successfully; no new candidate."
+            exit 0
+          fi
+          tested="$(gh run list --workflow ci.yml --branch dev --commit "$dev" --event push --limit 1 --json status,conclusion --jq '.[0] | select(.status == "completed" and .conclusion == "success") | .conclusion')"
+          if [[ "$tested" != success ]]; then
+            echo "Current dev has not passed CI; its completion will retry preparation."
+            exit 0
+          fi
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+          echo "main=$main" >> "$GITHUB_OUTPUT"
+          echo "dev=$dev" >> "$GITHUB_OUTPUT"
+
+      # Never execute scripts or install dependencies from the unapproved dev tree
+      # in this workflow_run job. Preparation runs the tooling from trusted main.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.verify.outputs.eligible == 'true'
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.verify.outputs.eligible == 'true'
+        with:
+          ref: ${{ steps.verify.outputs.dev }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.verify.outputs.eligible == 'true'
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: steps.verify.outputs.eligible == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Prepare metadata using read-only credentials
+        id: prepare
+        if: steps.verify.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_SHA: ${{ steps.verify.outputs.main }}
+          DEV_SHA: ${{ steps.verify.outputs.dev }}
+        run: |
+          set -euo pipefail
+          git -C candidate merge-base --is-ancestor "$MAIN_SHA" "$DEV_SHA"
+          if git -C candidate diff --quiet "$MAIN_SHA" "$DEV_SHA" --; then
+            echo "No tree changes to promote."
+            exit 0
+          fi
+          # Versions are generated here, not pre-bumped by engineering commits.
+          git -C candidate diff --exit-code "$MAIN_SHA" "$DEV_SHA" -- .release-please-manifest.json
+          npm ci --ignore-scripts --no-audit --no-fund --prefix trusted/tools/release
+          gh auth setup-git
+          node trusted/tools/release/prepare_release.cjs --root candidate --branch dev --apply
+          python - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('trusted/tools/ci').resolve()))
+          from check_registry import check
+          problems = check(Path('candidate').resolve())
+          if problems:
+              sys.exit('\n'.join(problems))
+          PY
+          git -C candidate config user.name "Project David Release"
+          git -C candidate config user.email "ci@projectdavid.ai"
+          git -C candidate add -A
+          if ! git -C candidate diff --cached --quiet; then
+            git -C candidate -c core.hooksPath=/dev/null commit -m "chore(release): prepare approved release candidate"
+          fi
+          echo "prepared=true" >> "$GITHUB_OUTPUT"
+
+      - name: Mint the release App token only after preparation
+        if: steps.prepare.outputs.prepared == 'true'
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Propose the fixed candidate (never merge)
+        if: steps.prepare.outputs.prepared == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MAIN_SHA: ${{ steps.verify.outputs.main }}
+          DEV_SHA: ${{ steps.verify.outputs.dev }}
+        run: |
+          set -euo pipefail
+          dev="$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')"
+          main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$dev" != "$DEV_SHA" || "$main" != "$MAIN_SHA" ]]; then
+            echo "Branch moved during preparation; discard this candidate."
+            exit 0
+          fi
+          branch="release-candidate/$DEV_SHA"
+          cd candidate
+          gh auth setup-git
+          # Retry without replacing an existing reviewed candidate. A changed
+          # tree requires investigation, never a force-push.
+          existing="$(git ls-remote --heads origin "refs/heads/$branch")"
+          if [[ -n "$existing" ]]; then
+            git fetch origin "refs/heads/$branch"
+            [[ "$(git rev-parse FETCH_HEAD^{tree})" == "$(git rev-parse HEAD^{tree})" ]]
+            existing_sha="$(git rev-parse FETCH_HEAD)"
+            if [[ "$existing_sha" != "$DEV_SHA" ]]; then
+              [[ "$(git rev-parse FETCH_HEAD^1)" == "$DEV_SHA" ]]
+            fi
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          pr="$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // ""')"
+          if [[ -z "$pr" ]]; then
+            gh pr create --base main --head "$branch" \
+              --title "Promote dev to main (${DEV_SHA:0:8})" \
+              --body "Prepared from tested dev commit $DEV_SHA. Review engineering changes and generated release metadata together. Required CI and Main Authority still gate the merge."
+          fi

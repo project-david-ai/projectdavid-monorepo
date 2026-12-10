@@ -47,6 +47,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/release
 
       - name: What would be released
+        if: vars.AUTONOMOUS_RELEASES_ENABLED != 'true' || github.event_name != 'push'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TARGET: ${{ inputs.target_branch || github.ref_name }}
@@ -64,10 +65,23 @@ jobs:
             --config-file release-please-config.json --manifest-file .release-please-manifest.json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true' && github.event_name == 'push'
+        with:
+          python-version: "3.12"
+
+      - name: Plan the approved main transition
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true' && github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python tools/release/approved_release.py --before "$BEFORE" --head "$GITHUB_SHA"
+
   release:
     name: Release PRs, tags and GitHub releases
     needs: plan
-    if: vars.RELEASES_ENABLED == 'true' && github.event_name == 'push'
+    if: >-
+      vars.RELEASES_ENABLED == 'true' && github.event_name == 'push' &&
+      (vars.AUTONOMOUS_RELEASES_ENABLED != 'true' || vars.PUBLISH_ENABLED == 'true')
     runs-on: ubuntu-latest
     environment: release
     outputs:
@@ -78,6 +92,7 @@ jobs:
       core_any_image: ${{ steps.core.outputs.any }}
       core_matrix: ${{ steps.core.outputs.matrix }}
       core_unchanged: ${{ steps.core.outputs.unchanged_repositories }}
+      core_previous: ${{ steps.core.outputs.previous }}
     steps:
       - name: Mint the release App token
         id: app
@@ -108,6 +123,7 @@ jobs:
       # First the tags and GitHub releases for release PRs that were merged, then the release PRs
       # for everything that has landed since.
       - name: release-please
+        if: vars.AUTONOMOUS_RELEASES_ENABLED != 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
@@ -119,30 +135,76 @@ jobs:
             --token "$GH_TOKEN" --repo-url "$GITHUB_REPOSITORY" --target-branch main \
             --config-file release-please-config.json --manifest-file .release-please-manifest.json
 
+      - name: Create tags and GitHub releases for approved versions only
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh auth setup-git
+          git fetch --tags origin
+          python tools/release/approved_release.py --before "$BEFORE" --head "$GITHUB_SHA" > "$RUNNER_TEMP/approved-release.json"
+          jq -r '.releases[].tag' "$RUNNER_TEMP/approved-release.json" > "$RUNNER_TEMP/approved-tags.txt"
+          while IFS= read -r tag; do
+            if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+              git tag "$tag" "$GITHUB_SHA"
+              git push origin "refs/tags/$tag"
+            fi
+            [[ "$(git rev-parse "refs/tags/$tag^{commit}")" == "$GITHUB_SHA" ]]
+            if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
+              gh release create "$tag" --verify-tag --title "$tag" \
+                --notes "Approved release from $GITHUB_SHA. See the component CHANGELOG.md in this tag for release notes."
+            fi
+          done < "$RUNNER_TEMP/approved-tags.txt"
+
       - name: Which packages were released at this commit
         id: released
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          AUTONOMOUS: ${{ vars.AUTONOMOUS_RELEASES_ENABLED }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          git fetch --tags --force origin
-          python tools/release/released.py --commit "$GITHUB_SHA" --github-output
+          set -euo pipefail
+          gh auth setup-git
+          git fetch --tags origin
+          if [[ "$AUTONOMOUS" == true ]]; then
+            python tools/release/approved_release.py --before "$BEFORE" --head "$GITHUB_SHA" --github-output
+          else
+            python tools/release/released.py --commit "$GITHUB_SHA" --github-output
+          fi
 
-      # Images are rebuilt only for what changed since the previous core release; the rest is
-      # re-tagged from :latest, exactly as the legacy core pipeline did.
+      # Compare against the previous component release. Autonomous retags use its exact version.
       - name: Which core images changed since the previous core release
         id: core
         if: steps.released.outputs.core_tag != ''
         env:
           CORE_TAG: ${{ steps.released.outputs.core_tag }}
+          BEFORE: ${{ github.event.before }}
+          AUTONOMOUS: ${{ vars.AUTONOMOUS_RELEASES_ENABLED }}
         run: |
-          previous="$(git describe --tags --abbrev=0 --match 'core-v[0-9]*' "${CORE_TAG}^" 2>/dev/null || true)"
+          set -euo pipefail
+          if [[ "$AUTONOMOUS" == true ]]; then
+            version="$(git show "$BEFORE:.release-please-manifest.json" | jq -er '.["apps/core"]')"
+            previous="core-v$version"
+            git merge-base --is-ancestor "$previous" "$BEFORE"
+          else
+            previous="$(git describe --tags --abbrev=0 --match 'core-v[0-9]*' "${CORE_TAG}^" 2>/dev/null || true)"
+          fi
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
           echo "previous core release: ${previous:-none (every image is rebuilt)}"
           python tools/ci/core_components.py --base "$previous" --head "$CORE_TAG" --github-output
 
   publish-python:
     name: PyPI ${{ matrix.package }} ${{ matrix.version }}
-    needs: release
+    needs: [release, core-verified]
     if: >-
-      vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
-      needs.release.outputs.has_libraries == 'true'
+      !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.result == 'success' && needs.release.outputs.has_libraries == 'true' &&
+      (vars.AUTONOMOUS_RELEASES_ENABLED != 'true' ||
+      (needs.release.outputs.core_version == '' && needs.core-verified.result == 'skipped') ||
+      needs.core-verified.result == 'success')
     runs-on: ubuntu-latest
     environment: pypi-${{ matrix.package }}
     permissions:
@@ -163,6 +225,14 @@ jobs:
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
 
+      - name: Reject a stale autonomous publication
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+
       - name: Build and check the release tag
         run: python tools/ci/build_check.py ${{ matrix.package }} --outdir dist --expect-version ${{ matrix.version }}
 
@@ -172,6 +242,35 @@ jobs:
           packages-dir: dist/
           password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true
+
+      - name: Verify published distributions
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
+        env:
+          PACKAGE: ${{ matrix.package }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          python - <<'PYTHON'
+          import json, os, time, urllib.request
+          from pathlib import Path
+          registry = json.loads(Path('tools/ci/packages.json').read_text())
+          name = registry['packages'][os.environ['PACKAGE']]['dist']
+          version = os.environ['VERSION']
+          expected = {p.name for p in Path('dist').iterdir() if p.is_file()}
+          assert expected and any(p.endswith('.whl') for p in expected) and any(p.endswith('.tar.gz') for p in expected)
+          for attempt in range(6):
+              try:
+                  with urllib.request.urlopen(f'https://pypi.org/pypi/{name}/{version}/json', timeout=20) as response:
+                      data = json.load(response)
+                  actual = {f['filename'] for f in data['urls'] if not f.get('yanked', False)}
+                  if data['info']['version'] == version and expected <= actual:
+                      print(f'{name} {version}: verified {sorted(expected)}')
+                      break
+              except OSError:
+                  pass
+              if attempt == 5:
+                  raise SystemExit(f'PyPI verification failed for {name} {version}')
+              time.sleep(10)
+          PYTHON
 
   core-images:
     name: Image ${{ matrix.component }}
@@ -203,6 +302,14 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Reject a stale autonomous image build
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
 
       - name: Tags for ${{ matrix.component }}
         id: tags
@@ -236,7 +343,9 @@ jobs:
     needs: [release, core-images]
     if: >-
       ${{ !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
-      needs.release.outputs.core_version != '' && needs.core-images.result != 'failure' }}
+      needs.release.result == 'success' && needs.release.outputs.core_version != '' &&
+      ((needs.release.outputs.core_any_image == 'true' && needs.core-images.result == 'success') ||
+      (needs.release.outputs.core_any_image == 'false' && needs.core-images.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: dockerhub-production
     permissions:
@@ -249,26 +358,76 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Re-tag from :latest
+      - name: Reject a stale autonomous retag
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+
+      - name: Re-tag unchanged images from the previous release
         env:
           VERSION: ${{ needs.release.outputs.core_version }}
           UNCHANGED: ${{ needs.release.outputs.core_unchanged }}
+          PREVIOUS: ${{ needs.release.outputs.core_previous }}
+          AUTONOMOUS: ${{ vars.AUTONOMOUS_RELEASES_ENABLED }}
         run: |
           set -euo pipefail
           minor="${VERSION%.*}"; major="${VERSION%%.*}"; short="${GITHUB_SHA::7}"
+          source=latest
+          if [[ "$AUTONOMOUS" == true ]]; then
+            [[ "$PREVIOUS" =~ ^core-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            source="${PREVIOUS#core-v}"
+          fi
           for repo in $(jq -r '.[]' <<<"$UNCHANGED"); do
             echo "re-tagging $repo"
             docker buildx imagetools create \
               --tag "$repo:$VERSION" --tag "$repo:$minor" --tag "$repo:$major" --tag "$repo:latest" --tag "$repo:sha-$short" \
-              "$repo:latest"
+              "$repo:$source"
+          done
+
+  core-verified:
+    name: Verify Core images before dependent publication
+    needs: [release, core-images, core-retag]
+    if: >-
+      !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      vars.AUTONOMOUS_RELEASES_ENABLED == 'true' && needs.release.result == 'success' &&
+      needs.release.outputs.core_version != '' && needs.core-retag.result == 'success' &&
+      ((needs.release.outputs.core_any_image == 'true' && needs.core-images.result == 'success') ||
+      (needs.release.outputs.core_any_image == 'false' && needs.core-images.result == 'skipped'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Verify every exact and rolling minor tag
+        env:
+          VERSION: ${{ needs.release.outputs.core_version }}
+          MATRIX: ${{ needs.release.outputs.core_matrix }}
+          UNCHANGED: ${{ needs.release.outputs.core_unchanged }}
+        run: |
+          set -euo pipefail
+          minor="${VERSION%.*}"
+          repos="$(jq -cer --argjson unchanged "$UNCHANGED" '[.include[].repositories[]] + $unchanged | unique' <<<"$MATRIX")"
+          [[ "$(jq length <<<"$repos")" -eq 7 ]]
+          digest() {
+            docker buildx imagetools inspect "$1" | awk '$1 == "Digest:" && !found { print $2; found=1 }'
+          }
+          for repo in $(jq -r '.[]' <<<"$repos"); do
+            exact="$(digest "$repo:$VERSION")"
+            rolling="$(digest "$repo:$minor")"
+            [[ "$exact" =~ ^sha256:[0-9a-f]{64}$ && "$exact" == "$rolling" ]]
+            echo "$repo:$VERSION and :$minor verified at $exact"
           done
 
   pin-platform:
     name: Pin core images in the platform (pull request)
     needs: [release, core-images, core-retag]
     if: >-
-      ${{ !cancelled() && vars.RELEASES_ENABLED == 'true' && needs.release.outputs.core_version != '' &&
-      needs.core-images.result != 'failure' && needs.core-retag.result != 'failure' }}
+      ${{ !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      vars.AUTONOMOUS_RELEASES_ENABLED != 'true' && needs.release.result == 'success' &&
+      needs.release.outputs.core_version != '' && needs.core-retag.result == 'success' &&
+      (needs.core-images.result == 'success' || needs.core-images.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -320,8 +479,16 @@ jobs:
 
   sync-dev:
     name: Merge main back into dev
-    needs: release
-    if: vars.RELEASES_ENABLED == 'true' && github.event_name == 'push'
+    needs: [release, publish-python, core-verified]
+    if: >-
+      !cancelled() && vars.RELEASES_ENABLED == 'true' && github.event_name == 'push' &&
+      needs.release.result == 'success' &&
+      (vars.AUTONOMOUS_RELEASES_ENABLED != 'true' ||
+      (vars.PUBLISH_ENABLED == 'true' &&
+      ((needs.release.outputs.has_libraries == 'true' && needs.publish-python.result == 'success') ||
+      (needs.release.outputs.has_libraries == 'false' && needs.publish-python.result == 'skipped')) &&
+      ((needs.release.outputs.core_version != '' && needs.core-verified.result == 'success') ||
+      (needs.release.outputs.core_version == '' && needs.core-verified.result == 'skipped'))))
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -345,6 +512,7 @@ jobs:
       - name: Synchronise
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          AUTONOMOUS: ${{ vars.AUTONOMOUS_RELEASES_ENABLED }}
         run: |
           set -euo pipefail
           git config user.name "Project David Release"
@@ -354,6 +522,7 @@ jobs:
           dev_head="$(git rev-parse origin/dev)"
           if [[ "$main_head" != "$GITHUB_SHA" ]]; then
             echo "::notice::main moved on; the newer run synchronises dev."
+            if [[ "$AUTONOMOUS" == true ]]; then exit 1; fi
             exit 0
           fi
           if git merge-base --is-ancestor "$main_head" "$dev_head"; then
@@ -377,4 +546,33 @@ jobs:
             git push --force-with-lease origin "HEAD:refs/heads/$branch"
             gh pr create --base dev --head "$branch" --title "chore(sync): merge main into dev" \
               --body "The ruleset refused a direct push to dev, so the synchronisation is a pull request."
+            if [[ "$AUTONOMOUS" == true ]]; then exit 1; fi
           fi
+
+  release-gate:
+    name: Autonomous release complete
+    needs: [plan, release, core-images, core-retag, core-verified, publish-python, sync-dev]
+    if: >-
+      always() && github.event_name == 'push' &&
+      vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every planned publication and synchronisation
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          jobs = json.loads(os.environ['NEEDS'])
+          outputs = jobs['release'].get('outputs', {})
+          expected = {'plan': 'success', 'release': 'success', 'sync-dev': 'success'}
+          core = bool(outputs.get('core_version'))
+          expected['core-images'] = 'success' if core and outputs.get('core_any_image') == 'true' else 'skipped'
+          expected['core-retag'] = expected['core-verified'] = 'success' if core else 'skipped'
+          expected['publish-python'] = 'success' if outputs.get('has_libraries') == 'true' else 'skipped'
+          bad = [f"{name}: {jobs[name]['result']} (expected {result})"
+                 for name, result in expected.items() if jobs[name]['result'] != result]
+          if bad:
+              raise SystemExit('Incomplete release: ' + '; '.join(bad))
+          print('Every planned release was published and verified.')
+          PYTHON
