@@ -15,7 +15,7 @@ the operational baseline until the cutover below.
 | Registries | Nothing publishes: `RELEASES_ENABLED` and `PUBLISH_ENABLED` are unset, no secrets exist, no PyPI trusted publisher points here. |
 | Settings (rulesets, environments, Apps) | Written down as files in `.github/settings/`, **not applied**. An admin has to apply them. |
 | Tags | Created locally by the import, **not pushed** (see Cutover, step 4). |
-| Branches | Only `main` and `dev`, with identical content: `dev` is the source of truth and `main` was fast-forwarded to it. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
+| Branches | Only `main` and `dev`. They hold identical content today (`dev` is the source of truth and `main` was fast-forwarded to it); from here on `main` is frozen until the cutover and all work happens on `dev`. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
 | Private monorepo (portal) | Not started: the two portal repositories were not reachable. |
 
 ## What the import did
@@ -63,8 +63,9 @@ the remote the release plan falls back to the baseline commit and lists nothing 
 identical commit opened 0 pull requests). Once the tags are pushed (cutover step 4) release-please finds
 each package's last release by tag and should plan a minor `services` release for the `feat` commit,
 which is the release the legacy pipeline would make when it promotes its own `dev`; that cannot be
-observed before the tags exist. From here on the normal flow applies: work lands on `dev`, and `main`
-catches up through "Promote dev to main", so the two differ whenever something has not been promoted yet.
+observed before the tags exist. From here on `main` is frozen until the cutover: coding, testing and the
+pipelines all run on `dev`, and the cutover promotes `dev` to `main` (step 0 of the runbook). The two
+branches therefore differ as soon as work lands on `dev`.
 
 ## What to validate before the cutover
 
@@ -98,8 +99,14 @@ catches up through "Promote dev to main", so the two differ whenever something h
   (orm 16 files, common 47, sdk 39, platform 20, services 11 against legacy `dev`).
 - **Tooling**: the tests in `tools/tests` pass, including a round trip of the importer on throw-away
   repositories (first import, verification, catch-up sync, porting an open branch, tag push).
-- **CI in Actions**: see the run list of this repository; the results at the time of writing are in
-  the report that accompanies this document.
+- **CI in Actions**: a full run (workflow dispatch, which builds all six core images) is green: 37 of
+  37 jobs in 43 minutes, on a commit whose pipeline files are identical to today's `dev`. The image
+  checks took ingestion 2.5 min, router 6.1, api 8.5, sandbox 10.4, training 22.9 and inference 40.4.
+  The push runs on `dev` since then are green too. An earlier full run failed only on the inference
+  image, which ran out of disk. Two things changed before the green run: the `free-disk-space` action
+  went in, and the repository became public (its runners have a 145 GB disk and no separate `/mnt`,
+  against 72 GB plus `/mnt` before). Which of the two fixed it is not known, so if the repository ever
+  goes private again, look at that job first.
 - **Release plan in Actions**: runs with the baseline and no tags. With synthetic commits it planned
   orm 1.21.1, common 1.0.0 (`feat!`), services 1.2.3 (a commit touching two packages), sdk 1.125.0,
   platform 1.49.3 and core 1.71.0 including the second version in `src/api/sandbox/pyproject.toml`.
@@ -129,6 +136,10 @@ Do this when you are satisfied with the validation. The legacy pipelines stay on
 
 **On the day**
 
+0. **Promote `dev` to `main`.** `main` has been frozen, so this is the first change to it. Open the pull
+   request by hand (`gh pr create --base main --head dev --title "Promote dev to main"`; the automatic
+   one stays off until `RELEASES_ENABLED` is set), review what it carries (everything done on `dev`
+   since the import) and merge it with a **merge commit**.
 1. **Freeze the legacy repositories**: stop merging into their `main` and `dev`. (A freeze is only
    needed for the minutes between steps 2 and 5; anything merged later is caught up again.)
 2. **Catch up**, in a clone of this repository, on a branch so it goes through a pull request that
@@ -176,8 +187,15 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
 2. **Platform pins as a `fix(platform):` pull request** so the platform releases itself after a core
    minor release. The legacy `chore(deps) [skip ci]` commit never triggered a platform release, so
    pins shipped 14 hours to 3.3 days late. Alternative: keep `chore(deps)` and release by hand.
-3. **SDK TestPyPI prereleases and `dev-<sha>` staging images** are not ported. Say if you want them
-   (a job on `dev` that builds `X.Y.Z.devN`) or want to drop them.
+3. **SDK TestPyPI prereleases and `dev-<sha8>` staging images** are not ported, so nothing publishes
+   from `dev`. Nothing uses them any more: the step that pinned the images into the staging compose
+   repository was removed from core's CI on 2026-12-04, no workflow I could read (core, SDK, the
+   libraries, platform, the two portal repositories and web-infrastructure) deploys to a development
+   server (the only server any of them deploys to is the portal's production VM), and outside the
+   workflows the only traces of TestPyPI are an optional extra index in the `requirements.txt` of the
+   SDK and of common. Say if you want them back (two jobs in `ci.yml`, a version helper and a `staging`
+   environment), or tell me where a real development environment runs and I will add a deploy job
+   for it.
 4. **The documentation site** is not imported (phase 3). It is a Node app deployed through the web
    infrastructure repository.
 5. **Who may bypass the rulesets** (the release App for `dev` and the tags is assumed) and whether to
@@ -190,7 +208,7 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
 
 ## Not ported yet, and follow-ups
 
-- SDK TestPyPI prereleases, staging images (decision 3).
+- Publishing from `dev` (SDK TestPyPI prereleases, `dev-<sha8>` images) and a development server (decision 3).
 - The private portal monorepo (below).
 - Dependabot for the pinned actions and the release-please lock file.
 - Floors: core's requirement files state three different floors for `projectdavid-common`. A weekly
@@ -223,3 +241,85 @@ repositories could not be read from the environment this was built in (the Claud
 not installed on the organisation). The backend and frontend change together (18 of 20 feature or
 fix commits within an hour of each other), which is the strongest case for merging them. Once access
 is granted this is a few hours of work, not a redesign.
+
+
+## Independent migration audit — 2026-12-09
+
+The founder independently reproduced and verified the migration
+using the existing migration tooling on Windows PowerShell 5.1.
+
+### Verification results
+
+| Component | Verified commits | Verified tags |
+|---|---:|---:|
+| ORM | 146 | 39 |
+| Common | 568 | 162 |
+| Services | 60 | 18 |
+| SDK | 3229 | 468 |
+| Platform | 465 | 90 |
+| Core | 1753 | 164 |
+| Total | 6221 | 941 |
+
+- All six imported source trees passed integrity verification.
+- No missing, duplicate or extraneous commits in the verified histories.
+- All 941 historical tags were reconstructed and independently verified.
+- No existing branch history was rewritten.
+- No modifications to the migration tooling were required.
+
+### Historical tag publication
+
+Publication uses atomic batches of 50 tags without force pushing.
+
+- Verified local tags: 941.
+- Published remote tags: 200.
+- Outstanding tags: 741.
+
+GitHub push protection intercepted a historical Hugging Face
+credential inherited from the legacy Core repository.
+
+### Security remediation
+
+- Four historical commits contained one unique credential.
+- 72 historical tags contain the identified affected ancestry.
+- Hugging Face credential revocation API returned HTTP 202.
+- No credential values were printed or recorded in the audit.
+- Repository-wide push protection was not disabled.
+
+HTTP 202 confirms acceptance of the revocation request.
+
+### Outstanding acceptance criteria
+
+- Resolve the specific GitHub push-protection finding.
+- Establish revocation status of the historical migration database credential.
+- Complete publication of the remaining historical tags.
+- Verify exact local and remote tag reference equality.
+- Verify release automation remained inactive during restoration.
+
+The historical migration integrity audit has passed.
+Remote tag publication remains partially complete.
+
+
+### Historical release restoration — final outcome
+
+Completed 9 December 2026.
+
+- All 941 historical release tags successfully published.
+- 72 unpublished Core tags surgically sanitised to remove the
+  historical integration test environment file.
+- All 72 release snapshots verified against their originals,
+  excluding the deliberately removed credential-bearing file.
+- All 890 non-target references preserved.
+- Existing published branches and tags left unchanged.
+- Historical Hugging Face token rejected with HTTP 401.
+- Historical database credential rejected by current production MySQL.
+- Gitleaks findings reduced from 14 to zero.
+- Remote tag object identities verified against the sanitised repository.
+- No force pushes or push protection exemptions.
+
+#### Audit limitations
+
+- Sanitised commits and affected tag object identities necessarily changed.
+- Gitleaks reported 347 scanned commits against 366 unpublished commits.
+- Intermediate commit topology verification was not independently confirmed.
+- Other historical external provider credential revocations remain unverified.
+- Previously published database credential history remains unchanged.

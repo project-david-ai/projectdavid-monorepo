@@ -1,0 +1,530 @@
+"""Knowledge context: File, FileStorage, VectorStore, ingestion and signed downloads.
+
+Samba is replaced by an in-memory stand-in and the signing secret is generated at run time.
+"""
+
+from __future__ import annotations
+
+import importlib
+import secrets
+import time
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi import HTTPException
+from projectdavid_orm.enums import StatusEnum
+from projectdavid_orm.projectdavid_orm.models import (
+    FileStorage,
+    VectorStore,
+    VectorStoreFile,
+)
+from src.api.entities_api.routers.files_router import (
+    _build_signed_url,
+    _verify_sig,
+    download_file,
+    generate_signed_url,
+)
+from src.api.entities_api.services.ingestion.association_reconciliation import (
+    lock_active_store,
+)
+from src.api.entities_api.services.ingestion.embeddings import (
+    MODEL_IDENTITY,
+    VECTOR_SIZE,
+)
+from src.api.entities_api.services.ingestion.lifecycle import (
+    MAX_SOURCE_BYTES,
+    IngestionConflict,
+    IngestionLifecycle,
+)
+from src.api.entities_api.services.ingestion.source_deletion import soft_delete_source
+from src.api.entities_api.services.ingestion.visibility import query_visible_store
+
+from invariant_support import gap, http_status, outcome, principal
+
+CONTENT = b"hello world!"
+
+
+class _FakeSamba:
+    """In-memory Samba: the suite never opens a network connection."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def download_file_to_bytes(self, path):
+        return CONTENT
+
+
+@pytest.fixture
+def files(monkeypatch, db):
+    module = importlib.import_module("projectdavid_services.services.file_service")
+    monkeypatch.setattr(module, "SambaClient", _FakeSamba)
+    return module.FileService(db)
+
+
+@pytest.fixture
+def signing(monkeypatch):
+    monkeypatch.setenv("SIGNED_URL_SECRET", secrets.token_hex(32))
+    monkeypatch.setenv("DOWNLOAD_BASE_URL", "https://files.invalid")
+
+
+def _stored_file(db, make, owner, **overrides):
+    row = make.file(owner)
+    for key, value in overrides.items():
+        setattr(row, key, value)
+    db.add(
+        FileStorage(
+            file_id=row.id,
+            storage_system="samba",
+            storage_path=f"{row.id}_notes.txt",
+            is_primary=True,
+        )
+    )
+    db.commit()
+    return row
+
+
+def _mint(db, owner, file_id, **query):
+    status, body = outcome(
+        generate_signed_url,
+        file_id,
+        expires_in=query.get("expires_in", 600),
+        use_real_filename=query.get("use_real_filename", False),
+        db=db,
+        auth_key=principal(owner.id),
+    )
+    return status, body
+
+
+def _params(url):
+    query = parse_qs(urlparse(url).query)
+    return {
+        "file_id": query["file_id"][0],
+        "expires": int(query["expires"][0]),
+        "signature": query["signature"][0],
+        "use_real_filename": query["use_real_filename"][0] == "True",
+    }
+
+
+def _download(db, **params):
+    return outcome(download_file, db=db, **params)
+
+
+# --- File aggregate -------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-KNW-01")
+def test_file_metadata_and_content_are_readable_only_by_the_owner(db, make, files):
+    owner, stranger = make.user(), make.user()
+    stored = _stored_file(db, make, owner)
+
+    assert http_status(files.get_file_by_id, stored.id, user_id=stranger.id) == 403
+    assert http_status(files.get_file_as_base64, stored.id, user_id=stranger.id) == 403
+    assert http_status(files.get_file_as_object, stored.id, user_id=stranger.id) == 403
+    assert files.get_file_by_id("file_missing", user_id=owner.id) is None
+    assert (
+        http_status(files.get_file_as_base64, "file_missing", user_id=owner.id) == 404
+    )
+
+    assert files.get_file_by_id(stored.id, user_id=owner.id)["id"] == stored.id
+    assert files.get_file_as_object(stored.id, user_id=owner.id).read() == CONTENT
+
+
+@pytest.mark.invariant("INV-KNW-02")
+def test_soft_deletion_is_owner_only_and_stops_new_download_links(
+    db, make, files, signing
+):
+    owner, stranger = make.user(), make.user()
+    stored = _stored_file(db, make, owner)
+    assert _mint(db, owner, stored.id)[0] is None
+
+    assert soft_delete_source(db, stranger.id, stored.id) is False
+    assert soft_delete_source(db, owner.id, stored.id) is True
+    db.commit()
+    assert soft_delete_source(db, owner.id, stored.id) is False  # once
+    assert _mint(db, owner, stored.id)[0] == 404
+
+
+@pytest.mark.invariant("INV-KNW-02")
+@gap(
+    "GAP-06",
+    "a soft-deleted file stays readable by id, as base64 and through earlier links",
+)
+def test_a_soft_deleted_file_is_unreadable_on_every_path(db, make, files, signing):
+    owner = make.user()
+    stored = _stored_file(db, make, owner)
+    _, minted = _mint(db, owner, stored.id)
+    soft_delete_source(db, owner.id, stored.id)
+    db.commit()
+
+    leaks = []
+    if files.get_file_by_id(stored.id, user_id=owner.id) is not None:
+        leaks.append("GET /v1/files/{id}")
+    if http_status(files.get_file_as_base64, stored.id, user_id=owner.id) is None:
+        leaks.append("GET /v1/files/{id}/base64")
+    if _download(db, **_params(minted["signed_url"]))[0] is None:
+        leaks.append("signed download minted before the deletion")
+    assert not leaks, f"soft-deleted file still served by: {', '.join(leaks)}"
+
+
+# --- Process: signed download ---------------------------------------------------------------
+
+
+@pytest.mark.invariant("PI-10")
+def test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered(
+    db, make, files, signing
+):
+    owner, stranger = make.user(), make.user()
+    stored = _stored_file(db, make, owner)
+    other = _stored_file(db, make, owner)
+
+    assert _mint(db, stranger, stored.id)[0] == 403
+    assert _mint(db, owner, "file_missing")[0] == 404
+    status, minted = _mint(db, owner, stored.id)
+    params = _params(minted["signed_url"])
+    assert minted["signed_url"].startswith("https://files.invalid/v1/files/download?")
+
+    assert _download(db, **params)[0] is None  # the genuine link streams
+    assert _download(db, **{**params, "file_id": other.id})[0] == 403
+    assert _download(db, **{**params, "expires": params["expires"] + 3600})[0] == 403
+    assert _download(db, **{**params, "use_real_filename": True})[0] == 403
+    assert _download(db, **{**params, "signature": "0" * 64})[0] == 403
+
+    expired = _params(_build_signed_url(stored.id, -5, False))
+    assert _download(db, **expired)[0] == 400
+
+
+@pytest.mark.invariant("PI-10")
+def test_signing_fails_closed_without_a_configured_secret(
+    db, make, monkeypatch, files, signing
+):
+    owner = make.user()
+    stored = _stored_file(db, make, owner)
+    _, minted = _mint(db, owner, stored.id)
+    params = _params(minted["signed_url"])
+
+    monkeypatch.delenv("SIGNED_URL_SECRET")
+    assert _mint(db, owner, stored.id)[0] == 500
+    assert (
+        _verify_sig(params["file_id"], params["expires"], params["signature"], False)
+        is False
+    )
+    assert _download(db, **params)[0] == 403
+
+
+@pytest.mark.invariant("PI-10")
+@gap("GAP-07", "the caller chooses a signed link's lifetime without an upper bound")
+def test_a_signed_link_has_a_bounded_lifetime(db, make, files, signing):
+    owner = make.user()
+    stored = _stored_file(db, make, owner)
+    status, minted = _mint(db, owner, stored.id, expires_in=10**9)
+    if status is None:
+        lifetime = _params(minted["signed_url"])["expires"] - time.time()
+        assert lifetime <= 86_400, f"link valid for {lifetime / 86_400 / 365:.0f} years"
+
+
+@pytest.mark.invariant("PI-10")
+@gap(
+    "GAP-14",
+    "the services package signs links with a fallback secret and a payload Core rejects",
+)
+def test_every_link_signer_fails_closed_and_speaks_cores_format(
+    db, make, monkeypatch, files
+):
+    owner = make.user()
+    stored = _stored_file(db, make, owner)
+
+    monkeypatch.delenv("SIGNED_URL_SECRET", raising=False)
+    status, _ = outcome(files.get_file_as_signed_url, stored.id, user_id=owner.id)
+    refused_without_secret = status is not None
+
+    monkeypatch.setenv("SIGNED_URL_SECRET", secrets.token_hex(32))
+    url = files.get_file_as_signed_url(stored.id, user_id=owner.id).strip("<>")
+    query = parse_qs(urlparse(url).query)
+    accepted_by_core = _verify_sig(
+        query["file_id"][0], int(query["expires"][0]), query["signature"][0], False
+    )
+    assert refused_without_secret and accepted_by_core, (
+        f"refuses without a secret: {refused_without_secret}; "
+        f"its links verify in Core: {accepted_by_core}"
+    )
+
+
+# --- VectorStore aggregate and ingestion --------------------------------------------------------
+
+
+def _store(db, owner, **overrides):
+    values = dict(
+        id=f"vs_{secrets.token_hex(6)}",
+        name="docs",
+        user_id=owner.id,
+        collection_name=f"col_{secrets.token_hex(6)}",
+        vector_size=VECTOR_SIZE,
+        embedding_model=MODEL_IDENTITY,
+        distance_metric="Cosine",
+        status=StatusEnum.active,
+        file_count=0,
+    )
+    values.update(overrides)
+    row = VectorStore(**values)
+    db.add(row)
+    db.commit()
+    return row
+
+
+@pytest.mark.invariant("INV-KNW-03")
+def test_a_vector_store_is_usable_only_by_its_owner_while_active(db, make):
+    owner, stranger = make.user(), make.user()
+    live = _store(db, owner)
+    deleted = _store(db, owner, deleted_at=int(time.time()))
+    retired = _store(db, owner, status=StatusEnum.deleted)
+
+    assert lock_active_store(db, owner.id, live.id).id == live.id
+    for store_id, user in (
+        (live.id, stranger),
+        (deleted.id, owner),
+        (retired.id, owner),
+    ):
+        with pytest.raises(IngestionConflict):
+            lock_active_store(db, user.id, store_id)
+    with pytest.raises(IngestionConflict):
+        lock_active_store(db, owner.id, "vs_missing")
+    make.receipt(owner, "pending")
+    with pytest.raises(HTTPException) as quarantined:
+        lock_active_store(db, owner.id, live.id)
+    assert quarantined.value.status_code == 409
+
+
+class _RecordingManager:
+    def __init__(self):
+        self.calls = []
+
+    def query_store(self, **kwargs):
+        self.calls.append(kwargs)
+        return []
+
+
+def _association(db, store, source, *, status, generation=None, chunks=None):
+    row = VectorStoreFile(
+        id=f"vsf_{secrets.token_hex(6)}",
+        vector_store_id=store.id,
+        source_file_id=source.id,
+        file_name=source.filename,
+        file_path=source.id,
+        status=status,
+        attempt_count=1,
+        ingestion_generation=generation,
+        indexed_chunk_count=chunks,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+@pytest.mark.invariant("INV-KNW-04")
+def test_search_sees_only_published_generations_of_live_owned_sources(
+    db, make, session_factory
+):
+    owner, stranger = make.user(), make.user()
+    store = _store(db, owner)
+    published = _association(
+        db,
+        store,
+        make.file(owner),
+        status=StatusEnum.completed,
+        generation="g-live",
+        chunks=3,
+    )
+    # Still processing: invisible even though its chunks are already counted.
+    _association(
+        db,
+        store,
+        make.file(owner),
+        status=StatusEnum.processing,
+        generation="g-busy",
+        chunks=3,
+    )
+    _association(
+        db,
+        store,
+        make.file(owner, deleted=True),
+        status=StatusEnum.completed,
+        generation="g-del",
+        chunks=2,
+    )
+    expired_source = make.file(owner)
+    expired_source.expires_at = datetime.utcnow() - timedelta(seconds=1)
+    db.commit()
+    _association(
+        db,
+        store,
+        expired_source,
+        status=StatusEnum.completed,
+        generation="g-exp",
+        chunks=2,
+    )
+    _association(
+        db,
+        store,
+        make.file(owner),
+        status=StatusEnum.completed,
+        generation="g-empty",
+        chunks=0,
+    )
+
+    manager = _RecordingManager()
+    caller = {"should": [{"key": "file_id", "match": {"value": "anything"}}]}
+    query_visible_store(
+        manager,
+        owner_id=owner.id,
+        store_id=store.id,
+        query_vector=[0.0] * 4,
+        filters=caller,
+        session_factory=session_factory,
+    )
+    (call,) = manager.calls
+    assert call["store_name"] == store.collection_name
+    boundary, nested_caller = call["filters"]["must"]
+    assert nested_caller == caller  # the caller's filter is ANDed, never a replacement
+    generations = [
+        condition["match"]["value"]
+        for alternative in boundary["should"]
+        for condition in alternative.get("must", [])
+        if condition["key"] == "ingestion_generation"
+    ]
+    assert generations == ["g-live"]
+    assert published.id in str(boundary)
+
+    with pytest.raises(IngestionConflict):  # someone else's store
+        query_visible_store(
+            manager,
+            owner_id=stranger.id,
+            store_id=store.id,
+            query_vector=[0.0] * 4,
+            session_factory=session_factory,
+        )
+
+
+@pytest.fixture
+def clock():
+    return {"now": 1_800_000_000}
+
+
+@pytest.fixture
+def lifecycle(session_factory, clock):
+    return IngestionLifecycle(
+        session_factory=session_factory,
+        clock=lambda: clock["now"],
+        lease_seconds=300,
+        max_attempts=2,
+    )
+
+
+@pytest.mark.invariant("INV-KNW-05")
+def test_only_live_owned_sources_enter_a_managed_store_and_admission_is_idempotent(
+    db, make, lifecycle
+):
+    owner, stranger = make.user(), make.user()
+    store = _store(db, owner)
+    foreign_model = _store(db, owner, embedding_model="other-model@1")
+    source = make.file(owner)
+    oversized = make.file(owner)
+    oversized.bytes = MAX_SOURCE_BYTES + 1
+    empty = make.file(owner)
+    empty.bytes = 0
+    db.commit()
+
+    for user, store_id, file_id in (
+        (owner, store.id, make.file(stranger).id),  # someone else's file
+        (owner, store.id, make.file(owner, deleted=True).id),
+        (owner, store.id, oversized.id),
+        (owner, store.id, empty.id),
+        (owner, foreign_model.id, source.id),  # not the pinned embedding contract
+        (stranger, store.id, source.id),
+    ):
+        with pytest.raises(IngestionConflict):
+            lifecycle.admit(user.id, store_id, file_id)
+
+    first = lifecycle.admit(owner.id, store.id, source.id)
+    assert lifecycle.admit(owner.id, store.id, source.id) == first
+    db.expire_all()
+    assert db.get(VectorStore, store.id).file_count == 1
+    assert db.query(VectorStoreFile).count() == 1
+
+
+@pytest.mark.invariant("PI-08")
+def test_ingestion_claims_are_fenced_by_generation_and_lease(
+    db, make, lifecycle, clock
+):
+    owner = make.user()
+    store = _store(db, owner)
+    association = lifecycle.admit(owner.id, store.id, make.file(owner).id)
+
+    first = lifecycle.claim(owner.id, association)
+    assert first.generation and first.attempt == 1
+    assert lifecycle.claim(owner.id, association) is None  # leased: no second worker
+    lifecycle.heartbeat(first)
+
+    clock["now"] += 301  # the lease lapses; a new worker takes over
+    second = lifecycle.claim(owner.id, association)
+    assert second.generation != first.generation and second.attempt == 2
+    with pytest.raises(IngestionConflict):  # the stale worker can no longer publish
+        lifecycle.complete(first, 3, lambda claim: 3)
+    with pytest.raises(IngestionConflict):  # nor publish an unverified count
+        lifecycle.complete(second, 3, lambda claim: 2)
+    with pytest.raises(ValueError):
+        lifecycle.complete(second, 0, lambda claim: 0)
+
+    lifecycle.complete(second, 3, lambda claim: 3)
+    db.expire_all()
+    row = db.get(VectorStoreFile, association)
+    assert row.status == StatusEnum.completed and row.indexed_chunk_count == 3
+    assert (
+        row.ingestion_generation == second.generation and row.lease_expires_at is None
+    )
+    assert lifecycle.claim(owner.id, association) is None
+
+
+@pytest.mark.invariant("PI-08", "INV-ARC-03")
+def test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message(
+    db, make, lifecycle, clock
+):
+    owner = make.user()
+    store = _store(db, owner)
+    association = lifecycle.admit(owner.id, store.id, make.file(owner).id)
+
+    lifecycle.fail(lifecycle.claim(owner.id, association), retryable=True)
+    db.expire_all()
+    row = db.get(VectorStoreFile, association)
+    assert row.status == StatusEnum.queued and row.next_attempt_at == clock["now"] + 30
+    assert lifecycle.claim(owner.id, association) is None  # backing off
+
+    clock["now"] += 30
+    lifecycle.fail(
+        lifecycle.claim(owner.id, association), retryable=True
+    )  # last attempt
+    db.expire_all()
+    row = db.get(VectorStoreFile, association)
+    assert row.status == StatusEnum.failed and row.next_attempt_at is None
+    assert row.error_message == "Document ingestion failed."
+    clock["now"] += 3600
+    assert lifecycle.claim(owner.id, association) is None
+
+
+class _BrokenSamba(_FakeSamba):
+    def download_file_to_bytes(self, path):
+        raise ConnectionError("smb://10.20.30.40/share login svc-files@CORP failed")
+
+
+@pytest.mark.invariant("INV-ARC-03")
+@gap("GAP-16", "HTTP 500 responses carry raw internal exception text")
+def test_a_storage_failure_reaches_the_client_as_a_fixed_message(db, make, monkeypatch):
+    module = importlib.import_module("projectdavid_services.services.file_service")
+    monkeypatch.setattr(module, "SambaClient", _BrokenSamba)
+    owner = make.user()
+    stored = _stored_file(db, make, owner)
+
+    with pytest.raises(HTTPException) as failure:
+        module.FileService(db).get_file_as_base64(stored.id, user_id=owner.id)
+    assert failure.value.status_code == 500
+    assert "10.20.30.40" not in str(failure.value.detail), failure.value.detail

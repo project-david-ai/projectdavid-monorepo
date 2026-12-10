@@ -1,0 +1,187 @@
+# Feature Specification: Knowledge (files, vector stores, ingestion)
+
+**Feature Branch**: `008-knowledge`
+
+**Created**: 2026-12-10
+
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+
+**Input**: The Knowledge bounded context of the platform baseline
+([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
+`dev` (commit 25af2f7). Do not modify the existing code.
+
+Knowledge owns the files tenants upload, the signed links that download them, the vector stores
+that index them and the ingestion pipeline between the two. It takes the owner and the erasure
+fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
+Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
+([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
+`INV-KNW-05` and the process invariants `PI-08` and `PI-10` in
+[contracts/invariants.md](contracts/invariants.md), proved by tests in
+`tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
+and the shortfall is a registered gap.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - My files are mine until I delete them (Priority: P1)
+
+A tenant uploads files. Only the tenant reads their metadata and content; only the tenant
+soft-deletes them; and once a file is soft-deleted it is unreadable on every path: by id, as
+base64 and through links minted earlier.
+
+**Why this priority**: files hold the tenants' documents; a deleted file that stays readable
+breaks the promise the delete button makes (GAP-06 is high).
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_knowledge.py -k "file_metadata
+or soft_delet"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** A's file, **When** B reads its metadata or content, **Then** B is refused
+   (INV-KNW-01).
+2. **Given** A's file, **When** B soft-deletes it, **Then** nothing happens; **When** A does,
+   **Then** it is deleted once and no new download link can be minted (404) (INV-KNW-02).
+3. **Given** a soft-deleted file, **When** anyone reads it by id, as base64 or through a link
+   minted before the deletion, **Then** it is not served (INV-KNW-02; fails today: GAP-06).
+
+---
+
+### User Story 2 - Download links cannot be forged, altered or kept forever (Priority: P1)
+
+The owner of a live file mints a signed download link. The link carries the file, an expiry and
+a filename flag under an HMAC signature; changing any part breaks it, it expires within a bounded
+lifetime, and no signer works without its configured secret.
+
+**Why this priority**: a link is a bearer credential to a file; an unbounded or forgeable link
+is a permanent leak.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_knowledge.py -k "signed_link
+or signing or link_signer"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** A's live file, **When** B mints a link for it, **Then** B is refused (403); **When**
+   A's link is altered (file, expiry, filename flag or signature), **Then** the download is
+   refused (403); **When** it has expired, **Then** the download is refused (400) (PI-10).
+2. **Given** no configured `SIGNED_URL_SECRET`, **When** a link is minted, **Then** minting
+   fails closed (PI-10).
+3. **Given** a link request for a very long lifetime, **When** it is minted, **Then** the
+   lifetime is bounded (PI-10; fails today: GAP-07, the caller chooses any lifetime).
+4. **Given** the services package's signers, **When** their secret is missing, **Then** they
+   fail closed and sign in Core's format (PI-10; fails today: GAP-14, a fallback secret and a
+   payload Core rejects).
+
+---
+
+### User Story 3 - Search sees only what the owner may see (Priority: P1)
+
+A tenant creates vector stores, adds files and searches them. A store is usable only by its
+owner while it is active, only live, owned, size-bounded files enter it, and search returns only
+published generations of live, owned sources; a caller's filter can narrow that set but never
+widen it.
+
+**Why this priority**: retrieval feeds documents straight into model context; a leak here
+exposes another tenant's documents to a model and its user.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_knowledge.py -k "vector_store
+or search or managed_store"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** A's active store, **When** B uses it, **Then** it is refused; **Given** a deleted
+   store, **Then** even A is refused; **Given** an account under erasure, **Then** use answers
+   409 (INV-KNW-03).
+2. **Given** an unpublished generation, a soft-deleted source or another owner's source, **When**
+   a search runs, even with a caller filter, **Then** none of them is returned (INV-KNW-04).
+3. **Given** a soft-deleted, foreign, empty or over-size (above 100 MiB) file, **When** it is
+   added to a managed store, **Then** it is refused; adding the same live file twice admits it
+   once and counts it once (INV-KNW-05).
+
+---
+
+### User Story 4 - Ingestion finishes or fails cleanly (Priority: P2)
+
+Workers claim ingestion work under a generation and a lease. A stale worker cannot write, a
+generation is published only with a verified chunk count, and failures retry with bounded
+backoff before failing with a fixed public message.
+
+**Why this priority**: a stale writer or an unverified publish makes search return half-indexed
+or outdated documents.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_knowledge.py -k ingestion`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a leased claim, **When** a second worker claims, **Then** it gets nothing; **Given**
+   a claim whose lease expired and was re-claimed under a new generation, **When** the stale
+   worker publishes, **Then** it is refused; **Given** a chunk count that does not verify,
+   **Then** the generation is not published (PI-08).
+2. **Given** a retryable failure, **When** attempts remain, **Then** the work is re-queued after
+   a backoff of 30 seconds doubling to at most 300; **When** the third attempt fails, **Then**
+   the file is `failed` with the public message `"Document ingestion failed."` (PI-08).
+
+### Edge Cases
+
+- Erasure needs ingestion to drain before it deletes anything (`require_ingestion_drain` in
+  [002](../002-identity-access/data-model.md)).
+- An assistant may reference another tenant's vector store id; retrieval is authorised against
+  the run owner here (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is accepted
+  silently (an observation, not a gap).
+- The services package's signers are only called by the unmounted `samba_router`; GAP-14 is
+  latent until that router is mounted.
+- Several guards are layered (query filter and post-check); the kill list removes both layers
+  where one alone is invisible.
+- Storage failures must reach the client as fixed messages (INV-ARC-03 in
+  [001](../001-platform-baseline/spec.md); GAP-16 for the services package).
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** (file access): File metadata and content MUST be readable only by the owner.
+  Invariant: INV-KNW-01.
+- **FR-002** (soft deletion): Only the owner MUST soft-delete a file, and a soft-deleted file
+  MUST be unreadable on every path and get no new download links. Invariant: INV-KNW-02
+  (partial: GAP-06).
+- **FR-003** (store use): A vector store MUST be usable only by its owner while it is active.
+  Invariant: INV-KNW-03.
+- **FR-004** (search visibility): Search MUST see only published generations of live, owned
+  sources, and a caller filter MUST only narrow that set. Invariant: INV-KNW-04.
+- **FR-005** (store admission): Only live, owned, size-bounded sources MUST enter a managed
+  store, and admission MUST be idempotent. Invariant: INV-KNW-05.
+- **FR-006** (ingestion fencing): Ingestion claims MUST be fenced by generation and lease, a
+  generation MUST be published only with a verified chunk count, and failures MUST retry with
+  bounded backoff, then fail with a fixed public message. Invariant: PI-08.
+- **FR-007** (signed links): A download link MUST be minted only by the owner of a live file,
+  signed with a configured secret in Core's format, unalterable, bounded in lifetime, and every
+  signer MUST fail closed without its secret. Invariant: PI-10 (partial: GAP-07, GAP-14).
+
+### Key Entities *(include if feature involves data)*
+
+- **File** (aggregate root): owner, purpose, size, MIME type, storage locations, soft deletion,
+  expiry.
+- **Signed download link** (value object): file id, expiry, filename flag, HMAC signature.
+- **VectorStore** (aggregate root): owner, status, embedding identity, and its
+  **VectorStoreFile** associations with ingestion generation, lease, attempts and chunk count.
+
+Full model: [data-model.md](data-model.md).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: All 7 invariants of this context (5 aggregate, 2 process) are proved by at least
+  one test (12 test functions); checked by `test_registry.py`.
+- **SC-002**: All 14 required knowledge mutants are killed; checked by
+  `python mutation/run_kill_list.py --context knowledge`.
+- **SC-003**: After remediation, the 3 open gaps (GAP-06 high, GAP-07 and GAP-14 medium) are
+  closed, each detected by its strict expected failure turning into an unexpected pass.
+
+## Assumptions
+
+- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
+  `projectdavid-core` and `projectdavid-services` repositories first (AGENTS.md forbids edits
+  under `apps/` and `packages/`).
+- Samba storage and the Qdrant vector database are infrastructure; the suite replaces them with
+  in-process stand-ins, so server-side filters inside Qdrant are reviewed, not tested.
+- A bound of 1 to 3600 seconds for link lifetimes is the gap report's suggestion, not a decided
+  value; the remediation task picks the bound.

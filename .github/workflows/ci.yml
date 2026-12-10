@@ -71,6 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -78,7 +79,59 @@ jobs:
           python-version: "3.12"
 
       - name: Install tools
-        run: pip install "pyyaml==6.0.3" "git-filter-repo==2.47.0"
+        run: pip install "pyyaml==6.0.3" "git-filter-repo==2.47.0" "pre-commit==4.2.0"
+
+      - name: Select validation range
+        id: validation
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          case "$EVENT" in
+            pull_request)
+              base="$PR_BASE"
+              ;;
+            push)
+              base="$PUSH_BEFORE"
+              ;;
+            workflow_dispatch)
+              base="$(git rev-parse HEAD^1)"
+              ;;
+            *)
+              echo "Unsupported validation event"
+              exit 1
+              ;;
+          esac
+
+          git rev-parse --verify "$base^{commit}" >/dev/null
+          git merge-base --is-ancestor "$base" HEAD
+
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Scan incoming commits for secrets
+        env:
+          BASE: ${{ steps.validation.outputs.base }}
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            --network none \
+            --user "$(id -u):$(id -g)" \
+            --volume "$GITHUB_WORKSPACE:/repo:ro" \
+            --workdir /repo \
+            ghcr.io/gitleaks/gitleaks:v8.24.2 \
+            git --redact --verbose \
+            --log-opts="--full-history --diff-merges=first-parent ${BASE}..HEAD" .
+
+      - name: Validate changed files with pre-commit
+        env:
+          BASE: ${{ steps.validation.outputs.base }}
+          SKIP: gitleaks
+        run: |
+          python -m pre_commit run --from-ref "$BASE" --to-ref HEAD
 
       - name: Registry, release config and manifest agree
         run: python tools/ci/check_registry.py

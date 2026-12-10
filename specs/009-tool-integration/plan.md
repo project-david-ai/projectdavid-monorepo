@@ -1,0 +1,105 @@
+# Implementation Plan: Tool integration and outbound network
+
+**Branch**: `009-tool-integration` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `/specs/009-tool-integration/spec.md`
+
+## Summary
+
+Specify the Tool integration bounded context as it exists on `dev` and make its rules
+executable: 5 aggregate invariants on OutboundOrigin, McpServerRegistration and McpConnection
+and the process invariant PI-06 (policy-gated web reads), proved by 7 test functions and guarded
+by 10 required mutants. The MCP side is enforced; model-directed web reads bypass the policy
+(GAP-04, critical), which becomes the first remediation task for the legacy `projectdavid-core`
+repository. The shared method is recorded in [001 research](../001-platform-baseline/research.md).
+
+## Technical Context
+
+**Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
+
+**Primary Dependencies**: `outbound_network_policy.py` (`public_address`, `origin`,
+`resolve_mcp_destination`), `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`
+(an HTTP transport that pins the resolved address), `web_reader.py` (`UniversalWebReader`, a
+headless browser), `favicon_resolver.py`; router `mcp_router.py`; schemas `mcp_schemas.py`
+
+**Storage**: MySQL tables `mcp_server_registrations` (unique per owner and identity key) and
+`credentials` for MCP authentication; the policy itself is stateless, configured by
+`PROJECT_DAVID_MCP_PRIVATE_ORIGINS`
+
+**Testing**: pytest (`tests/invariants/test_tooling.py`) with stand-ins for DNS, the network and
+the browser (route interception), strict xfail for GAP-04, the required kill list
+(`python mutation/run_kill_list.py --context tooling`)
+
+**Target Platform**: the Core API container and the run worker that executes tools
+
+**Project Type**: web service (one bounded context of Core)
+
+**Performance Goals**: the context's tests in a few seconds; its 10 mutants in well under a
+minute on 4 cores
+
+**Constraints**: no edit under `apps/` or `packages/`; strictly offline: no test opens a real
+socket or resolves a real name
+
+**Scale/Scope**: 3 aggregates (one a value object, one a session), 6 invariants (5 aggregate,
+1 process), 1 gap
+
+## Constitution Check
+
+*GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
+v1.0.0.*
+
+| Principle | Today | Evidence |
+|---|---|---|
+| I Tenant isolation | Passes | INV-TOL-03 enforced |
+| II Erasure fenced and durable | Not owned here | erasure deletes the account's registrations and credentials and refuses to remove another tenant's registration ([002](../002-identity-access/spec.md)) |
+| III Aggregates own their invariants | Passes | identity and destination rules live in the registration service and the policy |
+| IV Evidence append-only and verifiable | Not applicable | no evidence records |
+| V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)) |
+| VI Outbound access policy-gated | Fails | GAP-04 (critical): the web reader bypasses the policy; MCP traffic and favicons pass it |
+| VII One published language | Passes | no finding in this context |
+| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 10 of 10 mutants killed |
+
+The baseline may fail principle VI here because it describes existing behaviour; the failure is
+a gap with a task in [tasks.md](tasks.md).
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/009-tool-integration/
+├── spec.md                  # what the context promises
+├── plan.md                  # this file
+├── data-model.md            # the policy, registrations, pinned connections, web reads
+├── contracts/
+│   └── invariants.md        # generated: this context's invariants, gaps and mutants
+├── checklists/
+│   └── requirements.md      # spec quality checklist
+└── tasks.md                 # done baseline tasks + Convergence tasks
+```
+
+Research, the gap report and the quickstart are shared:
+[001-platform-baseline](../001-platform-baseline/).
+
+### Source Code (repository root)
+
+```text
+apps/core/src/api/entities_api/
+├── services/outbound_network_policy.py      # public_address, origin, resolve_mcp_destination
+├── services/mcp_registration_service.py     # _normalize_url, _identity_key, _owned_registration
+├── services/web_reader.py                   # UniversalWebReader (GAP-04)
+├── services/favicon_resolver.py             # already policy-gated
+├── orchestration/mcp_outbound_transport.py  # pinned MCP sessions
+└── routers/mcp_router.py
+packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # McpServerRegistration
+tests/invariants/test_tooling.py             # the proofs (new)
+tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new)
+```
+
+**Structure Decision**: production code is read, never edited; the context's tests and mutants
+live in the shared suite under `tests/invariants/`.
+
+## Complexity Tracking
+
+No violations to justify beyond the shared decisions in
+[001 plan](../001-platform-baseline/plan.md#complexity-tracking).

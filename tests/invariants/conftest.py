@@ -1,0 +1,277 @@
+"""Harness for the domain invariant suite.
+
+The suite proves the invariants catalogued in ``invariants.yaml`` (and rendered in
+``specs/001-platform-baseline/contracts/invariants.md``) against the production code of
+``packages/`` and ``apps/core``. Production code is imported read-only from a *code root*:
+
+* by default the repository checkout that contains this directory;
+* ``INVARIANTS_CODE_ROOT=/path`` points the suite at another copy. The mutation runner
+  (``mutation/run_kill_list.py``) uses this to run the suite against one mutant at a time.
+
+Nothing here edits production code. Infrastructure is replaced by in-process stand-ins:
+a fresh SQLite database per test (bound to Core's own ``SessionLocal``), no Redis, no Samba,
+no network. Two SQLite-only adaptations emulate MySQL behaviour the code relies on:
+``BIGINT`` primary keys become rowid aliases (MySQL ``AUTO_INCREMENT``), and
+``messages.sequence_no`` is assigned on insert (MySQL ``AUTO_INCREMENT`` on that column,
+see ``apps/core/migrations/versions/6f4c2d8a91b7_add_message_sequence_ordering.py``).
+SQLite ignores ``SELECT ... FOR UPDATE``, so lock ordering and concurrency are out of scope.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+SUITE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SUITE_DIR.parents[1]
+CODE_ROOT = Path(os.environ.get("INVARIANTS_CODE_ROOT", str(REPO_ROOT))).resolve()
+
+# Import roots, in the order Core's own pytest configuration and Dockerfiles use them.
+SOURCE_DIRS = (
+    "apps/core",  # `src.api.entities_api...`
+    "apps/core/src/api",  # `entities_api...` (a second spelling some Core modules use)
+    "packages/orm/src",
+    "packages/common/src",
+    "packages/services/src",
+    "packages/sdk/src",
+    "packages/platform",
+)
+
+# --- environment, before any production import ------------------------------------------
+_BOOT_DIR = Path(tempfile.mkdtemp(prefix="invariants-"))
+os.environ["DATABASE_URL"] = f"sqlite:///{_BOOT_DIR / 'bootstrap.sqlite'}"
+os.environ.pop("SPECIAL_DB_URL", None)
+os.environ["WAIT_FOR_SPECIAL_DB"] = "0"
+os.environ["REDIS_URL"] = "redis://127.0.0.1:9/0"  # never contacted by the suite
+os.environ["INFERENCE_USAGE_PERSISTENCE"] = "0"
+# Some Core services build an SDK client at construction time; it is never called here.
+os.environ["ENTITIES_API_KEY"] = "invariant-suite-unused"
+os.environ["ENTITIES_BASE_URL"] = "http://127.0.0.1:9/"
+for _name in (
+    "SIGNED_URL_SECRET",
+    "DOWNLOAD_BASE_URL",
+    "PROJECT_DAVID_CREDENTIAL_KEY",
+    "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
+    "PROJECT_DAVID_MCP_PRIVATE_ORIGINS",
+    "PDAVID_PUBLIC_KEY_B64",
+    "PDAVID_LICENSE_PATH",
+):
+    os.environ.pop(_name, None)
+
+for _relative in reversed(SOURCE_DIRS):
+    _path = str(CODE_ROOT / _relative)
+    if _path in sys.path:
+        sys.path.remove(_path)
+    sys.path.insert(0, _path)
+
+# Shared helpers for the test modules (`invariant_support`), never production code.
+if str(SUITE_DIR) not in sys.path:
+    sys.path.append(str(SUITE_DIR))
+
+# --- SQLite adaptations (DDL compilation only; production code is untouched) -------------
+from sqlalchemy import BigInteger, create_engine, event  # noqa: E402
+from sqlalchemy.ext.compiler import compiles  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+
+@compiles(BigInteger, "sqlite")
+def _sqlite_bigint(type_, compiler, **kw):  # pragma: no cover - DDL hook
+    # SQLite only auto-assigns an INTEGER PRIMARY KEY (rowid alias); MySQL AUTO_INCREMENT
+    # assigns BIGINT keys. Rendering BIGINT as INTEGER keeps the 64-bit range.
+    return "INTEGER"
+
+
+import projectdavid_orm  # noqa: E402
+from projectdavid_orm import Base  # noqa: E402
+from projectdavid_orm.projectdavid_orm import models as orm_models  # noqa: E402
+
+_SEQUENCE = itertools.count(1)
+
+
+@event.listens_for(orm_models.Message, "before_insert")
+def _emulate_message_sequence(mapper, connection, target):  # pragma: no cover - hook
+    if target.sequence_no is None:
+        target.sequence_no = next(_SEQUENCE)
+
+
+@pytest.fixture(scope="session")
+def code_root() -> Path:
+    """The directory production code is imported from (a mutant copy under the runner)."""
+    return CODE_ROOT
+
+
+@pytest.fixture
+def engine(tmp_path):
+    """A fresh SQLite database with the full ORM schema, bound to Core's SessionLocal."""
+    eng = create_engine(
+        f"sqlite:///{tmp_path / 'invariants.sqlite'}",
+        connect_args={"check_same_thread": False},
+    )
+
+    @event.listens_for(eng, "connect")
+    def _enable_foreign_keys(dbapi_connection, _record):  # pragma: no cover - hook
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(eng)
+    from src.api.entities_api.db import database as core_database
+
+    previous = core_database.SessionLocal.kw.get("bind")
+    core_database.SessionLocal.configure(bind=eng)
+    alias = sys.modules.get("entities_api.db.database")
+    alias_previous = alias.SessionLocal.kw.get("bind") if alias else None
+    if alias is not None:
+        alias.SessionLocal.configure(bind=eng)
+    try:
+        yield eng
+    finally:
+        core_database.SessionLocal.configure(bind=previous)
+        if alias is not None:
+            alias.SessionLocal.configure(bind=alias_previous)
+        eng.dispose()
+
+
+@pytest.fixture
+def session_factory(engine):
+    return sessionmaker(bind=engine, autocommit=False, autoflush=False)
+
+
+@pytest.fixture
+def db(session_factory):
+    session = session_factory()
+    try:
+        yield session
+    finally:
+        session.rollback()
+        session.close()
+
+
+# --- tiny domain factories (arrange state with ORM rows; production code is the actor) ----
+_IDS = itertools.count(1)
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{next(_IDS):06d}inv"
+
+
+class Factory:
+    """Builds aggregates directly in the database so tests can act through services."""
+
+    def __init__(self, session):
+        self.db = session
+
+    def _add(self, row):
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+        return row
+
+    def user(self, *, is_admin=False, email=None, user_id=None):
+        return self._add(
+            projectdavid_orm.User(
+                id=user_id or new_id("user"),
+                is_admin=is_admin,
+                email=email,
+                email_verified=False,
+            )
+        )
+
+    def thread(self, owner, *, participants=()):
+        # Stored exactly as ThreadService.create_thread stores a new thread: the JSON
+        # columns hold a JSON-encoded string, not a mapping.
+        row = projectdavid_orm.Thread(
+            id=new_id("thread"),
+            created_at=int(time.time()),
+            meta_data=json.dumps({}),
+            object="thread",
+            tool_resources=json.dumps({}),
+            owner_id=owner.id,
+        )
+        row.participants.append(owner)
+        for user in participants:
+            row.participants.append(user)
+        return self._add(row)
+
+    def assistant(self, owner, *, model="model-x", protected=False, shared_with=()):
+        row = projectdavid_orm.Assistant(
+            id=new_id("asst"),
+            object="assistant",
+            created_at=int(time.time()),
+            name="assistant",
+            model=model,
+            instructions="be helpful",
+            tool_configs=[{"type": "function", "function": {"name": "f"}}],
+            tool_resources={"file_search": {"vector_store_ids": ["vs_1"]}},
+            owner_id=owner.id,
+            is_protected=protected,
+            max_turns=3,
+            agent_mode=False,
+            # AssistantCreate's defaults, as AssistantService.create_assistant stores them.
+            top_p=1.0,
+            temperature=1.0,
+            response_format="auto",
+        )
+        for user in shared_with:
+            row.users.append(user)
+        return self._add(row)
+
+    def run(self, owner, thread, assistant, *, status="queued", created_at=None):
+        from projectdavid_orm.enums import StatusEnum
+
+        return self._add(
+            projectdavid_orm.Run(
+                id=new_id("run"),
+                user_id=owner.id,
+                assistant_id=assistant.id,
+                thread_id=thread.id,
+                status=StatusEnum(status),
+                object="thread.run",
+                model=assistant.model,
+                created_at=created_at or int(time.time()),
+            )
+        )
+
+    def action(self, run):
+        return self._add(projectdavid_orm.Action(id=new_id("act"), run_id=run.id))
+
+    def file(self, owner, *, deleted=False):
+        from datetime import datetime
+
+        return self._add(
+            projectdavid_orm.File(
+                id=new_id("file"),
+                object="file",
+                bytes=12,
+                created_at=datetime.utcnow(),
+                filename="notes.txt",
+                purpose="assistants",
+                mime_type="text/plain",
+                user_id=owner.id,
+                deleted_at=int(time.time()) if deleted else None,
+            )
+        )
+
+    def receipt(self, user, state="pending"):
+        from src.api.entities_api.services.erasure_state import erasures, subject_hash
+
+        self.db.execute(
+            erasures.insert().values(
+                subject_hash=subject_hash(user.id),
+                state=state,
+                created_at=int(time.time()),
+            )
+        )
+        self.db.commit()
+
+
+@pytest.fixture
+def make(db):
+    return Factory(db)

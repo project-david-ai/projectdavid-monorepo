@@ -1,0 +1,1083 @@
+# Required mutation kill list for the domain invariant suite.
+#
+# Every mutant is one deliberate fault in production code that breaks one catalogued
+# invariant (../invariants.yaml). `run_kill_list.py` applies it to a temporary copy of the
+# code (never the checkout) and runs the mapped tests; they must fail. A surviving mutant
+# fails the suite. Rendered for people in specs/001-platform-baseline/contracts/mutation-kill-list.md.
+#
+# Schema of a mutant
+#   id         M-<CONTEXT>-<NN>, unique
+#   invariant  the catalogued INV-*/PI-* the fault breaks; every mapped test carries its marker
+#   file       the production file the edits apply to (relative to the repository root)
+#   edits      ordered {find, replace, count?, file?}; `find` must occur exactly `count` times
+#              (default 1) in the unmutated file, so a refactor that moves the code fails loudly
+#              instead of silently testing nothing. `file` overrides the mutant's file, for
+#              faults that must defeat two layers of the same guard.
+#   tests      pytest node ids under tests/invariants that must fail against the mutant
+#   rationale  the realistic fault the mutant stands for
+version: 1
+mutants:
+  # ---------------------------------------------------------------- identity and access
+  - id: M-IAM-01
+    invariant: INV-IAM-01
+    file: apps/core/src/api/entities_api/services/api_key_service.py
+    edits:
+      - find: "hashed_key = ApiKey.hash_key(plain_key_str)"
+        replace: "hashed_key = plain_key_str"
+    tests: [test_iam.py::test_api_key_secret_is_only_stored_as_a_salted_hash]
+    rationale: The plaintext API key is persisted instead of its hash.
+
+  - id: M-IAM-02
+    invariant: INV-IAM-01
+    file: packages/orm/src/projectdavid_orm/projectdavid_orm/models.py
+    edits:
+      - find: "        return pwd_context.hash(key)"
+        replace: "        return __import__(\"hashlib\").sha256(key.encode()).hexdigest()"
+    tests: [test_iam.py::test_api_key_secret_is_only_stored_as_a_salted_hash]
+    rationale: Keys are hashed with a fast, unsalted digest instead of bcrypt.
+
+  - id: M-IAM-03
+    invariant: INV-IAM-02
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "if not key or not key.verify_key(api_key_header):"
+        replace: "if not key:"
+    tests: [test_iam.py::test_authentication_admits_only_active_unexpired_unquarantined_keys]
+    rationale: Authentication trusts the 8-character prefix and skips hash verification.
+
+  - id: M-IAM-04
+    invariant: INV-IAM-02
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "            ApiKey.is_active.is_(True),\n"
+        replace: ""
+    tests: [test_iam.py::test_authentication_admits_only_active_unexpired_unquarantined_keys]
+    rationale: A revoked (inactive) key still authenticates.
+
+  - id: M-IAM-05
+    invariant: INV-IAM-02
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "if key.expires_at and key.expires_at < datetime.utcnow():"
+        replace: "if False:"
+    tests: [test_iam.py::test_authentication_admits_only_active_unexpired_unquarantined_keys]
+    rationale: Key expiry is never checked.
+
+  - id: M-IAM-06
+    invariant: INV-IAM-02
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if receipt_state is not None:"
+        replace: "    if False:"
+    tests: [test_iam.py::test_authentication_admits_only_active_unexpired_unquarantined_keys]
+    rationale: A key of an account under erasure still authenticates.
+
+  - id: M-IAM-07
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/services/api_key_service.py
+    edits:
+      - find: "            ApiKey.user_id == user_id,\n            ApiKey.is_protected.is_(False),\n        )\n"
+        replace: "            ApiKey.user_id == user_id,\n        )\n"
+      - find: "return [key for key in keys if not key.is_protected]"
+        replace: "return list(keys)"
+    tests: [test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys]
+    rationale: Both layers of the listing guard are lost, so protected keys are listed.
+
+  - id: M-IAM-08
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/services/api_key_service.py
+    edits:
+      - find: "                ApiKey.is_protected.is_(False),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected:\n            logging_utility.warning("
+        replace: "            )\n            .first()\n        )\n\n        if not api_key:\n            logging_utility.warning("
+    tests: [test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys]
+    rationale: A user can revoke a protected service key.
+
+  - id: M-IAM-09
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/services/api_key_service.py
+    edits:
+      - find: "                ApiKey.is_protected.is_(False),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected:\n            return None"
+        replace: "            )\n            .first()\n        )\n\n        if not api_key:\n            return None"
+    tests: [test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys]
+    rationale: Key details reveal a protected service key.
+
+  - id: M-IAM-10
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/services/api_key_service.py
+    edits:
+      - find: "                is_protected=False,"
+        replace: "                is_protected=True,"
+    tests: [test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys]
+    rationale: Self-service key creation mints protected keys.
+
+  - id: M-IAM-11
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/erasure_state.py
+    edits:
+      - find: "    if erasure_state(db, user_id, for_update=True) is not None:"
+        replace: "    if False:"
+    tests: [test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation]
+    rationale: The mutation fence ignores the erasure receipt.
+
+  - id: M-IAM-12
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/erasure_state.py
+    edits:
+      - find: "    if user is None:\n        raise HTTPException(\n            status_code=404,"
+        replace: "    if False:\n        raise HTTPException(\n            status_code=404,"
+    tests: [test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable]
+    rationale: The mutation fence admits work for a user that does not exist.
+
+  - id: M-IAM-13
+    invariant: INV-IAM-05
+    file: apps/core/src/api/entities_api/services/erasure_state.py
+    edits:
+      - find: "(\"core-account-erasure:v1:\" + user_id)"
+        replace: "(user_id)"
+    tests: [test_iam.py::test_erasure_receipt_key_is_a_domain_separated_sha256]
+    rationale: The receipt key loses its versioned domain separation.
+
+  - id: M-IAM-14
+    invariant: INV-IAM-06
+    file: packages/orm/src/projectdavid_orm/projectdavid_orm/models.py
+    edits:
+      - find: "        UniqueConstraint(\n            \"oauth_provider\", \"provider_user_id\", name=\"uq_user_oauth_provider_id\"\n        ),\n"
+        replace: ""
+    tests: [test_iam.py::test_an_external_identity_maps_to_at_most_one_user]
+    rationale: One external identity can be linked to two users.
+
+  - id: M-IAM-15
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/routers/users_router.py
+    edits:
+      - find: "    if not is_admin_request and not is_self_request:"
+        replace: "    if False:"
+    tests: [test_iam.py::test_a_non_admin_cannot_update_another_user]
+    rationale: Any user may update any other user.
+
+  - id: M-IAM-16
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "class UserUpdate(BaseModel):\n    name: Optional[str] = None\n"
+        replace: "class UserUpdate(BaseModel):\n    name: Optional[str] = None\n    email_verified: Optional[bool] = None\n    is_admin: Optional[bool] = None\n"
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: The self-service schema starts accepting verification and privilege flags.
+
+  - id: M-PI02-01
+    invariant: PI-02
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "update(ApiKey).where(ApiKey.user_id == user_id).values(is_active=False)"
+        replace: "update(ApiKey).where(ApiKey.user_id == user_id, ApiKey.is_protected.is_(False)).values(is_active=False)"
+    tests: [test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path]
+    rationale: Quarantine revokes ordinary keys but leaves protected service keys active.
+
+  - id: M-PI02-02
+    invariant: PI-02
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        if state is None:\n            db.execute(\n                erasures.insert()"
+        replace: "        if False:\n            db.execute(\n                erasures.insert()"
+    tests: [test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path]
+    rationale: Quarantine revokes keys but never writes the durable receipt.
+
+  # ---------------------------------------------------------------- conversation
+  - id: M-CNV-01
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            if db_thread.owner_id != user_id:"
+        replace: "            if False:"
+    tests: [test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread]
+    rationale: Participants and strangers may change or delete a thread.
+
+  - id: M-CNV-02
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "owner_id=user_id,  # "
+        replace: "owner_id=None,  # "
+    tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator]
+    rationale: A new thread is created without its canonical owner.
+
+  - id: M-CNV-03
+    invariant: INV-CNV-03
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "db.query(Thread).join(Thread.participants).filter(User.id == user_id).all()"
+        replace: "db.query(Thread).all()"
+    tests: [test_conversation.py::test_a_user_lists_their_own_threads]
+    rationale: The thread listing returns every tenant's threads.
+
+  - id: M-CNV-04
+    invariant: INV-CNV-04
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if db_thread.owner_id != user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this thread.\","
+        replace: "        if False:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this thread.\","
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: Anyone may post to or list the messages of another user's thread.
+
+  - id: M-CNV-05
+    invariant: INV-CNV-04
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "if not db_thread or db_thread.owner_id != user_id:"
+        replace: "if not db_thread:"
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: Anyone may read or delete a single message of another user's thread.
+
+  - id: M-CNV-06
+    invariant: INV-CNV-05
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            File.user_id == user_id,\n"
+        replace: ""
+    tests: [test_conversation.py::test_attachments_must_reference_owned_live_files]
+    rationale: A message may attach another user's file.
+
+  - id: M-CNV-07
+    invariant: INV-CNV-05
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            File.deleted_at.is_(None),\n"
+        replace: ""
+    tests: [test_conversation.py::test_attachments_must_reference_owned_live_files]
+    rationale: A message may attach a soft-deleted file.
+
+  - id: M-CNV-08
+    invariant: INV-CNV-06
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            self._reject_reserved_metadata(message)\n"
+        replace: ""
+        count: 2
+    tests: [test_conversation.py::test_reserved_web_media_metadata_cannot_be_written_by_clients]
+    rationale: Clients may forge the server-owned web media metadata.
+
+  - id: M-CNV-09
+    invariant: INV-CNV-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "query.order_by(Message.sequence_no.asc())"
+        replace: "query.order_by(Message.created_at.asc())"
+    tests: [test_conversation.py::test_messages_list_in_persistence_order_not_clock_order]
+    rationale: Messages are ordered by a wall clock instead of the persistence sequence.
+
+  - id: M-CNV-10
+    invariant: INV-CNV-09
+    file: apps/core/src/api/entities_api/services/scratchpad_resource_service.py
+    edits:
+      - find: "                Thread.owner_id == user_id,\n"
+        replace: ""
+    tests: [test_conversation.py::test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner]
+    rationale: A stranger may open a scratchpad on another user's thread.
+
+  - id: M-CNV-11
+    invariant: INV-CNV-09
+    file: apps/core/src/api/entities_api/services/scratchpad_resource_service.py
+    edits:
+      - find: "            if existing is not None:\n                raise HTTPException(\n                    status_code=409,"
+        replace: "            if False:\n                raise HTTPException(\n                    status_code=409,"
+      - file: packages/orm/src/projectdavid_orm/projectdavid_orm/models.py
+        find: "        UniqueConstraint(\n            \"thread_id\",\n            name=\"uq_scratchpads_thread_id\",\n        ),\n"
+        replace: ""
+    tests: [test_conversation.py::test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner]
+    rationale: Both the service check and the unique constraint are lost, so a thread gets two scratchpads.
+
+  # ---------------------------------------------------------------- agent configuration
+  - id: M-AGT-01
+    invariant: INV-AGT-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        if db_asst.owner_id is not None:\n            if db_asst.owner_id != user_id:"
+        replace: "        if db_asst.owner_id is not None:\n            if False:"
+    tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
+    rationale: Users an assistant is shared with may change or delete it.
+
+  - id: M-AGT-02
+    invariant: INV-AGT-02
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        if db_asst.is_protected:\n            raise HTTPException(404, \"Assistant not found\")"
+        replace: "        if False:\n            raise HTTPException(404, \"Assistant not found\")"
+    tests: [test_assistants.py::test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key]
+    rationale: The protected playground assistant becomes manageable through ordinary user APIs.
+
+  - id: M-AGT-03
+    invariant: INV-AGT-03
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "if assistant_id.startswith(PLAYGROUND_ASSISTANT_PREFIX):"
+        replace: "if False:"
+    tests: [test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved]
+    rationale: A user may claim an id in the reserved playground namespace.
+
+  - id: M-AGT-04
+    invariant: INV-AGT-03
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        if existing:"
+        replace: "        if False:"
+    tests: [test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved]
+    rationale: A client-chosen assistant id may collide with an existing one.
+
+  - id: M-AGT-05
+    invariant: INV-AGT-04
+    file: apps/core/src/api/entities_api/services/mcp_tool_config.py
+    edits:
+      - find: "if managed_by_name[name] != tool:"
+        replace: "if False:"
+    tests: [test_assistants.py::test_a_generic_update_never_alters_or_drops_mcp_managed_tools]
+    rationale: A generic assistant update may rewrite an MCP-managed tool.
+
+  # ---------------------------------------------------------------- runs
+  - id: M-RUN-01
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if active_run:"
+        replace: "        if False:"
+    tests: [test_runs.py::test_a_thread_has_at_most_one_non_terminal_run]
+    rationale: A second run starts on a thread whose run is still active.
+
+  - id: M-RUN-02
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                Run.status.notin_(TERMINAL_RUN_STATUSES),\n"
+        replace: ""
+    tests: [test_runs.py::test_a_finished_run_does_not_block_the_next_one]
+    rationale: Finished runs count as active, so a thread can never run again.
+
+  - id: M-RUN-03
+    invariant: INV-RUN-02
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "if not is_owner and not is_shared:"
+        replace: "if False:"
+    tests: [test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A run may use an assistant the caller neither owns nor was shared.
+
+  - id: M-RUN-04
+    invariant: INV-RUN-02
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "ThreadService._assert_owner(thread, user_id)"
+        replace: "None"
+    tests: [test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A run may start on another user's thread.
+
+  - id: M-RUN-05
+    invariant: INV-RUN-03
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "requested_model if requested_model is not None else assistant.model"
+        replace: "requested_model or assistant.model"
+    tests: [test_runs.py::test_the_effective_model_is_resolved_once_and_never_blank]
+    rationale: An explicit empty model override silently falls back to the assistant's model.
+
+  - id: M-RUN-06
+    invariant: INV-RUN-03
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "effective_model = effective_model.strip()"
+        replace: "effective_model = effective_model"
+    tests: [test_runs.py::test_the_effective_model_is_resolved_once_and_never_blank]
+    rationale: Whitespace-only or padded model names are accepted as given.
+
+  - id: M-RUN-07
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                run.completed_at = now\n\n            run.failed_at = None\n"
+        replace: "                run.completed_at = now\n\n"
+    tests: [test_runs.py::test_status_and_terminal_timestamps_move_together]
+    rationale: A run that completes after failing keeps its failure timestamp.
+
+  - id: M-RUN-08
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if previous_status in TERMINAL_RUN_STATUSES:\n            run.completed_at = None"
+        replace: "        if False:\n            run.completed_at = None"
+    tests: [test_runs.py::test_status_and_terminal_timestamps_move_together]
+    rationale: A resumed run keeps the terminal timestamps of its previous epoch.
+
+  - id: M-RUN-09
+    invariant: INV-RUN-05
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            if run.status in TERMINAL_RUN_STATUSES:\n                raise HTTPException(status_code=400, detail=\"Run is already finished\")"
+        replace: "            if False:\n                raise HTTPException(status_code=400, detail=\"Run is already finished\")"
+    tests: [test_runs.py::test_a_finished_run_cannot_be_cancelled]
+    rationale: Cancelling a finished run rewrites its outcome.
+
+  - id: M-RUN-10
+    invariant: INV-RUN-05
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                str(getattr(run.status, \"value\", run.status)) == \"cancelled\""
+        replace: "                False"
+    tests: [test_runs.py::test_cancellation_is_irreversible]
+    rationale: A late provider thread revives a cancelled run.
+
+  - id: M-RUN-11
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "if run.user_id != user_id:"
+        replace: "if False:"
+    tests: [test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run]
+    rationale: Any user may read, patch or cancel another user's run.
+
+  - id: M-RUN-12
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "safe = {k: v for k, v in kwargs.items() if k in MUTABLE_RUN_FIELDS}"
+        replace: "safe = dict(kwargs)"
+    tests: [test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only]
+    rationale: A field patch may overwrite structural columns such as the owner.
+
+  - id: M-RUN-13
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "if \"usage\" in kwargs:"
+        replace: "if False:"
+    tests: [test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only]
+    rationale: Run usage may be written directly instead of coming from the attempt ledger.
+
+  - id: M-RUN-14
+    invariant: INV-RUN-07
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "if not requesting_admin or not requesting_admin.is_admin:"
+        replace: "if not requesting_admin:"
+    tests: [test_runs.py::test_only_an_administrator_sets_a_run_status_through_the_api]
+    rationale: Any authenticated user may set a run's status.
+
+  - id: M-PI01-01
+    invariant: PI-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            require_mutable_user(db, user_id)\n"
+        replace: ""
+    tests: [test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else]
+    rationale: Run admission no longer checks account quarantine first.
+
+  - id: M-PI12-01
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "            WHERE ep.run_id = runs.id\n               OR ep.root_run_id = runs.id\n"
+        replace: "            WHERE ep.root_run_id = runs.id\n"
+    tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
+    rationale: Purge deletes a delegated run that owns an execution epoch.
+
+  - id: M-PI12-02
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "            WHERE ep.run_id = runs.id\n               OR ep.root_run_id = runs.id\n"
+        replace: "            WHERE ep.run_id = runs.id\n"
+    tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
+    rationale: Purge deletes a root run that other runs' epochs still reference.
+
+  - id: M-PI12-03
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "        AND NOT EXISTS (\n            SELECT 1 FROM evidence_retention_holds AS rh\n            WHERE rh.root_run_id = runs.id\n        )\n"
+        replace: ""
+    tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
+    rationale: Purge ignores evidence retention holds.
+
+  # ---------------------------------------------------------------- execution ledger
+  - id: M-LED-01
+    invariant: INV-LED-01
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            if not new_attempt:"
+        replace: "            if False:"
+    tests: [test_execution_ledger.py::test_epochs_are_numbered_per_run_and_a_terminal_epoch_is_never_reused]
+    rationale: A new epoch opens without an explicit new attempt.
+
+  - id: M-LED-02
+    invariant: INV-LED-01
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            if root.user_id != owner_id:"
+        replace: "            if False:"
+      - find: "        if run.user_id != root.user_id:"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_a_delegated_run_shares_its_roots_owner]
+    rationale: Both owner checks are lost, so a run joins another user's lineage.
+
+  - id: M-LED-03
+    invariant: INV-LED-02
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            if epoch.state != terminal_status:"
+        replace: "            if False:"
+    tests: [test_execution_ledger.py::test_an_epochs_terminal_outcome_is_written_once]
+    rationale: A second, different terminal outcome is accepted for an epoch.
+
+  - id: M-LED-04
+    invariant: INV-LED-03
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            if existing.execution_role != execution_role:"
+        replace: "            if False:"
+    tests: [test_execution_ledger.py::test_an_actor_slot_has_one_role_and_lifecycle_and_is_never_recycled]
+    rationale: An actor slot changes role.
+
+  - id: M-LED-05
+    invariant: INV-LED-03
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            if existing.state == \"retired\":"
+        replace: "            if False:"
+    tests: [test_execution_ledger.py::test_an_actor_slot_has_one_role_and_lifecycle_and_is_never_recycled]
+    rationale: A retired actor slot is recycled.
+
+  - id: M-LED-06
+    invariant: INV-LED-04
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            and actor.assistant_id_snapshot != assistant_id"
+        replace: "            and False"
+    tests: [test_execution_ledger.py::test_an_actors_identity_snapshot_is_write_once]
+    rationale: An actor's assistant snapshot can be rewritten.
+
+  - id: M-LED-07
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "previous_digest = previous.record_digest if previous is not None else None"
+        replace: "previous_digest = None"
+    tests: [test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain]
+    rationale: Events stop linking to their predecessor's digest.
+
+  - id: M-LED-08
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: ".order_by(ExecutionEvent.id.desc())"
+        replace: ".order_by(ExecutionEvent.id.asc())"
+    tests: [test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain]
+    rationale: Events link to the first event of the epoch instead of the last.
+
+  - id: M-LED-09
+    invariant: INV-LED-06
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            if key not in cls.SAFE_EVENT_DETAIL_KEYS:"
+        replace: "            if False:"
+    tests: [test_execution_ledger.py::test_events_carry_only_allow_listed_scalar_evidence]
+    rationale: Events accept arbitrary detail fields.
+
+  - id: M-LED-10
+    invariant: INV-LED-06
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "if \"://\" in evidence_ref or \"?\" in evidence_ref:"
+        replace: "if False:"
+    tests: [test_execution_ledger.py::test_events_carry_only_allow_listed_scalar_evidence]
+    rationale: Evidence references may be URLs or signed access tokens.
+
+  - id: M-LED-11
+    invariant: INV-LED-07
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        if parent.run_id == child.run_id:"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_a_delegation_links_a_parent_action_to_a_child_run_under_the_same_root]
+    rationale: A run delegates to itself.
+
+  - id: M-LED-12
+    invariant: INV-LED-07
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        if action.run_id != parent.run_id:"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_a_delegation_links_a_parent_action_to_a_child_run_under_the_same_root]
+    rationale: A delegation cites an Action of an unrelated run.
+
+  - id: M-LED-13
+    invariant: INV-LED-08
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            require_mutable_user(db, owner_id)\n"
+        replace: "            pass\n"
+    tests: [test_execution_ledger.py::test_new_execution_is_fenced_for_an_owner_under_erasure]
+    rationale: New execution starts for an account under erasure.
+
+  - id: M-PI05-01
+    invariant: PI-05
+    file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+    edits:
+      - find: "    if run_status == \"action_required\":"
+        replace: "    if False:"
+    tests: [test_execution_ledger.py::test_reconciliation_classifies_without_treating_inactivity_as_proof]
+    rationale: A run waiting on the client is classified like an abandoned one.
+
+  - id: M-PI05-02
+    invariant: PI-05
+    file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+    edits:
+      - find: "            if current.kind != \"TERMINAL_LEDGER_REPAIR\":\n                return current"
+        replace: "            if False:\n                return current"
+    tests: [test_execution_ledger.py::test_reconciliation_repairs_only_terminal_runs_and_never_touches_live_ones]
+    rationale: The repair path writes to live executions.
+
+  - id: M-PI07-01
+    invariant: PI-07
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "        select(Run.id).where(\n            Run.id == run_id,\n            Run.user_id == owner_id,\n        )"
+        replace: "        select(Run.id).where(\n            Run.id == run_id,\n        )"
+      - find: "        select(Run.id).where(\n            Run.id == root,\n            Run.user_id == owner_id,\n        )"
+        replace: "        select(Run.id).where(\n            Run.id == root,\n        )"
+    tests: [test_execution_ledger.py::test_execution_lineage_is_readable_only_by_its_owner]
+    rationale: Both ownership checks are lost, so any user reads another user's execution lineage.
+
+  # ---------------------------------------------------------------- inference accounting
+  - id: M-INF-01
+    invariant: INV-INF-01
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "    if inp is not None and out is not None and total != inp + out:"
+        replace: "    if False:"
+    tests: [test_inference_accounting.py::test_usage_evidence_is_never_self_contradictory]
+    rationale: A total that is not input plus output is accepted.
+
+  - id: M-INF-02
+    invariant: INV-INF-01
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "    if cached is not None and inp is not None and cached > inp:"
+        replace: "    if False:"
+    tests: [test_inference_accounting.py::test_usage_evidence_is_never_self_contradictory]
+    rationale: More cached tokens than input tokens are accepted.
+
+  - id: M-INF-03
+    invariant: INV-INF-01
+    file: packages/orm/src/projectdavid_orm/projectdavid_orm/inference_usage.py
+    edits:
+      - find: "\"(total_tokens IS NOT NULL AND total_tokens = input_tokens + output_tokens)\","
+        replace: "\"(1 = 1)\","
+    tests: [test_inference_accounting.py::test_the_database_refuses_inconsistent_usage_rows]
+    rationale: The database stops enforcing total = input + output.
+
+  - id: M-INF-04
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "            if any(getattr(existing, key) != value for key, value in values.items()):"
+        replace: "            if False:"
+    tests: [test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable]
+    rationale: A replay with a different identity silently returns the original attempt.
+
+  - id: M-INF-05
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        if identity.run_id is not None:\n            run = db.execute(\n                select(Run)\n                .where(\n                    Run.id == identity.run_id,\n                    Run.user_id == identity.owner_user_id,\n"
+        replace: "        if identity.run_id is not None:\n            run = db.execute(\n                select(Run)\n                .where(\n                    Run.id == identity.run_id,\n"
+    tests: [test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows]
+    rationale: Usage may be attributed to another user's run.
+
+  - id: M-INF-12
+    invariant: INV-INF-03
+    file: apps/core/src/api/entities_api/services/inference_usage_query_service.py
+    edits:
+      - find: "            attempt.owner_user_id == owner_user_id,\n            attempt.run_id.is_not(None),\n"
+        replace: "            attempt.run_id.is_not(None),\n"
+    tests: [test_inference_accounting.py::test_run_usage_is_summarised_only_from_the_owners_attempt_ledger]
+    rationale: Another tenant's attempts that name the same run count toward its usage.
+
+  - id: M-PI03-01
+    invariant: PI-03
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        if row.transport_status != \"pending\":\n            return False"
+        replace: "        if False:\n            return False"
+    tests: [test_inference_accounting.py::test_an_attempt_is_dispatched_once_and_observed_once]
+    rationale: An attempt can be claimed for dispatch twice.
+
+  - id: M-PI03-02
+    invariant: PI-03
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "if row.transport_status != \"streaming\":"
+        replace: "if False:"
+    tests: [test_inference_accounting.py::test_an_attempt_is_dispatched_once_and_observed_once]
+    rationale: An attempt's terminal observation can be written twice.
+
+  - id: M-PI04-01
+    invariant: PI-04
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        if confirmed_inactive is not True:"
+        replace: "        if not confirmed_inactive:"
+    tests: [test_inference_accounting.py::test_recovery_needs_proof_of_inactivity_and_never_invents_usage]
+    rationale: A truthy value that is not an explicit proof unlocks recovery.
+
+  - id: M-INF-06
+    invariant: INV-INF-04
+    file: apps/core/src/api/entities_api/services/provider_key_service.py
+    edits:
+      - find: "        if len(secret) != 32:"
+        replace: "        if False:"
+    tests: [test_credentials.py::test_provider_key_fingerprints_are_keyed_and_fail_closed]
+    rationale: A short fingerprint key is accepted.
+
+  - id: M-INF-07
+    invariant: INV-INF-04
+    file: apps/core/src/api/entities_api/services/provider_key_service.py
+    edits:
+      - find: "for value in (user_id, provider, api_key):"
+        replace: "for value in (provider, api_key):"
+    tests: [test_credentials.py::test_provider_key_fingerprints_are_keyed_and_fail_closed]
+    rationale: Fingerprints stop binding the owner, so equal keys of two users collide.
+
+  - id: M-INF-08
+    invariant: INV-INF-05
+    file: apps/core/src/api/entities_api/services/provider_key_service.py
+    edits:
+      - find: "            ProviderKey.id == provider_key_id,\n            ProviderKey.owner_id == user_id,\n"
+        replace: "            ProviderKey.id == provider_key_id,\n"
+    tests: [test_credentials.py::test_provider_keys_are_owner_scoped_and_revocation_is_permanent]
+    rationale: Any user may act on another user's provider key.
+
+  - id: M-INF-09
+    invariant: INV-INF-06
+    file: apps/core/src/api/entities_api/services/credential_service.py
+    edits:
+      - find: "                Credential.id == credential_id,\n                Credential.owner_id == user_id,\n            )\n            .first()"
+        replace: "                Credential.id == credential_id,\n            )\n            .first()"
+    tests: [test_credentials.py::test_credentials_are_encrypted_at_rest_and_resolved_only_for_their_owner]
+    rationale: Any user may resolve another user's credential.
+
+  - id: M-INF-10
+    invariant: INV-INF-06
+    file: apps/core/src/api/entities_api/services/credential_service.py
+    edits:
+      - find: "            if kind != expected:"
+        replace: "            if False:"
+    tests: [test_credentials.py::test_credentials_are_encrypted_at_rest_and_resolved_only_for_their_owner]
+    rationale: A credential of one kind is released as another kind.
+
+  - id: M-INF-11
+    invariant: INV-INF-07
+    file: packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py
+    edits:
+      - find: "    api_key: SecretStr = Field(..., exclude=True, repr=False)"
+        replace: "    api_key: str = Field(...)"
+    tests: [test_credentials.py::test_provider_secrets_never_leave_through_read_models]
+    rationale: The write-only provider secret becomes an ordinary, serialised field.
+
+  - id: M-PI09-01
+    invariant: PI-09
+    file: apps/core/src/api/entities_api/services/provider_key_service.py
+    edits:
+      - find: "if row.revoked_at is not None or row.provider != provider:"
+        replace: "if row.provider != provider:"
+    tests: [test_credentials.py::test_a_provider_secret_is_released_only_for_an_active_matching_key]
+    rationale: A revoked provider key still releases its secret.
+
+  # ---------------------------------------------------------------- knowledge
+  - id: M-KNW-01
+    invariant: INV-KNW-01
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if file_record.user_id != user_id:"
+        replace: "        if False:"
+    tests: [test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner]
+    rationale: Any user may read another user's file.
+
+  - id: M-KNW-02
+    invariant: INV-KNW-02
+    file: apps/core/src/api/entities_api/services/ingestion/source_deletion.py
+    edits:
+      - find: "    require_mutable_user(db, owner_id)\n    source = db.execute(\n        select(File)\n        .where(File.id == file_id, File.user_id == owner_id)"
+        replace: "    require_mutable_user(db, owner_id)\n    source = db.execute(\n        select(File)\n        .where(File.id == file_id)"
+    tests: [test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links]
+    rationale: Any user may soft-delete another user's file.
+
+  - id: M-KNW-03
+    invariant: INV-KNW-02
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    user_id = auth_key.user_id\n\n    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n            FileModel.deleted_at.is_(None),\n"
+        replace: "    user_id = auth_key.user_id\n\n    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n"
+    tests: [test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links]
+    rationale: New download links are minted for a soft-deleted file.
+
+  - id: M-PI10-01
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if file_record.user_id != user_id:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,"
+        replace: "    if False:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,"
+    tests: [test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered]
+    rationale: Any user may mint a download link for another user's file.
+
+  - id: M-PI10-02
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "return hmac.compare_digest(expected, sig)"
+        replace: "return True"
+    tests: [test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered]
+    rationale: Download signatures are never checked.
+
+  - id: M-PI10-03
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "if datetime.utcnow().timestamp() > expires:"
+        replace: "if False:"
+    tests: [test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered]
+    rationale: Expired download links keep working.
+
+  - id: M-PI10-04
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "if not secret or not base_url:"
+        replace: "if not base_url:"
+    tests: [test_knowledge.py::test_signing_fails_closed_without_a_configured_secret]
+    rationale: Links are signed with an empty secret when none is configured.
+
+  - id: M-KNW-04
+    invariant: INV-KNW-03
+    file: apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py
+    edits:
+      - find: "        or store.user_id != owner_id\n"
+        replace: ""
+    tests: [test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active]
+    rationale: Any user may lock and use another user's vector store.
+
+  - id: M-KNW-05
+    invariant: INV-KNW-04
+    file: apps/core/src/api/entities_api/services/ingestion/visibility.py
+    edits:
+      - find: "VectorStoreFile.status == Status.completed,"
+        replace: ""
+    tests: [test_knowledge.py::test_search_sees_only_published_generations_of_live_owned_sources]
+    rationale: Search sees documents whose ingestion has not been published.
+
+  - id: M-KNW-06
+    invariant: INV-KNW-04
+    file: apps/core/src/api/entities_api/services/ingestion/visibility.py
+    edits:
+      - find: "        required.append(caller_filters)"
+        replace: "        required = [caller_filters]"
+    tests: [test_knowledge.py::test_search_sees_only_published_generations_of_live_owned_sources]
+    rationale: A caller filter replaces the server's visibility filter instead of narrowing it.
+
+  - id: M-KNW-07
+    invariant: INV-KNW-05
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "        or source.user_id != user_id\n"
+        replace: ""
+    tests: [test_knowledge.py::test_only_live_owned_sources_enter_a_managed_store_and_admission_is_idempotent]
+    rationale: Another user's file can be ingested into a store.
+
+  - id: M-PI08-01
+    invariant: PI-08
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "                or row.ingestion_generation != claim.generation\n"
+        replace: ""
+    tests: [test_knowledge.py::test_ingestion_claims_are_fenced_by_generation_and_lease]
+    rationale: A stale worker generation may still write.
+
+  - id: M-PI08-02
+    invariant: PI-08
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "            if verify_count(claim) != expected_count:"
+        replace: "            if False:"
+    tests: [test_knowledge.py::test_ingestion_claims_are_fenced_by_generation_and_lease]
+    rationale: A generation is published without verifying its chunk count.
+
+  - id: M-PI08-03
+    invariant: PI-08
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "min(\n                    300, 30 * 2 ** (row.attempt_count - 1)\n                )"
+        replace: "0"
+    tests: [test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message]
+    rationale: Failed ingestion retries immediately, without backoff.
+
+  - id: M-ARC03-01
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "row.error_message = \"Document ingestion failed.\""
+        replace: "row.error_message = f\"Document ingestion failed: generation {claim.generation}\""
+    tests: [test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message]
+    rationale: Internal detail is appended to the public ingestion failure message.
+
+  - id: M-ARC03-02
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        except IntegrityError:\n            # The globally unique PK also fences a collision across owners.\n            # Do not reveal the other owner or raw DB exception parameters.\n            raise UsageConflict(\"Attempt reservation conflicts with ledger\") from None"
+        replace: "        except IntegrityError as exc:\n            raise UsageConflict(f\"Attempt reservation conflicts with ledger: {exc}\") from None"
+    tests: [test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable]
+    rationale: The raw database error, with another tenant's identifiers, reaches the caller.
+
+  # ---------------------------------------------------------------- tool integration
+  - id: M-TOL-01
+    invariant: INV-TOL-01
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        or not address.is_global\n"
+        replace: ""
+    tests: [test_tooling.py::test_only_ordinary_global_unicast_addresses_are_public]
+    rationale: Private and shared address ranges count as public.
+
+  - id: M-TOL-02
+    invariant: INV-TOL-01
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        address == ipaddress.ip_address(\"168.63.129.16\")\n        or not address.is_global"
+        replace: "        False\n        or not address.is_global"
+    tests: [test_tooling.py::test_only_ordinary_global_unicast_addresses_are_public]
+    rationale: The cloud host's wire server address counts as public.
+
+  - id: M-TOL-03
+    invariant: INV-TOL-02
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "            or parsed.username is not None\n"
+        replace: ""
+    tests: [test_tooling.py::test_outbound_origins_reject_ambiguous_or_credentialed_endpoints]
+    rationale: Endpoints carrying a user name are accepted.
+
+  - id: M-TOL-04
+    invariant: INV-TOL-02
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "            or \"%\" in parsed.hostname\n"
+        replace: ""
+    tests: [test_tooling.py::test_outbound_origins_reject_ambiguous_or_credentialed_endpoints]
+    rationale: Percent-encoded host names are accepted.
+
+  - id: M-TOL-05
+    invariant: INV-TOL-02
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                parsed.query,\n                \"\",\n"
+        replace: "                parsed.query,\n                parsed.fragment,\n"
+    tests: [test_tooling.py::test_mcp_registration_identity_is_canonical]
+    rationale: A URL fragment creates a second registration for the same endpoint.
+
+  - id: M-TOL-06
+    invariant: INV-TOL-03
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            McpServerRegistration.id == server_id,\n            McpServerRegistration.owner_id == user_id,\n"
+        replace: "            McpServerRegistration.id == server_id,\n"
+    tests: [test_tooling.py::test_mcp_registrations_are_owner_scoped]
+    rationale: Any user may act on another user's MCP registration.
+
+  - id: M-TOL-07
+    invariant: INV-TOL-04
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "if not addresses or not all(permitted(address) for address in addresses):"
+        replace: "if not addresses or not any(permitted(address) for address in addresses):"
+    tests: [test_tooling.py::test_an_mcp_destination_must_resolve_only_to_permitted_addresses]
+    rationale: One public address in a DNS answer launders the private ones.
+
+  - id: M-TOL-08
+    invariant: INV-TOL-04
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "    if scheme != \"https\" and not networks:"
+        replace: "    if False:"
+    tests: [test_tooling.py::test_an_mcp_destination_must_resolve_only_to_permitted_addresses]
+    rationale: Public MCP endpoints may use plain HTTP.
+
+  - id: M-TOL-09
+    invariant: INV-TOL-05
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "        if origin(str(request.url)) != self._allowed_origin:"
+        replace: "        if False:"
+    tests: [test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address]
+    rationale: An MCP session follows requests to another origin.
+
+  - id: M-TOL-10
+    invariant: INV-TOL-05
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "            if self._pinned_address is None:"
+        replace: "            if True:"
+    tests: [test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address]
+    rationale: Every request re-resolves DNS, which opens DNS rebinding.
+
+  # ---------------------------------------------------------------- distribution
+  - id: M-DST-01
+    invariant: INV-DST-01
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        pub_key.verify(sig_bytes, payload_bytes)"
+        replace: "        pass"
+    tests: [test_distribution.py::test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid]
+    rationale: License signatures are never verified.
+
+  - id: M-DST-02
+    invariant: INV-DST-01
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "    if days_remaining < 0:"
+        replace: "    if False:"
+    tests: [test_distribution.py::test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid]
+    rationale: Expired licenses stay valid.
+
+  - id: M-DST-03
+    invariant: INV-DST-01
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        if days_in_grace <= GRACE_PERIOD_DAYS:"
+        replace: "        if True:"
+    tests: [test_distribution.py::test_without_a_license_the_grace_period_is_finite]
+    rationale: The unlicensed grace period never ends.
+
+  # ---------------------------------------------------------------- training
+  - id: M-TRN-01
+    invariant: INV-TRN-01
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "                TrainingJob.user_id == user_id,\n"
+        replace: ""
+    tests: [test_training.py::test_a_training_job_is_visible_and_cancellable_only_by_its_owner]
+    rationale: Any user may read or cancel another user's training job.
+
+  - id: M-TRN-02
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "        if job.status == StatusEnum.completed:"
+        replace: "        if False:"
+    tests: [test_training.py::test_cancellation_never_rewrites_a_finished_job]
+    rationale: Cancelling a completed job rewrites it as cancelled.
+
+  # ---------------------------------------------------------------- architecture
+  - id: M-ARC02-01
+    invariant: INV-ARC-02
+    file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+    edits:
+      - find: "TERMINAL = frozenset({\"completed\", \"failed\", \"cancelled\", \"expired\"})"
+        replace: "TERMINAL = frozenset({\"completed\", \"failed\", \"cancelled\"})"
+    tests: [test_sdk.py::test_the_run_lifecycle_vocabulary_is_one_language_across_contexts]
+    rationale: One context forgets a terminal status, so contexts disagree on when a run is finished.

@@ -1,6 +1,6 @@
 {
   "$comment": "Legacy repositories merged into this monorepo. Order matters: it is the first-parent order of the import merges (libraries before the things that consume them).",
-  "monorepo": "wildfly8/projectdavid-monorepo",
+  "monorepo": "project-david-ai/projectdavid-monorepo",
   "visibility": "public",
   "branches": ["main", "dev"],
   "sources": [

@@ -69,10 +69,11 @@ python tools/migration/verify_import.py --workdir /tmp/verify
 ## Branches and pull requests
 
 There are two long-lived branches, `main` and `dev`, and no others: no feature, per-package or
-baseline branches live here. Work lands on `dev` through pull requests, a "Promote dev to main" pull
-request moves verified work to `main`, and releases are cut from `main`. A pull request needs a head
-branch while it is open (yours, or one a release job creates); the repository deletes it when the
-pull request is merged. `ci-gate` is the only status check a
+baseline branches live here. Coding and testing happen on `dev`. A "Promote dev to main" pull request
+moves verified work to `main`, and releases are cut from `main`. Until the cutover `main` is frozen:
+nothing is promoted, and the cutover is the first promotion. A pull request needs a head branch while
+it is open (yours, or one a release job creates); the repository deletes it when the pull request is
+merged. `ci-gate` is the only status check a
 branch ruleset needs to require; it passes when every job that had to run passed and fails when
 any failed or was cancelled. Commit messages are conventional commits, which release-please reads
 (see [RELEASING.md](RELEASING.md)).

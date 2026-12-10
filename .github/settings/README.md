@@ -17,7 +17,7 @@ updated.
 | File | Sets |
 |---|---|
 | `rulesets/main.json` | `main`: pull request with one approval, stale approvals dismissed, conversations resolved, merge commits only, `ci-gate` required, no force push, no deletion |
-| `rulesets/dev.json` | the same for `dev` (the release App is added as a bypass actor so it can merge `main` back) |
+| `rulesets/dev.json` | `dev`: no force push, no deletion, and nothing else. Direct pushes stay possible because day-to-day work happens there (a required pull request or status check would refuse them). The release App is still added as a bypass actor |
 | `rulesets/release-tags.json` | tags `*-v<digit>*` cannot be created, moved or deleted except by the release App and repository admins |
 | `repository.json` | `main` as the default branch, merge commits as the only merge method, branches of merged pull requests deleted |
 | `environments.json` | the deployment environments the workflows name, limited to `main`, with reviewers on the ones that publish |
