@@ -57,6 +57,7 @@ def test_admission_context_preserves_legacy_owner(transport, monkeypatch, capabi
     result = {"owner_id": "owner"}
     if capability is not None:
         result["artifact_upload_token"] = capability
+        result["run_id"] = "run_1"
     response = SimpleNamespace(raise_for_status=lambda: None, json=lambda: result)
     connection = AsyncMock()
     connection.__aenter__.return_value = SimpleNamespace(
@@ -66,27 +67,28 @@ def test_admission_context_preserves_legacy_owner(transport, monkeypatch, capabi
     admission = asyncio.run(transport.admit_session_context("ticket", mode="execute"))
     assert admission.owner_id == "owner"
     assert admission.artifact_upload_token == capability
+    assert admission.run_id == ("run_1" if capability else None)
     assert asyncio.run(transport.admit_session("ticket", mode="execute")) == "owner"
 
 
 def test_scoped_upload_failure_never_falls_back(transport, monkeypatch, tmp_path):
     from sandbox.services import code_execution_service as module
 
-    handler = module.StreamingCodeExecutionHandler.__new__(
-        module.StreamingCodeExecutionHandler
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl_cache"))
+    handler = module.StreamingCodeExecutionHandler(
+        "owner", run_id="run_1", framed_stdout=True, artifact_upload_token="capability"
     )
-    handler.generated_files_dir = str(tmp_path)
-    handler.last_executed_script_path = None
-    handler.artifact_upload_token = "capability"
-    handler.artifact_upload_failed = False
-    handler.logging_utility = SimpleNamespace(warning=lambda *args: None)
-    (tmp_path / "sales.csv").write_text("x\n1\n")
+    artifact = Path(handler.generated_files_dir) / "sales.csv"
+    artifact.write_text("x\n1\n")
     upload = AsyncMock(side_effect=RuntimeError("upload rejected"))
     monkeypatch.setattr(module, "upload_artifact", upload)
-    assert asyncio.run(handler._upload_generated_files("owner")) == []
-    assert handler.artifact_upload_failed
+    uploaded, failed = asyncio.run(handler._upload_generated_files("owner"))
+    assert uploaded == []
+    assert failed == ["sales.csv"]
+    assert module.load_uploads(handler.generated_files_dir) == {}
     upload.assert_awaited_once_with(
-        "owner", "sales.csv", str(tmp_path / "sales.csv"), upload_token="capability"
+        "owner", "sales.csv", str(artifact), upload_token="capability"
     )
 
 
@@ -280,9 +282,16 @@ def test_delivery_lookup_requires_exact_committed_provenance(variant):
         engine.dispose()
 
 
-@pytest.mark.parametrize("mode,capability", [("execute", ""), ("computer", "cap")])
+@pytest.mark.parametrize(
+    "mode,capability,error",
+    [
+        ("execute", "", "Invalid execution artifact capability"),
+        ("computer", "cap", "Invalid execution artifact capability"),
+        ("execute", "cap", "Execution artifact capability requires a Run"),
+    ],
+)
 def test_invalid_admission_capability_rejected(
-    transport, monkeypatch, mode, capability
+    transport, monkeypatch, mode, capability, error
 ):
     response = SimpleNamespace(
         raise_for_status=lambda: None,
@@ -293,7 +302,7 @@ def test_invalid_admission_capability_rejected(
         post=AsyncMock(return_value=response)
     )
     monkeypatch.setattr(transport, "_connection", lambda: connection)
-    with pytest.raises(RuntimeError, match="Invalid execution artifact capability"):
+    with pytest.raises(RuntimeError, match=error):
         asyncio.run(transport.admit_session_context("ticket", mode=mode))
 
 
@@ -306,12 +315,14 @@ def test_subprocess_environment_and_partial_registration(
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", "never-in-child")
     monkeypatch.setenv("DISABLE_FIREJAIL", "true")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl_cache"))
     handler = module.StreamingCodeExecutionHandler(
-        "owner", framed_stdout=True, artifact_upload_token="capability"
+        "owner", run_id="run_1", framed_stdout=True, artifact_upload_token="capability"
     )
     proc = SimpleNamespace(
         stdout=SimpleNamespace(readline=AsyncMock(return_value=b"")),
         wait=AsyncMock(return_value=0),
+        returncode=0,
     )
     create = AsyncMock(return_value=proc)
     monkeypatch.setattr(module.asyncio, "create_subprocess_exec", create)
@@ -333,7 +344,12 @@ def test_subprocess_environment_and_partial_registration(
     assert "SANDBOX_AUTH_SECRET" not in child_env
     assert "capability" not in child_env.values()
     frames = [call.args[0] for call in socket.send_json.await_args_list]
-    assert frames[-2] == {
-        "error": "One or more generated artifacts could not be registered."
-    }
+    assert frames[-2] == {"error": "Artifact upload failed: failure.csv"}
+    assert frames[-1]["status"] == "complete"
     assert frames[-1]["uploaded_files"] == [{"id": "file_1", "filename": "success.csv"}]
+    assert module.load_uploads(handler.generated_files_dir) == {
+        "success.csv": module.fingerprint(
+            Path(handler.generated_files_dir) / "success.csv"
+        )
+    }
+    socket.close.assert_awaited_once()

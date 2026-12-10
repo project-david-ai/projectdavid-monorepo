@@ -24,20 +24,39 @@ def _connection():
     )
 
 
-def create_workspace(base_dir: str, owner_id: str) -> str:
+def _ensure_directory(path: str) -> None:
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    if not stat.S_ISDIR(os.lstat(path).st_mode):
+        raise RuntimeError("Unexpected workspace path type.")
+
+
+def create_workspace(base_dir: str, owner_id: str, *, run_id: str | None = None) -> str:
     """Keep new execution files under an account-specific, non-user-controlled path."""
     if not owner_id:
         raise RuntimeError("Sandbox workspace owner is required.")
     owner_hash = hashlib.sha256(owner_id.encode("utf-8")).hexdigest()
     account_dir = os.path.join(base_dir, owner_hash)
-    os.makedirs(account_dir, exist_ok=True)
-    return tempfile.mkdtemp(prefix="execution-", dir=account_dir)
+    _ensure_directory(base_dir)
+    _ensure_directory(account_dir)
+    if run_id is None:
+        return tempfile.mkdtemp(prefix="execution-", dir=account_dir)
+    if not isinstance(run_id, str) or not run_id:
+        raise RuntimeError("Sandbox workspace Run is required.")
+    run_dir = os.path.join(
+        account_dir, "run-" + hashlib.sha256(run_id.encode("utf-8")).hexdigest()
+    )
+    _ensure_directory(run_dir)
+    workspace = os.path.join(run_dir, "files")
+    _ensure_directory(workspace)
+    os.utime(run_dir, None, follow_symlinks=False)
+    return workspace
 
 
 @dataclass(frozen=True)
 class SandboxAdmission:
     owner_id: str
     artifact_upload_token: str | None = field(default=None, repr=False)
+    run_id: str | None = None
 
 
 async def admit_session_context(
@@ -58,7 +77,16 @@ async def admit_session_context(
             mode != "execute" or not isinstance(upload_token, str) or not upload_token
         ):
             raise RuntimeError("Invalid execution artifact capability.")
-        return SandboxAdmission(owner, upload_token)
+        run_id = result.get("run_id")
+        if run_id is not None and (
+            mode != "execute" or not isinstance(run_id, str) or not run_id
+        ):
+            raise RuntimeError("Invalid sandbox admission Run.")
+        if upload_token is not None and run_id is None:
+            raise RuntimeError("Execution artifact capability requires a Run.")
+        return SandboxAdmission(
+            owner_id=owner, artifact_upload_token=upload_token, run_id=run_id
+        )
 
 
 async def admit_session(token: str, *, mode: str, room=None, role="executor") -> str:

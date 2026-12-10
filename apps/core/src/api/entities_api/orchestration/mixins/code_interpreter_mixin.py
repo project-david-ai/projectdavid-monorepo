@@ -169,6 +169,9 @@ class CodeInterpreterMixin:
         decoder = json.JSONDecoder()
         stream_buffer = ""
         execution_had_error = False
+        saw_completion = False
+        stream_interrupted = False
+        saw_sandbox_error = False
 
         # 3. Stream Execution Output
         yield self._code_status("Executing code in sandbox...", "in_progress", run_id)
@@ -220,14 +223,11 @@ class CodeInterpreterMixin:
 
                     if ctype in ("hot_code_output", "stdout", "stderr", "console"):
                         if content is not None:
-                            clean_content = str(content).replace("\\n", "\n")
+                            clean_content = str(content)
                             hot_code_buffer.append(clean_content)
 
-                            is_error_line = (
-                                ctype == "stderr"
-                                or "Traceback" in clean_content
-                                or "Error:" in clean_content
-                            )
+                            # Framed stdout is data, not a trusted failure signal.
+                            is_error_line = ctype == "stderr"
 
                             if is_error_line:
                                 execution_had_error = True
@@ -249,6 +249,7 @@ class CodeInterpreterMixin:
 
                     elif ctype == "status":
                         if content == "complete":
+                            saw_completion = True
                             raw_files = payload.get("uploaded_files")
                             LOG.info(
                                 "CodeInterpreter: sandbox completion returned %s artifacts",
@@ -268,7 +269,8 @@ class CodeInterpreterMixin:
                         )
 
                     elif ctype == "error":
-                        # Recoverable sandbox error — capture for LLM, surface as activity
+                        # A server error frame is authoritative, unlike stdout text.
+                        saw_sandbox_error = True
                         execution_had_error = True
                         LOG.error(f"CodeInterpreter ▸ Sandbox error chunk: {content}")
                         hot_code_buffer.append(f"[Code Exec Error] {content}")
@@ -280,47 +282,29 @@ class CodeInterpreterMixin:
 
         except Exception as stream_err:
             execution_had_error = True
+            # The deployed client raises on socket close after a terminal error
+            # frame; retain that explicit error instead of relabeling it.
+            stream_interrupted = not saw_sandbox_error
             LOG.error("CodeInterpreter stream failed: %s", type(stream_err).__name__)
-            hot_code_buffer.append("[Code Exec Error] Sandbox stream interrupted.")
+            if stream_interrupted:
+                hot_code_buffer.append("[Code Exec Error] Sandbox stream interrupted.")
             yield self._code_status(
-                "Sandbox stream interrupted — attempting recovery...",
+                (
+                    "Sandbox stream interrupted."
+                    if stream_interrupted
+                    else "Sandbox execution failed."
+                ),
                 "error",
                 run_id,
             )
 
-        # ------------------------------------------------------------------
-        # PHANTOM FILE DETECTION (Self-Healing Logic)
-        # ------------------------------------------------------------------
-        code_intent_save = any(
-            k in code for k in [".save(", ".to_csv(", ".to_excel(", "open(", ".write("]
-        )
-        is_reading_only = "r'" in code or 'r"' in code or "read_csv" in code
-
-        if (
-            code_intent_save
-            and not is_reading_only
-            and not uploaded_files
-            and not execution_had_error
-        ):
-            LOG.warning(
-                "CodeInterpreter ▸ Phantom File Detected. Code implies save, but sandbox returned nothing."
-            )
-            error_msg = (
-                "SYSTEM ERROR: Your code appears to save a file (detected '.save' or '.write'), "
-                "but the sandbox execution completed without returning any generated files.\n\n"
-                "Possible Fixes:\n"
-                "1. Did you save to the current directory? (Use `doc.save('filename.docx')`, NOT `/tmp/...`)\n"
-                "2. Did the script crash silently? Add `print('Finished saving')` to debug.\n"
-                "3. Retry execution ensuring the file is saved to the root path."
-            )
+        # A missing terminal frame is not a successful execution. An explicit
+        # sandbox error can legitimately terminate without a completion frame.
+        if not saw_completion and not saw_sandbox_error and not stream_interrupted:
             execution_had_error = True
-            hot_code_buffer.append(error_msg)
-
-            # Surface as a recoverable activity — not a raw error chunk
-            yield self._code_status(
-                "File generation expected but not returned — requesting retry...",
-                "error",
-                run_id,
+            stream_interrupted = True
+            hot_code_buffer.append(
+                "Sandbox execution stream ended without a complete result."
             )
 
         # Resolve canonical metadata from committed provenance before any live event.
@@ -356,9 +340,16 @@ class CodeInterpreterMixin:
         raw_output = "\n".join(hot_code_buffer).strip()
 
         if execution_had_error:
-            llm_content = self._format_level2_code_error(
-                raw_output or "Unknown execution failure."
-            )
+            if stream_interrupted:
+                llm_content = (
+                    "CODE EXECUTION FAILED: Sandbox transport interrupted. "
+                    "Execution outcome is unknown. Do not automatically retry or "
+                    "regenerate files. Report the failure."
+                )
+            else:
+                llm_content = self._format_level2_code_error(
+                    raw_output or "Unknown execution failure."
+                )
             user_content = raw_output or "❌ Code execution failed."
         else:
             llm_content = raw_output or "[Code executed successfully.]"

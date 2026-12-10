@@ -213,6 +213,9 @@ def admit_sandbox_session(
         ):
             _deny_sandbox()
     response = {"owner_id": owner}
+    # The owner and Run were resolved from the signed ticket and active DB Run.
+    if request.mode == "execute" and claims.get("type") is None:
+        response["run_id"] = claims["sub"].removeprefix("run_")
     # Only a signed Core run token can opt into execution provenance.
     # Legacy standalone and computer admissions retain their existing response.
     if "action_id" in claims:

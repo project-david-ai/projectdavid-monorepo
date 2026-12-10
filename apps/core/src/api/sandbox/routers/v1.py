@@ -22,6 +22,7 @@ from sandbox.services.core_artifacts import (
 )
 from sandbox.services.logging_service import LoggingUtility
 from sandbox.services.room_manager import RoomManager
+from sandbox.services.run_workspaces import workspace_lock
 from sandbox.services.shell_session import PersistentShellSession
 
 # Load environment variables
@@ -67,7 +68,7 @@ async def websocket_execute(
     try:
         admission = await admit_session_context(token, mode="execute")
     except Exception:
-        logging_utility.warning("Sandbox execution admission rejected or unavailable")
+        logging_utility.warning("Sandbox admission rejected or unavailable")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     user_id = admission.owner_id
@@ -84,20 +85,40 @@ async def websocket_execute(
             await websocket.close(code=1003)
             return
 
-        # 2. Execute with Trusted Identity
-        # We ignore 'user_id' in parsed_data and use the one from the JWT
-        options = {"framed_stdout": True} if framed_stdout else {}
-        if admission.artifact_upload_token is not None:
-            if not framed_stdout:
+        # Never accept owner or Run identity from the WebSocket payload.
+        async def execute(context):
+            if context.artifact_upload_token is not None and not framed_stdout:
                 await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                 return
-            options["artifact_upload_token"] = admission.artifact_upload_token
-        handler = StreamingCodeExecutionHandler(owner_id=user_id, **options)
-        await handler.execute_code_streaming(
-            websocket=websocket,
-            code=parsed_data["code"],
-            user_id=user_id,
-        )
+            handler = StreamingCodeExecutionHandler(
+                owner_id=user_id,
+                run_id=context.run_id,
+                framed_stdout=framed_stdout,
+                artifact_upload_token=context.artifact_upload_token,
+            )
+            await handler.execute_code_streaming(
+                websocket=websocket, code=parsed_data["code"], user_id=user_id
+            )
+
+        if admission.run_id is None:
+            await execute(admission)
+        else:
+            async with workspace_lock(user_id, admission.run_id):
+                # A queued call may outlive its ticket or the active Run.
+                # Revalidate after waiting, not against client-supplied metadata.
+                try:
+                    current = await admit_session_context(token, mode="execute")
+                    if (
+                        current.owner_id != admission.owner_id
+                        or current.run_id != admission.run_id
+                        or (current.artifact_upload_token is None)
+                        != (admission.artifact_upload_token is None)
+                    ):
+                        raise RuntimeError("Sandbox admission changed.")
+                except Exception:
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+                await execute(current)
 
     except json.JSONDecodeError:
         await websocket.send_json({"error": "Invalid JSON input"})
