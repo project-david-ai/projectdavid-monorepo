@@ -1,5 +1,6 @@
 # src/api/entities_api/services/web_reader.py
 import asyncio
+import json
 import logging
 import os
 import re
@@ -40,6 +41,35 @@ BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font", "stylesheet"})
 # escapes interception (a redirect the browser follows itself, an HSTS upgrade, a
 # preconnect, a WebSocket) fails here instead of reaching an internal address.
 UNREACHABLE_PROXY = "http://127.0.0.1:9"
+# Web APIs that open UDP sockets. The proxy stops every TCP and QUIC request of the page, but
+# WebRTC sends its UDP from the browser itself, around both the proxy and the routes: a page
+# script could probe any address the browser container reaches (measured on the browserless
+# image: STUN, TURN and ICE checks to loopback, private, metadata and public addresses). No
+# launch flag or Content-Security-Policy directive of Chrome closes that, so the page is not
+# given the APIs.
+UDP_BROWSER_APIS = ("RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport")
+# Runs in every document and frame of the context before the page's own scripts, and refuses
+# window.open: a window the page opens hands its opener a document that this script has not
+# reached yet, and that document has the native constructors for as long as the opener holds it.
+# Windows that links and forms open are refused their documents instead (_refuse_other_pages).
+BROWSER_HARDENING_SCRIPT = """
+(() => {
+  for (const name of __UDP_APIS__) {
+    try { delete window[name]; } catch (error) {}
+    if (name in window) {
+      try {
+        Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false });
+      } catch (error) {}
+    }
+  }
+  const refuse = function open() { return null; };
+  try {
+    Object.defineProperty(window, "open", { value: refuse, writable: false, configurable: false });
+  } catch (error) {}
+})();
+""".replace(
+    "__UDP_APIS__", json.dumps(list(UDP_BROWSER_APIS))
+)
 POLICY_REFUSAL = (
     "❌ Error: The web reader only fetches public internet addresses; "
     "this URL is not permitted."
@@ -254,20 +284,27 @@ class UniversalWebReader:
                 logger.debug(f"Connecting to CDP at {self.browser_ws}")
                 browser = await p.chromium.connect_over_cdp(self.browser_ws)
 
-                # The context has no network of its own (UNREACHABLE_PROXY) and no
-                # service workers, whose requests interception would not see.
+                # The context has no network of its own (UNREACHABLE_PROXY), no service
+                # workers, whose requests interception would not see, no UDP APIs
+                # (BROWSER_HARDENING_SCRIPT), which the proxy and the routes cannot stop,
+                # and no second page: popups load nothing.
                 context = await browser.new_context(
                     user_agent=USER_AGENT,
                     viewport={"width": 1920, "height": 1080},
                     proxy={"server": UNREACHABLE_PROXY},
                     service_workers="block",
                 )
+                await context.add_init_script(script=BROWSER_HARDENING_SCRIPT)
                 await context.route(
                     "**/*", lambda route: self._handle_route(route, egress, primed)
                 )
                 await context.route_web_socket("**/*", self._refuse_web_socket)
 
                 page = await context.new_page()
+                # The route registered last answers first: no other page gets anything.
+                await context.route(
+                    "**/*", lambda route: self._refuse_other_pages(route, page)
+                )
 
                 # Navigate with a generous timeout for the container communication
                 response = await page.goto(
@@ -406,6 +443,23 @@ class UniversalWebReader:
                 await route.abort()
             except Exception:
                 pass
+
+    @staticmethod
+    async def _refuse_other_pages(route, page) -> None:
+        """Let the reader's own page through to the egress and give every other page nothing.
+
+        A window opened by a link or a form can run its own scripts before the init script
+        reaches it (a popup did on Playwright 1.48.0), so it is never given a document.
+        """
+        try:
+            owner = route.request.frame.page
+        except Exception:
+            # A request that belongs to no frame, such as a service worker's.
+            owner = None
+        if owner is page:
+            await route.fallback()
+        else:
+            await route.abort()
 
     @staticmethod
     async def _refuse_web_socket(web_socket) -> None:
