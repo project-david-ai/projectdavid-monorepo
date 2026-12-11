@@ -144,10 +144,10 @@ services now release from this monorepo, so the maintainer had the two critical 
   no `RTCPeerConnection`, and Document Picture-in-Picture needs a user gesture. The 37 scenarios
   on the fixed reader give the same results as before, except that the escape page's WebRTC
   vector now throws instead of sending. On Playwright 1.48.0 the init script alone left one
-  vector open: a window opened by a link sent 4 to 8 datagrams to two of the four test
-  addresses in all six runs, where 1.66.0 never leaked. Refusing every request of other pages
-  closed it on both versions: the 24 vectors give no datagram on 1.48.0 and on 1.66.0, and the
-  nine floor scenarios, HTTPS included, read as before.
+  vector open: a window opened by a link sent 4 to 8 datagrams to one or two of the four test
+  addresses in each of six runs, where 1.66.0 never leaked in six. Refusing every request of
+  other pages closed it on both versions: the 24 vectors give no datagram on 1.48.0 and on 1.66.0,
+  and the nine floor scenarios, HTTPS included, read as before.
 - **Limits that remain**: the UDP fix removes WebRTC and WebTransport from the page instead of
   blocking packets, so it holds only while the init script reaches every document and window the
   page can make. The check covered iframes (synchronous, `srcdoc`, `data:`, sandboxed,
