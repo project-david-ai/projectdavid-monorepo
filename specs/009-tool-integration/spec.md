@@ -109,7 +109,9 @@ credentials; a rebinding or a laundered DNS answer turns it into an internal req
   (GAP-04, closed 2026-12-11). It now fetches every request of a read through
   `web_egress.py`, follows redirects itself (Playwright would let the browser follow them
   without interception), and gives the browser context a dead proxy so that anything that
-  escapes interception fails.
+  escapes interception fails. WebRTC sends UDP from the browser itself, around the proxy and
+  the routes, so the page gets no WebRTC either: an init script removes its constructors and
+  refuses `window.open`, and a window that a link or a form opens is given no document.
 - A page's script can write what its requests return into the document the model reads, so
   every request of the page, not only the first navigation, has to pass the policy.
 - Real network traffic, the headless browser and DNS are replaced by stand-ins in the suite.
@@ -147,13 +149,13 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 6 invariants of this context (5 aggregate, 1 process) are proved by at least
-  one test (7 test functions at baseline, 9 since GAP-04 was closed); checked by
+  one test (7 test functions at baseline, 10 since GAP-04 was closed); checked by
   `test_registry.py`.
-- **SC-002**: All required tooling mutants are killed (10 at baseline, 16 since GAP-04 was
+- **SC-002**: All required tooling mutants are killed (10 at baseline, 22 since GAP-04 was
   closed); checked by `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
-  Met on 2026-12-11 (M-TOL-11 to M-TOL-16).
+  Met on 2026-12-11 (M-TOL-11 to M-TOL-22).
 - **SC-004**: Every outbound path that a tenant or a model can influence goes through
   `outbound_network_policy` (constitution principle VI).
 

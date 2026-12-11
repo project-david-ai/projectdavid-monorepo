@@ -56,3 +56,12 @@ suite itself stays offline).
 ## Phase 4: Convergence
 
 - [X] T012 Put the baseline sentences of the Summary in `plan.md` in the past tense (they say model-directed web reads bypass the policy, which they no longer do) per plan: summary (contradicts)
+
+## Phase 5: Convergence
+
+- [X] T013 [US1] GAP-04 follow-up: a page's WebRTC sends UDP from the browser around the dead proxy and the routes (found by a smoke test on the pinned browserless image, 2026-12-11), and no Chrome flag or CSP directive stops it, so give the browser context an init script that removes `RTCPeerConnection`, `webkitRTCPeerConnection` and `WebTransport` from every document and refuses `window.open`, and refuse every request of a page other than the reader's own (a popup opened by a link ran WebRTC on Playwright 1.48.0 before the init script reached it), with `test_a_page_cannot_send_udp_from_the_browser`, Core unit tests and required mutants M-TOL-17 to M-TOL-22, per edge cases: the web reader's browser has no network of its own (requested by the maintainer)
+
+**Checkpoint (2026-12-11)**: PI-06 is proved by 10 test functions and guarded by 22 tooling
+mutants, all killed (Core's own unit tests kill M-TOL-11 to M-TOL-22 as well). On the real
+browserless image, 24 WebRTC, WebTransport and popup vectors aimed at loopback, private,
+metadata and public addresses put no UDP or TCP on the wire through the production reader.

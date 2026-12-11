@@ -110,7 +110,10 @@ killed through the error type).
 - **Decision**: Core fetches every request of a read itself (`services/web_egress.py`) and the
   browser only renders: `context.route` fulfils each request from Core's pinned egress, the
   context's proxy is a dead loopback address, service workers are blocked and WebSockets are
-  closed.
+  closed. WebRTC's UDP goes around both the proxy and the routes (measured on the browserless
+  image, where no Chrome flag or CSP directive stopped it), so an init script removes the
+  WebRTC and WebTransport constructors from every document and refuses `window.open`, and
+  every request of a page other than the reader's own is aborted, so a popup loads nothing.
 - **Rationale**: Playwright does not route redirected requests (it continues them itself), and
   the browser resolves names on its own, so checking URLs before the browser fetches them
   leaves redirects, DNS rebinding and unrouted requests open. Fetching in Core lets one checked
@@ -120,8 +123,9 @@ killed through the error type).
   browser (redirects and rebinding escape the check); a filtering HTTP proxy in front of the
   browser (another service to run, and it still needs the same pinning logic).
 - **Evidence**: the suite proves it offline with a stand-in browser that follows Playwright's
-  routing rules; a one-off check with a real Chromium over CDP on 2026-12-11 showed the old code
-  returning internal content and the new code reaching only public addresses.
+  routing rules and sends WebRTC's UDP around them; one-off checks with a real Chromium and with
+  the pinned browserless image over CDP on 2026-12-11 showed the old code returning internal
+  content and the new code reaching only public addresses, over TCP, HTTP and UDP.
 
 ## Coverage limits
 

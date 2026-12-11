@@ -46,14 +46,14 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the whole suite, kill list included, in under 5 minutes on 4 cores
-(measured 2026-12-11: about 35 seconds for the tests, and about 2.5 minutes for the whole suite
-with the 125 mutants)
+(measured 2026-12-11: about 35 seconds for the tests, and about 3 minutes for the whole suite
+with the 131 mutants)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`
 with the maintainer's approval); no change to CI workflows (they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 211 invariant test cases (458 with the registry, harness and kill-list cases), 125 mutants, 17 gaps (15 open, 2 closed)
+**Scale/Scope**: 12 contexts, 73 invariants, 215 invariant test cases (468 with the registry, harness and kill-list cases), 131 mutants, 17 gaps (15 open, 2 closed)
 
 ## Constitution Check
 
@@ -69,7 +69,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Fails partly | GAP-07, GAP-08, GAP-14, GAP-16 (medium) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Fails | GAP-09 (high), GAP-15 (medium) |
-| VIII Invariants are executable | Passes | every invariant has a test; 125 of 125 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 131 of 131 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
@@ -118,7 +118,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 125 required mutants
+    ├── kill_list.yaml           # 131 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core
 ```

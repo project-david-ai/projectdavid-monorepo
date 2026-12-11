@@ -86,10 +86,10 @@ in `mutation/kill_list.yaml`, and re-rendering the contracts.
 ### Critical
 
 - [X] T025 [US1] GAP-01: authorise `GET /v1/threads/{id}` (owner or participant, else 404) in `ThreadService.get_thread` [done in `apps/core`, 2026-12-11: `_assert_reader`, M-CNV-12 to M-CNV-14] (proves INV-CNV-02) [context tasks: 003: T008]
-- [X] T026 [US4] GAP-04: route every web reader navigation and sub-request through `outbound_network_policy` with address pinning in `services/web_reader.py` [done in `apps/core`, 2026-12-11: `services/web_egress.py`, `resolve_public_destination`, M-TOL-11 to M-TOL-16] (proves PI-06) [context tasks: 009: T007]
+- [X] T026 [US4] GAP-04: route every web reader navigation and sub-request through `outbound_network_policy` with address pinning in `services/web_reader.py` [done in `apps/core`, 2026-12-11: `services/web_egress.py`, `resolve_public_destination`, M-TOL-11 to M-TOL-16; WebRTC UDP closed the same day with an init script and a refusal of other pages' requests, M-TOL-17 to M-TOL-22] (proves PI-06) [context tasks: 009: T007, T013]
 
 **Checkpoint (2026-12-11)**: no critical gap is open. INV-CNV-02 and PI-06 are enforced, GAP-01
-and GAP-04 are closed with their regression tests, and 125 of 125 mutants are killed (the 9 new
+and GAP-04 are closed with their regression tests, and 131 of 131 mutants are killed (the 15 new
 ones guard the two fixes).
 
 ### High

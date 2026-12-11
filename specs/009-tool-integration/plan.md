@@ -15,8 +15,10 @@ bypassed the policy (GAP-04, critical), which became the first remediation task 
 
 Convergence, 2026-12-11: at the maintainer's request GAP-04 was fixed in `apps/core` here. Core now fetches
 every request of a web read itself (`web_egress.py`) under the policy, and the browser context
-has no network of its own. PI-06 is enforced, proved by 9 test functions in all and guarded by
-6 new required mutants (16 in the context).
+has no network of its own, no WebRTC and no second page: a smoke test on the browserless image
+showed WebRTC's UDP bypassing the proxy and the routes, so an init script removes it and every
+request of a window the page opens is refused. PI-06 is enforced,
+proved by 10 test functions in all and guarded by 12 new required mutants (22 in the context).
 
 ## Technical Context
 
@@ -42,7 +44,7 @@ network), strict xfail for GAP-04 until it was closed, the required kill list
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 16 mutants in well under a
+**Performance Goals**: the context's tests in a few seconds; its 22 mutants in well under a
 minute on 4 cores
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
@@ -66,7 +68,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)) |
 | VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 16 of 16 mutants killed (M-TOL-11 to M-TOL-16 guard the web reader) |
+| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 22 of 22 mutants killed (M-TOL-11 to M-TOL-22 guard the web reader) |
 
 The baseline may fail principle VI here because it describes existing behaviour; the failure is
 a gap with a task in [tasks.md](tasks.md).
@@ -103,7 +105,7 @@ apps/core/src/api/entities_api/
 └── routers/mcp_router.py
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # McpServerRegistration
 tests/invariants/test_tooling.py             # the proofs (new)
-tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL-11 to M-TOL-16 (convergence)
+tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL-11 to M-TOL-22 (convergence)
 apps/core/tests/unit/test_web_egress.py      # Core unit tests for PinnedWebEgress (T007)
 apps/core/tests/unit/test_web_reader_egress.py   # Core unit tests for the reader's routing (T007)
 apps/core/src/api/entities_api/cache/web_cache.py  # page cache key web_session:v3: (T007)
@@ -114,14 +116,20 @@ T007 also changed three things outside the touch-points above, each needed by th
 
 - Core's own unit tests for the egress and the reader's routing run in Core's CI with the rest
   of `apps/core/tests`, so the guard is checked where Core is built and released, not only by
-  the invariant suite, which CI does not run yet (001 task T042). They kill all six M-TOL
-  mutants of the web reader as well.
+  the invariant suite, which CI does not run yet (001 task T042). They kill all twelve M-TOL
+  mutants of the web reader (M-TOL-11 to M-TOL-22) as well.
 - The page cache key moved from `web_session:v2:` to `web_session:v3:`. Pages read before the
   fix may hold internal content, and the reader serves cached pages without fetching; the new
   prefix means none of them is served again (they expire within `REDIS_WEB_TTL_SECONDS`).
 - `api_unhashed_reqs.txt` now asks for `playwright>=1.48.0`, the first release with
   `route_web_socket`, which the reader uses to close WebSockets. The API image already installs
   the latest Playwright.
+
+T013 added the init script to `web_reader.py` (`UDP_BROWSER_APIS`, `BROWSER_HARDENING_SCRIPT`)
+and the refusal of other pages' requests (`_refuse_other_pages`), Core unit tests that run the
+script under the Node binary that Playwright's driver ships (no browser needed), and a UDP and
+popup model in the stand-in browser of `tests/invariants/test_tooling.py`.
+It changed nothing else outside the touch-points above.
 
 **Structure Decision**: the suite reads production code and never edits it; the context's tests
 and mutants live in the shared suite under `tests/invariants/`. Fixes are made by convergence

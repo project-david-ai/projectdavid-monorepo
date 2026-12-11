@@ -8,7 +8,7 @@ invariants, 17 gaps: 15 open, 2 closed)
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 125 of 125 required mutants of those guards are killed by the suite. The
+enforced in code, and 131 of 131 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -88,6 +88,18 @@ services now release from this monorepo, so the maintainer had the two critical 
   checked the same way (at most 10 hops). The browser context fulfils every request from that
   egress (`context.route`); its proxy is a dead loopback address, so anything the routes miss
   fails instead of reaching the network; service workers are blocked and WebSockets are closed.
+  WebRTC is the one thing neither layer stops, because Chrome sends its UDP from the browser
+  itself. The browserless smoke test below measured STUN, TURN and ICE packets from a page
+  reaching loopback, private, metadata and public addresses, and neither Chrome's
+  `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` flag (confirmed on the browser's
+  command line) nor a `webrtc 'block'` Content-Security-Policy directive changed that. So the
+  context also gets an init script (`BROWSER_HARDENING_SCRIPT`) that runs in every document and
+  frame before the page's own scripts: it removes `RTCPeerConnection`,
+  `webkitRTCPeerConnection` and `WebTransport` and refuses `window.open`, because a window the
+  page opens hands its opener a first document that still has the native constructors. A
+  window that a link or a form opens has no such handle, but on Playwright 1.48.0 (the floor)
+  its own script ran before the init script reached it, so every request of a page other than
+  the reader's own is aborted and such a window stays blank.
   A read is bounded (400 requests, 10 MiB a response, 50 MiB in all, 20 s a request) and keeps
   its cookies in memory for that read only. Refused URLs return a fixed message to the model.
 - **Regression tests**: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`
@@ -96,25 +108,57 @@ services now release from this monorepo, so the maintainer had the two critical 
   `test_a_web_read_reaches_public_pages_over_pinned_connections_only` (a redirect, then a DNS
   answer that rebinds to a private address before the page's own request) and
   `test_no_request_of_a_public_page_reaches_an_internal_address` (requests, a frame, a script, a
-  redirect, a WebSocket and an unrouted request from a public page).
-- **Guard**: M-TOL-11 to M-TOL-16 reopen it (accept a partly private DNS answer, connect by host
+  redirect, a WebSocket and an unrouted request from a public page) and
+  `test_a_page_cannot_send_udp_from_the_browser` (WebRTC, its prefixed alias, a window the page
+  opens and a window a link opens, each aimed at an internal address; the stand-in browser sends
+  UDP around the proxy and the routes and runs a link's window before the init script, as
+  Chrome and Playwright 1.48.0 do). Core's own unit tests run the init script under Node.
+- **Guard**: M-TOL-11 to M-TOL-22 reopen it (accept a partly private DNS answer, connect by host
   name instead of the pinned address, let the HTTP client follow redirects, drop the dead proxy,
-  continue requests in the browser, resolve on every request); all are killed.
-- **Real browser check (once, not part of the suite)**: against a real Chromium over CDP with a
+  continue requests in the browser, resolve on every request, drop the init script, leave either
+  WebRTC constructor to the page, let the page open a window, serve other pages' requests); all
+  are killed, and Core's own unit tests kill all twelve as well.
+- **Real browser checks (twice, not part of the suite)**: against a real Chromium over CDP with a
   local public and internal test server, the old code returned internal content from a page's
   request and from a redirect, the internal server also received a frame and a WebSocket, and
   the page registered a service worker. The new code read the public page, its redirect and its
   data, refused loopback, internal-name and `file://` URLs with the fixed message, and the
   internal server received nothing. With every request after the first document forced onto the
   browser's own network, none reached either server, which shows the dead proxy holds.
-- **Limits that remain**: the check ran against a local Chromium, not the `browserless/chromium`
-  image, so a smoke test against browserless is still due. Chromium's WebRTC (STUN and TURN over
-  UDP) does not use the context proxy, so a page script can still send UDP packets from the
-  browser container, though no HTTP request or response passes that way; closing it needs a
-  browser launch flag (`--force-webrtc-ip-handling-policy=disable_non_proxied_udp`) or egress
-  rules on the browser container. Sites that fingerprint TLS clients may answer Core's HTTP
-  client differently from a browser. The page cache key moved to `web_session:v3:`, so no page
-  read before the fix is served again.
+  On 2026-12-11 the production reader then ran against the pinned `ghcr.io/browserless/chromium`
+  image (HeadlessChrome 147.0.7727.15) in 37 scenarios, the old reader (dev c75459f) and the
+  new one. The old reader read or touched loopback, private, metadata and internal-name
+  addresses, redirects and a meta refresh to them, a page's own XHR and fetch (the answer was
+  posted back to the public site), WebSockets to a raw TCP service and to browserless's own CDP
+  port, browserless's `/config` and `/sessions`, a service worker's fetch and a rebinding name.
+  The new reader at its first head (60303b4) reached none of them over TCP or HTTP and read 11
+  public pages with output identical to the old reader's, plus HTTPS checked against the pinned
+  address and eight reads at once, on Playwright 1.66.0; nine of the scenarios also ran on the
+  1.48.0 floor with the same outputs. It did let WebRTC through: three STUN datagrams reached a
+  UDP sink. After the init script, 24 WebRTC,
+  WebTransport and popup vectors (iframes of every kind, windows opened by script, by a link and
+  by a form, workers), each aimed at loopback, private, metadata and public addresses, ran
+  through the production reader: the first head put 472 UDP datagrams on the wire, to all four
+  addresses, for 17 of them; the fixed reader put none (no UDP, no TCP) on the wire for any, with
+  the same page text. The other 7 never leaked: TCP and QUIC stop at the dead proxy, workers have
+  no `RTCPeerConnection`, and Document Picture-in-Picture needs a user gesture. The 37 scenarios
+  on the fixed reader give the same results as before, except that the escape page's WebRTC
+  vector now throws instead of sending. On Playwright 1.48.0 the init script alone left one
+  vector open: a window opened by a link sent 4 to 8 datagrams to two of the four test
+  addresses in all six runs, where 1.66.0 never leaked. Refusing every request of other pages
+  closed it on both versions: the 24 vectors give no datagram on 1.48.0 and on 1.66.0, and the
+  nine floor scenarios, HTTPS included, read as before.
+- **Limits that remain**: the UDP fix removes WebRTC and WebTransport from the page instead of
+  blocking packets, so it holds only while the init script reaches every document and window the
+  page can make. The check covered iframes (synchronous, `srcdoc`, `data:`, sandboxed,
+  cross-origin and `<object>`), windows opened by script, by a link and by a form, and workers;
+  a Chrome that exposes UDP through another API would reopen it. The robust remedy is on the
+  network: give the browser container no route to internal networks and no UDP egress. The
+  compose file sets no token on browserless; the new reader closes the page's path to its port,
+  but a token is cheap defence in depth. Sites that fingerprint TLS clients may answer Core's
+  HTTP client differently from a browser. A page that navigates itself to a refused address gets
+  Chrome's error page text instead of the fixed message; no connection is made. The page cache
+  key moved to `web_session:v3:`, so no page read before the fix is served again.
 
 ## High gaps
 
@@ -194,13 +238,13 @@ services now release from this monorepo, so the maintainer had the two critical 
 
 ## What was verified and what was not
 
-- **Verified offline**: 211 invariant test cases against the real production code (73
-  invariants, 12 contexts), 125 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 215 invariant test cases against the real production code (73
+  invariants, 12 contexts), 131 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 3 minutes on 4
   cores.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
-  Chromium check of GAP-04's fix above), GPU training workers,
+  Chromium and browserless checks of GAP-04's fix above), GPU training workers,
   Core's Rust extensions, and the private portal and governance repositories (out of scope by
   rule). Core's own unit tests were run once as a baseline; their failures come from a missing
   compiled Rust extension in this environment, not from this work.

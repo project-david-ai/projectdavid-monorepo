@@ -56,7 +56,7 @@ Now one `PinnedWebEgress` (`web_egress.py`) is the only network path of a read:
 | Connection | to the pinned address, original Host header and TLS name (SNI); one HTTP client per origin |
 | Redirects | followed by the egress, at most 10 hops, each checked like the first; the browser never receives one |
 | Budget | at most 10 MiB per response, 50 MiB and 400 requests per read |
-| Browser context | every request intercepted and fulfilled from the egress or aborted; images, fonts, media and stylesheets aborted; a dead proxy as its own network; service workers blocked; WebSockets closed |
+| Browser context | every request intercepted and fulfilled from the egress or aborted; images, fonts, media and stylesheets aborted; a dead proxy as its own network; service workers blocked; WebSockets closed; an init script that removes `RTCPeerConnection`, `webkitRTCPeerConnection` and `WebTransport` (their UDP bypasses the proxy and the routes) and refuses `window.open`; every request of a page other than the reader's own aborted, so a popup loads nothing |
 
 The first navigation is fetched before the browser opens it, so the browser opens the final URL
 of its redirects and the page keeps the right base URL. Cookies of a read live in the egress,
