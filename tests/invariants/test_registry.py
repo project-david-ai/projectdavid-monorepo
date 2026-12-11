@@ -4,7 +4,9 @@ These checks keep the suite honest while code and documents change:
 
 * every catalogued invariant is proved by at least one test, and every marker names a catalogued id;
 * an invariant's status matches its tests (``enforced``: no gap test; ``partial``: both kinds;
-  ``violated``: gap tests only), and every gap is a strict expected failure or documented;
+  ``violated``: gap tests only), and every open gap is a strict expected failure or documented;
+* a closed gap keeps its record: its regression tests prove its invariants and a required
+  mutant reopens it;
 * every invariant the code enforces has at least one required mutant, each mutant still matches
   the code, and the tests mapped to it prove the mutant's invariant;
 * the contracts are rendered from the catalogue: the whole catalogue and the kill list under
@@ -44,6 +46,10 @@ SPEC_DOCUMENTS = ("spec.md", "plan.md", "data-model.md", "tasks.md")
 BASELINE = PurePosixPath(CATALOGUE["spec"]).parent.as_posix()
 
 
+def _is_open(gap: dict) -> bool:
+    return gap.get("status", "open") == "open"
+
+
 def _runner():
     return load_module("run_kill_list", SUITE_DIR / "mutation" / "run_kill_list.py")
 
@@ -75,14 +81,19 @@ def test_the_catalogue_is_well_formed():
         assert set(inv.get("gaps", [])) <= set(GAPS), where
     for gap in GAPS.values():
         assert gap["severity"] in ("critical", "high", "medium", "low"), gap["id"]
+        assert gap.get("status", "open") in ("open", "closed"), gap["id"]
         assert gap["invariants"] and set(gap["invariants"]) <= set(INVARIANTS), gap[
             "id"
         ]
         for invariant in gap["invariants"]:
-            assert gap["id"] in INVARIANTS[invariant].get("gaps", []), (
-                gap["id"],
-                invariant,
-            )
+            # An open gap weakens its invariants; a closed one no longer does.
+            listed = gap["id"] in INVARIANTS[invariant].get("gaps", [])
+            assert listed == _is_open(gap), (gap["id"], invariant)
+        if _is_open(gap):
+            assert "resolution" not in gap and "regression_tests" not in gap, gap["id"]
+        else:
+            assert gap.get("resolution", "").strip(), f"{gap['id']}: how was it closed?"
+            assert gap.get("regression_tests"), f"{gap['id']}: name its regression tests"
 
 
 @pytest.mark.parametrize(
@@ -128,6 +139,9 @@ def test_every_gap_is_a_strict_expected_failure_or_documented():
     for gap in GAPS.values():
         encoded = sorted(p.node for p in INDEX.tests.values() if p.gap == gap["id"])
         assert encoded == sorted(gap["encoded_by"]), gap["id"]
+        if not _is_open(gap):
+            assert not encoded, f"{gap['id']} is closed: remove its gap markers"
+            continue
         if not encoded:
             assert gap.get(
                 "doc_only", ""
@@ -136,6 +150,26 @@ def test_every_gap_is_a_strict_expected_failure_or_documented():
         if proof.gap is not None:
             # invariant_support.gap applies xfail(strict=True, raises=AssertionError).
             assert proof.gap_helper, f"{proof.node} must use invariant_support.gap"
+
+
+def test_every_closed_gap_is_guarded_by_its_tests_and_a_required_mutant():
+    """A closed gap stays closed: its former expected failures now prove its invariants,
+    and at least one required mutant reopens it and is killed by them."""
+    for gap in GAPS.values():
+        if _is_open(gap):
+            continue
+        for node in gap["regression_tests"]:
+            proof = INDEX.tests.get(node)
+            assert proof is not None, f"{gap['id']}: {node} is not a test of the suite"
+            assert proof.gap is None, f"{gap['id']}: {node} still carries a gap marker"
+            assert set(proof.invariants) & set(gap["invariants"]), (gap["id"], node)
+        reopening = [
+            mutant["id"]
+            for mutant in MUTANTS
+            if mutant["invariant"] in gap["invariants"]
+            and set(mutant["tests"]) & set(gap["regression_tests"])
+        ]
+        assert reopening, f"{gap['id']}: no required mutant reopens it"
 
 
 def test_every_enforced_invariant_has_a_required_mutant():

@@ -88,6 +88,12 @@ def _entry(inv: dict, index: Index, gaps: dict, by_invariant: dict) -> list[str]
         out.append(
             "- Gaps: " + ", ".join(f"{g} ({gaps[g]['severity']})" for g in inv["gaps"])
         )
+    closed = [g for g in _closed(gaps.values()) if inv["id"] in g["invariants"]]
+    if closed:
+        out.append(
+            "- Closed gaps: "
+            + ", ".join(f"{g['id']} ({g['severity']})" for g in closed)
+        )
     if inv.get("mutation_exempt"):
         out.append(f"- Mutants: exempt. {_cell(inv['mutation_exempt'])}")
     elif inv["status"] == "violated":
@@ -95,6 +101,32 @@ def _entry(inv: dict, index: Index, gaps: dict, by_invariant: dict) -> list[str]
     else:
         out.append("- Mutants: " + ", ".join(by_invariant.get(inv["id"], [])))
     out.append("")
+    return out
+
+
+def _is_open(gap: dict) -> bool:
+    return gap.get("status", "open") == "open"
+
+
+def _open(gaps) -> list[dict]:
+    return [gap for gap in gaps if _is_open(gap)]
+
+
+def _closed(gaps) -> list[dict]:
+    return [gap for gap in gaps if not _is_open(gap)]
+
+
+def _closed_gap_table(selected: list[dict]) -> list[str]:
+    out = [
+        "| Gap | Severity | Invariants | Title | Resolution | Regression tests |",
+        "|---|---|---|---|---|---|",
+    ]
+    for gap in selected:
+        out.append(
+            f"| {gap['id']} | {gap['severity']} | {', '.join(gap['invariants'])} "
+            f"| {_cell(gap['title'])} | {_cell(gap['resolution'])} "
+            f"| {_code(gap['regression_tests'])} |"
+        )
     return out
 
 
@@ -157,8 +189,10 @@ def render_invariants(catalogue: dict, mutants: list[dict], index: Index) -> str
         "(part of the rule is a known gap) or *violated* (the code does not uphold the rule). "
         "Every invariant is proved by at least one test in `tests/invariants/`. A gap is a strict "
         "expected failure, so fixing it turns its test into an unexpected pass that fails the "
-        "suite until the catalogue is updated. Every invariant the code enforces has at least one "
-        "required mutant in the [kill list](mutation-kill-list.md).\n"
+        "suite until the catalogue is updated. A closed gap keeps its id and its record: its "
+        "former expected failure is an ordinary regression test, and a required mutant reopens "
+        "it. Every invariant the code enforces has at least one required mutant in the "
+        "[kill list](mutation-kill-list.md).\n"
     )
     out.append(
         "Each bounded context has its own Spec Kit spec, linked from its section below; that "
@@ -168,8 +202,10 @@ def render_invariants(catalogue: dict, mutants: list[dict], index: Index) -> str
 
     out.append("## Summary\n")
     out.extend(_summary(invariants))
+    closed = _closed(catalogue["gaps"])
     out.append(
-        f"\n{len(index.tests)} test functions prove them, {len(gaps)} gaps are registered and "
+        f"\n{len(index.tests)} test functions prove them, {len(gaps)} gaps are registered "
+        f"({len(gaps) - len(closed)} open, {len(closed)} closed) and "
         f"{len(mutants)} mutants are required to be killed.\n"
     )
 
@@ -190,7 +226,10 @@ def render_invariants(catalogue: dict, mutants: list[dict], index: Index) -> str
         "Details, evidence and remediation: [gap-report.md](../gap-report.md). "
         "Severity reflects impact on tenants if the gap is exploited or hit.\n"
     )
-    out.extend(_gap_table(catalogue["gaps"]))
+    out.extend(_gap_table(_open(catalogue["gaps"])))
+    if closed:
+        out.append("\n### Closed gaps\n")
+        out.extend(_closed_gap_table(closed))
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -233,10 +272,12 @@ def render_context(key: str, catalogue: dict, mutants: list[dict], index: Index)
 
     out.append("## Summary\n")
     out.extend(_summary(members))
+    open_gaps, closed_gaps = _open(own_gaps), _closed(own_gaps)
+    closed_note = f" ({len(closed_gaps)} closed)" if closed_gaps else ""
     out.append(
         f"\n{_many(len(proofs), 'test function proves', 'test functions prove')} them, "
-        f"{_many(len(own_gaps), 'registered gap touches', 'registered gaps touch')} them and "
-        f"{_many(len(own_mutants), 'mutant is', 'mutants are')} required to be killed.\n"
+        f"{_many(len(open_gaps), 'open gap touches', 'open gaps touch')} them{closed_note} "
+        f"and {_many(len(own_mutants), 'mutant is', 'mutants are')} required to be killed.\n"
     )
 
     out.append("## Verify\n")
@@ -285,12 +326,15 @@ def render_context(key: str, catalogue: dict, mutants: list[dict], index: Index)
             "Evidence, impact and remediation: "
             f"[gap-report.md]({_link(source, str(baseline / 'gap-report.md'))}).\n"
         )
-        out.extend(_gap_table(own_gaps))
+    if open_gaps:
+        out.extend(_gap_table(open_gaps))
         out.append("")
     else:
-        out.append(
-            "No registered gap: the code upholds every invariant of this context.\n"
-        )
+        out.append("No open gap: the code upholds every invariant of this context.\n")
+    if closed_gaps:
+        out.append("### Closed gaps\n")
+        out.extend(_closed_gap_table(closed_gaps))
+        out.append("")
 
     out.append("## Required mutants\n")
     if own_mutants:

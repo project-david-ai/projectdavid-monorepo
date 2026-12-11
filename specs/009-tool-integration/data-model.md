@@ -43,12 +43,24 @@ One authorised origin, one DNS resolution, one pinned address for the session's 
 original Host header and TLS SNI are kept; a request to any other origin is blocked
 (INV-TOL-05).
 
-## Web reads (PI-06, violated)
+## Web reads (PI-06, enforced)
 
-`UniversalWebReader` navigates a headless browser to URLs a model chose. Today neither the
-navigation nor its sub-requests pass `outbound_network_policy` (GAP-04). The required behaviour:
-resolve each destination, check every address, pin the connection, and refuse internal,
-loopback and metadata addresses, as `mcp_outbound_transport.py` already does.
+`UniversalWebReader` renders pages a model chose in a headless browser. At baseline neither the
+navigation nor its sub-requests passed `outbound_network_policy` (GAP-04, closed 2026-12-11).
+Now one `PinnedWebEgress` (`web_egress.py`) is the only network path of a read:
+
+| Element | Rule |
+|---|---|
+| Destination | `http` or `https` origin without credentials or ambiguous host (`origin`) |
+| Resolution | every DNS answer public (`resolve_public_destination`); one address pinned per origin for the whole read |
+| Connection | to the pinned address, original Host header and TLS name (SNI); one HTTP client per origin |
+| Redirects | followed by the egress, at most 10 hops, each checked like the first; the browser never receives one |
+| Budget | at most 10 MiB per response, 50 MiB and 400 requests per read |
+| Browser context | every request intercepted and fulfilled from the egress or aborted; images, fonts, media and stylesheets aborted; a dead proxy as its own network; service workers blocked; WebSockets closed; an init script that removes `RTCPeerConnection`, `webkitRTCPeerConnection` and `WebTransport` (their UDP bypasses the proxy and the routes) and refuses `window.open`; every request of a page other than the reader's own aborted, so a popup loads nothing |
+
+The first navigation is fetched before the browser opens it, so the browser opens the final URL
+of its redirects and the page keeps the right base URL. Cookies of a read live in the egress,
+judged against the URL the page asked for, never against the pinned address.
 
 ## Relationships to other contexts
 

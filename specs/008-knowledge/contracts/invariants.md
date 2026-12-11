@@ -15,7 +15,7 @@ Aggregates: File, VectorStore.
 | process | 1 | 1 | 0 | 2 |
 | **all** | 5 | 2 | 0 | 7 |
 
-12 test functions prove them, 3 registered gaps touch them and 14 mutants are required to be killed.
+12 test functions prove them, 3 open gaps touch them and 14 mutants are required to be killed.
 
 ## Verify
 

@@ -42,7 +42,8 @@ def get_thread(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logging_utility.info(f"[{auth_key.user_id}] Fetching thread: {thread_id}")
-    return ThreadService().get_thread(thread_id)  # ← read-only, no user_id needed
+    # Only the owner and the participants read a thread; anyone else gets 404.
+    return ThreadService().get_thread(thread_id, user_id=auth_key.user_id)
 
 
 @router.delete("/{thread_id}", response_model=ValidationInterface.ThreadDeleted)

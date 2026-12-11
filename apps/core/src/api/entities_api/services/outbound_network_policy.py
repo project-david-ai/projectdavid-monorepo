@@ -1,4 +1,4 @@
-"""Shared outbound address validation and operator-controlled MCP policy."""
+"""Shared outbound address validation: public web reads, operator-controlled MCP."""
 
 from __future__ import annotations
 
@@ -115,6 +115,23 @@ def _operator_networks(
         return matches
     except (ValueError, TypeError, OutboundPolicyError):
         raise OutboundPolicyError("Invalid operator MCP network policy") from None
+
+
+async def resolve_public_destination(target: tuple[str, str, int]) -> str:
+    """Resolve a model-chosen origin and pin one address; every answer must be public.
+
+    Web reads have no operator allow-list: loopback, private, link-local and cloud
+    metadata addresses are refused whatever the host name, and one non-public answer
+    refuses the whole destination, so a mixed DNS answer cannot launder an internal one.
+    """
+    _scheme, host, port = target
+    try:
+        addresses = await resolve_addresses(host, port)
+    except OSError:
+        raise OutboundPolicyError("Destination resolution failed") from None
+    if not addresses or not all(public_address(address) for address in addresses):
+        raise OutboundPolicyError("Destination is not permitted")
+    return next((address for address in addresses if ":" not in address), addresses[0])
 
 
 async def resolve_mcp_destination(target: tuple[str, str, int]) -> str:

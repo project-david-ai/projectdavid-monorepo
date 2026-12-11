@@ -286,6 +286,33 @@ mutants:
     tests: [test_conversation.py::test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner]
     rationale: Both the service check and the unique constraint are lost, so a thread gets two scratchpads.
 
+  - id: M-CNV-12
+    invariant: INV-CNV-02
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            self._assert_reader(db_thread, user_id)\n"
+        replace: ""
+    tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
+    rationale: Any tenant reads any thread by id (GAP-01 reopened).
+
+  - id: M-CNV-13
+    invariant: INV-CNV-02
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            return\n        raise HTTPException(status_code=404, detail=\"Thread not found\")"
+        replace: "            return\n        raise HTTPException(status_code=403, detail=\"You may not read this thread.\")"
+    tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
+    rationale: A refused read answers 403, which confirms to a stranger that the thread exists.
+
+  - id: M-CNV-14
+    invariant: INV-CNV-02
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if user_id and db_thread.owner_id == user_id:\n            return\n"
+        replace: "        if db_thread.owner_id in (None, user_id):\n            return\n"
+    tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
+    rationale: Threads created before owner_id existed are readable by every tenant.
+
   # ---------------------------------------------------------------- agent configuration
   - id: M-AGT-01
     invariant: INV-AGT-01
@@ -1024,6 +1051,120 @@ mutants:
         replace: "            if True:"
     tests: [test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address]
     rationale: Every request re-resolves DNS, which opens DNS rebinding.
+
+  - id: M-TOL-11
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "    if not addresses or not all(public_address(address) for address in addresses):\n        raise OutboundPolicyError(\"Destination is not permitted\")"
+        replace: "    if not addresses or not any(public_address(address) for address in addresses):\n        raise OutboundPolicyError(\"Destination is not permitted\")"
+    tests: [test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy]
+    rationale: One public answer launders the private ones in a web read's DNS answer.
+
+  - id: M-TOL-12
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_egress.py
+    edits:
+      - find: "            logical.url.copy_with(host=address),\n"
+        replace: "            logical.url,\n"
+    tests: [test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only]
+    rationale: The HTTP client resolves the host name again instead of connecting to the checked address.
+
+  - id: M-TOL-13
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_egress.py
+    edits:
+      - find: "                follow_redirects=False,\n"
+        replace: "                follow_redirects=True,\n"
+    tests:
+      - test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy
+      - test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address
+    rationale: The HTTP client follows redirects itself, so no hop after the first is checked.
+
+  - id: M-TOL-14
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                    proxy={\"server\": UNREACHABLE_PROXY},\n"
+        replace: ""
+    tests: [test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address]
+    rationale: The browser keeps a network of its own, so a request that escapes interception reaches internal addresses.
+
+  - id: M-TOL-15
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                await context.route(\n                    \"**/*\", lambda route: self._handle_route(route, egress, primed)\n                )\n"
+        replace: "                await context.route(\"**/*\", lambda route: route.continue_())\n"
+      - find: "                    proxy={\"server\": UNREACHABLE_PROXY},\n"
+        replace: ""
+    tests:
+      - test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only
+      - test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address
+    rationale: The browser fetches every request itself, as the web reader did before GAP-04 was closed.
+
+  - id: M-TOL-16
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_egress.py
+    edits:
+      - find: "            if address is None:\n"
+        replace: "            if True:\n"
+    tests: [test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only]
+    rationale: Every request of a read resolves the host again, so a rebinding DNS answer moves the read's origin.
+
+  - id: M-TOL-17
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                await context.add_init_script(script=BROWSER_HARDENING_SCRIPT)\n"
+        replace: ""
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: The page keeps WebRTC, whose UDP leaves the browser around the proxy and the routes.
+
+  - id: M-TOL-18
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "UDP_BROWSER_APIS = (\"RTCPeerConnection\", \"webkitRTCPeerConnection\", \"WebTransport\")"
+        replace: "UDP_BROWSER_APIS = (\"webkitRTCPeerConnection\", \"WebTransport\")"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: The unprefixed WebRTC constructor stays available to the page.
+
+  - id: M-TOL-19
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "UDP_BROWSER_APIS = (\"RTCPeerConnection\", \"webkitRTCPeerConnection\", \"WebTransport\")"
+        replace: "UDP_BROWSER_APIS = (\"RTCPeerConnection\", \"WebTransport\")"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: The prefixed WebRTC constructor, still shipped by Chrome, stays available to the page.
+
+  - id: M-TOL-20
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "  const refuse = function open() { return null; };\n"
+        replace: "  const refuse = window.open;\n"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: A page opens a window and uses its native WebRTC constructor before the init script reaches it.
+
+  - id: M-TOL-21
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                await context.route(\n                    \"**/*\", lambda route: self._refuse_other_pages(route, page)\n                )\n"
+        replace: ""
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: A window that a link opens loads its document and runs its script before the init script reaches it.
+
+  - id: M-TOL-22
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "        if owner is page:\n"
+        replace: "        if True:\n"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: Every page, not only the reader's own, is handed on to the egress.
 
   # ---------------------------------------------------------------- distribution
   - id: M-DST-01

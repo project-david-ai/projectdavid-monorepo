@@ -5,7 +5,7 @@
 
 The non-negotiable rules of the platform's domain model, reverse-engineered from the code on `dev` and ratified by the [constitution](../../../.specify/memory/constitution.md). Aggregate invariants (`INV-<context>-NN`) hold inside one consistency boundary at every commit; process invariants (`PI-NN`) hold across contexts over the lifetime of a workflow; architecture invariants (`INV-ARC-NN`) hold for the whole code base.
 
-**Status** says what the code does today: *enforced* (every test passes), *partial* (part of the rule is a known gap) or *violated* (the code does not uphold the rule). Every invariant is proved by at least one test in `tests/invariants/`. A gap is a strict expected failure, so fixing it turns its test into an unexpected pass that fails the suite until the catalogue is updated. Every invariant the code enforces has at least one required mutant in the [kill list](mutation-kill-list.md).
+**Status** says what the code does today: *enforced* (every test passes), *partial* (part of the rule is a known gap) or *violated* (the code does not uphold the rule). Every invariant is proved by at least one test in `tests/invariants/`. A gap is a strict expected failure, so fixing it turns its test into an unexpected pass that fails the suite until the catalogue is updated. A closed gap keeps its id and its record: its former expected failure is an ordinary regression test, and a required mutant reopens it. Every invariant the code enforces has at least one required mutant in the [kill list](mutation-kill-list.md).
 
 Each bounded context has its own Spec Kit spec, linked from its section below; that spec's `contracts/invariants.md` holds the context's slice of this catalogue. The platform's cross-cutting rules belong to this baseline.
 
@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 49 | 5 | 4 | 58 |
-| process | 9 | 1 | 2 | 12 |
+| aggregate | 50 | 4 | 4 | 58 |
+| process | 10 | 1 | 1 | 12 |
 | architecture | 1 | 2 | 0 | 3 |
-| **all** | 59 | 8 | 6 | 73 |
+| **all** | 61 | 7 | 5 | 73 |
 
-104 test functions prove them, 17 gaps are registered and 116 mutants are required to be killed.
+107 test functions prove them, 17 gaps are registered (15 open, 2 closed) and 131 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -123,14 +123,14 @@ Ownership of a thread is fixed at creation (the creator, who is also a participa
 - Gaps: GAP-11 (medium), GAP-12 (low)
 - Mutants: M-CNV-01, M-CNV-02
 
-### INV-CNV-02: aggregate Thread, partial
+### INV-CNV-02: aggregate Thread, enforced
 
-Only the owner and the participants of a thread can read it.
+Only the owner and the participants of a thread can read it; anyone else gets the answer for a thread that does not exist.
 
-- Code: `apps/core/src/api/entities_api/routers/threads_router.py::get_thread`
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_reader`, `apps/core/src/api/entities_api/services/threads_service.py::get_thread`, `apps/core/src/api/entities_api/routers/threads_router.py::get_thread`
 - Tests: `test_conversation.py::test_a_stranger_cannot_read_a_thread`, `test_conversation.py::test_the_owner_and_participants_can_read_their_thread`
-- Gaps: GAP-01 (critical)
-- Mutants: exempt. The read path carries no authorization logic to mutate (that is GAP-01); the enforced test only guards the owner's and participants' access against over-restriction.
+- Closed gaps: GAP-01 (critical)
+- Mutants: M-CNV-12, M-CNV-13, M-CNV-14
 
 ### INV-CNV-03: aggregate Thread, partial
 
@@ -590,14 +590,14 @@ An MCP connection is pinned to one authorised origin and one resolved address fo
 - Tests: `test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
 - Mutants: M-TOL-09, M-TOL-10
 
-### PI-06: process across runs, tooling, violated
+### PI-06: process across runs, tooling, enforced
 
-A model-directed web read during a run passes the same outbound policy as MCP traffic: it never reaches internal, loopback or metadata addresses.
+A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything.
 
-- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
-- Tests: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`
-- Gaps: GAP-04 (critical)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
+- Tests: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
+- Closed gaps: GAP-04 (critical)
+- Mutants: M-TOL-11, M-TOL-12, M-TOL-13, M-TOL-14, M-TOL-15, M-TOL-16, M-TOL-17, M-TOL-18, M-TOL-19, M-TOL-20, M-TOL-21, M-TOL-22
 
 ## Training (`training`)
 
@@ -695,10 +695,8 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-01 | critical | INV-CNV-02 | GET /v1/threads/{id} returns any tenant's thread, including participant details | `test_conversation.py::test_a_stranger_cannot_read_a_thread` |
 | GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads` |
 | GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal` |
-| GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy` |
 | GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped` |
 | GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
@@ -712,3 +710,10 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | `test_structure.py::test_core_modules_are_imported_under_one_name_only` |
 | GAP-16 | medium | INV-ARC-03 | HTTP 500 responses carry raw internal exception text | `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message` |
 | GAP-17 | medium | INV-LED-05 | The execution event hash chain has no in-product verifier or external anchor | documentation only |
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-01 | critical | INV-CNV-02 | GET /v1/threads/{id} returns any tenant's thread, including participant details | Closed 2026-12-11: ThreadService.get_thread requires the caller and lets only the owner and the participants read; anyone else gets the same 404 as for a missing thread. | `test_conversation.py::test_a_stranger_cannot_read_a_thread` |
+| GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. WebRTC sends UDP from the browser around the proxy and the routes, and no Chrome flag or CSP directive stops it, so an init script on the context removes the WebRTC and WebTransport constructors from every document and frame and refuses window.open (a popup's first document has them before any init script runs), and every request of a page other than the reader's own is aborted (a window a link opens ran its script first on Playwright 1.48.0). | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser` |

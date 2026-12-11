@@ -15,7 +15,7 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 10 | 0 | 0 | 10 |
 
-14 test functions prove them, 0 registered gaps touch them and 16 mutants are required to be killed.
+14 test functions prove them, 0 open gaps touch them and 16 mutants are required to be killed.
 
 ## Verify
 
@@ -120,7 +120,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 
 ## Gaps
 
-No registered gap: the code upholds every invariant of this context.
+No open gap: the code upholds every invariant of this context.
 
 ## Required mutants
 

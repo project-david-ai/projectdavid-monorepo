@@ -121,7 +121,7 @@ vocabulary split (GAP-09) or a second import spelling (GAP-15) can break several
 | PI-03 | Dispatch once, observe once, fenced by quarantine | identity, runs, accounting | enforced |
 | PI-04 | Recovery only with proof of inactivity, never invented usage | runs, accounting | enforced |
 | PI-05 | Reconciliation classifies without treating inactivity as proof | runs, ledger | enforced |
-| PI-06 | Model-directed web reads pass the outbound policy | runs, tooling | violated (GAP-04) |
+| PI-06 | Model-directed web reads pass the outbound policy | runs, tooling | enforced (GAP-04 closed) |
 | PI-07 | Lineage readable only by the run owner | identity, runs, ledger | enforced |
 | PI-08 | Ingestion fenced by generation and lease, bounded retries | identity, knowledge | enforced |
 | PI-09 | Provider secret released only for an active matching key | identity, accounting | enforced |

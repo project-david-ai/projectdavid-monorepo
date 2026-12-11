@@ -8,9 +8,10 @@
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
 (Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `apps/`
-until the cutover, so each fix lands in the legacy repository in brackets and reaches this
+until the cutover, so each fix was planned for the legacy repository in brackets, to reach this
 monorepo through the catch-up import; its gap test then passes unexpectedly and the task ends by
-flipping the catalogue entry. The same work is ordered across contexts in
+flipping the catalogue entry. Since Core fixes and releases now happen in this repository, the
+maintainer had the critical fix (T007) made in `apps/core` here instead. The same work is ordered across contexts in
 [001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
@@ -32,9 +33,35 @@ killed.
 
 ## Phase 2: Convergence (remediation of registered gaps)
 
-- [ ] T007 [US1] GAP-04 (critical): route every web reader navigation and sub-request through `outbound_network_policy` with address pinning in `services/web_reader.py`, the way `mcp_outbound_transport.py` does; then add required mutants for the new guard (PI-06 has none today) [legacy: projectdavid-core] (001: T026)
+- [X] T007 [US1] GAP-04 (critical): route every web reader navigation and sub-request through `outbound_network_policy` with address pinning in `services/web_reader.py`, the way `mcp_outbound_transport.py` does; then add required mutants for the new guard (PI-06 has none today) [done in `apps/core`, 2026-12-11: `services/web_egress.py`, `resolve_public_destination`, M-TOL-11 to M-TOL-16] (001: T026)
+
+**Checkpoint (2026-12-11)**: GAP-04 closed. PI-06 is enforced and proved by 3 test functions
+(internal destinations refused, public pages read over pinned connections, a page's own
+requests kept away from internal addresses); M-TOL-11 to M-TOL-16 reopen it and are killed.
+16 of 16 tooling mutants killed. Checked once against a real Chromium over CDP as well (the
+suite itself stays offline).
 
 ## Dependencies and execution order
 
 - Phase 1 is complete; T007 is independent and comes first in the cross-context order because
   GAP-04 is critical.
+
+## Phase 3: Convergence
+
+- [X] T008 Update the Performance Goals in `plan.md` to the 16 required tooling mutants per plan: performance goals (partial)
+- [X] T009 Narrow the Independent Test of US2 to its own tests (it also selects two US1 web-read tests since GAP-04 closed) per US2 independent test (partial)
+- [X] T010 Record in `plan.md` what T007 changed beyond the named touch-points (Core unit tests `apps/core/tests/unit/test_web_egress.py` and `test_web_reader_egress.py`, the page cache key `web_session:v3:` in `cache/web_cache.py`, the `playwright>=1.48.0` floor in `api_unhashed_reqs.txt`) with the reason for each, per plan: project structure (unrequested)
+- [X] T011 Review the unreferenced Firecrawl crawl clients (`platform_tools/handlers/web/web_search_handler.py`, `services/search_service.py`), which would send model-chosen URLs to a crawler without `outbound_network_policy`, and record them as a side finding in `specs/001-platform-baseline/gap-report.md` per SC-004 (unrequested)
+
+## Phase 4: Convergence
+
+- [X] T012 Put the baseline sentences of the Summary in `plan.md` in the past tense (they say model-directed web reads bypass the policy, which they no longer do) per plan: summary (contradicts)
+
+## Phase 5: Convergence
+
+- [X] T013 [US1] GAP-04 follow-up: a page's WebRTC sends UDP from the browser around the dead proxy and the routes (found by a smoke test on the pinned browserless image, 2026-12-11), and no Chrome flag or CSP directive stops it, so give the browser context an init script that removes `RTCPeerConnection`, `webkitRTCPeerConnection` and `WebTransport` from every document and refuses `window.open`, and refuse every request of a page other than the reader's own (a popup opened by a link ran WebRTC on Playwright 1.48.0 before the init script reached it), with `test_a_page_cannot_send_udp_from_the_browser`, Core unit tests and required mutants M-TOL-17 to M-TOL-22, per edge cases: the web reader's browser has no network of its own (requested by the maintainer)
+
+**Checkpoint (2026-12-11)**: PI-06 is proved by 10 test functions and guarded by 22 tooling
+mutants, all killed (Core's own unit tests kill M-TOL-11 to M-TOL-22 as well). On the real
+browserless image, 24 WebRTC, WebTransport and popup vectors aimed at loopback, private,
+metadata and public addresses put no UDP or TCP on the wire through the production reader.

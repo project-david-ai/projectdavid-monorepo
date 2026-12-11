@@ -59,10 +59,11 @@ class WebSessionCache:
     def _cache_key(self, url: str) -> str:
         """
         We hash the URL to create a safe, consistent Redis key.
-        Prefix: 'web_session:v2:' (excludes legacy unvalidated documents).
+        Prefix: 'web_session:v3:' (excludes legacy unvalidated documents and pages
+        read before every request of a read passed the outbound policy).
         """
         url_hash = hashlib.md5(url.encode("utf-8"), usedforsecurity=False).hexdigest()
-        return f"web_session:v2:{url_hash}"
+        return f"web_session:v3:{url_hash}"
 
     def _favicon_key(self, url: str) -> str:
         # Exact page URL, not a shared origin: declared icons may differ by page.

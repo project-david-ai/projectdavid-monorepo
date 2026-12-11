@@ -51,7 +51,7 @@ v1.0.0.*
 | III Aggregates own their invariants | Fails partly | GAP-13 (medium): a field patch writes terminal timestamps without a status change |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |
 | V Secrets never leave, errors say nothing | Passes | no finding in this context |
-| VI Outbound access policy-gated | Not owned here | runs drive the web reader, whose gap (GAP-04, PI-06) belongs to [009](../009-tool-integration/spec.md) |
+| VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch is GAP-09 in [012](../012-client-sdk/spec.md) |
 | VIII Invariants are executable | Passes | 9 of 9 invariants proved, 18 of 18 mutants killed |
 

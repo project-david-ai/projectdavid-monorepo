@@ -15,7 +15,7 @@ Aggregates: User, ApiKey, AccountErasure.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 8 | 0 | 2 | 10 |
 
-13 test functions prove them, 2 registered gaps touch them and 18 mutants are required to be killed.
+13 test functions prove them, 2 open gaps touch them and 18 mutants are required to be killed.
 
 ## Verify
 

@@ -14,7 +14,7 @@ Aggregates: TrainingJob.
 | aggregate | 2 | 0 | 0 | 2 |
 | **all** | 2 | 0 | 0 | 2 |
 
-2 test functions prove them, 0 registered gaps touch them and 2 mutants are required to be killed.
+2 test functions prove them, 0 open gaps touch them and 2 mutants are required to be killed.
 
 ## Verify
 
@@ -47,7 +47,7 @@ Cancellation never rewrites a finished job and is idempotent.
 
 ## Gaps
 
-No registered gap: the code upholds every invariant of this context.
+No open gap: the code upholds every invariant of this context.
 
 ## Required mutants
 

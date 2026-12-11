@@ -30,6 +30,16 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.70.4](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.70.3...core-v1.70.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **core:** answer 404 to thread reads by anyone but the owner and participants ([0c00068](https://github.com/project-david-ai/projectdavid-monorepo/commit/0c000688f0008ebf3daa78e09a1d7d9846baf487))
+* **core:** close GAP-01 (thread reads) and GAP-04 (web reader SSRF) ([fc87fb2](https://github.com/project-david-ai/projectdavid-monorepo/commit/fc87fb21fbddf476790a0f09864dafa022be8efa))
+* **core:** fetch every web read request through a pinned, policy-checked egress ([f6c890b](https://github.com/project-david-ai/projectdavid-monorepo/commit/f6c890b61d54cbbe4b56a7ea840f09245b4372e6))
+* **core:** keep UDP out of the web reader's browser ([3f20aaf](https://github.com/project-david-ai/projectdavid-monorepo/commit/3f20aafcf72641d3985d1a68a0c74bef07024346))
+
 ## [1.70.3](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.70.2...core-v1.70.3) (2026-12-11)
 
 
