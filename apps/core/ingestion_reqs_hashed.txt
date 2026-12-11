@@ -401,7 +401,9 @@ cryptography==51.0.0 \
 fastapi==0.115.5 \
     --hash=sha256:0e7a4d0dc0d01c68df21887cce0945e72d3c48b9f4f79dfe7a7d53aa08fbb289 \
     --hash=sha256:596b95adbe1474da47049e802f9a65ab2ffa9c2b07e7efee70eb8a66c9f2f796
-    # via -r ingestion_requirements.in
+    # via
+    #   -r ingestion_requirements.in
+    #   projectdavid-services
 filelock==4.3.2 \
     --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
     --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
@@ -1164,7 +1166,9 @@ portalocker==4.4.2 \
 projectdavid-common==0.81.0 \
     --hash=sha256:f6e198c70edf2a9c2e4507bf625623f96413d4ba971d77e33e1d896f8d2deb03 \
     --hash=sha256:f9c43775ea38f955c7737d30dc8906b1431ede11163e07987d1f53e2b4a69d53
-    # via -r ingestion_requirements.in
+    # via
+    #   -r ingestion_requirements.in
+    #   projectdavid-services
 projectdavid-orm==1.19.0 \
     --hash=sha256:1027bfe63e3de40c95ceed9d81818d082af88af71af7c73907e6ec7f9d9f86f9 \
     --hash=sha256:f3ee3c8dc0e4f2be1331e490eb8907cb9eddb903524dc9f1d5710e98c6829ca4
@@ -1172,9 +1176,9 @@ projectdavid-orm==1.19.0 \
     #   -r ingestion_requirements.in
     #   projectdavid-common
     #   projectdavid-services
-projectdavid-services==1.2.2 \
-    --hash=sha256:494c40756571dc363a328627863bc24b751207e9e39277d6a520d85ff881ac1d \
-    --hash=sha256:55d5af16058558d5c2e2fb69e5d50978164bb79a0bb783ebf725385f19be5798
+projectdavid-services==1.3.0 \
+    --hash=sha256:52c53d69e071e674870613745972e0e14d7235757d023815b868c7bae76e7ffa \
+    --hash=sha256:8c1021783089a494220695b7d39db170097535860fa56c44f2d863ba36e575f3
     # via -r ingestion_requirements.in
 protobuf==7.36.2 \
     --hash=sha256:497d0463ff3316681da6c0b9e8d06cb465d61abce00b613ab42226175644d1bb \
