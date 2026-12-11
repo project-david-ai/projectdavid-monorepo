@@ -3,7 +3,7 @@ import asyncio
 import logging
 import os
 import re
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import html2text
 from playwright.async_api import async_playwright
@@ -15,18 +15,47 @@ from src.api.entities_api.services.favicon_resolver import (
     favicon_origin,
     resolve_favicon,
 )
+from src.api.entities_api.services.outbound_network_policy import OutboundPolicyError
+from src.api.entities_api.services.web_egress import (
+    EgressResponse,
+    PinnedWebEgress,
+    request_key,
+)
 
 logger = logging.getLogger("UniversalWebReader")
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+)
+NAVIGATION_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+# Downloads the reader never needs; the HTML keeps their tags.
+BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font", "stylesheet"})
+# The browser context's own network: a proxy on the browser's loopback where nothing
+# listens. Playwright proxies loopback traffic of Chromium contexts too, so a request that
+# escapes interception (a redirect the browser follows itself, an HSTS upgrade, a
+# preconnect, a WebSocket) fails here instead of reaching an internal address.
+UNREACHABLE_PROXY = "http://127.0.0.1:9"
+POLICY_REFUSAL = (
+    "❌ Error: The web reader only fetches public internet addresses; "
+    "this URL is not permitted."
+)
 
 
 class UniversalWebReader:
     """
     The 'Eyes' of the agent.
 
-    ARCHITECTURE CHANGE:
-    Page content is fetched by the 'browserless/chromium' container
-    via WebSocket (CDP). This keeps the API container secure and lightweight.
-    Optional favicon metadata is retrieved separately by the bounded resolver.
+    ARCHITECTURE:
+    Pages are rendered by the 'browserless/chromium' container, driven over
+    CDP, but the browser never touches the network itself: every request it
+    makes is fetched by Core under the outbound policy (PI-06) and handed back
+    (see web_egress.py). Optional favicon metadata is retrieved separately by
+    the bounded resolver.
     """
 
     def __init__(self, cache_service: WebSessionCache):
@@ -191,10 +220,33 @@ class UniversalWebReader:
 
     async def _fetch_via_browserless(self, url: str) -> str:
         """
-        Connects to the `browser` container via WebSocket.
-        Includes optimization to BLOCK binary images/fonts for speed,
-        BUT preserves the HTML tags and injects Metadata so the LLM sees the rich content.
+        Render a page in the `browser` container without letting it reach the network.
+
+        The page is fetched first by Core's policy-checked egress, which follows its
+        redirects; the browser then opens the final URL and every request it makes,
+        including that navigation, is answered by the same egress or refused. Images,
+        fonts, media and stylesheets are still blocked for speed, but the HTML keeps
+        their tags and the Open Graph metadata is injected so the LLM sees rich content.
         """
+        async with PinnedWebEgress() as egress:
+            try:
+                document = await egress.fetch("GET", url, headers=NAVIGATION_HEADERS)
+            except OutboundPolicyError:
+                logger.warning("Web read refused by the outbound network policy")
+                return POLICY_REFUSAL
+            except Exception as e:
+                logger.error(f"Web fetch failed: {e}")
+                return "❌ Error: Browser service failed to retrieve the page."
+            if not 200 <= document.status < 300:
+                logger.warning("Page navigation failed: HTTP %s", document.status)
+                return f"❌ Error: Page navigation returned HTTP {document.status}."
+            return await self._render(url, document, egress)
+
+    async def _render(
+        self, url: str, document: EgressResponse, egress: PinnedWebEgress
+    ) -> str:
+        """Open the fetched page in the remote browser and extract its rich content."""
+        primed = {request_key(document.url): document}
         async with async_playwright() as p:
             browser = None
             try:
@@ -202,22 +254,24 @@ class UniversalWebReader:
                 logger.debug(f"Connecting to CDP at {self.browser_ws}")
                 browser = await p.chromium.connect_over_cdp(self.browser_ws)
 
-                # Create context with stealth/user-agent settings
+                # The context has no network of its own (UNREACHABLE_PROXY) and no
+                # service workers, whose requests interception would not see.
                 context = await browser.new_context(
-                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
+                    user_agent=USER_AGENT,
                     viewport={"width": 1920, "height": 1080},
+                    proxy={"server": UNREACHABLE_PROXY},
+                    service_workers="block",
                 )
+                await context.route(
+                    "**/*", lambda route: self._handle_route(route, egress, primed)
+                )
+                await context.route_web_socket("**/*", self._refuse_web_socket)
 
                 page = await context.new_page()
 
-                # --- OPTIMIZATION: Network Interception ---
-                # This makes the browser nearly as fast as curl by blocking heavy assets.
-                # Note: We still get the HTML <img> tags, just not the binary data!
-                await page.route("**/*", lambda route: self._handle_route(route))
-
                 # Navigate with a generous timeout for the container communication
                 response = await page.goto(
-                    url, timeout=60000, wait_until="domcontentloaded"
+                    document.url, timeout=60000, wait_until="domcontentloaded"
                 )
                 if response is None:
                     return "❌ Error: Navigation returned no HTTP response."
@@ -322,10 +376,38 @@ class UniversalWebReader:
                     except Exception:
                         logger.warning("Browser cleanup failed", exc_info=True)
 
-    async def _handle_route(self, route):
-        """Block binary images, fonts, and media downloads to speed up scraping."""
-        # We block the DOWNLOAD of the image file, but the HTML tag <img> remains.
-        if route.request.resource_type in ["image", "media", "font", "stylesheet"]:
-            await route.abort()
-        else:
-            await route.continue_()
+    async def _handle_route(
+        self, route, egress: PinnedWebEgress, primed: Dict[tuple, EgressResponse]
+    ) -> None:
+        """Answer one browser request from the policy-checked egress, or refuse it."""
+        request = route.request
+        try:
+            if request.resource_type in BLOCKED_RESOURCE_TYPES:
+                await route.abort()
+                return
+            answer = None
+            if request.resource_type == "document":
+                # The first navigation was fetched before the browser opened it.
+                answer = primed.pop(request_key(request.url), None)
+            if answer is None:
+                answer = await egress.fetch(
+                    request.method,
+                    request.url,
+                    headers=request.headers,
+                    body=request.post_data_buffer,
+                )
+            await route.fulfill(
+                status=answer.status, headers=answer.headers, body=answer.body
+            )
+        except Exception:
+            # Refused by the policy, over budget or failed: the browser gets nothing.
+            logger.debug("Browser request refused or failed", exc_info=True)
+            try:
+                await route.abort()
+            except Exception:
+                pass
+
+    @staticmethod
+    async def _refuse_web_socket(web_socket) -> None:
+        """WebSockets are never connected; the page sees them close."""
+        await web_socket.close()
