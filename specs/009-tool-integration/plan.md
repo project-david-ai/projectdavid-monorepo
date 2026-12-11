@@ -9,9 +9,14 @@
 Specify the Tool integration bounded context as it exists on `dev` and make its rules
 executable: 5 aggregate invariants on OutboundOrigin, McpServerRegistration and McpConnection
 and the process invariant PI-06 (policy-gated web reads), proved by 7 test functions and guarded
-by 10 required mutants. The MCP side is enforced; model-directed web reads bypass the policy
-(GAP-04, critical), which becomes the first remediation task for the legacy `projectdavid-core`
-repository. The shared method is recorded in [001 research](../001-platform-baseline/research.md).
+by 10 required mutants. At baseline the MCP side was enforced and model-directed web reads
+bypassed the policy (GAP-04, critical), which became the first remediation task for the legacy
+`projectdavid-core` repository. The shared method is recorded in [001 research](../001-platform-baseline/research.md).
+
+Convergence, 2026-12-11: at the maintainer's request GAP-04 was fixed in `apps/core` here. Core now fetches
+every request of a web read itself (`web_egress.py`) under the policy, and the browser context
+has no network of its own. PI-06 is enforced, proved by 9 test functions in all and guarded by
+6 new required mutants (16 in the context).
 
 ## Technical Context
 
@@ -20,25 +25,29 @@ repository. The shared method is recorded in [001 research](../001-platform-base
 **Primary Dependencies**: `outbound_network_policy.py` (`public_address`, `origin`,
 `resolve_mcp_destination`), `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`
 (an HTTP transport that pins the resolved address), `web_reader.py` (`UniversalWebReader`, a
-headless browser), `favicon_resolver.py`; router `mcp_router.py`; schemas `mcp_schemas.py`
+headless browser over CDP), `web_egress.py` (`PinnedWebEgress`, the read's only network path,
+with `resolve_public_destination`), `favicon_resolver.py`; router `mcp_router.py`; schemas
+`mcp_schemas.py`
 
 **Storage**: MySQL tables `mcp_server_registrations` (unique per owner and identity key) and
 `credentials` for MCP authentication; the policy itself is stateless, configured by
 `PROJECT_DAVID_MCP_PRIVATE_ORIGINS`
 
 **Testing**: pytest (`tests/invariants/test_tooling.py`) with stand-ins for DNS, the network and
-the browser (route interception), strict xfail for GAP-04, the required kill list
+the browser (context and page route interception, WebSocket routing, the context's own
+network), strict xfail for GAP-04 until it was closed, the required kill list
 (`python mutation/run_kill_list.py --context tooling`)
 
 **Target Platform**: the Core API container and the run worker that executes tools
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 10 mutants in well under a
+**Performance Goals**: the context's tests in a few seconds; its 16 mutants in well under a
 minute on 4 cores
 
-**Constraints**: no edit under `apps/` or `packages/`; strictly offline: no test opens a real
-socket or resolves a real name
+**Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
+change `apps/core` only where the maintainer approves (T007, 2026-12-11); strictly offline: no test opens
+a real socket or resolves a real name
 
 **Scale/Scope**: 3 aggregates (one a value object, one a session), 6 invariants (5 aggregate,
 1 process), 1 gap
@@ -55,9 +64,9 @@ v1.0.0.*
 | III Aggregates own their invariants | Passes | identity and destination rules live in the registration service and the policy |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
 | V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)) |
-| VI Outbound access policy-gated | Fails | GAP-04 (critical): the web reader bypasses the policy; MCP traffic and favicons pass it |
+| VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 10 of 10 mutants killed |
+| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 16 of 16 mutants killed (M-TOL-11 to M-TOL-16 guard the web reader) |
 
 The baseline may fail principle VI here because it describes existing behaviour; the failure is
 a gap with a task in [tasks.md](tasks.md).
@@ -85,19 +94,38 @@ Research, the gap report and the quickstart are shared:
 
 ```text
 apps/core/src/api/entities_api/
-├── services/outbound_network_policy.py      # public_address, origin, resolve_mcp_destination
+├── services/outbound_network_policy.py      # public_address, origin, resolve_public_destination, resolve_mcp_destination
 ├── services/mcp_registration_service.py     # _normalize_url, _identity_key, _owned_registration
-├── services/web_reader.py                   # UniversalWebReader (GAP-04)
+├── services/web_reader.py                   # UniversalWebReader (GAP-04, closed)
+├── services/web_egress.py                   # PinnedWebEgress: the web read's only network path
 ├── services/favicon_resolver.py             # already policy-gated
 ├── orchestration/mcp_outbound_transport.py  # pinned MCP sessions
 └── routers/mcp_router.py
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # McpServerRegistration
 tests/invariants/test_tooling.py             # the proofs (new)
-tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new)
+tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL-11 to M-TOL-16 (convergence)
+apps/core/tests/unit/test_web_egress.py      # Core unit tests for PinnedWebEgress (T007)
+apps/core/tests/unit/test_web_reader_egress.py   # Core unit tests for the reader's routing (T007)
+apps/core/src/api/entities_api/cache/web_cache.py  # page cache key web_session:v3: (T007)
+apps/core/api_unhashed_reqs.txt              # playwright>=1.48.0 (T007)
 ```
 
-**Structure Decision**: production code is read, never edited; the context's tests and mutants
-live in the shared suite under `tests/invariants/`.
+T007 also changed three things outside the touch-points above, each needed by the fix:
+
+- Core's own unit tests for the egress and the reader's routing run in Core's CI with the rest
+  of `apps/core/tests`, so the guard is checked where Core is built and released, not only by
+  the invariant suite, which CI does not run yet (001 task T042). They kill all six M-TOL
+  mutants of the web reader as well.
+- The page cache key moved from `web_session:v2:` to `web_session:v3:`. Pages read before the
+  fix may hold internal content, and the reader serves cached pages without fetching; the new
+  prefix means none of them is served again (they expire within `REDIS_WEB_TTL_SECONDS`).
+- `api_unhashed_reqs.txt` now asks for `playwright>=1.48.0`, the first release with
+  `route_web_socket`, which the reader uses to close WebSockets. The API image already installs
+  the latest Playwright.
+
+**Structure Decision**: the suite reads production code and never edits it; the context's tests
+and mutants live in the shared suite under `tests/invariants/`. Fixes are made by convergence
+tasks in the production code itself.
 
 ## Complexity Tracking
 

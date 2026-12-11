@@ -6,12 +6,13 @@
 python -m venv .venv && . .venv/bin/activate
 pip install -e packages/orm -e packages/common -e packages/services -e packages/sdk -e packages/platform
 # Core's API dependencies, minus the projectdavid* pins that the editable installs above replace
-grep -v '^projectdavid' apps/core/api_unhashed_reqs.txt > /tmp/core-reqs.txt
+# (both files: redis and mcp, which brings httpx2, are only in api_requirements.in)
+grep -hv '^projectdavid' apps/core/api_unhashed_reqs.txt apps/core/api_requirements.in > /tmp/core-reqs.txt
 pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 40 s)
-python -m pytest                       # everything, including the 116 required mutants (about 3 min)
+python -m pytest                       # everything, including the 125 required mutants (about 3 min)
 ```
 
 Expected: every test passes, every gap test reports `XFAIL`, and every mutant is killed. An
@@ -43,6 +44,19 @@ invisible, mutate both layers in one mutant.
    checks that its spec names every invariant, its tasks name every gap and its data model
    names every aggregate).
 6. `python -m pytest` until everything is green.
+
+## Close a gap
+
+When a fix makes a gap's strict expected failures report `XPASS(strict)`:
+
+1. Remove the `@gap(...)` marker from those tests; they stay as the gap's regression tests.
+2. In `invariants.yaml`, set the invariant's `status` (usually `enforced`) and drop the gap from
+   its `gaps` list; on the gap, set `status: closed`, `encoded_by: []`, a `resolution` and the
+   `regression_tests`. The gap stays registered and in `gap-report.md`.
+3. Add at least one required mutant that reopens the gap and maps to its regression tests
+   (`test_registry.py` checks this), then run the steps of "Change an invariant" from step 4.
+
+GAP-01 and GAP-04 were closed this way on 2026-12-11.
 
 ## Work on one bounded context
 

@@ -43,6 +43,7 @@ Each task ends by setting the invariant's status and the gap entry in
 ## Dependencies and execution order
 
 - Phase 1 is complete.
-- T008 touches every context's owner checks; coordinate it with GAP-01 in
-  [003 tasks](../003-conversation/tasks.md) (T008 there), which must answer 404 as well.
+- T008 touches every context's owner checks; GAP-01 in
+  [003 tasks](../003-conversation/tasks.md) (T008 there, done 2026-12-11) already answers 404
+  for a stranger's thread read, so T008 must keep that answer.
 - T009 is independent.

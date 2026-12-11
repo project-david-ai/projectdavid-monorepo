@@ -8,11 +8,12 @@ the suite is required to catch.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 40 s)
-python -m pytest                     # plus the 116 required mutants (about 3 min)
+python -m pytest                     # plus the 125 required mutants (about 3 min)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);
-nothing here edits `packages/` or `apps/`. Setup, the kill-list workflow and how to change an
+nothing here edits `packages/` or `apps/`. A fixed gap stays in the catalogue as `status: closed`,
+with its regression tests and at least one required mutant that reopens it. Setup, the kill-list workflow and how to change an
 invariant: `specs/001-platform-baseline/quickstart.md`.
 
 | File | Purpose |
