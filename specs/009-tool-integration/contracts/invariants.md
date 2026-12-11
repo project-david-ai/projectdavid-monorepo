@@ -15,7 +15,7 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 6 | 0 | 0 | 6 |
 
-9 test functions prove them, 0 open gaps touch them (1 closed) and 16 mutants are required to be killed.
+10 test functions prove them, 0 open gaps touch them (1 closed) and 22 mutants are required to be killed.
 
 ## Verify
 
@@ -72,12 +72,12 @@ An MCP connection is pinned to one authorised origin and one resolved address fo
 
 ### PI-06: process across runs, tooling, enforced
 
-A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses.
+A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
-- Tests: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
+- Tests: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
 - Closed gaps: GAP-04 (critical)
-- Mutants: M-TOL-11, M-TOL-12, M-TOL-13, M-TOL-14, M-TOL-15, M-TOL-16
+- Mutants: M-TOL-11, M-TOL-12, M-TOL-13, M-TOL-14, M-TOL-15, M-TOL-16, M-TOL-17, M-TOL-18, M-TOL-19, M-TOL-20, M-TOL-21, M-TOL-22
 
 ## Gaps
 
@@ -89,7 +89,7 @@ No open gap: the code upholds every invariant of this context.
 
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
-| GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address` |
+| GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. WebRTC sends UDP from the browser around the proxy and the routes, and no Chrome flag or CSP directive stops it, so an init script on the context removes the WebRTC and WebTransport constructors from every document and frame and refuses window.open (a popup's first document has them before any init script runs), and every request of a page other than the reader's own is aborted (a window a link opens ran its script first on Playwright 1.48.0). | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser` |
 
 ## Required mutants
 
@@ -113,3 +113,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL-14 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | The browser keeps a network of its own, so a request that escapes interception reaches internal addresses. | `test_no_request_of_a_public_page_reaches_an_internal_address` |
 | M-TOL-15 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | The browser fetches every request itself, as the web reader did before GAP-04 was closed. | `test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_no_request_of_a_public_page_reaches_an_internal_address` |
 | M-TOL-16 | PI-06 | `apps/core/src/api/entities_api/services/web_egress.py` | Every request of a read resolves the host again, so a rebinding DNS answer moves the read's origin. | `test_a_web_read_reaches_public_pages_over_pinned_connections_only` |
+| M-TOL-17 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | The page keeps WebRTC, whose UDP leaves the browser around the proxy and the routes. | `test_a_page_cannot_send_udp_from_the_browser` |
+| M-TOL-18 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | The unprefixed WebRTC constructor stays available to the page. | `test_a_page_cannot_send_udp_from_the_browser` |
+| M-TOL-19 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | The prefixed WebRTC constructor, still shipped by Chrome, stays available to the page. | `test_a_page_cannot_send_udp_from_the_browser` |
+| M-TOL-20 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | A page opens a window and uses its native WebRTC constructor before the init script reaches it. | `test_a_page_cannot_send_udp_from_the_browser` |
+| M-TOL-21 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | A window that a link opens loads its document and runs its script before the init script reaches it. | `test_a_page_cannot_send_udp_from_the_browser` |
+| M-TOL-22 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | Every page, not only the reader's own, is handed on to the egress. | `test_a_page_cannot_send_udp_from_the_browser` |

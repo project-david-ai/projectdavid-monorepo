@@ -1112,6 +1112,60 @@ mutants:
     tests: [test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only]
     rationale: Every request of a read resolves the host again, so a rebinding DNS answer moves the read's origin.
 
+  - id: M-TOL-17
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                await context.add_init_script(script=BROWSER_HARDENING_SCRIPT)\n"
+        replace: ""
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: The page keeps WebRTC, whose UDP leaves the browser around the proxy and the routes.
+
+  - id: M-TOL-18
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "UDP_BROWSER_APIS = (\"RTCPeerConnection\", \"webkitRTCPeerConnection\", \"WebTransport\")"
+        replace: "UDP_BROWSER_APIS = (\"webkitRTCPeerConnection\", \"WebTransport\")"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: The unprefixed WebRTC constructor stays available to the page.
+
+  - id: M-TOL-19
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "UDP_BROWSER_APIS = (\"RTCPeerConnection\", \"webkitRTCPeerConnection\", \"WebTransport\")"
+        replace: "UDP_BROWSER_APIS = (\"RTCPeerConnection\", \"WebTransport\")"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: The prefixed WebRTC constructor, still shipped by Chrome, stays available to the page.
+
+  - id: M-TOL-20
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "  const refuse = function open() { return null; };\n"
+        replace: "  const refuse = window.open;\n"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: A page opens a window and uses its native WebRTC constructor before the init script reaches it.
+
+  - id: M-TOL-21
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                await context.route(\n                    \"**/*\", lambda route: self._refuse_other_pages(route, page)\n                )\n"
+        replace: ""
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: A window that a link opens loads its document and runs its script before the init script reaches it.
+
+  - id: M-TOL-22
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "        if owner is page:\n"
+        replace: "        if True:\n"
+    tests: [test_tooling.py::test_a_page_cannot_send_udp_from_the_browser]
+    rationale: Every page, not only the reader's own, is handed on to the egress.
+
   # ---------------------------------------------------------------- distribution
   - id: M-DST-01
     invariant: INV-DST-01

@@ -10,6 +10,8 @@ import importlib
 import inspect
 import json
 import re
+import shutil
+import subprocess
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -289,6 +291,15 @@ class _Browser:
     services, so whatever it fetches counts as internal data. Only a context proxy on the
     browser's loopback, where nothing listens, makes those fetches fail.
 
+    UDP is different: WebRTC sends it from the browser itself, around the context proxy and
+    around every route (measured on the browserless image: STUN, TURN and ICE checks reached
+    loopback, private, metadata and public addresses with both in place). A page's
+    ``("javascript", program)`` action runs in a model window with Chrome's constructors and
+    ``window.open``, after the context's init scripts, and ``udp`` collects the STUN and TURN
+    servers its WebRTC connections would have sent to. A ``("popup", url)`` action is a window
+    that a link or a form opens: its document loads through the context's routes like any other
+    and its scripts run before the init scripts reach it (measured on Playwright 1.48.0).
+
     ``scripts[url]`` is what a page's script does after it loads: each request's answer is
     written into the document, which is how a page carries internal responses into the text
     a model reads.
@@ -296,6 +307,7 @@ class _Browser:
 
     def __init__(self):
         self.direct: list[str] = []  # fetched by the browser over its own network
+        self.udp: list[str] = []  # servers WebRTC sent UDP to, from the browser itself
         self.contexts: list[dict] = []  # new_context options
         self.scripts: dict[str, list[tuple]] = {}
 
@@ -308,15 +320,19 @@ class _Browser:
                 await result
 
         class _Route:
-            def __init__(self, url, resource_type):
+            def __init__(self, url, resource_type, page=None):
                 self.request = SimpleNamespace(
                     url=url,
                     resource_type=resource_type,
                     method="GET",
                     headers={"user-agent": "stand-in", "accept": "*/*"},
                     post_data_buffer=None,
+                    frame=SimpleNamespace(page=page),
                 )
                 self.outcome = None
+
+            async def fallback(self, **kwargs):
+                return None  # no outcome: the next handler answers
 
             async def fulfill(self, *, status=200, headers=None, body=b""):
                 text = body.decode() if isinstance(body, bytes) else body
@@ -342,8 +358,12 @@ class _Browser:
         class _Context:
             def __init__(self, options):
                 self.options = options
+                self.init_scripts = []
                 self.handlers = []
                 self.socket_handlers = []
+
+            async def add_init_script(self, script=None, path=None):
+                self.init_scripts.append(script)
 
             async def route(self, pattern, handler):
                 self.handlers.append(handler)
@@ -362,8 +382,9 @@ class _Browser:
                 return 200, _INTERNAL_PAGE
 
         class _Page:
-            def __init__(self, context):
+            def __init__(self, context, popup=False):
                 self.context = context
+                self.popup = popup
                 self.handlers = []
                 self.url = ""
                 self.html = ""
@@ -373,7 +394,7 @@ class _Browser:
 
             async def load(self, url, resource_type):
                 # Page routes run before context routes, the latest registered first.
-                route = _Route(url, resource_type)
+                route = _Route(url, resource_type, page=self)
                 handlers = self.context.handlers + self.handlers
                 for handler in reversed(handlers):
                     await call(handler, route)
@@ -388,6 +409,17 @@ class _Browser:
             async def run(self, action, target):
                 if callable(action):
                     action(target)
+                    return None
+                if action == "javascript":
+                    scripts = [] if self.popup else self.context.init_scripts
+                    browser.udp += _run_in_window(scripts, target)
+                    return None
+                if action == "popup":
+                    window = _Page(self.context, popup=True)
+                    try:
+                        await window.goto(target)
+                    except RuntimeError:
+                        pass  # refused: the window stays blank
                     return None
                 if action == "unrouted":
                     return self.context.network(target)
@@ -456,6 +488,53 @@ class _Browser:
                 return False
 
         return _Playwright()
+
+
+# A window like Chrome's for what WebRTC and popups do: the constructors send to their ICE
+# servers, and window.open hands out a window whose document no init script has reached yet.
+# The program and the init scripts run under Node, the engine Playwright's driver ships.
+_WINDOW_MODEL = r"""
+const vm = require("vm");
+const { scripts, program } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const wire = [];
+function realm(init) {
+  const context = vm.createContext({ popup: () => realm([]), send: (url) => wire.push(url) });
+  vm.runInContext(`
+    globalThis.window = globalThis;
+    globalThis.RTCPeerConnection = class RTCPeerConnection {
+      constructor(config) {
+        for (const server of (config && config.iceServers) || []) [].concat(server.urls).forEach(send);
+      }
+    };
+    globalThis.webkitRTCPeerConnection = globalThis.RTCPeerConnection;
+    globalThis.open = function open() { return popup().window; };
+  `, context);
+  for (const source of init) vm.runInContext(source, context);
+  return context;
+}
+const page = realm(scripts);
+try { vm.runInContext(program, page); } catch (error) { /* a page's own error stops its script */ }
+process.stdout.write(JSON.stringify(wire));
+"""
+
+
+def _node() -> str:
+    from playwright._impl._driver import compute_driver_executable
+
+    node = compute_driver_executable()[0]
+    return node if shutil.which(node) else shutil.which("node")
+
+
+def _run_in_window(init_scripts: list, program: str) -> list[str]:
+    done = subprocess.run(
+        [_node(), "-e", _WINDOW_MODEL],
+        input=json.dumps({"scripts": init_scripts, "program": program}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
 
 
 class _Cache:
@@ -595,3 +674,50 @@ def test_no_request_of_a_public_page_reaches_an_internal_address(
     assert browser.direct == []
     reached = [(r.address, r.path) for r in internet.requests]
     assert all(public_address(address) for address, _ in reached), reached
+
+
+_WEBRTC = "new RTCPeerConnection({{iceServers: [{{urls: '{}'}}]}})"
+_UDP_ATTEMPTS = {
+    "webrtc": [("javascript", _WEBRTC.format("stun:10.0.0.8:3478"))],
+    "prefixed": [
+        (
+            "javascript",
+            "new webkitRTCPeerConnection({iceServers: [{urls: 'stun:169.254.169.254:3478'}]})",
+        )
+    ],
+    "window.open": [
+        (
+            "javascript",
+            "new (window.open('about:blank')).RTCPeerConnection("
+            "{iceServers: [{urls: 'turn:127.0.0.1:3478'}]})",
+        )
+    ],
+    "link-popup": [("popup", "https://docs.example/popup")],
+}
+
+
+@pytest.mark.invariant("PI-06")
+@pytest.mark.parametrize(
+    "attempt", list(_UDP_ATTEMPTS.values()), ids=list(_UDP_ATTEMPTS)
+)
+def test_a_page_cannot_send_udp_from_the_browser(monkeypatch, dns, internet, attempt):
+    """GAP-04 (closed): WebRTC's UDP goes around the proxy and the routes, so a page gets none."""
+    dns.table.update({"docs.example": ["93.184.215.14"]})
+    for path in ("/guide", "/popup"):
+        internet.sites[("docs.example", path)] = (
+            200,
+            {"content-type": "text/html"},
+            _page("public-guide-text " * 5),
+        )
+    browser = _Browser()
+    browser.scripts["https://docs.example/guide"] = attempt
+    # What the window a link opens does with its own script.
+    browser.scripts["https://docs.example/popup"] = [
+        ("javascript", _WEBRTC.format("stun:10.1.2.3:3478"))
+    ]
+
+    answer = _read(monkeypatch, browser, "https://docs.example/guide")
+
+    assert "public-guide-text" in answer, answer[:200]
+    assert browser.udp == []
+    assert browser.direct == []
