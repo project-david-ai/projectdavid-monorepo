@@ -51,6 +51,21 @@ class ThreadService:
                     detail="You do not have permission to modify this thread.",
                 )
 
+    @staticmethod
+    def _assert_reader(db_thread: Thread, user_id: str) -> None:
+        """
+        Raise the missing-thread 404 unless *user_id* may read *db_thread*.
+
+        The owner and the participants read a thread. Anyone else gets the same
+        answer as for an id that does not exist, so a read never confirms that
+        another tenant's thread exists.
+        """
+        if user_id and db_thread.owner_id == user_id:
+            return
+        if user_id and any(user.id == user_id for user in db_thread.participants):
+            return
+        raise HTTPException(status_code=404, detail="Thread not found")
+
     # ──────────────────────────────────────────────────────────
     # Public CRUD
     # ──────────────────────────────────────────────────────────
@@ -92,9 +107,16 @@ class ThreadService:
             db.refresh(db_thread)
             return self._create_thread_read_detailed(db_thread)
 
-    def get_thread(self, thread_id: str) -> validator.ThreadReadDetailed:
+    def get_thread(
+        self,
+        thread_id: str,
+        *,
+        user_id: str,
+    ) -> validator.ThreadReadDetailed:
+        """Return the thread to its owner or a participant; anyone else gets 404."""
         with SessionLocal() as db:
             db_thread = self._get_thread_or_404(thread_id, db)
+            self._assert_reader(db_thread, user_id)
             return self._create_thread_read_detailed(db_thread)
 
     def delete_thread(
