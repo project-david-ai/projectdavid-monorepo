@@ -28,15 +28,24 @@ fetches them only from public destinations, under the same policy as MCP traffic
 URL or the DNS answer says.
 
 **Why this priority**: server-side request forgery reaches cloud instance metadata, the vector
-database and internal services of every tenant (GAP-04 is critical).
+database and internal services of every tenant (GAP-04 was critical; closed 2026-12-11).
 
-**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k web_read`.
+**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k
+"web_read or public_page"`.
 
 **Acceptance Scenarios**:
 
-1. **Given** a model-directed read of the cloud metadata address, a loopback service or a
-   private address, **When** the web reader runs, **Then** no request leaves the platform
-   (PI-06; fails today: GAP-04).
+1. **Given** a model-directed read of the cloud metadata address, a loopback service, a private
+   address, a name that resolves inward or a public page that redirects inward, **When** the web
+   reader runs, **Then** it is refused and no request reaches an internal address (PI-06;
+   GAP-04, closed).
+2. **Given** a public page, **When** it is read, **Then** every request of the read goes to the
+   address that was checked for its origin, with the original Host and TLS name, even if DNS
+   answers differently later, and the browser fetches nothing itself (PI-06).
+3. **Given** a public page whose own requests (XHR, frames, scripts, redirects, WebSockets, or
+   requests the browser makes without interception) aim at internal addresses, **When** it is
+   read, **Then** none of them reaches an internal address and the model sees none of their
+   content (PI-06).
 
 ---
 
@@ -49,7 +58,7 @@ that could be read two ways.
 **Why this priority**: every outbound path depends on these two definitions; a hole in either is
 a hole in every path.
 
-**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k "public or
+**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k "unicast or
 ambiguous"`.
 
 **Acceptance Scenarios**:
@@ -96,8 +105,15 @@ credentials; a rebinding or a laundered DNS answer turns it into an internal req
 - Mixed DNS answers: one public address must not launder private ones (M-TOL-07).
 - Operator exceptions: `PROJECT_DAVID_MCP_PRIVATE_ORIGINS` allow-lists exact private origins and
   their networks; nothing else bypasses the policy.
-- The favicon resolver and the MCP transport already use the policy; the web reader does not
-  (GAP-04).
+- The favicon resolver and the MCP transport already used the policy; the web reader did not
+  (GAP-04, closed 2026-12-11). It now fetches every request of a read through
+  `web_egress.py`, follows redirects itself (Playwright would let the browser follow them
+  without interception), and gives the browser context a dead proxy so that anything that
+  escapes interception fails. WebRTC sends UDP from the browser itself, around the proxy and
+  the routes, so the page gets no WebRTC either: an init script removes its constructors and
+  refuses `window.open`, and a window that a link or a form opens is given no document.
+- A page's script can write what its requests return into the document the model reads, so
+  every request of the page, not only the first navigation, has to pass the policy.
 - Real network traffic, the headless browser and DNS are replaced by stand-ins in the suite.
 
 ## Requirements *(mandatory)*
@@ -114,9 +130,10 @@ credentials; a rebinding or a laundered DNS answer turns it into an internal req
   Invariant: INV-TOL-04.
 - **FR-005** (pinned connections): An MCP connection MUST be pinned to one authorised origin and
   one resolved address for its lifetime. Invariant: INV-TOL-05.
-- **FR-006** (web reads): A model-directed web read MUST pass the same outbound policy as MCP
-  traffic and MUST NOT reach internal, loopback or metadata addresses. Invariant: PI-06
-  (violated: GAP-04).
+- **FR-006** (web reads): Every request of a model-directed web read, its redirects and the
+  page's own requests included, MUST pass the outbound policy, go to the address checked for
+  its origin, and MUST NOT reach internal, loopback or metadata addresses. Invariant: PI-06
+  (enforced since GAP-04 was closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -132,18 +149,22 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 6 invariants of this context (5 aggregate, 1 process) are proved by at least
-  one test (7 test functions); checked by `test_registry.py`.
-- **SC-002**: All 10 required tooling mutants are killed; checked by
-  `python mutation/run_kill_list.py --context tooling`.
+  one test (7 test functions at baseline, 10 since GAP-04 was closed); checked by
+  `test_registry.py`.
+- **SC-002**: All required tooling mutants are killed (10 at baseline, 22 since GAP-04 was
+  closed); checked by `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
+  Met on 2026-12-11 (M-TOL-11 to M-TOL-22).
 - **SC-004**: Every outbound path that a tenant or a model can influence goes through
   `outbound_network_policy` (constitution principle VI).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. Remediation was planned for the
+  legacy `projectdavid-core` repository (AGENTS.md forbids edits under `apps/` until the
+  cutover); at the maintainer's request the critical fix (GAP-04) landed in `apps/core` here, on
+  2026-12-11, because Core fixes and releases now happen in this repository.
 - The operator allow-list is trusted configuration; tenants cannot change it.
 - Search providers and other outbound integrations that take no tenant- or model-chosen URL are
   out of scope.

@@ -11,10 +11,10 @@ Aggregates: Thread, Scratchpad.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 5 | 3 | 1 | 9 |
-| **all** | 5 | 3 | 1 | 9 |
+| aggregate | 6 | 2 | 1 | 9 |
+| **all** | 6 | 2 | 1 | 9 |
 
-14 test functions prove them, 5 registered gaps touch them and 11 mutants are required to be killed.
+14 test functions prove them, 4 open gaps touch them (1 closed) and 14 mutants are required to be killed.
 
 ## Verify
 
@@ -38,14 +38,14 @@ Ownership of a thread is fixed at creation (the creator, who is also a participa
 - Gaps: GAP-11 (medium), GAP-12 (low)
 - Mutants: M-CNV-01, M-CNV-02
 
-### INV-CNV-02: aggregate Thread, partial
+### INV-CNV-02: aggregate Thread, enforced
 
-Only the owner and the participants of a thread can read it.
+Only the owner and the participants of a thread can read it; anyone else gets the answer for a thread that does not exist.
 
-- Code: `apps/core/src/api/entities_api/routers/threads_router.py::get_thread`
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_reader`, `apps/core/src/api/entities_api/services/threads_service.py::get_thread`, `apps/core/src/api/entities_api/routers/threads_router.py::get_thread`
 - Tests: `test_conversation.py::test_a_stranger_cannot_read_a_thread`, `test_conversation.py::test_the_owner_and_participants_can_read_their_thread`
-- Gaps: GAP-01 (critical)
-- Mutants: exempt. The read path carries no authorization logic to mutate (that is GAP-01); the enforced test only guards the owner's and participants' access against over-restriction.
+- Closed gaps: GAP-01 (critical)
+- Mutants: M-CNV-12, M-CNV-13, M-CNV-14
 
 ### INV-CNV-03: aggregate Thread, partial
 
@@ -111,11 +111,16 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-01 | critical | INV-CNV-02 | GET /v1/threads/{id} returns any tenant's thread, including participant details | `test_conversation.py::test_a_stranger_cannot_read_a_thread` |
 | GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads` |
 | GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal` |
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-01 | critical | INV-CNV-02 | GET /v1/threads/{id} returns any tenant's thread, including participant details | Closed 2026-12-11: ThreadService.get_thread requires the caller and lets only the owner and the participants read; anyone else gets the same 404 as for a missing thread. | `test_conversation.py::test_a_stranger_cannot_read_a_thread` |
 
 ## Required mutants
 
@@ -134,3 +139,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-CNV-09 | INV-CNV-08 | `apps/core/src/api/entities_api/services/message_service.py` | Messages are ordered by a wall clock instead of the persistence sequence. | `test_messages_list_in_persistence_order_not_clock_order` |
 | M-CNV-10 | INV-CNV-09 | `apps/core/src/api/entities_api/services/scratchpad_resource_service.py` | A stranger may open a scratchpad on another user's thread. | `test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner` |
 | M-CNV-11 | INV-CNV-09 | `apps/core/src/api/entities_api/services/scratchpad_resource_service.py`, `packages/orm/src/projectdavid_orm/projectdavid_orm/models.py` | Both the service check and the unique constraint are lost, so a thread gets two scratchpads. | `test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner` |
+| M-CNV-12 | INV-CNV-02 | `apps/core/src/api/entities_api/services/threads_service.py` | Any tenant reads any thread by id (GAP-01 reopened). | `test_a_stranger_cannot_read_a_thread` |
+| M-CNV-13 | INV-CNV-02 | `apps/core/src/api/entities_api/services/threads_service.py` | A refused read answers 403, which confirms to a stranger that the thread exists. | `test_a_stranger_cannot_read_a_thread` |
+| M-CNV-14 | INV-CNV-02 | `apps/core/src/api/entities_api/services/threads_service.py` | Threads created before owner_id existed are readable by every tenant. | `test_a_stranger_cannot_read_a_thread` |

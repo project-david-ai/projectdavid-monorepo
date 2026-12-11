@@ -27,7 +27,7 @@ thread; nobody else can read it, list it or learn that it exists, whichever thre
 they put in the request.
 
 **Why this priority**: threads hold the conversation itself; reading another tenant's thread is
-the platform's most direct data breach (GAP-01 is critical).
+the platform's most direct data breach (GAP-01 was critical; closed 2026-12-11).
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_conversation.py -k
 "read_a_thread or read_their_thread or enumerate or lists_their_own"`.
@@ -37,7 +37,7 @@ the platform's most direct data breach (GAP-01 is critical).
 1. **Given** A's thread with participant P, **When** A or P reads it by id, **Then** the thread
    is returned (INV-CNV-02).
 2. **Given** A's thread, **When** stranger S reads it by id, **Then** S gets the answer for a
-   thread that does not exist (INV-CNV-02; fails today: GAP-01).
+   thread that does not exist (INV-CNV-02; GAP-01, closed).
 3. **Given** threads owned by A and B, **When** A lists threads, **Then** only the threads A owns
    or participates in are returned (INV-CNV-03).
 4. **Given** B's threads, **When** A lists threads naming B's user id in the path, **Then** none
@@ -133,7 +133,8 @@ that thread's owner.
   MUST never change; only the owner changes or deletes the thread; every accepted change MUST be
   persisted; reads MUST report the owner. Invariant: INV-CNV-01 (partial: GAP-11, GAP-12).
 - **FR-002** (read): Only the owner and the participants MUST be able to read a thread, and
-  anyone else MUST get the answer for a missing thread. Invariant: INV-CNV-02 (partial: GAP-01).
+  anyone else MUST get the answer for a missing thread. Invariant: INV-CNV-02 (enforced since
+  GAP-01 was closed).
 - **FR-003** (list): Listing MUST return only threads the caller owns or participates in,
   whatever user id the request names. Invariant: INV-CNV-03 (partial: GAP-02).
 - **FR-004** (message access): Messages MUST be created, listed, read and deleted only by the
@@ -164,18 +165,20 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: All 9 conversation invariants are proved by at least one test (14 test functions);
   checked by `test_registry.py`.
-- **SC-002**: All 11 required conversation mutants are killed; checked by
-  `python mutation/run_kill_list.py --context conversation`.
-- **SC-003**: After remediation, the 5 open gaps (GAP-01 critical, GAP-02 and GAP-03 high,
-  GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure turning
-  into an unexpected pass.
+- **SC-002**: All required conversation mutants are killed (11 at baseline, 14 since GAP-01
+  was closed); checked by `python mutation/run_kill_list.py --context conversation`.
+- **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03
+  high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure
+  turning into an unexpected pass. GAP-01 was closed on 2026-12-11; 4 remain open.
 - **SC-004**: A stranger's read, list, change or delete of a thread is indistinguishable from
   the same call on a missing thread (with GAP-10 of [002](../002-identity-access/spec.md)).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. Remediation was planned for the
+  legacy `projectdavid-core` repository (AGENTS.md forbids edits under `apps/` until the
+  cutover); at the maintainer's request the critical fix (GAP-01) landed in `apps/core` here, on
+  2026-12-11, because Core fixes and releases now happen in this repository.
 - Participants are other tenants the owner chose to add; read access is their only right.
 - A foreign id answers like a missing one; the platform-wide rule is INV-IAM-08 in
   [002](../002-identity-access/spec.md).

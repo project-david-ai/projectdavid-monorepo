@@ -13,6 +13,12 @@ gap report. Production code is not changed: the suite imports it read-only, gaps
 strict expected failures, and remediation is planned as tasks for the legacy repositories
 (AGENTS.md forbids edits under `packages/` and `apps/` until the cutover).
 
+Convergence (2026-12-11): core and services now release from this monorepo, so remediation
+lands here. With the maintainer's approval the two critical gaps were closed in `apps/core`:
+GAP-01 by spec 003 (task T025, context task 003: T008) and GAP-04 by spec 009 (task T026,
+context task 009: T007). Their invariants are enforced, the gaps are recorded as closed in the
+catalogue with their regression tests, and nine new required mutants guard the fixes.
+
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/012-client-sdk`, that narrows this baseline to one context with its own plan and tasks.
 This plan covers the shared method, the cross-cutting rules and the suite itself.
@@ -40,12 +46,14 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the whole suite, kill list included, in under 5 minutes on 4 cores
-(measured: about 40 seconds for the tests and about 2.5 minutes for the 116 mutants)
+(measured 2026-12-11: about 35 seconds for the tests, and about 3 minutes for the whole suite
+with the 131 mutants)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
-edit under `packages/` or `apps/`; no change to CI workflows (they would run every package's CI)
+edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`
+with the maintainer's approval); no change to CI workflows (they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 204 invariant test cases (425 with the registry, harness and kill-list cases), 116 mutants, 17 gaps
+**Scale/Scope**: 12 contexts, 73 invariants, 215 invariant test cases (468 with the registry, harness and kill-list cases), 131 mutants, 17 gaps (15 open, 2 closed)
 
 ## Constitution Check
 
@@ -54,18 +62,19 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Fails | GAP-01 (critical), GAP-02, GAP-03, GAP-06 (high), GAP-10 (medium) |
+| I Tenant isolation | Fails | GAP-02, GAP-03, GAP-06 (high), GAP-10 (medium); GAP-01 (critical) closed 2026-12-11 |
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 weakens erasure completeness |
 | III Aggregates own their invariants | Fails partly | GAP-05, GAP-11, GAP-13 (medium), GAP-12 (low) |
 | IV Evidence append-only and verifiable | Passes with a gap | GAP-17 (no anchor or verifier for the hash chain) |
 | V Secrets never leave, errors say nothing | Fails partly | GAP-07, GAP-08, GAP-14, GAP-16 (medium) |
-| VI Outbound access policy-gated | Fails | GAP-04 (critical) |
+| VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Fails | GAP-09 (high), GAP-15 (medium) |
-| VIII Invariants are executable | Passes | every invariant has a test; 116 of 116 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 131 of 131 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
-(Convergence phase). New work must not add gaps.
+(Convergence phase). New work must not add gaps. Principle VI passes since GAP-04 closed;
+principle I still fails on its remaining open gaps.
 
 ## Project Structure
 
@@ -109,9 +118,9 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 116 required mutants
+    ├── kill_list.yaml           # 131 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
-apps/core/, packages/*           # production code: unchanged
+apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core
 ```
 
 **Structure Decision**: the suite lives outside `packages/` and `apps/` so it neither edits the

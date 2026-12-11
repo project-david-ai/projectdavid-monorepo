@@ -14,7 +14,7 @@ Aggregates: RunMonitor.
 | process | 0 | 0 | 1 | 1 |
 | **all** | 0 | 0 | 1 | 1 |
 
-1 test function proves them, 1 registered gap touches them and 0 mutants are required to be killed.
+1 test function proves them, 1 open gap touches them and 0 mutants are required to be killed.
 
 ## Verify
 

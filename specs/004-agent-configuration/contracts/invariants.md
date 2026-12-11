@@ -14,7 +14,7 @@ Aggregates: Assistant.
 | aggregate | 4 | 0 | 0 | 4 |
 | **all** | 4 | 0 | 0 | 4 |
 
-6 test functions prove them, 0 registered gaps touch them and 5 mutants are required to be killed.
+6 test functions prove them, 0 open gaps touch them and 5 mutants are required to be killed.
 
 ## Verify
 
@@ -63,7 +63,7 @@ MCP-managed tools change only through their MCP registration; a generic update c
 
 ## Gaps
 
-No registered gap: the code upholds every invariant of this context.
+No open gap: the code upholds every invariant of this context.
 
 ## Required mutants
 

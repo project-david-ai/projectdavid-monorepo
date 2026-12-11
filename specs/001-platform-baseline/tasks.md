@@ -9,9 +9,12 @@
 **Organization**: Phases 1 to 8 record the baseline that this branch delivers (done). The
 Convergence phase lists the work that makes the code meet the constitution: one task per gap.
 Because AGENTS.md forbids edits under `packages/` and `apps/` until the cutover, each
-remediation task lands in the legacy repository named in brackets and reaches this monorepo
+remediation task was planned for the legacy repository named in brackets, to reach this monorepo
 through the catch-up import; its gap test then passes unexpectedly and the task's last step is
-to flip the catalogue entry. Each remediation task is also listed in the tasks.md of the bounded
+to flip the catalogue entry. Core and services now release from this monorepo, so the
+maintainer had the two critical tasks (T025, T026) done in `apps/core` here on 2026-12-11; a
+closed gap keeps its catalogue entry with `status: closed`, its resolution and its regression
+tests. Each remediation task is also listed in the tasks.md of the bounded
 context it belongs to, under the id in "context tasks" (for example `003: T008` is T008 of
 [specs/003-conversation](../003-conversation/tasks.md)); this file keeps the order across
 contexts. GAP-15 and GAP-16 (T040, T038) belong to the platform's architecture rules, which this
@@ -82,8 +85,12 @@ in `mutation/kill_list.yaml`, and re-rendering the contracts.
 
 ### Critical
 
-- [ ] T025 [US1] GAP-01: authorise `GET /v1/threads/{id}` (owner or participant, else 404) in `ThreadService.get_thread` [legacy: projectdavid-core] (proves INV-CNV-02) [context tasks: 003: T008]
-- [ ] T026 [US4] GAP-04: route every web reader navigation and sub-request through `outbound_network_policy` with address pinning in `services/web_reader.py` [legacy: projectdavid-core] (proves PI-06) [context tasks: 009: T007]
+- [X] T025 [US1] GAP-01: authorise `GET /v1/threads/{id}` (owner or participant, else 404) in `ThreadService.get_thread` [done in `apps/core`, 2026-12-11: `_assert_reader`, M-CNV-12 to M-CNV-14] (proves INV-CNV-02) [context tasks: 003: T008]
+- [X] T026 [US4] GAP-04: route every web reader navigation and sub-request through `outbound_network_policy` with address pinning in `services/web_reader.py` [done in `apps/core`, 2026-12-11: `services/web_egress.py`, `resolve_public_destination`, M-TOL-11 to M-TOL-16; WebRTC UDP closed the same day with an init script and a refusal of other pages' requests, M-TOL-17 to M-TOL-22] (proves PI-06) [context tasks: 009: T007, T013]
+
+**Checkpoint (2026-12-11)**: no critical gap is open. INV-CNV-02 and PI-06 are enforced, GAP-01
+and GAP-04 are closed with their regression tests, and 131 of 131 mutants are killed (the 15 new
+ones guard the two fixes).
 
 ### High
 
@@ -116,7 +123,9 @@ in `mutation/kill_list.yaml`, and re-rendering the contracts.
 
 - Phases 1 to 8 are complete.
 - T025 to T041 are independent of each other except T028 before re-checking erasure, and T037
-  before T036 if the signers are unified. Each needs the legacy fix to be imported (MIGRATION.md
-  catch-up) before its catalogue flip lands here.
+  before T036 if the signers are unified. A fix made in a legacy repository needs the
+  MIGRATION.md catch-up import before its catalogue flip lands here; a fix made here (T025,
+  T026) flips the catalogue in the same change.
+- T025 and T026 are done (2026-12-11).
 - T042 should land before the cutover so that every later change to `packages/` and `apps/`
   runs the suite.

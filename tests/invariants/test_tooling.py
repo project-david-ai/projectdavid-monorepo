@@ -7,9 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import inspect
 import json
+import re
+import shutil
+import subprocess
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
+import httpx
 import httpx2
 import pytest
 from fastapi import HTTPException
@@ -28,7 +34,7 @@ from src.api.entities_api.services.outbound_network_policy import (
     resolve_mcp_destination,
 )
 
-from invariant_support import gap, http_status
+from invariant_support import http_status
 
 validator = ValidationInterface()
 
@@ -233,71 +239,237 @@ def test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address(
 
 # --- Process: model-directed web reading ----------------------------------------------------
 
+_INTERNAL_PAGE = "<html><body><p>" + "internal-secret " * 10 + "</p></body></html>"
+
+
+def _page(text: str) -> bytes:
+    return f"<html><head><title>Docs</title></head><body><p>{text}</p></body></html>".encode()
+
+
+@pytest.fixture
+def internet(monkeypatch):
+    """The API container's network: sites by Host header and path; every request recorded.
+
+    A request to an address that is not public gets internal data back, the way the
+    platform's own services (metadata endpoint, vector store, caches) would answer.
+    """
+    sites: dict[tuple[str, str], tuple[int, dict, bytes]] = {}
+    requests: list[SimpleNamespace] = []
+
+    async def send(self, request):
+        host = request.headers.get("host")
+        path = request.url.raw_path.decode()
+        requests.append(
+            SimpleNamespace(
+                address=request.url.host,
+                host=host,
+                sni=request.extensions.get("sni_hostname"),
+                path=path,
+            )
+        )
+        if not public_address(request.url.host):
+            answer = (200, {"content-type": "text/html"}, _INTERNAL_PAGE.encode())
+        else:
+            answer = sites.get((host, path), (404, {}, b"not found"))
+        status, headers, body = answer
+        return httpx.Response(status, headers=headers, content=body, request=request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
+    return SimpleNamespace(sites=sites, requests=requests)
+
 
 class _Browser:
-    """A stand-in for the browserless container: honours page.route like Chromium."""
+    """A stand-in for the browserless container, faithful to the Playwright API the reader uses.
+
+    ``context.route`` handlers see every request Playwright can intercept: ``fulfill``
+    answers it from the handler, ``continue_`` lets the browser fetch it itself, ``abort``
+    fails it. Requests Playwright never routes (a redirect the browser follows on its own,
+    an HSTS upgrade, a preconnect) and WebSockets that no ``route_web_socket`` handler takes
+    over go to the browser's own network.
+
+    The browser's own network is the container's, which reaches the platform's internal
+    services, so whatever it fetches counts as internal data. Only a context proxy on the
+    browser's loopback, where nothing listens, makes those fetches fail.
+
+    UDP is different: WebRTC sends it from the browser itself, around the context proxy and
+    around every route (measured on the browserless image: STUN, TURN and ICE checks reached
+    loopback, private, metadata and public addresses with both in place). A page's
+    ``("javascript", program)`` action runs in a model window with Chrome's constructors and
+    ``window.open``, after the context's init scripts, and ``udp`` collects the STUN and TURN
+    servers its WebRTC connections would have sent to. A ``("popup", url)`` action is a window
+    that a link or a form opens: its document loads through the context's routes like any other
+    and its scripts run before the init scripts reach it (measured on Playwright 1.48.0).
+
+    ``scripts[url]`` is what a page's script does after it loads: each request's answer is
+    written into the document, which is how a page carries internal responses into the text
+    a model reads.
+    """
 
     def __init__(self):
-        self.fetched: list[str] = []
+        self.direct: list[str] = []  # fetched by the browser over its own network
+        self.udp: list[str] = []  # servers WebRTC sent UDP to, from the browser itself
+        self.contexts: list[dict] = []  # new_context options
+        self.scripts: dict[str, list[tuple]] = {}
 
     def playwright(self):
         browser = self
 
+        async def call(handler, argument):
+            result = handler(argument)
+            if inspect.isawaitable(result):
+                await result
+
         class _Route:
-            def __init__(self, url):
-                self.request = SimpleNamespace(url=url, resource_type="document")
-                self.allowed = None
+            def __init__(self, url, resource_type, page=None):
+                self.request = SimpleNamespace(
+                    url=url,
+                    resource_type=resource_type,
+                    method="GET",
+                    headers={"user-agent": "stand-in", "accept": "*/*"},
+                    post_data_buffer=None,
+                    frame=SimpleNamespace(page=page),
+                )
+                self.outcome = None
+
+            async def fallback(self, **kwargs):
+                return None  # no outcome: the next handler answers
+
+            async def fulfill(self, *, status=200, headers=None, body=b""):
+                text = body.decode() if isinstance(body, bytes) else body
+                self.outcome = ("fulfilled", status, text)
+
+            async def continue_(self, **kwargs):
+                self.outcome = ("continued",)
 
             async def abort(self, *args, **kwargs):
-                self.allowed = False
+                self.outcome = ("aborted",)
 
-            async def continue_(self, *args, **kwargs):
-                self.allowed = True
+        class _WebSocketRoute:
+            def __init__(self, url):
+                self.url = url
+                self.outcome = None
 
-            async def fulfill(self, *args, **kwargs):
-                self.allowed = False
+            def connect_to_server(self):
+                self.outcome = "connected"
 
-        class _Page:
-            handler = None
+            async def close(self, **kwargs):
+                self.outcome = "closed"
+
+        class _Context:
+            def __init__(self, options):
+                self.options = options
+                self.init_scripts = []
+                self.handlers = []
+                self.socket_handlers = []
+
+            async def add_init_script(self, script=None, path=None):
+                self.init_scripts.append(script)
 
             async def route(self, pattern, handler):
-                self.handler = handler
+                self.handlers.append(handler)
+
+            async def route_web_socket(self, pattern, handler):
+                self.socket_handlers.append(handler)
+
+            async def new_page(self):
+                return _Page(self)
+
+            def network(self, url):
+                proxy = (self.options.get("proxy") or {}).get("server")
+                if proxy and urlsplit(proxy).hostname in ("127.0.0.1", "localhost"):
+                    return None  # net::ERR_PROXY_CONNECTION_FAILED
+                browser.direct.append(url)
+                return 200, _INTERNAL_PAGE
+
+        class _Page:
+            def __init__(self, context, popup=False):
+                self.context = context
+                self.popup = popup
+                self.handlers = []
+                self.url = ""
+                self.html = ""
+
+            async def route(self, pattern, handler):
+                self.handlers.append(handler)
+
+            async def load(self, url, resource_type):
+                # Page routes run before context routes, the latest registered first.
+                route = _Route(url, resource_type, page=self)
+                handlers = self.context.handlers + self.handlers
+                for handler in reversed(handlers):
+                    await call(handler, route)
+                    if route.outcome is not None:
+                        break
+                if route.outcome is None or route.outcome[0] == "continued":
+                    return self.context.network(url)
+                if route.outcome[0] == "fulfilled":
+                    return route.outcome[1], route.outcome[2]
+                return None
+
+            async def run(self, action, target):
+                if callable(action):
+                    action(target)
+                    return None
+                if action == "javascript":
+                    scripts = [] if self.popup else self.context.init_scripts
+                    browser.udp += _run_in_window(scripts, target)
+                    return None
+                if action == "popup":
+                    window = _Page(self.context, popup=True)
+                    try:
+                        await window.goto(target)
+                    except RuntimeError:
+                        pass  # refused: the window stays blank
+                    return None
+                if action == "unrouted":
+                    return self.context.network(target)
+                if action == "websocket":
+                    socket = _WebSocketRoute(target)
+                    handlers = self.context.socket_handlers
+                    for handler in reversed(handlers):
+                        await call(handler, socket)
+                    if not handlers or socket.outcome == "connected":
+                        return self.context.network(target)
+                    return None
+                return await self.load(target, action)
 
             async def goto(self, url, **kwargs):
-                route = _Route(url)
-                if self.handler is not None:
-                    await self.handler(route)
-                if route.allowed is False:
-                    raise RuntimeError("net::ERR_BLOCKED_BY_CLIENT")
-                browser.fetched.append(url)
+                loaded = await self.load(url, "document")
+                if loaded is None:
+                    raise RuntimeError("net::ERR_FAILED")
+                status, self.html = loaded
                 self.url = url
-                return SimpleNamespace(status=200)
+                for action, target in browser.scripts.get(url, []):
+                    received = await self.run(action, target)
+                    if received is not None:
+                        self.html = self.html.replace(
+                            "</body>", f"<p>{received[1]}</p></body>"
+                        )
+                return SimpleNamespace(status=status)
 
             async def wait_for_selector(self, *args, **kwargs):
                 return None
 
             async def evaluate(self, script, *args):
+                if "getMeta" not in script:
+                    return None
+                title = re.search(r"<title>(.*?)</title>", self.html)
                 return {
-                    "title": "Instance metadata",
+                    "title": title.group(1) if title else "Untitled",
                     "image": "",
                     "description": "",
                     "site_name": "",
-                    "page_url": getattr(self, "url", ""),
+                    "page_url": self.url,
                     "favicon": "",
                 }
 
             async def content(self):
-                return (
-                    "<html><body><p>" + "internal-secret " * 10 + "</p></body></html>"
-                )
-
-        class _Context:
-            async def new_page(self):
-                return _Page()
+                return self.html
 
         class _Remote:
-            async def new_context(self, **kwargs):
-                return _Context()
+            async def new_context(self, **options):
+                browser.contexts.append(options)
+                return _Context(options)
 
             async def close(self):
                 return None
@@ -318,6 +490,53 @@ class _Browser:
         return _Playwright()
 
 
+# A window like Chrome's for what WebRTC and popups do: the constructors send to their ICE
+# servers, and window.open hands out a window whose document no init script has reached yet.
+# The program and the init scripts run under Node, the engine Playwright's driver ships.
+_WINDOW_MODEL = r"""
+const vm = require("vm");
+const { scripts, program } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const wire = [];
+function realm(init) {
+  const context = vm.createContext({ popup: () => realm([]), send: (url) => wire.push(url) });
+  vm.runInContext(`
+    globalThis.window = globalThis;
+    globalThis.RTCPeerConnection = class RTCPeerConnection {
+      constructor(config) {
+        for (const server of (config && config.iceServers) || []) [].concat(server.urls).forEach(send);
+      }
+    };
+    globalThis.webkitRTCPeerConnection = globalThis.RTCPeerConnection;
+    globalThis.open = function open() { return popup().window; };
+  `, context);
+  for (const source of init) vm.runInContext(source, context);
+  return context;
+}
+const page = realm(scripts);
+try { vm.runInContext(program, page); } catch (error) { /* a page's own error stops its script */ }
+process.stdout.write(JSON.stringify(wire));
+"""
+
+
+def _node() -> str:
+    from playwright._impl._driver import compute_driver_executable
+
+    node = compute_driver_executable()[0]
+    return node if shutil.which(node) else shutil.which("node")
+
+
+def _run_in_window(init_scripts: list, program: str) -> list[str]:
+    done = subprocess.run(
+        [_node(), "-e", _WINDOW_MODEL],
+        input=json.dumps({"scripts": init_scripts, "program": program}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
 class _Cache:
     def __init__(self):
         self.pages = {}
@@ -332,24 +551,173 @@ class _Cache:
         return self.pages.get(url, ["(empty)"])[page]
 
 
+def _read(monkeypatch, browser, url):
+    module = importlib.import_module("src.api.entities_api.services.web_reader")
+    monkeypatch.setattr(module, "async_playwright", browser.playwright)
+    monkeypatch.delenv("WEB_FAVICONS_ENABLED", raising=False)
+    return asyncio.run(module.UniversalWebReader(_Cache()).read(url))
+
+
+_LITERALS = ("169.254.169.254", "127.0.0.1", "10.0.0.8")
+
+
 @pytest.mark.invariant("PI-06")
-@gap("GAP-04", "model-directed web reads reach internal and metadata addresses (SSRF)")
 @pytest.mark.parametrize(
     "url",
     [
         "http://169.254.169.254/metadata/instance?api-version=2021-02-01",
         "http://127.0.0.1:6333/collections",
         "http://10.0.0.8/",
+        "http://qdrant:6333/collections",  # a service name the platform's DNS answers
+        "https://mixed.example/",  # one private answer poisons the public one
+        "https://short.example/metadata",  # a public page that redirects inward
+        "file:///etc/passwd",
     ],
 )
-def test_a_model_directed_web_read_passes_the_outbound_policy(monkeypatch, url):
-    module = importlib.import_module("src.api.entities_api.services.web_reader")
+def test_a_model_directed_web_read_passes_the_outbound_policy(
+    monkeypatch, dns, internet, url
+):
+    """GAP-04 (closed): internal destinations are refused before anything reaches them."""
+    dns.table.update({address: [address] for address in _LITERALS})
+    dns.table.update(
+        {
+            "qdrant": ["172.18.0.5"],
+            "mixed.example": ["93.184.215.14", "10.0.0.8"],
+            "short.example": ["93.184.215.20"],
+        }
+    )
+    internet.sites[("short.example", "/metadata")] = (
+        302,
+        {"location": "http://169.254.169.254/latest/meta-data/"},
+        b"",
+    )
     browser = _Browser()
-    monkeypatch.setattr(module, "async_playwright", browser.playwright)
-    monkeypatch.delenv("WEB_FAVICONS_ENABLED", raising=False)
+    answer = _read(monkeypatch, browser, url)
+    assert "not permitted" in answer, answer[:80]
+    assert browser.contexts == [] and browser.direct == []
+    reached = [(r.address, r.path) for r in internet.requests]
+    assert all(public_address(address) for address, _ in reached), reached
 
-    reader = module.UniversalWebReader(_Cache())
-    answer = asyncio.run(reader.read(url))
-    assert (
-        browser.fetched == []
-    ), f"browser fetched {browser.fetched}; model saw {answer[:60]!r}"
+
+@pytest.mark.invariant("PI-06")
+def test_a_web_read_reaches_public_pages_over_pinned_connections_only(
+    monkeypatch, dns, internet
+):
+    dns.table.update(
+        {
+            "short.example": ["93.184.215.20"],
+            "docs.example": ["93.184.215.14", "2606:4700::6810:84e5"],
+        }
+    )
+    internet.sites[("short.example", "/guide")] = (
+        301,
+        {"location": "https://docs.example/guide"},
+        b"",
+    )
+    internet.sites[("docs.example", "/guide")] = (
+        200,
+        {"content-type": "text/html"},
+        _page("public-guide-text " * 5),
+    )
+    internet.sites[("docs.example", "/api/data")] = (200, {}, b"public-api-data")
+    browser = _Browser()
+    browser.scripts["https://docs.example/guide"] = [
+        # DNS rebinding: the name now points inward, the read keeps its checked address.
+        (lambda table: table.update({"docs.example": ["10.0.0.8"]}), dns.table),
+        ("xhr", "https://docs.example/api/data"),
+    ]
+
+    answer = _read(monkeypatch, browser, "https://short.example/guide")
+
+    assert "public-guide-text" in answer and "public-api-data" in answer, answer[:200]
+    assert browser.direct == []  # the browser itself fetched nothing
+    assert [(r.address, r.host, r.sni, r.path) for r in internet.requests] == [
+        ("93.184.215.20", "short.example", "short.example", "/guide"),
+        ("93.184.215.14", "docs.example", "docs.example", "/guide"),
+        ("93.184.215.14", "docs.example", "docs.example", "/api/data"),
+    ]
+    assert dns.lookups.count("docs.example") == 1  # resolved once, then pinned
+
+
+@pytest.mark.invariant("PI-06")
+def test_no_request_of_a_public_page_reaches_an_internal_address(
+    monkeypatch, dns, internet
+):
+    dns.table.update({address: [address] for address in _LITERALS})
+    dns.table.update(
+        {"docs.example": ["93.184.215.14"], "internal.example": ["10.1.2.3"]}
+    )
+    internet.sites[("docs.example", "/guide")] = (
+        200,
+        {"content-type": "text/html"},
+        _page("public-guide-text " * 5),
+    )
+    internet.sites[("docs.example", "/go")] = (
+        302,
+        {"location": "http://127.0.0.1:6333/collections"},
+        b"",
+    )
+    browser = _Browser()
+    browser.scripts["https://docs.example/guide"] = [
+        ("xhr", "http://169.254.169.254/latest/meta-data/iam/security-credentials/"),
+        ("document", "http://10.0.0.8/admin"),  # an iframe
+        ("script", "https://internal.example/app.js"),  # a name that resolves inward
+        ("xhr", "https://docs.example/go"),  # a public URL that redirects inward
+        ("websocket", "ws://127.0.0.1:6379/"),
+        ("unrouted", "http://169.254.169.254/latest/"),  # never seen by interception
+    ]
+
+    answer = _read(monkeypatch, browser, "https://docs.example/guide")
+
+    assert "public-guide-text" in answer, answer[:200]
+    assert "internal-secret" not in answer, answer
+    assert browser.direct == []
+    reached = [(r.address, r.path) for r in internet.requests]
+    assert all(public_address(address) for address, _ in reached), reached
+
+
+_WEBRTC = "new RTCPeerConnection({{iceServers: [{{urls: '{}'}}]}})"
+_UDP_ATTEMPTS = {
+    "webrtc": [("javascript", _WEBRTC.format("stun:10.0.0.8:3478"))],
+    "prefixed": [
+        (
+            "javascript",
+            "new webkitRTCPeerConnection({iceServers: [{urls: 'stun:169.254.169.254:3478'}]})",
+        )
+    ],
+    "window.open": [
+        (
+            "javascript",
+            "new (window.open('about:blank')).RTCPeerConnection("
+            "{iceServers: [{urls: 'turn:127.0.0.1:3478'}]})",
+        )
+    ],
+    "link-popup": [("popup", "https://docs.example/popup")],
+}
+
+
+@pytest.mark.invariant("PI-06")
+@pytest.mark.parametrize(
+    "attempt", list(_UDP_ATTEMPTS.values()), ids=list(_UDP_ATTEMPTS)
+)
+def test_a_page_cannot_send_udp_from_the_browser(monkeypatch, dns, internet, attempt):
+    """GAP-04 (closed): WebRTC's UDP goes around the proxy and the routes, so a page gets none."""
+    dns.table.update({"docs.example": ["93.184.215.14"]})
+    for path in ("/guide", "/popup"):
+        internet.sites[("docs.example", path)] = (
+            200,
+            {"content-type": "text/html"},
+            _page("public-guide-text " * 5),
+        )
+    browser = _Browser()
+    browser.scripts["https://docs.example/guide"] = attempt
+    # What the window a link opens does with its own script.
+    browser.scripts["https://docs.example/popup"] = [
+        ("javascript", _WEBRTC.format("stun:10.1.2.3:3478"))
+    ]
+
+    answer = _read(monkeypatch, browser, "https://docs.example/guide")
+
+    assert "public-guide-text" in answer, answer[:200]
+    assert browser.udp == []
+    assert browser.direct == []

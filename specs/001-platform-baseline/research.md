@@ -93,13 +93,47 @@ killed through the error type).
   consistent across contexts, and the registry fails when a context spec stops naming its
   invariants, gaps or aggregates.
 
+### D8. A closed gap stays registered (2026-12-11)
+
+- **Decision**: when a fix lands, the gap keeps its catalogue entry with `status: closed`, a
+  `resolution`, its `regression_tests` (the former strict expected failures, now without the
+  marker) and an empty `encoded_by`; the invariant drops the gap from its `gaps` list. The
+  registry requires at least one required mutant that maps to those tests and reopens the gap;
+  the gap report and the contracts list closed gaps separately.
+- **Rationale**: the finding, its fix and its guard stay traceable, and a regression fails the
+  suite through a killed mutant's tests rather than through a reopened xfail.
+- **Alternatives**: deleting the gap (loses the history and the link to the guard); keeping the
+  xfail with `strict=False` (a regression would pass silently).
+
+### D9. Web reads are fetched by Core, not by the browser (GAP-04)
+
+- **Decision**: Core fetches every request of a read itself (`services/web_egress.py`) and the
+  browser only renders: `context.route` fulfils each request from Core's pinned egress, the
+  context's proxy is a dead loopback address, service workers are blocked and WebSockets are
+  closed. WebRTC's UDP goes around both the proxy and the routes (measured on the browserless
+  image, where no Chrome flag or CSP directive stopped it), so an init script removes the
+  WebRTC and WebTransport constructors from every document and refuses `window.open`, and
+  every request of a page other than the reader's own is aborted, so a popup loads nothing.
+- **Rationale**: Playwright does not route redirected requests (it continues them itself), and
+  the browser resolves names on its own, so checking URLs before the browser fetches them
+  leaves redirects, DNS rebinding and unrouted requests open. Fetching in Core lets one checked
+  address per origin serve the whole read, and a dead proxy makes anything the routes miss fail
+  instead of reaching the network.
+- **Alternatives**: checking `page.goto` and each routed URL, then continuing the request in the
+  browser (redirects and rebinding escape the check); a filtering HTTP proxy in front of the
+  browser (another service to run, and it still needs the same pinning logic).
+- **Evidence**: the suite proves it offline with a stand-in browser that follows Playwright's
+  routing rules and sends WebRTC's UDP around them; one-off checks with a real Chromium and with
+  the pinned browserless image over CDP on 2026-12-11 showed the old code returning internal
+  content and the new code reaching only public addresses, over TCP, HTTP and UDP.
+
 ## Coverage limits
 
 | Area | Status | Why |
 |---|---|---|
 | Row locks and lock order (MySQL `FOR UPDATE`) | Reviewed, not tested | SQLite ignores row locks; a concurrency harness on MySQL is follow-up work |
 | Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
-| Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine |
+| Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine. The web reader's egress was also checked once against a real Chromium over CDP (not the browserless image) |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
 

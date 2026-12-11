@@ -1,17 +1,19 @@
 # Gap report: constitution and spec versus the existing code
 
-**Baseline**: `dev` at 25af2f7 (2026-12-10) | **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 17 gaps)
+**Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
+closed) | **Constitution**: v1.0.0 | **Catalogue**: `tests/invariants/invariants.yaml` (73
+invariants, 17 gaps: 15 open, 2 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 116 of 116 required mutants of those guards are killed by the suite. The
+enforced in code, and 131 of 131 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
-- **2 critical**: any tenant can read any thread by id (GAP-01), and a model can make the web
-  reader fetch internal and cloud metadata addresses (GAP-04).
+- **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
+  a model could make the web reader fetch internal and cloud metadata addresses (GAP-04). No
+  critical gap is open.
 - **4 high**: thread enumeration of any user (GAP-02), forgeable message senders that also
   corrupt erasure (GAP-03), soft-deleted files that stay readable (GAP-06), and an SDK run
   monitor that never sees tool calls or completion (GAP-09).
@@ -19,56 +21,144 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   unbounded or forgeable download links, a replaceable license trust anchor, raw error text,
   duplicate module imports and an unanchored hash chain.
 
-All 17 gaps are registered; 16 are encoded as strict expected failures (`xfail(strict=True)`),
-so a fix makes its test pass unexpectedly and the suite fails until the catalogue is updated.
-GAP-17 is an absent capability and is documented only. Nothing in `packages/` or `apps/` was
-changed; per AGENTS.md, fixes belong in the legacy repositories (see the Convergence phase in
-[tasks.md](tasks.md)).
+All 17 gaps are registered. Of the 15 open ones, 14 are encoded as strict expected failures
+(`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
+catalogue is updated; GAP-17 is an absent capability and is documented only. The 2 closed ones
+keep their entries (`status: closed`, resolution, regression tests), and required mutants that
+reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core and
+services now release from this monorepo, so the maintainer had the two critical fixes made in
+`apps/core` here; the other fixes are the Convergence phase in [tasks.md](tasks.md).
 
-| Gap | Severity | Principle | Invariant | Finding |
-|---|---|---|---|---|
-| GAP-01 | critical | I | INV-CNV-02 | `GET /v1/threads/{id}` returns any tenant's thread with its participants |
-| GAP-04 | critical | VI | PI-06 | Model-directed web reads reach loopback, private and metadata addresses |
-| GAP-02 | high | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
-| GAP-03 | high | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
-| GAP-06 | high | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
-| GAP-09 | high | VII | PI-11 | The SDK `HttpRunMonitor` never recognises `action_required` or a terminal status |
-| GAP-05 | medium | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
-| GAP-07 | medium | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
-| GAP-08 | medium | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
-| GAP-10 | medium | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
-| GAP-11 | medium | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
-| GAP-13 | medium | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
-| GAP-14 | medium | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
-| GAP-15 | medium | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
-| GAP-16 | medium | V | INV-ARC-03 | HTTP 500 responses carry raw internal exception text |
-| GAP-17 | medium | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
-| GAP-12 | low | III | INV-CNV-01 | The detailed thread read never reports the owner |
+| Gap | Severity | Status | Principle | Invariant | Finding |
+|---|---|---|---|---|---|
+| GAP-01 | critical | closed 2026-12-11 | I | INV-CNV-02 | `GET /v1/threads/{id}` returned any tenant's thread with its participants |
+| GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
+| GAP-02 | high | open | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
+| GAP-03 | high | open | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
+| GAP-06 | high | open | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
+| GAP-09 | high | open | VII | PI-11 | The SDK `HttpRunMonitor` never recognises `action_required` or a terminal status |
+| GAP-05 | medium | open | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
+| GAP-07 | medium | open | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
+| GAP-08 | medium | open | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
+| GAP-10 | medium | open | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
+| GAP-11 | medium | open | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
+| GAP-13 | medium | open | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
+| GAP-14 | medium | open | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
+| GAP-15 | medium | open | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
+| GAP-16 | medium | open | V | INV-ARC-03 | HTTP 500 responses carry raw internal exception text |
+| GAP-17 | medium | open | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
+| GAP-12 | low | open | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
-## Critical gaps
+## Critical gaps (both closed on 2026-12-11)
 
-### GAP-01: any tenant reads any thread
+### GAP-01: any tenant could read any thread (closed)
 
-- **Where**: `apps/core/src/api/entities_api/routers/threads_router.py::get_thread` calls
-  `ThreadService.get_thread(thread_id)` with no caller; neither checks ownership or
-  participation. Writes on the same aggregate do check (`ThreadService._assert_owner`).
+- **Where it was**: `apps/core/src/api/entities_api/routers/threads_router.py::get_thread`
+  called `ThreadService.get_thread(thread_id)` with no caller; neither checked ownership or
+  participation. Writes on the same aggregate did check (`ThreadService._assert_owner`).
 - **Impact**: with a thread id (ids appear in URLs, logs, shared links and the SDK), any
-  authenticated user reads the thread's metadata and the ids and details of its participants.
-- **Proof**: `test_conversation.py::test_a_stranger_cannot_read_a_thread` (strict xfail).
-- **Fix**: authorise the read in the service (owner or participant) and answer 404 otherwise.
+  authenticated user read the thread's metadata and the ids and details of its participants.
+- **Resolution**: `ThreadService.get_thread(thread_id, *, user_id)` now requires the caller and
+  calls `_assert_reader`: the owner and the participants read the thread; anyone else gets the
+  same 404 `Thread not found` as for an id that does not exist, so the answer confirms nothing.
+  A thread with no recorded owner is readable by its participants only. The router passes the
+  API key's user; nothing else in Core reads threads through the service or over HTTP.
+- **Regression tests**: `test_conversation.py::test_a_stranger_cannot_read_a_thread` (the former
+  strict expected failure), run for a thread with and without a recorded owner.
+- **Guard**: M-CNV-12 (drop the check), M-CNV-13 (answer 403, an existence oracle) and M-CNV-14
+  (let anyone read a thread without a recorded owner) reopen it; all are killed.
+- **Effect on clients**: a caller who is neither owner nor participant now gets 404 where it got
+  200. The SDK's `retrieve_thread` raises `httpx.HTTPStatusError` (404) for such ids, as it
+  does for a thread that does not exist.
 
-### GAP-04: server-side request forgery through the web reader
+### GAP-04: server-side request forgery through the web reader (closed)
 
-- **Where**: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader` drives
-  a headless browser to model-chosen URLs without the outbound network policy. The favicon
-  resolver and the MCP transport already use `outbound_network_policy`; the reader does not.
-- **Impact**: a prompt (or a page the model reads) can make the platform fetch
+- **Where it was**: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
+  drove a headless browser to model-chosen URLs without the outbound network policy. The
+  favicon resolver and the MCP transport already used `outbound_network_policy`; the reader did
+  not.
+- **Impact**: a prompt (or a page the model read) could make the platform fetch
   `http://169.254.169.254/...` (cloud instance metadata), `http://127.0.0.1:6333/...` (the vector
   database) or any private address and return the content into the conversation.
-- **Proof**: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`,
-  three internal URLs, with a stand-in browser that honours route interception (strict xfail).
-- **Fix**: route every navigation and sub-request through the policy (resolve, check every
-  address, pin the connection), the way `mcp_outbound_transport.py` does.
+- **Resolution**: Core now fetches every request of a read itself, in the new
+  `services/web_egress.py`, and the browser only renders. Each origin is resolved once per read
+  with `resolve_public_destination` (every DNS answer must be public), and every connection to
+  it goes to that one checked address, with the original host name in `Host` and TLS SNI, so a
+  rebinding DNS answer cannot move it. Redirects are followed by Core hop by hop, each new origin
+  checked the same way (at most 10 hops). The browser context fulfils every request from that
+  egress (`context.route`); its proxy is a dead loopback address, so anything the routes miss
+  fails instead of reaching the network; service workers are blocked and WebSockets are closed.
+  WebRTC is the one thing neither layer stops, because Chrome sends its UDP from the browser
+  itself. The browserless smoke test below measured STUN, TURN and ICE packets from a page
+  reaching loopback, private, metadata and public addresses, and neither Chrome's
+  `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` flag (confirmed on the browser's
+  command line) nor a `webrtc 'block'` Content-Security-Policy directive changed that. So the
+  context also gets an init script (`BROWSER_HARDENING_SCRIPT`) that runs in every document and
+  frame before the page's own scripts: it removes `RTCPeerConnection`,
+  `webkitRTCPeerConnection` and `WebTransport` and refuses `window.open`, because a window the
+  page opens hands its opener a first document that still has the native constructors. A
+  window that a link or a form opens has no such handle, but on Playwright 1.48.0 (the floor)
+  its own script ran before the init script reached it, so every request of a page other than
+  the reader's own is aborted and such a window stays blank.
+  A read is bounded (400 requests, 10 MiB a response, 50 MiB in all, 20 s a request) and keeps
+  its cookies in memory for that read only. Refused URLs return a fixed message to the model.
+- **Regression tests**: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`
+  (seven URLs: metadata, loopback, private, an internal name, a name with mixed public and
+  private answers, a public redirect to metadata, `file://`),
+  `test_a_web_read_reaches_public_pages_over_pinned_connections_only` (a redirect, then a DNS
+  answer that rebinds to a private address before the page's own request) and
+  `test_no_request_of_a_public_page_reaches_an_internal_address` (requests, a frame, a script, a
+  redirect, a WebSocket and an unrouted request from a public page) and
+  `test_a_page_cannot_send_udp_from_the_browser` (WebRTC, its prefixed alias, a window the page
+  opens and a window a link opens, each aimed at an internal address; the stand-in browser sends
+  UDP around the proxy and the routes and runs a link's window before the init script, as
+  Chrome and Playwright 1.48.0 do). Core's own unit tests run the init script under Node.
+- **Guard**: M-TOL-11 to M-TOL-22 reopen it (accept a partly private DNS answer, connect by host
+  name instead of the pinned address, let the HTTP client follow redirects, drop the dead proxy,
+  continue requests in the browser, resolve on every request, drop the init script, leave either
+  WebRTC constructor to the page, let the page open a window, serve other pages' requests); all
+  are killed, and Core's own unit tests kill all twelve as well.
+- **Real browser checks (twice, not part of the suite)**: against a real Chromium over CDP with a
+  local public and internal test server, the old code returned internal content from a page's
+  request and from a redirect, the internal server also received a frame and a WebSocket, and
+  the page registered a service worker. The new code read the public page, its redirect and its
+  data, refused loopback, internal-name and `file://` URLs with the fixed message, and the
+  internal server received nothing. With every request after the first document forced onto the
+  browser's own network, none reached either server, which shows the dead proxy holds.
+  On 2026-12-11 the production reader then ran against the pinned `ghcr.io/browserless/chromium`
+  image (HeadlessChrome 147.0.7727.15) in 37 scenarios, the old reader (dev c75459f) and the
+  new one. The old reader read or touched loopback, private, metadata and internal-name
+  addresses, redirects and a meta refresh to them, a page's own XHR and fetch (the answer was
+  posted back to the public site), WebSockets to a raw TCP service and to browserless's own CDP
+  port, browserless's `/config` and `/sessions`, a service worker's fetch and a rebinding name.
+  The new reader at its first head (60303b4) reached none of them over TCP or HTTP and read 11
+  public pages with output identical to the old reader's, plus HTTPS checked against the pinned
+  address and eight reads at once, on Playwright 1.66.0; nine of the scenarios also ran on the
+  1.48.0 floor with the same outputs. It did let WebRTC through: three STUN datagrams reached a
+  UDP sink. After the init script, 24 WebRTC,
+  WebTransport and popup vectors (iframes of every kind, windows opened by script, by a link and
+  by a form, workers), each aimed at loopback, private, metadata and public addresses, ran
+  through the production reader: the first head put 472 UDP datagrams on the wire, to all four
+  addresses, for 17 of them; the fixed reader put none (no UDP, no TCP) on the wire for any, with
+  the same page text. The other 7 never leaked: TCP and QUIC stop at the dead proxy, workers have
+  no `RTCPeerConnection`, and Document Picture-in-Picture needs a user gesture. The 37 scenarios
+  on the fixed reader give the same results as before, except that the escape page's WebRTC
+  vector now throws instead of sending. On Playwright 1.48.0 the init script alone left one
+  vector open: a window opened by a link sent 4 to 8 datagrams to one or two of the four test
+  addresses in each of six runs, where 1.66.0 never leaked in six. Refusing every request of
+  other pages closed it on both versions: the 24 vectors give no datagram on 1.48.0 and on 1.66.0,
+  and the nine floor scenarios, HTTPS included, read as before.
+- **Limits that remain**: the UDP fix removes WebRTC and WebTransport from the page instead of
+  blocking packets, so it holds only while the init script reaches every document and window the
+  page can make. The check covered iframes (synchronous, `srcdoc`, `data:`, sandboxed,
+  cross-origin and `<object>`), windows opened by script, by a link and by a form, and workers;
+  a Chrome that exposes UDP through another API would reopen it. The robust remedy is on the
+  network: give the browser container no route to internal networks and no UDP egress. The
+  compose file sets no token on browserless; the new reader closes the page's path to its port,
+  but a token is cheap defence in depth. Sites that fingerprint TLS clients may answer Core's
+  HTTP client differently from a browser. A page that navigates itself to a refused address gets
+  Chrome's error page text instead of the fixed message; no connection is made. The page cache
+  key moved to `web_session:v3:`, so no page read before the fix is served again.
 
 ## High gaps
 
@@ -136,17 +226,25 @@ changed; per AGENTS.md, fixes belong in the legacy repositories (see the Converg
 - An assistant can reference another tenant's vector store id; retrieval is still authorised
   against the run owner (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is
   accepted silently.
+- Two unreferenced Firecrawl clients (`platform_tools/handlers/web/web_search_handler.py`
+  and `services/search_service.py`, both `FirecrawlService`) would send model-chosen URLs to
+  a crawler without the outbound network policy. Nothing constructs them today
+  (`PlatformToolService` is never instantiated and `search_service` is never imported), so they
+  are not a path; remove them, or route their URLs through the policy before anything uses
+  them (found by the 009 convergence check, 2026-12-11).
 - Several guards are layered (query filter plus post-check, service check plus unique
   constraint, owner check before and after root resolution). Good practice; the kill list
   removes both layers where removing one is invisible.
 
 ## What was verified and what was not
 
-- **Verified offline**: 204 invariant test cases against the real production code (73
-  invariants, 12 contexts), 116 required mutants (all killed), registry checks for catalogue,
-  markers, kill list and rendered contracts. Total suite time about 3 minutes on 4 cores.
+- **Verified offline**: 215 invariant test cases against the real production code (73
+  invariants, 12 contexts), 131 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. Total suite time about 3 minutes on 4
+  cores.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
-  Samba, Qdrant filters at the server, real HTTP and browser traffic, GPU training workers,
+  Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
+  Chromium and browserless checks of GAP-04's fix above), GPU training workers,
   Core's Rust extensions, and the private portal and governance repositories (out of scope by
   rule). Core's own unit tests were run once as a baseline; their failures come from a missing
   compiled Rust extension in this environment, not from this work.
