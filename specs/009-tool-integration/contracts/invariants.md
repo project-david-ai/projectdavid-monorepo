@@ -12,10 +12,10 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection.
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
 | aggregate | 5 | 0 | 0 | 5 |
-| process | 0 | 0 | 1 | 1 |
-| **all** | 5 | 0 | 1 | 6 |
+| process | 1 | 0 | 0 | 1 |
+| **all** | 6 | 0 | 0 | 6 |
 
-7 test functions prove them, 1 registered gap touches them and 10 mutants are required to be killed.
+9 test functions prove them, 0 open gaps touch them (1 closed) and 16 mutants are required to be killed.
 
 ## Verify
 
@@ -70,22 +70,26 @@ An MCP connection is pinned to one authorised origin and one resolved address fo
 - Tests: `test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
 - Mutants: M-TOL-09, M-TOL-10
 
-### PI-06: process across runs, tooling, violated
+### PI-06: process across runs, tooling, enforced
 
-A model-directed web read during a run passes the same outbound policy as MCP traffic: it never reaches internal, loopback or metadata addresses.
+A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses.
 
-- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
-- Tests: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`
-- Gaps: GAP-04 (critical)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
+- Tests: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
+- Closed gaps: GAP-04 (critical)
+- Mutants: M-TOL-11, M-TOL-12, M-TOL-13, M-TOL-14, M-TOL-15, M-TOL-16
 
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy` |
+No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address` |
 
 ## Required mutants
 
@@ -103,3 +107,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL-08 | INV-TOL-04 | `apps/core/src/api/entities_api/services/outbound_network_policy.py` | Public MCP endpoints may use plain HTTP. | `test_an_mcp_destination_must_resolve_only_to_permitted_addresses` |
 | M-TOL-09 | INV-TOL-05 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | An MCP session follows requests to another origin. | `test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address` |
 | M-TOL-10 | INV-TOL-05 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | Every request re-resolves DNS, which opens DNS rebinding. | `test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address` |
+| M-TOL-11 | PI-06 | `apps/core/src/api/entities_api/services/outbound_network_policy.py` | One public answer launders the private ones in a web read's DNS answer. | `test_a_model_directed_web_read_passes_the_outbound_policy` |
+| M-TOL-12 | PI-06 | `apps/core/src/api/entities_api/services/web_egress.py` | The HTTP client resolves the host name again instead of connecting to the checked address. | `test_a_web_read_reaches_public_pages_over_pinned_connections_only` |
+| M-TOL-13 | PI-06 | `apps/core/src/api/entities_api/services/web_egress.py` | The HTTP client follows redirects itself, so no hop after the first is checked. | `test_a_model_directed_web_read_passes_the_outbound_policy`, `test_no_request_of_a_public_page_reaches_an_internal_address` |
+| M-TOL-14 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | The browser keeps a network of its own, so a request that escapes interception reaches internal addresses. | `test_no_request_of_a_public_page_reaches_an_internal_address` |
+| M-TOL-15 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | The browser fetches every request itself, as the web reader did before GAP-04 was closed. | `test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_no_request_of_a_public_page_reaches_an_internal_address` |
+| M-TOL-16 | PI-06 | `apps/core/src/api/entities_api/services/web_egress.py` | Every request of a read resolves the host again, so a rebinding DNS answer moves the read's origin. | `test_a_web_read_reaches_public_pages_over_pinned_connections_only` |

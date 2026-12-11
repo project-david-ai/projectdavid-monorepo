@@ -15,7 +15,7 @@ Aggregates: Run.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 8 | 1 | 0 | 9 |
 
-14 test functions prove them, 1 registered gap touches them and 18 mutants are required to be killed.
+14 test functions prove them, 1 open gap touches them and 18 mutants are required to be killed.
 
 ## Verify
 
@@ -113,7 +113,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-03 | [Inference accounting and credentials](../../../specs/007-inference-accounting/spec.md) | identity, runs, accounting | enforced | none |
 | PI-04 | [Inference accounting and credentials](../../../specs/007-inference-accounting/spec.md) | runs, accounting | enforced | none |
 | PI-05 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | runs, ledger | enforced | none |
-| PI-06 | [Tool integration and outbound network](../../../specs/009-tool-integration/spec.md) | runs, tooling | violated | GAP-04 |
+| PI-06 | [Tool integration and outbound network](../../../specs/009-tool-integration/spec.md) | runs, tooling | enforced | none |
 | PI-07 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | identity, runs, ledger | enforced | none |
 | PI-11 | [Client SDK (published language consumer)](../../../specs/012-client-sdk/spec.md) | runs, sdk | violated | GAP-09 |
 

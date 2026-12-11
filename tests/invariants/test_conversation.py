@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import Message, Thread
 from src.api.entities_api.routers.threads_router import (
@@ -119,7 +120,8 @@ def test_every_accepted_thread_update_is_persisted(db, make):
 def test_the_detailed_thread_read_reports_the_owner(db, make):
     owner = make.user()
     thread = make.thread(owner)
-    assert ThreadService().get_thread(thread.id).owner_id == owner.id
+    read = ThreadService().get_thread(thread.id, user_id=owner.id)
+    assert read.owner_id == owner.id
 
 
 @pytest.mark.invariant("INV-CNV-02")
@@ -133,15 +135,37 @@ def test_the_owner_and_participants_can_read_their_thread(db, make):
         assert status is None and read.id == thread.id
 
 
+def _refusal(call, *args, **kwargs):
+    """The (status, detail) a route refuses with; a route that answers fails the test."""
+    try:
+        answer = call(*args, **kwargs)
+    except HTTPException as exc:
+        return exc.status_code, exc.detail
+    raise AssertionError(f"answered {getattr(answer, 'id', answer)!r}")
+
+
 @pytest.mark.invariant("INV-CNV-02")
-@gap("GAP-01", "GET /v1/threads/{id} returns any tenant's thread")
-def test_a_stranger_cannot_read_a_thread(db, make):
-    owner, stranger = make.user(), make.user()
-    thread = make.thread(owner)
-    status, read = outcome(
-        get_thread, thread.id, db=db, auth_key=principal(stranger.id)
+@pytest.mark.parametrize("owner_recorded", [True, False])
+def test_a_stranger_cannot_read_a_thread(db, make, owner_recorded):
+    """GAP-01, closed: a stranger's read answers exactly like a missing thread."""
+    owner, participant, stranger = make.user(), make.user(), make.user()
+    thread = make.thread(owner, participants=[participant])
+    if not owner_recorded:  # threads from before owner_id existed
+        thread.owner_id = None
+        db.commit()
+    missing = _refusal(
+        get_thread, "thread_missing", db=db, auth_key=principal(stranger.id)
     )
-    assert status in (403, 404), f"stranger read thread {read.id} of {read.owner_id}"
+    assert missing[0] == 404
+    assert (
+        _refusal(get_thread, thread.id, db=db, auth_key=principal(stranger.id))
+        == missing
+    )
+    for reader in (owner, participant):
+        status, read = outcome(
+            get_thread, thread.id, db=db, auth_key=principal(reader.id)
+        )
+        assert status is None and read.id == thread.id
 
 
 @pytest.mark.invariant("INV-CNV-03")

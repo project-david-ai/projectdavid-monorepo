@@ -15,6 +15,11 @@
 #           uphold it). The status is checked against the tests, never asserted by hand.
 # code      where the rule lives or must live (path, or path::symbol)
 # mutation_exempt  why an enforced rule has no required mutant (rare)
+#
+# A gap is `open` (the default) while the code falls short of its invariants: the invariants
+# list it under `gaps` and `encoded_by` names its strict expected failures. Once fixed it is
+# `closed` and keeps its id: `resolution` says how, `regression_tests` names the former
+# expected failures (now ordinary proofs), and a required mutant reopens it.
 version: 1
 constitution: .specify/memory/constitution.md
 spec: specs/001-platform-baseline/spec.md
@@ -194,13 +199,13 @@ invariants:
     kind: aggregate
     context: conversation
     aggregate: Thread
-    rule: Only the owner and the participants of a thread can read it.
-    status: partial
-    gaps: [GAP-01]
-    mutation_exempt: >-
-      The read path carries no authorization logic to mutate (that is GAP-01); the enforced
-      test only guards the owner's and participants' access against over-restriction.
+    rule: >-
+      Only the owner and the participants of a thread can read it; anyone else gets the
+      answer for a thread that does not exist.
+    status: enforced
     code:
+      - apps/core/src/api/entities_api/services/threads_service.py::_assert_reader
+      - apps/core/src/api/entities_api/services/threads_service.py::get_thread
       - apps/core/src/api/entities_api/routers/threads_router.py::get_thread
   - id: INV-CNV-03
     kind: aggregate
@@ -713,12 +718,15 @@ invariants:
     context: tooling
     spans: [runs, tooling]
     rule: >-
-      A model-directed web read during a run passes the same outbound policy as MCP traffic:
-      it never reaches internal, loopback or metadata addresses.
-    status: violated
-    gaps: [GAP-04]
+      A model-directed web read passes the outbound policy on every request it makes, the
+      first navigation, its redirects and the page's own requests included: it reaches only
+      public addresses, each origin over connections pinned for the whole read to the address
+      that was checked, and never internal, loopback or metadata addresses.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
+      - apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate
@@ -809,6 +817,7 @@ invariants:
 gaps:
   - id: GAP-01
     severity: critical
+    status: closed
     title: GET /v1/threads/{id} returns any tenant's thread, including participant details
     invariants: [INV-CNV-02]
     observed:
@@ -819,7 +828,11 @@ gaps:
       identities of its participants.
     remediation: >-
       Authorise the read in the service (owner or participant), answer 404 otherwise.
-    encoded_by: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-11: ThreadService.get_thread requires the caller and lets only the owner
+      and the participants read; anyone else gets the same 404 as for a missing thread.
+    regression_tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
   - id: GAP-02
     severity: high
     title: GET /v1/threads/user/{user_id}[/records] lists any user's threads
@@ -845,6 +858,7 @@ gaps:
     encoded_by: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
   - id: GAP-04
     severity: critical
+    status: closed
     title: Model-directed web reads reach internal and metadata addresses (SSRF)
     invariants: [PI-06]
     observed:
@@ -856,7 +870,16 @@ gaps:
     remediation: >-
       Route every browser navigation and sub-request through the outbound network policy
       (resolve, check every address, pin), as the MCP transport does.
-    encoded_by: [test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public
+      addresses only, every DNS answer checked, one pinned address per origin, redirects
+      checked hop by hop. The browser context has no network of its own (a dead proxy),
+      blocks service workers and never connects WebSockets.
+    regression_tests:
+      - test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy
+      - test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only
+      - test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address
   - id: GAP-05
     severity: medium
     title: PUT /v1/users/{id} answers 200 but persists nothing

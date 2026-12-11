@@ -15,7 +15,7 @@ Aggregates: ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 10 | 0 | 0 | 10 |
 
-13 test functions prove them, 1 registered gap touches them and 16 mutants are required to be killed.
+13 test functions prove them, 1 open gap touches them and 16 mutants are required to be killed.
 
 ## Verify
 

@@ -14,7 +14,7 @@ Aggregates: License.
 | aggregate | 1 | 0 | 1 | 2 |
 | **all** | 1 | 0 | 1 | 2 |
 
-4 test functions prove them, 1 registered gap touches them and 3 mutants are required to be killed.
+4 test functions prove them, 1 open gap touches them and 3 mutants are required to be killed.
 
 ## Verify
 
