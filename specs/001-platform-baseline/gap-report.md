@@ -1,53 +1,57 @@
 # Gap report: constitution and spec versus the existing code
 
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
-closed) | **Constitution**: v1.0.0 | **Catalogue**: `tests/invariants/invariants.yaml` (73
-invariants, 17 gaps: 15 open, 2 closed)
+closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed) | **Constitution**: v1.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 17 gaps: 11 open, 6 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 131 of 131 required mutants of those guards are killed by the suite. The
+enforced in code, and 146 of 146 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
   a model could make the web reader fetch internal and cloud metadata addresses (GAP-04). No
   critical gap is open.
-- **4 high**: thread enumeration of any user (GAP-02), forgeable message senders that also
-  corrupt erasure (GAP-03), soft-deleted files that stay readable (GAP-06), and an SDK run
-  monitor that never sees tool calls or completion (GAP-09).
+- **4 high**: thread enumeration of any user (GAP-02) and forgeable message senders that also
+  corrupt erasure (GAP-03), both closed on 2026-12-12; soft-deleted files that stay readable
+  (GAP-06), and an SDK run monitor that never sees tool calls or completion (GAP-09), still
+  open.
 - **10 medium** and **1 low**: an existence oracle (403 instead of 404), dropped updates,
   unbounded or forgeable download links, a replaceable license trust anchor, raw error text,
-  duplicate module imports and an unanchored hash chain.
+  duplicate module imports and an unanchored hash chain. The dropped thread metadata updates
+  (GAP-11) and the owner missing from the detailed thread read (GAP-12, the low one) were
+  closed on 2026-12-12.
 
-All 17 gaps are registered. Of the 15 open ones, 14 are encoded as strict expected failures
+All 17 gaps are registered. Of the 11 open ones, 10 are encoded as strict expected failures
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 2 closed ones
+catalogue is updated; GAP-17 is an absent capability and is documented only. The 6 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
 reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core and
 services now release from this monorepo, so the maintainer had the two critical fixes made in
-`apps/core` here; the other fixes are the Convergence phase in [tasks.md](tasks.md).
+`apps/core` here, and then the four conversation fixes of 2026-12-12; the other fixes are the
+Convergence phase in [tasks.md](tasks.md).
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
 | GAP-01 | critical | closed 2026-12-11 | I | INV-CNV-02 | `GET /v1/threads/{id}` returned any tenant's thread with its participants |
 | GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
-| GAP-02 | high | open | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
-| GAP-03 | high | open | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
+| GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
+| GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | open | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
 | GAP-09 | high | open | VII | PI-11 | The SDK `HttpRunMonitor` never recognises `action_required` or a terminal status |
 | GAP-05 | medium | open | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | open | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | open | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
 | GAP-10 | medium | open | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
-| GAP-11 | medium | open | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
+| GAP-11 | medium | closed 2026-12-12 | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
 | GAP-13 | medium | open | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
 | GAP-14 | medium | open | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
 | GAP-15 | medium | open | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
 | GAP-16 | medium | open | V | INV-ARC-03 | HTTP 500 responses carry raw internal exception text |
 | GAP-17 | medium | open | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
-| GAP-12 | low | open | III | INV-CNV-01 | The detailed thread read never reports the owner |
+| GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -160,17 +164,66 @@ services now release from this monorepo, so the maintainer had the two critical 
   Chrome's error page text instead of the fixed message; no connection is made. The page cache
   key moved to `web_session:v3:`, so no page read before the fix is served again.
 
-## High gaps
+## Conversation gaps (all closed on 2026-12-12)
 
-- **GAP-02** (`list_user_threads`, `list_user_thread_records`): the user id in the path is
-  trusted, so any user enumerates any other user's threads. Derive the user from the key.
-  Proof: `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`.
-- **GAP-03** (`MessageService.create_message`): `sender_id` is copied from the body. Users can
-  impersonate each other, and account erasure deletes messages by `sender_id`
-  (`account_erasure.py`), so erasing a user also deletes messages another tenant forged in that
-  user's name in the other tenant's own thread, and misses messages the erased user forged
-  under someone else's id. Proof:
-  `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`.
+### GAP-02: any user could enumerate any other user's threads (closed)
+
+- **Where it was**: `routers/threads_router.py::list_user_threads` and `list_user_thread_records`
+  passed the user id from the path to the service and never compared it with the key.
+- **Impact**: with another user's id, any authenticated user listed that user's thread ids and
+  records.
+- **Resolution**: both routes go through `_own_user_id`: the key decides whose threads are
+  listed, and a path user id that is not the key's answers `404 User not found`, whether that
+  user exists or not, so the answer confirms nothing about other tenants.
+- **Regression tests**: `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`
+  (an existing user's id and a missing id give the same answer, on both routes) and
+  `test_a_user_lists_their_own_threads` (owned and shared threads, both routes).
+- **Guard**: M-CNV-15 and M-CNV-16 make a route follow the path again, M-CNV-17 drops the
+  refusal; all are killed.
+- **Effect on clients**: a call that names another user's id gets 404 where it got that user's
+  threads. The SDK's `list_threads` and `list_thread_records` raise `httpx.HTTPStatusError` for
+  it; calls for the caller's own id are unchanged.
+
+### GAP-03: a message's sender came from the request body (closed)
+
+- **Where it was**: `MessageService.create_message` and the HTTP path of
+  `save_assistant_message_chunk` (`POST /v1/messages/assistant`) copied `sender_id` from the
+  body.
+- **Impact**: users could attribute messages to other users. Account erasure deletes messages
+  by `sender_id` (`account_erasure.py`), so erasing a user also deleted messages another tenant
+  forged in that user's name in the other tenant's own thread, and missed messages the erased
+  user forged under someone else's id.
+- **Resolution**: both HTTP paths record the authenticated caller as the sender and ignore the
+  body's `sender_id`. Only the run engine, which has no caller, records an assistant as the
+  sender of its replies (`sender_id=assistant_id`). The trusted internal creators are unchanged.
+  Erasure itself needed no change: it deletes by `sender_id == user_id`, which now reaches
+  exactly the messages the erased user posted.
+- **Regression tests**:
+  `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal` (both
+  routes, user and assistant roles, a forged sender) and
+  `test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies`.
+- **Guard**: M-CNV-18 (`create_message` copies the body again) and M-CNV-19 (the assistant
+  route keeps the body's sender); both are killed.
+- **Effect on clients**: `sender_id` of a message created over HTTP is the caller's user id,
+  also when the body sent none (the SDK's `create_message` sends none, so those messages had no
+  sender before). Messages stored before this change keep the sender they were stored with.
+
+### GAP-11 and GAP-12: thread metadata and the owner on reads (closed)
+
+- **GAP-11** (`ThreadService.update_thread`) merged new metadata into the stored dict in place,
+  so the ORM saw no change after the first update and later changes were acknowledged and lost.
+  It now assigns a new merged dict. Guard: M-CNV-20 (in-place update again). `PUT
+  /v1/threads/{id}/metadata` already did this.
+- **GAP-12** (`_create_thread_read_detailed`) never set `owner_id`. Every detailed read (create,
+  get, update, update metadata) now carries it. Guard: M-CNV-21.
+- **Side finding closed with them**: `ThreadService.create_thread` crashed on `in_(None)` when
+  called without participants; it now creates a thread that holds its creator alone (M-CNV-22).
+- **Regression tests**: `test_every_accepted_thread_update_is_persisted` (both update paths),
+  `test_the_detailed_thread_read_reports_the_owner` (five reads, one of them by a participant),
+  and `test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`.
+
+## High gaps (open)
+
 - **GAP-06** (`files_router.py`: `retrieve_file_metadata`, `get_file_as_base64`,
   `download_file`): soft deletion only stops new links; metadata, base64 content and links
   minted before the deletion keep working. Proof:
@@ -181,7 +234,7 @@ services now release from this monorepo, so the maintainer had the two critical 
   a status string never match; clients using the monitor never see tool calls or completion.
   Proof: `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`.
 
-## Medium and low gaps
+## Medium and low gaps (open)
 
 - **GAP-05**: Core's `UserUpdate` serializer has only `name`, which is not a `User` column, so
   `UserService.update_user` finds nothing to set and answers 200. Align the schema or answer 422.
@@ -193,8 +246,6 @@ services now release from this monorepo, so the maintainer had the two critical 
 - **GAP-10**: runs, threads, messages, assistants and files answer 403 for foreign ids and 404
   for missing ones. The services `FileService._assert_owner` docstring promises the opposite;
   training jobs already answer 404. Answer 404 everywhere.
-- **GAP-11**: `ThreadService.update_thread` mutates the stored metadata dict in place, so the
-  ORM sees no change after the first update. Assign a new dict or flag it modified.
 - **GAP-13**: `update_run_fields` lets `completed_at` and `failed_at` (both in
   `MUTABLE_RUN_FIELDS`) be patched while the status is unchanged. Only status transitions should
   write them.
@@ -210,15 +261,27 @@ services now release from this monorepo, so the maintainer had the two critical 
 - **GAP-17**: `ExecutionLedgerService.append_event` builds a per-epoch hash chain but, as its
   docstring says, the chain only detects alteration against a trusted anchor, which the product
   does not keep. Anchor the latest digest externally and ship a verifier.
-- **GAP-12** (low): `_create_thread_read_detailed` never sets `owner_id`.
 
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
   routes and OpenAPI operations.
 - `routers/samba_router.py` is not mounted anywhere; it is the only caller of the GAP-14 signers.
-- `ThreadService.create_thread` crashes (`in_(None)`) when `participant_ids` is omitted at the
-  service level; the router always passes a list, so only internal callers can hit it.
+- `ThreadService.create_thread` crashed (`in_(None)`) when `participant_ids` was omitted at the
+  service level; the router always passes a list, so only internal callers could hit it. Fixed
+  on 2026-12-12 with the conversation gaps.
+- Found by converge passes over the conversation context on 2026-12-12 and fixed the
+  same day (M-CNV-23 to M-CNV-29): `create_thread` stored `{}` and acknowledged the metadata a
+  client sent (constitution III: every accepted change is persisted); `PUT /v1/threads/{id}`
+  acknowledged a `participant_ids` list and dropped it, so an owner could neither share a thread
+  later nor revoke a participant (now the owner's list replaces the participants and the owner
+  always stays one); `update_thread` wrote any other field it carried straight onto the row, so
+  a field added to the update schema would have been able to reassign the owner (now only the
+  three schema fields are applied); and a tool output submitted over HTTP had no author (now it
+  records the caller like every other message that arrives over HTTP); `POST /v1/threads` turned
+  the service's 400 for an unknown participant into a 500 "Failed to create thread" (now the 400
+  reaches the client, and any other failure still answers the fixed 500). A repeated participant
+  id now counts once at creation instead of answering 400.
 - Users are added to threads as participants without their consent; participants can read the
   thread but cannot change it or its messages (INV-CNV-04 confines messages to the owner).
 - `validate_license` subtracts a timezone-aware `now` from the license's `expires_at`; a license
@@ -238,8 +301,8 @@ services now release from this monorepo, so the maintainer had the two critical 
 
 ## What was verified and what was not
 
-- **Verified offline**: 215 invariant test cases against the real production code (73
-  invariants, 12 contexts), 131 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 226 invariant test cases against the real production code (73
+  invariants, 12 contexts), 146 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 3 minutes on 4
   cores.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,

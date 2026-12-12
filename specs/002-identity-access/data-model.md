@@ -60,7 +60,9 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 
 Upstream of every context: each one takes its owner from `get_api_key` and its erasure fence
 from `require_mutable_user` or the receipt. Erasure deletes messages by `sender_id`, which is why
-GAP-03 in [003](../003-conversation/spec.md) also weakens erasure.
+GAP-03 in [003](../003-conversation/spec.md) once weakened erasure; since 2026-12-12 Core records
+the authenticated caller as the sender, so a body cannot put another tenant's messages in an
+erasure's reach.
 
 ## Locks (reviewed, not tested)
 

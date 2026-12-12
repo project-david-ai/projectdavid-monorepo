@@ -94,8 +94,8 @@ ones guard the two fixes).
 
 ### High
 
-- [ ] T027 [P] [US1] GAP-02: derive the user from the API key in `list_user_threads` and `list_user_thread_records` [legacy: projectdavid-core] (INV-CNV-03) [context tasks: 003: T009]
-- [ ] T028 [P] [US1] GAP-03: set `sender_id` from the principal for user messages in `MessageService.create_message`; review erasure's `sender_id` deletion afterwards [legacy: projectdavid-core] (INV-CNV-07) [context tasks: 003: T010]
+- [X] T027 [P] [US1] GAP-02: derive the user from the API key in `list_user_threads` and `list_user_thread_records` [done in `apps/core`, 2026-12-12: `_own_user_id` in `threads_router.py`, a path user id that is not the key's answers 404, M-CNV-15 to M-CNV-17] (INV-CNV-03) [context tasks: 003: T009]
+- [X] T028 [P] [US1] GAP-03: set `sender_id` from the principal for user messages in `MessageService.create_message`; review erasure's `sender_id` deletion afterwards [done in `apps/core`, 2026-12-12: `create_message` and the HTTP path of `save_assistant_message_chunk` record the caller, M-CNV-18 and M-CNV-19; erasure re-read: it deletes by `sender_id`, so a body can no longer put another tenant's messages in its reach] (INV-CNV-07) [context tasks: 003: T010]
 - [ ] T029 [P] [US1] GAP-06: filter `deleted_at` on metadata, base64 and signed download routes in `routers/files_router.py` [legacy: projectdavid-core] (INV-KNW-02) [context tasks: 008: T008]
 - [ ] T030 [P] [US5] GAP-09: compare against the published status strings in `HttpRunMonitor` [legacy: projectdavid (SDK)] (PI-11) [context tasks: 012: T004]
 
@@ -103,8 +103,8 @@ ones guard the two fixes).
 
 - [ ] T031 [P] [US1] GAP-10: answer 404 for foreign ids in runs, threads, messages, assistants and files (`_assert_owner` helpers) [legacy: projectdavid-core, projectdavid-services] (INV-IAM-08) [context tasks: 002: T008]
 - [ ] T032 [P] [US1] GAP-05: align Core's `UserUpdate` serializer with the editable User columns or answer 422 [legacy: projectdavid-core] (INV-IAM-09) [context tasks: 002: T009]
-- [ ] T033 [P] [US1] GAP-11: assign a new metadata dict in `ThreadService.update_thread` [legacy: projectdavid-core] (INV-CNV-01) [context tasks: 003: T011]
-- [ ] T034 [P] [US1] GAP-12: populate `owner_id` in `_create_thread_read_detailed` [legacy: projectdavid-core] (INV-CNV-01) [context tasks: 003: T012]
+- [X] T033 [P] [US1] GAP-11: assign a new metadata dict in `ThreadService.update_thread` [done in `apps/core`, 2026-12-12: M-CNV-20] (INV-CNV-01) [context tasks: 003: T011]
+- [X] T034 [P] [US1] GAP-12: populate `owner_id` in `_create_thread_read_detailed` [done in `apps/core`, 2026-12-12: M-CNV-21] (INV-CNV-01) [context tasks: 003: T012]
 - [ ] T035 [P] [US3] GAP-13: drop terminal timestamps from `MUTABLE_RUN_FIELDS`; only status transitions write them [legacy: projectdavid-core] (INV-RUN-04) [context tasks: 005: T008]
 - [ ] T036 [P] [US1] GAP-07: bound `expires_in` in `generate_signed_url` [legacy: projectdavid-core] (PI-10) [context tasks: 008: T010]
 - [ ] T037 [P] [US1] GAP-14: remove the `default_secret_key` fallback and the incompatible signers (or share Core's) [legacy: projectdavid-services] (PI-10) [context tasks: 008: T009]
@@ -113,11 +113,19 @@ ones guard the two fixes).
 - [ ] T040 GAP-15: one import root for Core modules plus a lint rule [legacy: projectdavid-core] (INV-ARC-01)
 - [ ] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [legacy: projectdavid-core] (INV-LED-05) [context tasks: 006: T008]
 
+**Checkpoint (2026-12-12)**: the conversation context has no open gap. GAP-02, GAP-03, GAP-11 and
+GAP-12 are closed with their regression tests (INV-CNV-01, INV-CNV-03 and INV-CNV-07 are
+enforced), and 146 of 146 mutants are killed (the 15 new ones, M-CNV-15 to M-CNV-29, guard the
+fixes and five side findings: `create_thread` without participants, creation metadata and
+participant lists that were acknowledged and dropped, an update that wrote any field it carried,
+tool outputs without an author, and a create route that answered a refused participant list with
+a 500). 11 gaps remain open.
+
 ### Suite operations (this repository)
 
 - [ ] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI
 - [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]
-- [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, `create_thread` with `participant_ids=None`, naive license timestamps) [context tasks: 003: T013, 011: T007]
+- [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, ~~`create_thread` with `participant_ids=None`~~ done 2026-12-12 with M-CNV-22 (five more conversation side findings, M-CNV-23 to M-CNV-29, were found and fixed the same day), naive license timestamps) [context tasks: 003: T013, 011: T007]
 
 ## Dependencies and execution order
 
@@ -126,6 +134,6 @@ ones guard the two fixes).
   before T036 if the signers are unified. A fix made in a legacy repository needs the
   MIGRATION.md catch-up import before its catalogue flip lands here; a fix made here (T025,
   T026) flips the catalogue in the same change.
-- T025 and T026 are done (2026-12-11).
+- T025 and T026 are done (2026-12-11); T027, T028, T033 and T034 are done (2026-12-12).
 - T042 should land before the cutover so that every later change to `packages/` and `apps/`
   runs the suite.
