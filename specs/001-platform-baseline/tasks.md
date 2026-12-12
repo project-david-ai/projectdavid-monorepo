@@ -97,7 +97,7 @@ ones guard the two fixes).
 - [X] T027 [P] [US1] GAP-02: derive the user from the API key in `list_user_threads` and `list_user_thread_records` [done in `apps/core`, 2026-12-12: `_own_user_id` in `threads_router.py`, a path user id that is not the key's answers 404, M-CNV-15 to M-CNV-17] (INV-CNV-03) [context tasks: 003: T009]
 - [X] T028 [P] [US1] GAP-03: set `sender_id` from the principal for user messages in `MessageService.create_message`; review erasure's `sender_id` deletion afterwards [done in `apps/core`, 2026-12-12: `create_message` and the HTTP path of `save_assistant_message_chunk` record the caller, M-CNV-18 and M-CNV-19; erasure re-read: it deletes by `sender_id`, so a body can no longer put another tenant's messages in its reach] (INV-CNV-07) [context tasks: 003: T010]
 - [X] T029 [P] [US1] GAP-06: filter `deleted_at` on metadata, base64 and signed download routes in `routers/files_router.py` [done in `packages/services` and `apps/core`, 2026-12-12: `FileService._live_file` behind every read and the filter in `download_file`, M-KNW-08 to M-KNW-15] (INV-KNW-02) [context tasks: 008: T008]
-- [ ] T030 [P] [US5] GAP-09: compare against the published status strings in `HttpRunMonitor` [legacy: projectdavid (SDK)] (PI-11) [context tasks: 012: T004]
+- [X] T030 [P] [US5] GAP-09: compare against the published status strings in `HttpRunMonitor` [done in `packages/sdk`, 2026-12-12: `TERMINAL_STATUSES` and `ACTION_REQUIRED_STATUS` are the published values of `StatusEnum` and the monitor compares each poll's published string, M-PI11-01 to M-PI11-10] (PI-11) [context tasks: 012: T004]
 
 ### Medium and low
 
@@ -129,6 +129,10 @@ M-PI10-11 and M-ARC03-03 to M-ARC03-07, guard the fixes). A scan of the source m
 was closed found the same raw exception text at 20 sites of Core: GAP-18 (T046). 8 gaps remain
 open.
 
+**Checkpoint (2026-12-12, SDK)**: the client SDK context has no open gap and no high gap is open.
+GAP-09 is closed with its regression tests (PI-11 is enforced), and 176 of 176 mutants are killed
+(the 10 new ones, M-PI11-01 to M-PI11-10, guard the fix). 7 gaps remain open.
+
 ### Suite operations (this repository)
 
 - [ ] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI
@@ -143,7 +147,7 @@ open.
   own bound). A fix made in a legacy repository needs the
   MIGRATION.md catch-up import before its catalogue flip lands here; a fix made here (T025,
   T026) flips the catalogue in the same change.
-- T025 and T026 are done (2026-12-11); T027, T028, T029, T033, T034, T036, T037 and T038 are
-  done (2026-12-12).
+- T025 and T026 are done (2026-12-11); T027, T028, T029, T030, T033, T034, T036, T037 and T038
+  are done (2026-12-12).
 - T042 should land before the cutover so that every later change to `packages/` and `apps/`
   runs the suite.

@@ -50,13 +50,14 @@ services, SDK) and a CLI (platform)
 
 **Performance Goals**: the whole suite, kill list included, in under 5 minutes on 4 cores
 (measured 2026-12-12: about 40 seconds for the tests, and about 3 minutes for the whole suite
-with the 166 mutants)
+with the 176 mutants)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
-edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`
-with the maintainer's approval); no change to CI workflows (they would run every package's CI)
+edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
+`packages/services` and `packages/sdk` with the maintainer's approval); no change to CI workflows
+(they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 228 invariant test cases (526 with the registry, harness and kill-list cases), 166 mutants, 18 gaps (8 open, 10 closed)
+**Scale/Scope**: 12 contexts, 73 invariants, 246 invariant test cases (554 with the registry, harness and kill-list cases), 176 mutants, 18 gaps (7 open, 11 closed)
 
 ## Constitution Check
 
@@ -71,13 +72,14 @@ v1.0.0.*
 | IV Evidence append-only and verifiable | Passes with a gap | GAP-17 (no anchor or verifier for the hash chain) |
 | V Secrets never leave, errors say nothing | Fails partly | GAP-08, GAP-18 (medium); GAP-07, GAP-14 and GAP-16 (medium) closed 2026-12-12 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
-| VII One published language | Fails | GAP-09 (high), GAP-15 (medium) |
-| VIII Invariants are executable | Passes | every invariant has a test; 166 of 166 mutants killed; registry checks green |
+| VII One published language | Fails partly | GAP-15 (medium); GAP-09 (high) closed 2026-12-12 |
+| VIII Invariants are executable | Passes | every invariant has a test; 176 of 176 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
 (Convergence phase). New work must not add gaps. Principle VI passes since GAP-04 closed;
-principle I still fails on its remaining open gaps.
+principle I still fails on its remaining open gaps, and principle VII only on GAP-15 since GAP-09
+closed.
 
 ## Project Structure
 
@@ -121,7 +123,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 166 required mutants
+    ├── kill_list.yaml           # 176 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core
 ```

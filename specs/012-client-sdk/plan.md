@@ -7,10 +7,10 @@
 ## Summary
 
 Specify the SDK's side of the published run language and make it executable: the process
-invariant PI-11, proved by 1 test function. The monitor does not recognise the published
-statuses today (GAP-09, high), so nothing enforces the rule and no mutant is required yet; the
-fix becomes a remediation task for the legacy `projectdavid` SDK repository. The shared method is
-recorded in [001 research](../001-platform-baseline/research.md).
+invariant PI-11, proved by 3 test functions (20 cases) and guarded by 10 required mutants. The
+monitor did not recognise the published statuses until GAP-09 (high) was closed by a convergence
+task in `packages/sdk` (2026-12-12), so PI-11 is enforced. The shared method is recorded in
+[001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
 
@@ -21,18 +21,22 @@ the status vocabulary from `projectdavid_common` (`enums.py::StatusEnum`)
 
 **Storage**: none (client side)
 
-**Testing**: pytest (`tests/invariants/test_sdk.py`) against an in-process stand-in for the run
-API, strict xfail for GAP-09
+**Testing**: pytest: the proofs in `tests/invariants/test_sdk.py` against an in-process stand-in
+for the run API, 24 unit tests of the monitor in the SDK package
+(`packages/sdk/tests/unit/test_run_monitor.py`), and the required kill list
+(`python mutation/run_kill_list.py --context sdk`); no gap of this context is open, so it has no
+strict expected failure
 
 **Target Platform**: client machines and services that embed the SDK
 
 **Project Type**: client library
 
-**Performance Goals**: the context's test in seconds
+**Performance Goals**: the context's tests in seconds; its 10 mutants in about 10 seconds
 
-**Constraints**: no edit under `apps/` or `packages/`; offline
+**Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence task
+changes `packages/sdk` on the maintainer's request to close every gap (2026-12-12); offline
 
-**Scale/Scope**: 1 aggregate (RunMonitor), 1 process invariant, 1 gap
+**Scale/Scope**: 1 aggregate (RunMonitor), 1 process invariant, 1 gap (closed)
 
 ## Constitution Check
 
@@ -47,11 +51,12 @@ v1.0.0.*
 | IV Evidence append-only and verifiable | Not applicable | |
 | V Secrets never leave, errors say nothing | Passes | no finding in this context |
 | VI Outbound access policy-gated | Not applicable | |
-| VII One published language | Fails | GAP-09 (high): the monitor compares against tuples instead of the published strings |
-| VIII Invariants are executable | Passes | PI-11 is proved by a strict expected failure; mutants follow the fix |
+| VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed) |
+| VIII Invariants are executable | Passes | PI-11 is proved by 3 test functions and guarded by 10 required mutants |
 
-The baseline may fail principle VII here because it describes existing behaviour; the failure is
-a gap with a task in [tasks.md](tasks.md).
+The baseline failed principle VII here because it described existing behaviour (the monitor
+compared against tuples instead of the published strings); the failure was GAP-09, closed by task
+T004 in [tasks.md](tasks.md).
 
 ## Project Structure
 
@@ -75,13 +80,16 @@ Research, the gap report and the quickstart are shared:
 ### Source Code (repository root)
 
 ```text
-packages/sdk/src/projectdavid/utils/run_monitor.py   # HttpRunMonitor (GAP-09)
+packages/sdk/src/projectdavid/utils/run_monitor.py   # HttpRunMonitor (the GAP-09 fix)
+packages/sdk/tests/unit/test_run_monitor.py          # 24 unit tests of the monitor
 packages/common/src/projectdavid_common/schemas/enums.py   # StatusEnum, the published values
-tests/invariants/test_sdk.py             # the proofs (new)
+tests/invariants/test_sdk.py             # the proofs
+tests/invariants/mutation/kill_list.yaml # M-PI11-01 to M-PI11-10
 ```
 
-**Structure Decision**: production code is read, never edited; the context's test lives in the
-shared suite under `tests/invariants/`.
+**Structure Decision**: the suite reads production code and never edits it; the context's tests
+and mutants live in the shared suite under `tests/invariants/`. The fix is made by a convergence
+task in the production code itself, with unit tests next to the code they guard.
 
 ## Complexity Tracking
 

@@ -2,23 +2,23 @@
 
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
-GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered) | **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 8 open, 10 closed)
+GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed) | **Constitution**: v1.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 7 open, 11 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 166 of 166 required mutants of those guards are killed by the suite. The
+enforced in code, and 176 of 176 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
   a model could make the web reader fetch internal and cloud metadata addresses (GAP-04). No
   critical gap is open.
-- **4 high**: thread enumeration of any user (GAP-02), forgeable message senders that also
-  corrupt erasure (GAP-03) and soft-deleted files that stayed readable (GAP-06) are closed
-  (2026-12-12); an SDK run monitor that never sees tool calls or completion (GAP-09) is still
-  open.
+- **4 high, all closed on 2026-12-12**: thread enumeration of any user (GAP-02), forgeable
+  message senders that also corrupt erasure (GAP-03), soft-deleted files that stayed readable
+  (GAP-06) and an SDK run monitor that never saw tool calls or completion (GAP-09). No high gap
+  is open.
 - **11 medium** and **1 low**: an existence oracle (403 instead of 404), dropped updates,
   unbounded or forgeable download links, a replaceable license trust anchor, raw error text,
   duplicate module imports and an unanchored hash chain. The dropped thread metadata updates
@@ -27,15 +27,15 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   file service (GAP-16) were closed on 2026-12-12. The same raw error text in Core's own
   routers and services (GAP-18) was found while closing GAP-16 and is open.
 
-All 18 gaps are registered. Of the 8 open ones, 7 are encoded as strict expected failures
+All 18 gaps are registered. Of the 7 open ones, 6 are encoded as strict expected failures
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 10 closed ones
+catalogue is updated; GAP-17 is an absent capability and is documented only. The 11 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
-reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core and
-services now release from this monorepo, so the maintainer had the two critical fixes made in
-`apps/core` here, then the four conversation fixes and the four files fixes of 2026-12-12 (the
-files fixes also in `packages/services`); the other fixes are the Convergence phase in
-[tasks.md](tasks.md).
+reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core, services
+and the SDK now release from this monorepo, so the maintainer had the two critical fixes made in
+`apps/core` here, then the four conversation fixes, the four files fixes (also in
+`packages/services`) and the run monitor fix (in `packages/sdk`) of 2026-12-12; the other fixes
+are the Convergence phase in [tasks.md](tasks.md).
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
@@ -44,7 +44,7 @@ files fixes also in `packages/services`); the other fixes are the Convergence ph
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
-| GAP-09 | high | open | VII | PI-11 | The SDK `HttpRunMonitor` never recognises `action_required` or a terminal status |
+| GAP-09 | high | closed 2026-12-12 | VII | PI-11 | The SDK `HttpRunMonitor` never recognised `action_required` or a terminal status |
 | GAP-05 | medium | open | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | open | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -290,13 +290,40 @@ files fixes also in `packages/services`); the other fixes are the Convergence ph
 - **Guard**: M-ARC03-03 to M-ARC03-07 (one per site); all are killed.
 - **What remains**: the same pattern in Core is GAP-18, below.
 
-## High gaps (open)
+## Client SDK gap (closed on 2026-12-12)
 
-- **GAP-09** (`packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`):
-  `TERMINAL_STATUSES` is a tuple wrapping a set and `ACTION_REQUIRED_STATUS` is
-  `("pending_action",)` while the server publishes `action_required`, so membership tests against
-  a status string never match; clients using the monitor never see tool calls or completion.
-  Proof: `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`.
+### GAP-09: the SDK run monitor never saw tool calls or completion (closed)
+
+- **Where it was**: `packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`
+  compared a run's status with `TERMINAL_STATUSES`, a one-element tuple that wrapped the set of
+  terminal strings, and with `ACTION_REQUIRED_STATUS`, the tuple `("pending_action",)`, which is
+  the name of the `StatusEnum` member; the server publishes its value, `action_required`.
+- **Impact**: a client that used the monitor was never told that a run waited for its tool output
+  and never saw the run end, so its runs stalled until they expired and its monitor kept polling
+  until it was stopped.
+- **Resolution**: both constants are built from the values of `StatusEnum` (`TERMINAL_STATUSES`
+  is a frozenset of `completed`, `failed`, `cancelled` and `expired`, `ACTION_REQUIRED_STATUS` is
+  `"action_required"`), and the monitor reduces each poll's status, a string or an enum member,
+  to its published string before it compares. The callbacks still receive the status as the run
+  carried it.
+- **Regression tests**: `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
+  (the former strict expected failure, as strings and as enum values),
+  `test_the_sdk_monitor_completes_on_every_terminal_status` (each of the four, both forms) and
+  `test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` (each of the five
+  other published run statuses, both forms, so the monitor cannot end early), with 24 unit tests
+  of the monitor in the SDK package (`tests/unit/test_run_monitor.py`).
+- **Guard**: M-PI11-01 to M-PI11-10 reopen it (the member name instead of the published value,
+  the set wrapped in a tuple again, each of the four terminal statuses dropped, a status compared
+  by its repr instead of its value, each of the two comparisons inverted, and a status that is not
+  final listed with the terminal ones); all are killed. The tenth was added by the 012
+  convergence check, whose first pass found that the two earlier proofs let it survive.
+- **Effect on clients**: the monitor now does what its callbacks promise: the action callback
+  fires when the run waits, and the completion callback fires once and the monitor stops. The
+  two class attributes are now a frozenset and a string where they were tuples; nothing in this
+  repository reads them. The action callback is level-triggered: it is called on every poll that
+  finds the run waiting, so a client that hands the work to another thread should mark the
+  action `processing` first, as `RunsClient.poll_and_execute_action` does. The fix reaches users
+  with the next release of `projectdavid`.
 
 ## Medium and low gaps (open)
 
@@ -333,6 +360,24 @@ files fixes also in `packages/services`); the other fixes are the Convergence ph
   `FileService.get_file_as_signed_url`, and it calls four `FileService` read methods without the
   required `user_id`, so it could not run even if it were mounted. Deleting it is the
   maintainer's decision.
+- `projectdavid_common.constants.platform` holds a second copy of the run monitor's two
+  constants, and its `ACTION_REQUIRED_STATUS` is the member name `"pending_action"` as well (its
+  `TERMINAL_STATUSES` is a correct set of strings). Nothing imports either one, so no behaviour
+  depends on them, but a client that did would repeat GAP-09. Delete them or build them from
+  `StatusEnum` (found while closing GAP-09, 2026-12-12).
+- `utils/monitor_launcher.py::MonitorLauncher`, which runs the monitor on a thread, is not
+  constructed anywhere in the SDK, and its `events` argument defaults to `None`, so building one
+  without an object that carries `HttpRunMonitor` raises `AttributeError`. Its default action
+  handler reads `id` and `function_args` from each pending action, while Core's pending-action
+  rows carry `action_id` and `function_arguments`, so its log line would show `None` and `{}`.
+  `Entity` declares a `_run_monitor` attribute and never sets it. Align the keys or remove the
+  launcher (found while closing GAP-09, 2026-12-12).
+- Core's `start_cancellation_monitor` (`orchestration/mixins/streaming_mixin.py`) keeps its own
+  terminal set, which also holds `deleted`. No run is ever `deleted` (`RunStatus` has no such
+  member, the status route accepts only `RunStatus` values and no code assigns it to a run), so
+  the extra member is harmless, but it
+  is one more copy of the terminal statuses that INV-ARC-02 does not compare and that can drift
+  from the four it does (found while closing GAP-09, 2026-12-12).
 - `download_file` prints and logs `Entered /files/download route ...` at error level for every
   request; the line holds a file id and no secret, but it fills the error log.
 - Core's and the services package's signers compute the expiry with
@@ -373,8 +418,8 @@ files fixes also in `packages/services`); the other fixes are the Convergence ph
 
 ## What was verified and what was not
 
-- **Verified offline**: 228 invariant test cases against the real production code (73
-  invariants, 12 contexts), 166 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 246 invariant test cases against the real production code (73
+  invariants, 12 contexts), 176 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 3 minutes on 4
   cores.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,

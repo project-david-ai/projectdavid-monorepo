@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 40 s)
-python -m pytest                       # everything, including the 166 required mutants (about 3 min)
+python -m pytest                       # everything, including the 176 required mutants (about 3 min)
 ```
 
 Expected: every test passes, every gap test reports `XFAIL`, and every mutant is killed. An

@@ -47,8 +47,8 @@ What the code enforces:
 - One non-terminal run per thread (INV-RUN-01); the terminal statuses are `completed`, `failed`,
   `cancelled` and `expired`. `cancelling` exists in the vocabulary without special handling in
   `runs_service.py`.
-- The published string of `StatusEnum.pending_action` is `action_required`; the SDK must compare
-  against the string (PI-11, GAP-09 in [012](../012-client-sdk/spec.md)).
+- The published string of `StatusEnum.pending_action` is `action_required`; the SDK compares
+  against the string (PI-11; GAP-09 in [012](../012-client-sdk/spec.md) was closed on 2026-12-12).
 
 ## Purge (PI-12)
 
