@@ -111,7 +111,7 @@ ones guard the two fixes).
 - [X] T038 [P] [US1] GAP-16: return fixed 500 messages with a correlation id in the services `FileService` [done in `packages/services`, 2026-12-12: five fixed messages, the detail stays in the log with the file id (no correlation id was added), M-ARC03-03 to M-ARC03-07] (INV-ARC-03)
 - [X] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [done in `packages/platform`, 2026-12-12: the key is a constant that nothing at run time replaces, and a marker that cannot be read, has no time zone or is dated more than a day ahead is no grace, M-DST-04 to M-DST-12] (INV-DST-02) [context tasks: 011: T006]
 - [X] T040 GAP-15: one import root for Core modules plus a lint rule [done in `apps/core`, 2026-12-12: 51 modules (104 imports) import `src.api.entities_api`, the wheel's two entry points keep `entities_api`, supervisord gives every daemon `/app`, M-ARC01-01 to M-ARC01-08] (INV-ARC-01)
-- [ ] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [legacy: projectdavid-core] (INV-LED-05) [context tasks: 006: T008]
+- [X] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [done in `apps/core`, 2026-12-12: `execution_ledger_integrity.py`, an anchor daemon started by supervisord and the verify command, M-LED-14 to M-LED-36] (INV-LED-05) [context tasks: 006: T008]
 - [ ] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames may be a product decision (INV-ARC-03)
 
 **Checkpoint (2026-12-12)**: the conversation context has no open gap. GAP-02, GAP-03, GAP-11 and
@@ -149,6 +149,12 @@ GAP-10, GAP-15, GAP-17 and GAP-18.
 enforced and no longer exempt from mutation), and 236 of 236 mutants are killed (the 8 new ones,
 M-ARC01-01 to M-ARC01-08, guard the spelling of the imports, the wheel's entry points and the
 supervisord and image paths). 3 gaps remain open: GAP-10, GAP-17 and GAP-18.
+
+**Checkpoint (2026-12-12, ledger anchors)**: the ledger context has no open gap. GAP-17 is closed
+with its regression tests (INV-LED-05 now covers the anchors and the verifier), and 259 of 259
+mutants are killed (the 23 new ones, M-LED-14 to M-LED-36, guard the pinned digest text, the
+verifier, the anchoring window, the sinks, the daemon and the verify command). 2 gaps remain
+open: GAP-10 and GAP-18.
 
 ### Suite operations (this repository)
 

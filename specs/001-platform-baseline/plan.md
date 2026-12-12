@@ -50,14 +50,14 @@ services, SDK) and a CLI (platform)
 
 **Performance Goals**: the whole suite, kill list included, in under 5 minutes on 4 cores
 (measured 2026-12-12: about 50 seconds for the tests, and about 4.5 minutes for the whole suite
-with the 236 mutants; every fix adds mutants, so little of the 5 minutes is left)
+with the 259 mutants; every fix adds mutants, so little of the 5 minutes is left)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
 `packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no change to CI workflows
 (they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 337 invariant test cases (722 with the registry, harness and kill-list cases), 236 mutants, 18 gaps (3 open, 15 closed)
+**Scale/Scope**: 12 contexts, 73 invariants, 351 invariant test cases (764 with the registry, harness and kill-list cases), 259 mutants, 18 gaps (2 open, 16 closed)
 
 ## Constitution Check
 
@@ -69,17 +69,17 @@ v1.0.0.*
 | I Tenant isolation | Fails | GAP-10 (medium); GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) closed 2026-12-12 |
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12 |
 | III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12 |
-| IV Evidence append-only and verifiable | Passes with a gap | GAP-17 (no anchor or verifier for the hash chain) |
+| IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12 |
 | V Secrets never leave, errors say nothing | Fails partly | GAP-18 (medium); GAP-07, GAP-08, GAP-14 and GAP-16 (medium) closed 2026-12-12 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 236 of 236 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 259 of 259 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
 (Convergence phase). New work must not add gaps. Principle VI passes since GAP-04 closed and
-principle III since GAP-05 and GAP-13 closed, and principle VII since GAP-09 and GAP-15 closed;
-principle I still fails on its remaining open gap.
+principle III since GAP-05 and GAP-13 closed, principle VII since GAP-09 and GAP-15 closed and
+principle IV since GAP-17 closed; principle I still fails on its remaining open gap.
 
 ## Project Structure
 

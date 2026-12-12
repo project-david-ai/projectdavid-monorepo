@@ -3,15 +3,15 @@
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
-GAP-08 closed; GAP-15 closed) |
+GAP-08 closed; GAP-15 closed; GAP-17 closed) |
 **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 3 open, 15 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 2 open, 16 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 236 of 236 required mutants of those guards are killed by the suite. The
+enforced in code, and 259 of 259 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -28,20 +28,20 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   unbounded and forgeable download links (GAP-07, GAP-14), the raw error text of the services
   file service (GAP-16), the profile updates that were acknowledged and dropped (GAP-05), the
   terminal timestamps that a field patch could write (GAP-13), the replaceable license trust
-  anchor and grace marker (GAP-08) and the second import spelling of Core (GAP-15) were closed
-  on 2026-12-12.
+  anchor and grace marker (GAP-08), the second import spelling of Core (GAP-15) and the
+  unanchored hash chain (GAP-17) were closed on 2026-12-12.
   The same raw error text in Core's own routers and services, and in the run engine (GAP-18),
   was found while closing GAP-16 and while converging the run context, and is open.
 
-All 18 gaps are registered. Of the 3 open ones, 2 are encoded as strict expected failures
+All 18 gaps are registered. The 2 open ones are encoded as strict expected failures
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 15 closed ones
+catalogue is updated. The 16 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
 reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core, services
 and the SDK now release from this monorepo, so the maintainer had the two critical fixes made in
 `apps/core` here, then the four conversation fixes, the four files fixes (also in
 `packages/services`), the run monitor fix (in `packages/sdk`), the profile update and run
-field patch and import root fixes (in `apps/core`) and the license fixes (in
+field patch, import root and ledger anchor fixes (in `apps/core`) and the license fixes (in
 `packages/platform`) of 2026-12-12; the other fixes are the Convergence phase in
 [tasks.md](tasks.md).
 
@@ -62,7 +62,7 @@ field patch and import root fixes (in `apps/core`) and the license fixes (in
 | GAP-14 | medium | closed 2026-12-12 | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
 | GAP-15 | medium | closed 2026-12-12 | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
 | GAP-16 | medium | closed 2026-12-12 | V | INV-ARC-03 | HTTP 500 responses of the services file service carry raw internal exception text |
-| GAP-17 | medium | open | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
+| GAP-17 | medium | closed 2026-12-12 | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
 | GAP-18 | medium | open | V | INV-ARC-03 | Core still sends and stores the text of the exception that was caught |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
@@ -483,14 +483,52 @@ field patch and import root fixes (in `apps/core`) and the license fixes (in
 - **Effect on operators**: none for the images (the same modules run under one name). A daemon
   that ran with `PYTHONPATH=/app/src/api` now runs with `/app`, as its siblings already did.
 
+## Ledger gap (closed on 2026-12-12)
+
+### GAP-17: the event hash chain had no external anchor and no verifier (closed)
+
+- **Where it was**: `ExecutionLedgerService.append_event` links each event of an epoch to the
+  digest of its predecessor and says in its docstring that this detects alteration only against
+  a trusted anchor. The product kept no anchor and shipped no tool that recomputes a chain.
+- **Impact**: whoever could write `execution_events` could rewrite a chain consistently (edit an
+  event, recompute every later digest) or cut off its newest events, and nothing inside or outside
+  the database would show it.
+- **Resolution**: `services/execution_ledger_integrity.py` publishes, for every epoch active in
+  a window, the number of events of its chain and the digest of the last one (an anchor: epoch id,
+  count, digest and time, nothing about the owner, the run or the work). The anchor daemon is a
+  new supervisord program that starts with the API image and every five minutes writes one
+  `LEDGER_ANCHOR {json}` line per active epoch to the process's log, or appends it to a file
+  (`LEDGER_ANCHOR_SINK=file:<path>`); a cycle that fails leaves its window open, each cycle reads
+  back by an overlap (10 minutes) for events whose transaction commits late, and a mistyped
+  setting stops the daemon instead of anchoring nowhere. `daemons/verify_execution_ledger.py`
+  is a read-only command: it recomputes every chain from the stored rows and names an edited
+  event or one removed from the middle, and, given the lines an operator collected, it reports a
+  chain that was rewritten consistently, one that lost its newest events (`anchor_ahead`) and an
+  anchored epoch that is gone. A chain that merely grew past its anchor still verifies. The
+  text that is hashed became one function (`event_record_digest`) pinned by a known-answer
+  proof, because anchors outlive releases. The operator guide is
+  `apps/core/docs/execution-ledger-anchors.md`.
+- **Regression tests**: ten functions in `test_execution_ledger.py`: the pinned digest text, the
+  verifier accepting what the service writes, naming an edited or removed event, exposing a
+  rewritten or truncated chain only against an anchor, anchoring (window, batches, no payload),
+  the window after a failed publication, the line format and its damage, the sinks and a mistyped
+  setting, the verify command's output and exit status, and the daemon's configuration.
+- **Guard**: M-LED-14 to M-LED-36 (the digest text, the verifier's three checks, the anchor
+  comparison, the window and its boundary, the batching, the sinks, the line parser, the
+  daemon's loop, settings and supervisord program, and the verify command); all are killed.
+- **What it does not do**: it cannot keep the anchors out of an administrator's reach. The sink
+  must be a log pipeline or a volume the database's administrators cannot rewrite, and an
+  alteration made before the next cycle (or to an event whose transaction stays open for longer
+  than the overlap) is not covered yet. An erased account removes its epochs, so its anchors
+  show as `epoch_missing`; compare with the erasure receipts. Nothing prunes the anchor
+  stream, so its volume grows with activity (one line of about 200 bytes per active epoch per
+  cycle; raise the interval to lower it).
+
 ## Medium and low gaps (open)
 
 - **GAP-10**: runs, threads, messages, assistants and files answer 403 for foreign ids and 404
   for missing ones. The services `FileService._assert_owner` docstring promises the opposite;
   training jobs already answer 404. Answer 404 everywhere.
-- **GAP-17**: `ExecutionLedgerService.append_event` builds a per-epoch hash chain but, as its
-  docstring says, the chain only detects alteration against a trusted anchor, which the product
-  does not keep. Anchor the latest digest externally and ship a verifier.
 - **GAP-18**: 20 sites in Core put the text of the exception they caught into an
   `HTTPException` detail: `api_key_router` (4), `inference_router` (3), `runs_router` (1),
   `tools_router` (7), `actions_service` (1) and the training `dataset_service` (4). Database
@@ -617,8 +655,8 @@ field patch and import root fixes (in `apps/core`) and the license fixes (in
 
 ## What was verified and what was not
 
-- **Verified offline**: 337 invariant test cases against the real production code (73
-  invariants, 12 contexts), 236 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 351 invariant test cases against the real production code (73
+  invariants, 12 contexts), 259 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 4.5 minutes on 4
   cores (the tests alone about 50 seconds).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,

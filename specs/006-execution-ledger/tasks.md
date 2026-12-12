@@ -32,10 +32,15 @@ documented.
 
 ## Phase 2: Convergence (remediation of registered gaps)
 
-- [ ] T008 [US2] GAP-17 (medium): anchor the latest digest of each epoch outside the database and ship a chain verifier; then encode the verifier in a test that proves INV-LED-05 against the anchor, and drop GAP-17's `doc_only` entry [legacy: projectdavid-core] (001: T041)
+- [X] T008 [US2] GAP-17 (medium): anchor the latest digest of each epoch outside the database and ship a chain verifier; then encode the verifier in a test that proves INV-LED-05 against the anchor, and drop GAP-17's `doc_only` entry [done in `apps/core`, 2026-12-12: `execution_ledger_integrity.py`, the anchor daemon (a supervisord program) and the verify command, ten proofs and M-LED-14 to M-LED-36] (001: T041)
 - [ ] T009 [P] [US1] Prove the documented lock orders under MySQL once the concurrency harness exists (part of 001: T043)
+
+**Checkpoint (2026-12-12)**: GAP-17 is closed with its regression tests (INV-LED-05 now also
+covers the anchors and the verifier): 23 test functions prove the context and 39 of 39 mutants
+are killed (the 23 new ones, M-LED-14 to M-LED-36, guard the pinned digest text, the verifier,
+the anchoring window, the sinks, the daemon's settings and the verify command). T009 stays open.
 
 ## Dependencies and execution order
 
-- Phase 1 is complete.
-- T008 is independent. T009 depends on the MySQL concurrency harness of 001 T043.
+- Phase 1 and T008 are complete.
+- T009 depends on the MySQL concurrency harness of 001 T043.

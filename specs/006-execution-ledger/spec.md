@@ -57,7 +57,7 @@ details and an opaque evidence reference, normalised and retained by evidence cl
 leak URLs or tokens into long-retained records.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_execution_ledger.py -k
-events`.
+"events or anchor or verif or digest or publication"`.
 
 **Acceptance Scenarios**:
 
@@ -69,6 +69,13 @@ events`.
    class, **When** it is appended, **Then** it is refused and nothing is stored (INV-LED-06).
 3. **Given** an event of an evidence class, **When** it is stored, **Then** its retention
    follows the class (structured 365 days, tool output 30 days, security 180 days) (INV-LED-06).
+4. **Given** the anchors the product published for an epoch, **When** its chain was rewritten
+   consistently or lost its newest events, **Then** the verifier reports it against the anchor,
+   although the chain alone looks fine; a chain that merely outgrew its anchor still verifies
+   (INV-LED-05).
+5. **Given** a sink that refuses a write, **When** the anchor cycle fails, **Then** the next
+   cycle covers the same window; **Given** a mistyped sink, **Then** the daemon stops instead
+   of anchoring nowhere (INV-LED-05).
 
 ---
 
@@ -118,8 +125,14 @@ a run was abandoned.
 
 ### Edge Cases
 
-- The hash chain detects alteration only against a trusted anchor, which the product does not
-  keep (GAP-17, documentation only: an absent capability, not a failing test).
+- The hash chain detects alteration only against an anchor held outside the database. The
+  anchor daemon publishes one per active epoch, but where the anchors are kept is the
+  operator's choice and the product cannot protect them; an alteration made between two cycles,
+  or to an event whose transaction stays open longer than the overlap, is not covered yet
+  (GAP-17, closed 2026-12-12).
+- An erased account removes its epochs, so the verifier reports the anchors of an erased
+  epoch as `epoch_missing`; it cannot tell erasure from deletion, so the report is read next
+  to the erasure receipts.
 - Layered owner checks: reservation checks the run's owner and the root's owner; lineage reads
   check the owner before and after resolving the root. M-LED-02 and M-PI07-01 remove both layers.
 - Concurrency: the service documents its lock order (admission prefix user -> erasure receipt,
@@ -142,8 +155,8 @@ a run was abandoned.
 - **FR-004** (identity snapshot): An actor's assistant snapshot MUST be write-once.
   Invariant: INV-LED-04.
 - **FR-005** (hash chain): Each event's record digest MUST cover the event and its predecessor's
-  digest within the epoch. Invariant: INV-LED-05 (enforced; GAP-17 documents the missing anchor
-  and verifier).
+  digest within the epoch. Invariant: INV-LED-05 (enforced; GAP-17 closed: anchors are FR-011,
+  the verifier FR-012).
 - **FR-006** (evidence hygiene): Events MUST carry only allow-listed scalar details and opaque
   evidence references (no URLs or signed tokens), normalised and retained by evidence class.
   Invariant: INV-LED-06.
@@ -156,6 +169,17 @@ a run was abandoned.
   is already terminal. Invariant: PI-05.
 - **FR-010** (lineage privacy): Execution lineage MUST be readable only by the owner of the run,
   resolved to its root. Invariant: PI-07.
+- **FR-011** (anchors): The product MUST publish, for every epoch that was active in a window,
+  the number of events of its chain and the digest of the last one to a sink outside the
+  database (the log of the process, or a file that is appended and synced), at an interval an
+  operator can set. An anchor MUST hold an epoch id, a count, a digest and a time and nothing
+  about the work; a failed publication MUST leave its window open; an unknown sink MUST stop the
+  daemon. Invariant: INV-LED-05.
+- **FR-012** (verifier): The product MUST ship a read-only verifier that recomputes every chain
+  from the stored rows and names the event that was edited or removed, and that, given collected
+  anchors, reports a chain rewritten consistently, a chain that lost its newest events and an
+  anchored epoch that is gone. The text that is hashed MUST NOT change between releases (a
+  known-answer proof pins it). Invariant: INV-LED-05.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -164,6 +188,8 @@ a run was abandoned.
 - **ExecutionActor** (aggregate root): a slot in an epoch; role, ephemeral flag, state, assistant
   and model snapshots.
 - **ExecutionEvent** (append-only): typed, class-retained evidence with a digest chain.
+- **LedgerAnchor** (published, never stored): the head of one epoch's chain at one moment: epoch
+  id, event count, last digest and time.
 - **RunDelegation** (aggregate root): parent epoch, child epoch, parent action, initiating actor.
 - **EvidenceRetentionHold**: pins a root run's evidence.
 
@@ -174,11 +200,12 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 10 invariants of this context (8 aggregate, 2 process) are proved by at least
-  one test (13 test functions); checked by `test_registry.py`.
-- **SC-002**: All 16 required ledger mutants are killed; checked by
+  one test (23 test functions); checked by `test_registry.py`.
+- **SC-002**: All 39 required ledger mutants are killed; checked by
   `python mutation/run_kill_list.py --context ledger`.
-- **SC-003**: After remediation, GAP-17 is closed: the latest digest of each epoch is anchored
-  outside the database and a verifier ships with the product.
+- **SC-003**: GAP-17 is closed (2026-12-12): the latest digest of each epoch is anchored
+  outside the database and a verifier ships with the product; proved by the ten anchor and
+  verifier test functions and guarded by M-LED-14 to M-LED-36.
 
 ## Assumptions
 
