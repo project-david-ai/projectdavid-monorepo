@@ -98,12 +98,13 @@ class DiskPreflight:
             free_bytes = shutil.disk_usage(path).free
             free_gb = free_bytes / (1024**3)
         except OSError as e:
+            logging_utility.warning("Disk preflight could not stat %s: %s", path, e)
             return DiskCheckResult(
                 ok=False,
                 path=path,
                 free_gb=0.0,
                 required_gb=required_gb,
-                reason=f"Could not stat path ({e})",
+                reason="Could not stat path",
             )
 
         if free_gb < required_gb:
