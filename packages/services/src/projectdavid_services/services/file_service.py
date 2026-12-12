@@ -44,17 +44,18 @@ class FileService:
     # ──────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _assert_owner(file_record: File, user_id: str) -> None:
+    def _owned_by(file_record: Optional[File], user_id: str) -> Optional[File]:
         """
-        Raise 403 if user_id does not own this file.
-        404 is deliberately NOT used here — we never confirm the file
-        exists to a caller who doesn't own it.
+        The file record for its owner; None for a missing record and for anyone else's.
+
+        A file is never shared, and we never confirm that it exists to a caller who
+        does not own it (INV-IAM-08): every read and change treats another tenant's file
+        exactly like a missing one, through the missing-file branch of its own method, so
+        the two cannot be told apart by status, by text or by return value.
         """
-        if file_record.user_id != user_id:
-            raise HTTPException(
-                status_code=403,
-                detail="You do not have permission to access this file.",
-            )
+        if file_record is None or file_record.user_id != user_id:
+            return None
+        return file_record
 
     def _live_file(self, file_id: str) -> Optional[File]:
         """
@@ -209,17 +210,19 @@ class FileService:
 
     def delete_file_by_id(self, file_id: str, *, user_id: str) -> bool:
         """
-        Delete a file by ID.  Raises 403 if user_id does not own the file.
-        Returns False (→ 404 at router) if the file does not exist.
+        Delete a file by ID.
+        Returns False (→ 404 at router) if the file does not exist or is not
+        the caller's: another tenant's file answers like a missing one.
         """
         try:
-            file_record = self.db.query(File).filter(File.id == file_id).first()
+            file_record = self._owned_by(
+                self.db.query(File).filter(File.id == file_id).first(), user_id
+            )
             if not file_record:
-                logging_utility.warning(f"File with ID {file_id} not found in database")
+                logging_utility.warning(
+                    f"File with ID {file_id} not found in database for this user"
+                )
                 return False
-
-            # ── Ownership check ──────────────────────────────────────
-            self._assert_owner(file_record, user_id)
 
             storage_locations = (
                 self.db.query(FileStorage).filter(FileStorage.file_id == file_id).all()
@@ -251,20 +254,17 @@ class FileService:
         The DB row and Samba bytes are preserved; the file becomes invisible
         to all normal queries.
 
-        Returns False (→ 404 at router) if the file does not exist or is
-        already soft-deleted.
-        Raises 403 if user_id does not own the file.
+        Returns False (→ 404 at router) if the file does not exist, is
+        already soft-deleted, or is not the caller's.
         """
         try:
-            file_record = self._live_file(file_id)
+            file_record = self._owned_by(self._live_file(file_id), user_id)
             if not file_record:
                 logging_utility.warning(
                     "File %s not found or already deleted — soft-delete aborted.",
                     file_id,
                 )
                 return False
-
-            self._assert_owner(file_record, user_id)
 
             file_record.deleted_at = int(datetime.utcnow().timestamp())
             self.db.commit()
@@ -287,16 +287,13 @@ class FileService:
     def get_file_by_id(self, file_id: str, *, user_id: str) -> dict:
         """
         Retrieve file metadata by ID.
-        Raises 403 if user_id does not own the file.
-        Returns None (→ 404 at router) if the file does not exist or was soft-deleted.
+        Returns None (→ 404 at router) if the file does not exist, was soft-deleted,
+        or is not the caller's.
         """
         try:
-            file_record = self._live_file(file_id)
+            file_record = self._owned_by(self._live_file(file_id), user_id)
             if not file_record:
                 return None
-
-            # ── Ownership check ──────────────────────────────────────
-            self._assert_owner(file_record, user_id)
 
             return {
                 "id": file_record.id,
@@ -321,15 +318,11 @@ class FileService:
     def get_file_as_object(self, file_id: str, *, user_id: str) -> io.BytesIO:
         """
         Retrieve file content as a file-like object.
-        Raises 404 if the file does not exist or was soft-deleted.
-        Raises 403 if user_id does not own the file.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.
         """
-        file_record = self._live_file(file_id)
+        file_record = self._owned_by(self._live_file(file_id), user_id)
         if not file_record:
             raise HTTPException(status_code=404, detail="File not found")
-
-        # ── Ownership check ──────────────────────────────────────────
-        self._assert_owner(file_record, user_id)
 
         file_storage = (
             self.db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
@@ -352,15 +345,11 @@ class FileService:
     def get_file_as_base64(self, file_id: str, *, user_id: str) -> str:
         """
         Retrieve the file content as a BASE64-encoded string.
-        Raises 404 if the file does not exist or was soft-deleted.
-        Raises 403 if user_id does not own the file.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.
         """
-        file_record = self._live_file(file_id)
+        file_record = self._owned_by(self._live_file(file_id), user_id)
         if not file_record:
             raise HTTPException(status_code=404, detail="File not found")
-
-        # ── Ownership check ──────────────────────────────────────────
-        self._assert_owner(file_record, user_id)
 
         file_storage = (
             self.db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
@@ -426,9 +415,8 @@ class FileService:
     ) -> Tuple[io.BytesIO, str, str]:
         """
         Returns (file-like-object, filename, mime_type) for download use.
-        Raises 404 if the file does not exist or was soft-deleted.
-        Raises 403 if user_id does not own the file: there is no way to skip the
-        ownership check.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's:
+        there is no way to skip the ownership check.
 
         NOTE: the signed-URL download endpoint is intentionally unauthenticated.
         Core passes the file's own owner as ``user_id`` there, because the link's
@@ -457,8 +445,7 @@ class FileService:
         served from DOWNLOAD_BASE_URL.
 
         Raises 422 if expires_in is not between 1 and MAX_SIGNED_URL_LIFETIME_SECONDS.
-        Raises 404 if the file does not exist or was soft-deleted.
-        Raises 403 if user_id does not own the file.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.
         Raises 500 if SIGNED_URL_SECRET or DOWNLOAD_BASE_URL is not configured: there is
         no fallback secret, so a link is never signed with a key anyone can guess.
         """
@@ -471,14 +458,11 @@ class FileService:
                 ),
             )
 
-        file_record = self._live_file(file_id)
+        file_record = self._owned_by(self._live_file(file_id), user_id)
         if not file_record:
             raise HTTPException(
                 status_code=404, detail=f"File with ID {file_id} not found"
             )
-
-        # ── Ownership check ──────────────────────────────────────────
-        self._assert_owner(file_record, user_id)
 
         secret_key = os.getenv("SIGNED_URL_SECRET", "")
         base_url = os.getenv("DOWNLOAD_BASE_URL", "").rstrip("/")
