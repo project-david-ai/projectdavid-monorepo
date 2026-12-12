@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import importlib
 import time
+from types import SimpleNamespace
 
 import pytest
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import Run
 from projectdavid_orm.enums import StatusEnum
-from src.api.entities_api.services.runs_service import (
-    MUTABLE_RUN_FIELDS,
-    TERMINAL_RUN_STATUSES,
-    RunService,
-)
+from src.api.entities_api.services.runs_service import MUTABLE_RUN_FIELDS, RunService
 
-from invariant_support import gap, http_status, outcome, principal
+from invariant_support import http_status, outcome, principal
 
 validator = ValidationInterface()
 
@@ -45,6 +42,10 @@ def _runs(db, thread):
 def _stored(db, run_id):
     db.expire_all()
     return db.query(Run).filter(Run.id == run_id).first()
+
+
+def _transition(run_id, status):
+    return RunService().update_run_status(run_id, status)
 
 
 # --- Run aggregate ---------------------------------------------------------------------------
@@ -81,6 +82,40 @@ def test_a_finished_run_does_not_block_the_next_one(db, make, status):
         )
         == 409
     )
+
+
+@pytest.mark.invariant("INV-RUN-01")
+@pytest.mark.parametrize("finished", ["completed", "failed", "expired"])
+@pytest.mark.parametrize("sibling", ACTIVE)
+def test_a_finished_run_cannot_resume_beside_an_active_run(db, make, finished, sibling):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    done = make.run(owner, thread, assistant, status=finished)
+    make.run(owner, thread, assistant, status=StatusEnum[sibling].value)
+
+    # Every way back into an active status is refused like a second admission, and changes nothing.
+    for target in ACTIVE:
+        assert http_status(_transition, done.id, StatusEnum[target].value) == 409
+        assert _stored(db, done.id).status == StatusEnum(finished)
+
+
+@pytest.mark.invariant("INV-RUN-01")
+@pytest.mark.parametrize("sibling", TERMINAL)
+def test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active(
+    db, make, sibling
+):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    done = make.run(owner, thread, assistant, status="completed")
+    make.run(owner, thread, assistant, status=sibling)
+    # An active run of another thread does not hold this one back.
+    make.run(owner, make.thread(owner), assistant, status="in_progress")
+
+    assert _transition(done.id, "in_progress").status == "in_progress"
+    # ...and the run that resumed now holds the thread against the next one.
+    later = make.run(owner, thread, assistant, status="failed")
+    assert http_status(_transition, later.id, "queued") == 409
+    assert _stored(db, later.id).status == StatusEnum.failed
 
 
 @pytest.mark.invariant("INV-RUN-02")
@@ -134,13 +169,46 @@ def test_run_identity_owner_status_and_clock_are_server_assigned(db, make):
         user_id=other.id,
         status="completed",
         created_at=1,
+        expires_at=2,
         completed_at=2,
     )
     created = RunService().create_run(forged, user_id=owner.id)
     stored = _stored(db, created.id)
     assert created.id != "run_forged" and stored.user_id == owner.id
     assert stored.status == StatusEnum.queued and stored.completed_at is None
-    assert stored.created_at > 1 and stored.expires_at > stored.created_at
+    # The deadline is the server's too: one hour after its own clock, whatever was asked.
+    assert stored.created_at > 1
+    assert (
+        3600 <= stored.expires_at - stored.created_at <= 3605
+    )  # two reads of the clock
+
+
+@pytest.mark.invariant("INV-RUN-02")
+def test_the_create_route_hands_the_key_kind_to_admission(db, make):
+    from src.api.entities_api.routers.runs_router import create_run
+
+    owner, stranger = make.user(), make.user()
+    thread, playground = make.thread(owner), make.assistant(owner, protected=True)
+    ordinary, service_key = principal(owner.id), principal(owner.id, protected=True)
+
+    # A protected (Playground) assistant answers only to its owner's protected key, so the
+    # route must say which kind of key it got; another user's key never admits a run here.
+    assert (
+        http_status(create_run, _request(thread, playground), auth_key=ordinary) == 404
+    )
+    stranger_key = principal(stranger.id)
+    assert (
+        http_status(
+            create_run, _request(thread, make.assistant(owner)), auth_key=stranger_key
+        )
+        == 403
+    )
+    assert _runs(db, thread) == []
+
+    status, created = outcome(
+        create_run, _request(thread, playground), auth_key=service_key
+    )
+    assert status is None and created.status == "queued" and created.user_id == owner.id
 
 
 @pytest.mark.invariant("INV-RUN-03")
@@ -173,10 +241,6 @@ def test_the_effective_model_is_resolved_once_and_never_blank(db, make):
     assert _runs(db, thread) == []
 
 
-def _transition(run_id, status):
-    return RunService().update_run_status(run_id, status)
-
-
 @pytest.mark.invariant("INV-RUN-04")
 def test_status_and_terminal_timestamps_move_together(db, make):
     owner = make.user()
@@ -202,23 +266,112 @@ def test_status_and_terminal_timestamps_move_together(db, make):
     assert http_status(_transition, run.id, "not-a-status") == 400
 
 
+# The terminal time each status stamps; no other status stamps one.
+TERMINAL_TIME = {
+    "completed": "completed_at",
+    "failed": "failed_at",
+    "cancelled": "cancelled_at",
+}
+# The run's deadline: a status change never moves it (it is not the time of an expiry).
+DEADLINE = 1_900_000_000
+# A cancelled run answers 409 to every other status (INV-RUN-05), so only the repeat remains.
+STATUS_CHANGES = [
+    (before, after)
+    for before in (
+        "queued",
+        "in_progress",
+        "completed",
+        "failed",
+        "cancelled",
+        "expired",
+    )
+    for after in (
+        "queued",
+        "in_progress",
+        "pending_action",
+        "retrying",
+        "completed",
+        "failed",
+        "cancelled",
+        "expired",
+    )
+    if before != "cancelled" or after == "cancelled"
+]
+
+
 @pytest.mark.invariant("INV-RUN-04")
-@gap(
-    "GAP-13",
-    "PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change",
+@pytest.mark.parametrize(
+    "before, after", STATUS_CHANGES, ids=[f"{b}-to-{a}" for b, a in STATUS_CHANGES]
 )
-def test_a_field_patch_cannot_contradict_the_run_status(db, make):
+def test_a_status_change_leaves_exactly_the_terminal_time_of_its_status(
+    db, make, before, after
+):
+    owner = make.user()
+    run = make.run(owner, make.thread(owner), make.assistant(owner), status=before)
+    run.last_error, run.incomplete_details = "boom", "cut short"
+    run.expires_at = DEADLINE
+    if before in TERMINAL_TIME:
+        setattr(run, TERMINAL_TIME[before], 1_000)
+    db.commit()
+    started = int(time.time())
+
+    _transition(run.id, StatusEnum[after].value)
+
+    stored = _stored(db, run.id)
+    stamped = {name for name in TERMINAL_TIME.values() if getattr(stored, name)}
+    assert stamped == ({TERMINAL_TIME[after]} if after in TERMINAL_TIME else set())
+    if after in TERMINAL_TIME:
+        # Writing the status a run already has leaves its time as it was; a new one stamps now.
+        written = getattr(stored, TERMINAL_TIME[after])
+        assert written == 1_000 if before == after else written >= started
+    assert stored.expires_at == DEADLINE
+    # A run that fails keeps the failure text the engine wrote just before, and so does a change
+    # between two active statuses; one that completes, is cancelled or expires, or that leaves a
+    # terminal status, carries no text of the outcome it replaces.
+    keeps_text = after == "failed" or (before not in TERMINAL and after not in TERMINAL)
+    assert (stored.last_error, stored.incomplete_details) == (
+        ("boom", "cut short") if keeps_text else (None, None)
+    )
+
+
+@pytest.mark.invariant("INV-RUN-04")
+@pytest.mark.parametrize("field", ["completed_at", "failed_at"])
+def test_a_field_patch_cannot_contradict_the_run_status(db, make, field):
     owner = make.user()
     run = make.run(
         owner, make.thread(owner), make.assistant(owner), status="in_progress"
     )
-    RunService().update_run_fields(
-        run.id, user_id=owner.id, completed_at=int(time.time())
+    service = RunService()
+
+    # Only a status transition writes a terminal timestamp; a patch that carries one is
+    # refused whole, so the lifecycle field next to it is not stored either.
+    assert (
+        http_status(
+            service.update_run_fields,
+            run.id,
+            user_id=owner.id,
+            **{field: 1_700_000_000},
+        )
+        == 422
+    )
+    assert (
+        http_status(
+            service.update_run_fields,
+            run.id,
+            user_id=owner.id,
+            last_error="boom",
+            **{field: 1_700_000_000},
+        )
+        == 422
     )
     stored = _stored(db, run.id)
-    assert (
-        stored.completed_at is None or stored.status in TERMINAL_RUN_STATUSES
-    ), f"status {stored.status.value} with completed_at {stored.completed_at}"
+    assert getattr(stored, field) is None and stored.last_error is None
+    assert stored.status == StatusEnum.in_progress
+    assert not {"completed_at", "failed_at"} & MUTABLE_RUN_FIELDS
+
+    # The transition still writes the clock together with the status.
+    finished = _transition(run.id, "completed" if field == "completed_at" else "failed")
+    assert getattr(finished, field) is not None
 
 
 @pytest.mark.invariant("INV-RUN-05")
@@ -267,11 +420,95 @@ def test_only_the_owner_reads_patches_or_cancels_a_run(db, make):
     assert (
         http_status(service.update_run, run.id, {"k": "v"}, user_id=stranger.id) == 403
     )
+    # A patch without a writable key still answers with the run, so it is a read too.
+    assert (
+        http_status(service.update_run_fields, run.id, user_id=stranger.id, model="x")
+        == 403
+    )
     assert http_status(service.retrieve_run, "run_missing", user_id=owner.id) == 404
     stored = _stored(db, run.id)
     assert stored.status == StatusEnum.in_progress and stored.last_error is None
     assert (stored.meta_data or {}) == {}
     assert service.retrieve_run(run.id, user_id=owner.id).id == run.id
+
+
+@pytest.mark.invariant("INV-RUN-06")
+def test_every_run_route_acts_for_the_caller_it_authenticated(db, make):
+    # The service refuses a stranger only when the route hands it the caller's id (the engine's
+    # own calls leave it out), so each route is proved, not only the service behind it.
+    # The package re-exports the router object under this name, so import the module itself.
+    routes = importlib.import_module("src.api.entities_api.routers.runs_router")
+
+    owner, stranger = make.user(), make.user()
+    run = make.run(
+        owner, make.thread(owner), make.assistant(owner), status="in_progress"
+    )
+    mine, theirs = principal(owner.id), principal(stranger.id)
+
+    def calls(key):
+        # Cancelling comes last: it ends the run the other calls read and patch.
+        return {
+            "read": lambda: routes.retrieve_run(run.id, auth_key=key),
+            "patch": lambda: routes.update_run_fields(
+                run.id, {"last_error": "x"}, auth_key=key
+            ),
+            "patch without a writable key": lambda: routes.update_run_fields(
+                run.id, {"model": "x"}, auth_key=key
+            ),
+            "metadata": lambda: routes.update_run_metadata(
+                run.id, {"k": "v"}, auth_key=key
+            ),
+            "event stream": lambda: routes.stream_run_events(
+                None, run.id, auth_key=key
+            ),
+            "cancel": lambda: routes.cancel_run(run.id, auth_key=key),
+        }
+
+    refused = {name: http_status(call) for name, call in calls(theirs).items()}
+    assert refused == {name: 403 for name in refused}
+    stored = _stored(db, run.id)
+    assert stored.status == StatusEnum.in_progress and stored.last_error is None
+    assert (stored.meta_data or {}) == {}
+
+    served = {name: http_status(call) for name, call in calls(mine).items()}
+    assert served == {name: None for name in served}
+    assert _stored(db, run.id).status == StatusEnum.cancelled
+
+
+@pytest.mark.invariant("INV-RUN-06")
+def test_a_run_list_holds_only_the_callers_own_runs(db, make):
+    owner, sharer = make.user(), make.user()
+    assistant = make.assistant(owner, shared_with=[sharer])
+    first, second, third = make.thread(owner), make.thread(owner), make.thread(sharer)
+    done = make.run(owner, first, assistant, status="completed")
+    live = make.run(owner, second, assistant, status="in_progress")
+    mine = make.run(sharer, third, assistant, status="queued")
+    service = RunService()
+
+    def listed(page):
+        runs, _has_more = page
+        return {run.id for run in runs}
+
+    assert listed(service.list_runs(user_id=owner.id)) == {done.id, live.id}
+    assert listed(service.list_runs(user_id=sharer.id)) == {mine.id}
+    # A thread or status filter narrows the caller's own runs and never reaches another's.
+    assert listed(service.list_runs(user_id=owner.id, thread_id=first.id)) == {done.id}
+    assert listed(service.list_runs(user_id=sharer.id, thread_id=first.id)) == set()
+    assert listed(
+        service.list_runs(user_id=owner.id, status_filter=StatusEnum.in_progress)
+    ) == {live.id}
+    assert (
+        listed(service.list_runs(user_id=sharer.id, status_filter=StatusEnum.completed))
+        == set()
+    )
+    # An assistant shared with a user shows that user neither the owner's runs nor the reverse.
+    by_assistant = service.list_runs_by_assistant_id
+    assert listed(by_assistant(assistant.id, user_id=owner.id)) == {done.id, live.id}
+    assert listed(by_assistant(assistant.id, user_id=sharer.id)) == {mine.id}
+    # A cursor taken from another user's run is as unknown as a made-up one.
+    assert (
+        http_status(by_assistant, assistant.id, user_id=sharer.id, after=done.id) == 422
+    )
 
 
 @pytest.mark.invariant("INV-RUN-06")
@@ -351,6 +588,17 @@ def test_admission_is_fenced_by_account_quarantine_before_anything_else(db, make
         == 409
     )
     assert _runs(db, other_thread) == []
+    # The fence also answers before the thread checks do: another user's thread would answer 403
+    # and a missing one 404, so only the order of the checks decides which of them is heard.
+    foreign = make.thread(make.user())
+    missing = SimpleNamespace(id="thread_missing")
+    for target in (foreign, missing):
+        assert (
+            http_status(
+                service.create_run, _request(target, assistant), user_id=owner.id
+            )
+            == 409
+        )
 
     # Non-terminal transitions are new work and are fenced; terminal reconciliation is not.
     assert http_status(_transition, running.id, "queued") == 409
@@ -366,6 +614,10 @@ def _purge_module():
 
 @pytest.mark.invariant("PI-12")
 def test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations(db, make):
+    from projectdavid_orm.projectdavid_orm.execution_ledger import (
+        ExecutionEvent,
+        RunDelegation,
+    )
     from src.api.entities_api.services.execution_ledger_service import (
         ExecutionLedgerService,
     )
@@ -377,13 +629,43 @@ def test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations(db
     def expired_run():
         return make.run(owner, make.thread(owner), assistant, status="expired")
 
-    # Each guarded run below is protected by exactly one guard clause.
+    # The five runs from `root` to `delegating` are each protected by exactly one guard clause
+    # of the purge; `active` is kept by the pass's own status condition.
     plain = expired_run()  # no lineage: the only run the purge may delete
     root = expired_run()  # referenced only as the root of another run's epoch
     delegated = expired_run()  # has its own (delegated) epoch, root elsewhere
     held = expired_run()  # under an evidence retention hold only
+    witness = (
+        expired_run()
+    )  # owns no epoch, only originates an event of another's epoch
+    delegating = expired_run()  # owns no epoch, only the parent action of a delegation
     active = make.run(owner, make.thread(owner), assistant, status="in_progress")
     ledger.reserve_epoch(db, run_id=delegated.id, root_run_id=root.id)
+    # The two rows below are ones the ledger service never writes (an event takes its origin
+    # from its epoch, and a delegation's parent action belongs to the parent epoch's run),
+    # so each guard is proved on its own against rows put in by hand.
+    carrier, parent_two, child_two = expired_run(), expired_run(), expired_run()
+    carrier_epoch = ledger.reserve_epoch(db, run_id=carrier.id)
+    parent_two_epoch = ledger.reserve_epoch(db, run_id=parent_two.id)
+    child_two_epoch = ledger.reserve_epoch(
+        db, run_id=child_two.id, root_run_id=parent_two.id
+    )
+    db.add(
+        ExecutionEvent(
+            epoch_id=carrier_epoch.id,
+            origin_run_id=witness.id,
+            event_type="run_started",
+            occurred_at_us=1,
+        )
+    )
+    db.add(
+        RunDelegation(
+            id="deleg_by_hand",
+            parent_epoch_id=parent_two_epoch.id,
+            child_epoch_id=child_two_epoch.id,
+            parent_action_id=make.action(delegating).id,
+        )
+    )
     ledger.create_retention_hold(
         db,
         root_run_id=held.id,
@@ -403,7 +685,22 @@ def test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations(db
         parent_action_id=make.action(parent).id,
     )
     db.commit()
-    guarded = {run.id for run in (root, delegated, held, parent, child, active)}
+    guarded = {
+        run.id
+        for run in (
+            root,
+            delegated,
+            held,
+            witness,
+            delegating,
+            carrier,
+            parent_two,
+            child_two,
+            parent,
+            child,
+            active,
+        )
+    }
     purgeable = plain.id
 
     # The guarded runs must not abort the batch: the eligible run is still purged.

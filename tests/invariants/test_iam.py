@@ -168,20 +168,61 @@ def _user_update_body(payload):
     return model.model_validate(payload)
 
 
+def _body_status(payload):
+    """422 when FastAPI refuses the body (it never reaches the route), else None."""
+    from pydantic import ValidationError
+
+    try:
+        _user_update_body(payload)
+    except ValidationError:
+        return 422
+    return None
+
+
+def _stored_user(db, user_id):
+    db.expire_all()
+    return db.get(User, user_id)
+
+
 @pytest.mark.invariant("INV-IAM-07")
 def test_verification_and_privilege_never_change_through_self_service(db, make):
     from src.api.entities_api.routers.users_router import update_user
 
     user = make.user(email="person@example.invalid")
-    update_user(
-        user.id,
-        _user_update_body({"email_verified": True, "is_admin": True}),
-        db=db,
-        auth_key=principal(user.id),
+    own = principal(user.id)
+
+    # The address and its verification identify the account to the sign-in flows: a user who
+    # tries to change either is refused, and nothing is stored.
+    for body in (
+        {"email_verified": True},
+        {"email": "someone.else@example.invalid"},
+        {"email": "someone.else@example.invalid", "email_verified": True},
+    ):
+        status = http_status(
+            update_user, user.id, _user_update_body(body), db=db, auth_key=own
+        )
+        assert status == 403, (body, status)
+    # Privilege is not a profile field at all, so FastAPI refuses the body before the route.
+    assert _body_status({"is_admin": True}) == 422
+    assert _body_status({"email_verified": True, "is_admin": True}) == 422
+    stored = _stored_user(db, user.id)
+    assert (stored.email, stored.email_verified, stored.is_admin) == (
+        "person@example.invalid",
+        False,
+        False,
     )
-    db.expire_all()
-    stored = db.get(User, user.id)
-    assert stored.email_verified is False and stored.is_admin is False
+
+    # Repeating what is stored is not a change, so a client that sends its whole profile back
+    # is not refused.
+    whole_profile = _user_update_body(
+        {
+            "email": "person@example.invalid",
+            "email_verified": False,
+            "full_name": "Person",
+        }
+    )
+    assert http_status(update_user, user.id, whole_profile, db=db, auth_key=own) is None
+    assert _stored_user(db, user.id).full_name == "Person"
 
 
 @pytest.mark.invariant("INV-IAM-07")
@@ -200,7 +241,6 @@ def test_a_non_admin_cannot_update_another_user(db, make):
 
 
 @pytest.mark.invariant("INV-IAM-09")
-@gap("GAP-05", "PUT /v1/users/{id} answers 200 but persists nothing")
 def test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped(db, make):
     from src.api.entities_api.routers.users_router import update_user
 
@@ -218,6 +258,130 @@ def test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped(db, m
         f"update answered {status or 200} and stored full_name="
         f"{db.get(User, user.id).full_name!r}"
     )
+
+
+@pytest.mark.invariant("INV-IAM-09")
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("full_name", "Renamed Person"),
+        ("given_name", "Renamed"),
+        ("family_name", "Person"),
+        ("picture_url", "https://images.example.invalid/person.png"),
+    ],
+)
+def test_every_profile_field_a_user_may_send_is_stored(db, make, field, value):
+    from src.api.entities_api.routers.users_router import update_user
+
+    user = make.user()
+    before = _stored_user(db, user.id).updated_at
+    answer = update_user(
+        user.id,
+        _user_update_body({field: value}),
+        db=db,
+        auth_key=principal(user.id),
+    )
+    assert getattr(answer, field) == value
+    stored = _stored_user(db, user.id)
+    assert getattr(stored, field) == value
+    assert stored.updated_at >= before
+    # Sending null clears the field instead of being dropped.
+    update_user(
+        user.id,
+        _user_update_body({field: None}),
+        db=db,
+        auth_key=principal(user.id),
+    )
+    assert getattr(_stored_user(db, user.id), field) is None
+
+
+@pytest.mark.invariant("INV-IAM-09")
+@pytest.mark.parametrize(
+    "field",
+    [
+        "name",
+        "is_admin",
+        "id",
+        "oauth_provider",
+        "provider_user_id",
+        "created_at",
+    ],
+)
+def test_a_field_the_profile_does_not_have_is_refused_not_dropped(field):
+    assert _body_status({field: True if field == "is_admin" else "x"}) == 422
+
+
+@pytest.mark.invariant("INV-IAM-09")
+@pytest.mark.parametrize(
+    "field,width",
+    [
+        ("full_name", 255),
+        ("given_name", 128),
+        ("family_name", 128),
+        ("email", 255),
+        ("picture_url", 2048),
+    ],
+)
+def test_a_value_longer_than_its_column_is_refused_not_cut(field, width):
+    assert _body_status({field: "x" * width}) is None
+    assert _body_status({field: "x" * (width + 1)}) == 422
+
+
+@pytest.mark.invariant("INV-IAM-09")
+def test_the_service_refuses_a_field_that_is_not_a_profile_column(db, make):
+    from pydantic import BaseModel
+    from src.api.entities_api.services.user_service import UserService
+
+    class AnyField(BaseModel):
+        is_admin: bool
+
+    user = make.user()
+    status = http_status(UserService().update_user, user.id, AnyField(is_admin=True))
+    assert status == 422
+    assert _stored_user(db, user.id).is_admin is False
+
+
+@pytest.mark.invariant("INV-IAM-09")
+def test_an_administrator_changes_an_email_and_a_new_address_is_unverified(db, make):
+    from src.api.entities_api.routers.users_router import update_user
+
+    admin = make.user(is_admin=True)
+    user = make.user(email="old@example.invalid")
+    taken = make.user(email="taken@example.invalid")
+    user.email_verified = True
+    db.commit()
+    as_admin = principal(admin.id)
+
+    # A new address another account holds is a conflict, and nothing changes.
+    clash = _user_update_body({"email": taken.email})
+    assert http_status(update_user, user.id, clash, db=db, auth_key=as_admin) == 409
+    assert _stored_user(db, user.id).email == "old@example.invalid"
+
+    # A new address is unverified unless the same update says otherwise.
+    moved = _user_update_body({"email": "new@example.invalid"})
+    assert http_status(update_user, user.id, moved, db=db, auth_key=as_admin) is None
+    stored = _stored_user(db, user.id)
+    assert (stored.email, stored.email_verified) == ("new@example.invalid", False)
+
+    verified = _user_update_body(
+        {"email": "verified@example.invalid", "email_verified": True}
+    )
+    assert http_status(update_user, user.id, verified, db=db, auth_key=as_admin) is None
+    stored = _stored_user(db, user.id)
+    assert (stored.email, stored.email_verified) == ("verified@example.invalid", True)
+
+    # The flag alone is the administrator's to set as well, and the address stays.
+    unverify = _user_update_body({"email_verified": False})
+    assert http_status(update_user, user.id, unverify, db=db, auth_key=as_admin) is None
+    stored = _stored_user(db, user.id)
+    assert (stored.email, stored.email_verified) == ("verified@example.invalid", False)
+
+    # Repeating the address keeps its verification.
+    user.email_verified = True
+    db.commit()
+    same = _user_update_body({"email": "verified@example.invalid"})
+    assert http_status(update_user, user.id, same, db=db, auth_key=as_admin) is None
+    assert _stored_user(db, user.id).email_verified is True
 
 
 @pytest.mark.invariant("INV-IAM-08")

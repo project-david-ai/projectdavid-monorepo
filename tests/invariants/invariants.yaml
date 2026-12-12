@@ -163,10 +163,10 @@ invariants:
     context: identity
     aggregate: User
     rule: A permitted profile update is persisted or rejected, never acknowledged and dropped.
-    status: violated
-    gaps: [GAP-05]
+    status: enforced
     code:
       - apps/core/src/api/entities_api/routers/users_router.py::update_user
+      - apps/core/src/api/entities_api/serializers.py::UserUpdate
       - apps/core/src/api/entities_api/services/user_service.py::update_user
   - id: PI-02
     kind: process
@@ -323,20 +323,26 @@ invariants:
     kind: aggregate
     context: runs
     aggregate: Run
-    rule: A thread has at most one non-terminal run; a finished run never blocks the next.
+    rule: >-
+      A thread has at most one non-terminal run, whether a run is admitted or a finished run is
+      set back to an active status; a finished run never blocks the next.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_status
   - id: INV-RUN-02
     kind: aggregate
     context: runs
     aggregate: Run
     rule: >-
       A run is admitted only on a thread the caller owns with an assistant the caller owns or
-      was shared; its id, owner, status and clock are assigned by the server.
+      was shared (a protected assistant only with its owner's protected key, which the create
+      route reads from the authenticated key); its id, owner, status, clock and deadline are
+      assigned by the server.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::create_run
+      - apps/core/src/api/entities_api/routers/runs_router.py::create_run
   - id: INV-RUN-03
     kind: aggregate
     context: runs
@@ -353,16 +359,22 @@ invariants:
     aggregate: Run
     rule: >-
       Status and terminal timestamps move together: a run carries exactly the timestamp of its
-      current terminal status and none while active.
-    status: partial
-    gaps: [GAP-13]
+      current terminal status and none while active, and writing the status it already has leaves
+      that timestamp as it was; no status change moves the deadline (expires_at). The failure
+      text (last_error, incomplete_details) survives a failure and a change between two active
+      statuses, and is cleared when a run completes, is cancelled or expires, or leaves a
+      terminal status.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
   - id: INV-RUN-05
     kind: aggregate
     context: runs
     aggregate: Run
-    rule: A finished run cannot be cancelled, and cancellation is irreversible.
+    rule: >-
+      The owner's cancellation refuses a finished run, and cancellation is irreversible: no
+      status write moves a cancelled run to another status.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::cancel_run
@@ -372,12 +384,17 @@ invariants:
     context: runs
     aggregate: Run
     rule: >-
-      Only the owner reads, patches or cancels a run; only lifecycle fields are writable and
-      usage is read-only (it comes from the attempt ledger).
+      Only the owner reads (a run or a list of runs), patches or cancels a run, through the
+      service and through every route (each route hands the caller's id to the service, which
+      checks it only when it gets one); only lifecycle fields are writable and usage is
+      read-only (it comes from the attempt ledger).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
+      - apps/core/src/api/entities_api/services/runs_service.py::list_runs
+      - apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id
+      - apps/core/src/api/entities_api/routers/runs_router.py
   - id: INV-RUN-07
     kind: aggregate
     context: runs
@@ -824,6 +841,7 @@ invariants:
     gaps: [GAP-18]
     code:
       - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
       - apps/core/src/api/entities_api/services/ingestion/lifecycle.py
       - packages/services/src/projectdavid_services/services/file_service.py
 
@@ -916,6 +934,7 @@ gaps:
       - test_tooling.py::test_a_page_cannot_send_udp_from_the_browser
   - id: GAP-05
     severity: medium
+    status: closed
     title: PUT /v1/users/{id} answers 200 but persists nothing
     invariants: [INV-IAM-09]
     observed:
@@ -925,7 +944,24 @@ gaps:
       Core's UserUpdate only has `name`, which is not a User column, so every profile update is
       acknowledged and silently dropped; clients believe a change was saved.
     remediation: Align the serializer with the User columns that users may change, or answer 422.
-    encoded_by: [test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: Core's UserUpdate has the six profile columns (full name, given name,
+      family name, picture url, email and email verified) with the width of each column, and
+      refuses any other field with 422 instead of dropping it, so the update is stored or
+      refused. The address and its verification identify the account to the sign-in flows, which
+      link a provider identity to the account that holds its verified email, so a non-administrator
+      who changes either answers 403 (repeating the stored value is not a change). The service
+      writes only profile columns, answers 409 when another account holds a new address (the
+      look-up and the unique constraint both) and leaves a new address unverified unless the same
+      update says otherwise.
+    regression_tests:
+      - test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped
+      - test_iam.py::test_every_profile_field_a_user_may_send_is_stored
+      - test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped
+      - test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut
+      - test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column
+      - test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified
   - id: GAP-06
     severity: high
     status: closed
@@ -1050,6 +1086,7 @@ gaps:
     regression_tests: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
   - id: GAP-13
     severity: medium
+    status: closed
     title: PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change
     invariants: [INV-RUN-04]
     observed:
@@ -1057,7 +1094,15 @@ gaps:
       - apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields
     impact: A run can claim completed_at or failed_at while still in progress.
     remediation: Remove terminal timestamps from MUTABLE_RUN_FIELDS; only transitions write them.
-    encoded_by: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only
+      a status transition writes them, together with the status. Because an earlier version of
+      the route stored them, a patch that still carries one answers 422 (as one that carries
+      usage does) and is refused whole, instead of being dropped without a word; the lifecycle
+      fields the engine patches (started_at, current_turn, last_error, incomplete_details,
+      meta_data) are unchanged.
+    regression_tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
   - id: GAP-14
     severity: medium
     status: closed
@@ -1125,7 +1170,7 @@ gaps:
       test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain.
   - id: GAP-18
     severity: medium
-    title: Core HTTP errors still carry the text of the exception that was caught
+    title: Core still sends and stores the text of the exception that was caught
     invariants: [INV-ARC-03]
     observed:
       - apps/core/src/api/entities_api/routers/api_key_router.py
@@ -1134,13 +1179,31 @@ gaps:
       - apps/core/src/api/entities_api/routers/runs_router.py
       - apps/core/src/api/entities_api/services/actions_service.py
       - apps/core/src/api/training/services/dataset_service.py
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
+      - apps/core/src/api/entities_api/platform_tools/handlers/platform_tool_service.py
     impact: >-
       An `except Exception` that puts the exception text in an HTTPException detail sends
       database errors, hosts and other callers' identifiers to the client. Found while closing
       GAP-16, whose registered scope was the services file service only; the source scan counts
-      the remaining sites.
+      the remaining sites. The run engine does the same through two other doors, which that
+      scan does not look at. It stores `str(exception)` in `Run.last_error`, a field every reader
+      of the run sees (two sites in the orchestrator), and it streams the text in the error frames
+      of the orchestrator and its workers (11 sites) and returns it as the result of a platform
+      tool (1 site). Because the column is 256 characters wide, on MySQL in strict mode a longer
+      text fails the write, and the transition to `failed` that follows it in the same block is
+      never made, so the run stays `in_progress` and its thread stays blocked.
     remediation: >-
       Log the exception and answer with a fixed message, as the services file service now does.
-      Upstream provider errors on the inference routes may be meant for the caller, which is a
-      product decision.
+      Upstream provider errors on the inference routes and in the error frames may be meant for
+      the caller, which is a product decision. The run engine stores a fixed message in
+      `last_error` and makes the `failed` transition independent of that write.
     encoded_by: [test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception]

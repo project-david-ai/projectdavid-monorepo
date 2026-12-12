@@ -159,10 +159,111 @@ mutants:
     invariant: INV-IAM-07
     file: apps/core/src/api/entities_api/serializers.py
     edits:
-      - find: "class UserUpdate(BaseModel):\n    name: Optional[str] = None\n"
-        replace: "class UserUpdate(BaseModel):\n    name: Optional[str] = None\n    email_verified: Optional[bool] = None\n    is_admin: Optional[bool] = None\n"
+      - find: "    email_verified: Optional[bool] = None\n\n\n# The sign-in flows"
+        replace: "    email_verified: Optional[bool] = None\n    is_admin: Optional[bool] = None\n\n\n# The sign-in flows"
     tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
-    rationale: The self-service schema starts accepting verification and privilege flags.
+    rationale: The profile schema starts accepting the privilege flag, so a body can carry it to the route.
+
+  - id: M-IAM-17
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "    model_config = ConfigDict(extra=\"forbid\")\n\n    full_name"
+        replace: "    model_config = ConfigDict(extra=\"ignore\")\n\n    full_name"
+    tests: [test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped]
+    rationale: The profile schema ignores a field it does not have again, so the update is acknowledged and the field dropped.
+
+  - id: M-IAM-18
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email\", \"email_verified\"})"
+        replace: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email\"})"
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A user may set the verification flag of their own address.
+
+  - id: M-IAM-19
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email\", \"email_verified\"})"
+        replace: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email_verified\"})"
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A user may change the address that identifies the account to the sign-in flows.
+
+  - id: M-IAM-20
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/routers/users_router.py
+    edits:
+      - find: "        if changed:\n            raise HTTPException("
+        replace: "        if False:\n            raise HTTPException("
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A non-administrator's change to the address or its verification is let through.
+
+  - id: M-IAM-21
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/routers/users_router.py
+    edits:
+      - find: "            if update_data[field] != getattr(requesting_user, field)\n"
+        replace: "            if True\n"
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A user who sends their whole profile back is refused for repeating the address that is stored.
+
+  - id: M-IAM-22
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "        if unsupported:\n            raise HTTPException("
+        replace: "        if False:\n            raise HTTPException("
+    tests: [test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column]
+    rationale: The service writes any field of the update it is given, so a schema that grows a privilege field would set it.
+
+  - id: M-IAM-23
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                    update_data[\"email\"]\n                    and db.query(User)"
+        replace: "                    False\n                    and db.query(User)"
+      - find: "                except IntegrityError:\n"
+        replace: "                except ZeroDivisionError:\n"
+    tests: [test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified]
+    rationale: A new address that another account holds is no longer refused with a conflict; both the look-up and the constraint answer are removed because either alone is enough.
+
+  - id: M-IAM-24
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                update_data.setdefault(\"email_verified\", False)\n"
+        replace: "                pass\n"
+    tests: [test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified]
+    rationale: A new address inherits the verification of the old one.
+
+  - id: M-IAM-25
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                try:\n                    db.commit()\n                except IntegrityError:"
+        replace: "                try:\n                    db.flush()\n                except IntegrityError:"
+    tests: [test_iam.py::test_every_profile_field_a_user_may_send_is_stored]
+    rationale: The update is answered from the session and never committed, so the change is acknowledged and lost.
+
+  - id: M-IAM-26
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "    full_name: Optional[str] = Field(default=None, max_length=255)\n"
+        replace: "    full_name: Optional[str] = None\n"
+    tests: [test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut]
+    rationale: A full name longer than its column is accepted and then cut or refused by the database.
+
+  - id: M-IAM-27
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "    email: Optional[str] = Field(default=None, max_length=255)\n"
+        replace: "    email: Optional[str] = None\n"
+    tests: [test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut]
+    rationale: An email address longer than its column is accepted and then cut or refused by the database.
 
   - id: M-PI02-01
     invariant: PI-02
@@ -508,8 +609,8 @@ mutants:
     invariant: INV-RUN-01
     file: apps/core/src/api/entities_api/services/runs_service.py
     edits:
-      - find: "                Run.status.notin_(TERMINAL_RUN_STATUSES),\n"
-        replace: ""
+      - find: "                Run.thread_id == thread_id,\n                Run.status.notin_(TERMINAL_RUN_STATUSES),\n"
+        replace: "                Run.thread_id == thread_id,\n"
     tests: [test_runs.py::test_a_finished_run_does_not_block_the_next_one]
     rationale: Finished runs count as active, so a thread can never run again.
 
@@ -621,6 +722,260 @@ mutants:
     tests: [test_runs.py::test_only_an_administrator_sets_a_run_status_through_the_api]
     rationale: Any authenticated user may set a run's status.
 
+  - id: M-RUN-15
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"completed_at\", \"failed_at\"})"
+        replace: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"failed_at\"})"
+    tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    rationale: A patch that carries completed_at is no longer refused and the field is dropped without a word.
+
+  - id: M-RUN-16
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"completed_at\", \"failed_at\"})"
+        replace: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"completed_at\"})"
+    tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    rationale: A patch that carries failed_at is no longer refused and the field is dropped without a word.
+
+  - id: M-RUN-17
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "    \"started_at\",\n    \"last_error\","
+        replace: "    \"started_at\",\n    \"completed_at\",\n    \"failed_at\",\n    \"last_error\","
+      - find: "        if TERMINAL_TIMESTAMP_FIELDS & kwargs.keys():"
+        replace: "        if False:"
+    tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    rationale: The terminal timestamps are writable through a field patch again, so a run in progress can claim completion.
+
+  - id: M-RUN-18
+    invariant: INV-RUN-02
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                expires_at=int(time.time() + 3600),\n"
+        replace: "                expires_at=run_data.expires_at,\n"
+    tests: [test_runs.py::test_run_identity_owner_status_and_clock_are_server_assigned]
+    rationale: A run takes its deadline from the request instead of the server's clock.
+
+  - id: M-RUN-19
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                run.failed_at = now\n\n            run.completed_at = None\n            run.cancelled_at = None\n            return\n"
+        replace: "                run.failed_at = now\n\n            run.cancelled_at = None\n            return\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that fails after it completed keeps its completion time.
+
+  - id: M-RUN-20
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                run.cancelled_at = now\n\n            run.completed_at = None\n            run.failed_at = None\n"
+        replace: "                run.cancelled_at = now\n\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that is cancelled after it finished keeps the completion or failure time of its earlier attempt.
+
+  - id: M-RUN-21
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            # into an observed-expiry timestamp.\n            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n"
+        replace: "            # into an observed-expiry timestamp.\n            run.cancelled_at = None\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that expires after it finished keeps the completion or failure time of its earlier attempt.
+
+  - id: M-RUN-22
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        if new_status == StatusEnum.failed:"
+        replace: "            run.failed_at = None\n            run.cancelled_at = None\n            return\n\n        if new_status == StatusEnum.failed:"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that completes after a failed attempt keeps that attempt's error text.
+
+  - id: M-RUN-23
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.completed_at = None\n            run.failed_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        if new_status == StatusEnum.expired:"
+        replace: "            run.completed_at = None\n            run.failed_at = None\n            return\n\n        if new_status == StatusEnum.expired:"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that is cancelled keeps the error text of its earlier attempt.
+
+  - id: M-RUN-24
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        # Re-entering"
+        replace: "            run.cancelled_at = None\n            return\n\n        # Re-entering"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that expires keeps the error text of its earlier attempt.
+
+  - id: M-RUN-25
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if previous_status in TERMINAL_RUN_STATUSES:\n            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n"
+        replace: "        if previous_status in TERMINAL_RUN_STATUSES:\n            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that goes back to an active status keeps the error text of its finished attempt.
+
+  - id: M-RUN-26
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.completed_at = None\n            run.cancelled_at = None\n            return\n\n        if new_status == StatusEnum.cancelled:"
+        replace: "            run.completed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        if new_status == StatusEnum.cancelled:"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that fails loses the error text the engine wrote just before.
+
+  - id: M-RUN-27
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            if previous_status != StatusEnum.completed or run.completed_at is None:\n                run.completed_at = now\n"
+        replace: "            if True:\n                run.completed_at = now\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: Writing the completed status again moves the completion time.
+
+  - id: M-RUN-28
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            if previous_status != StatusEnum.failed or run.failed_at is None:\n                run.failed_at = now\n"
+        replace: "            if True:\n                run.failed_at = now\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: Writing the failed status again moves the failure time.
+
+  - id: M-RUN-29
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            if previous_status != StatusEnum.cancelled or run.cancelled_at is None:\n                run.cancelled_at = now\n"
+        replace: "            if True:\n                run.cancelled_at = now\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: Writing the cancelled status again moves the cancellation time.
+
+  - id: M-RUN-30
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            return self.retrieve_run(run_id, user_id=user_id)\n"
+        replace: "            return self.retrieve_run(run_id)\n"
+    tests: [test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run]
+    rationale: A field patch with no writable key answers with another user's run, because the read skips the owner check.
+
+  - id: M-RUN-31
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            q = db.query(Run).filter(Run.user_id == user_id)\n"
+        replace: "            q = db.query(Run)\n"
+    tests: [test_runs.py::test_a_run_list_holds_only_the_callers_own_runs]
+    rationale: The run list shows every user's runs instead of the caller's own.
+
+  - id: M-RUN-32
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            query = db.query(Run).filter(\n                Run.user_id == user_id,\n                Run.assistant_id == assistant_id,\n            )\n"
+        replace: "            query = db.query(Run).filter(\n                Run.assistant_id == assistant_id,\n            )\n"
+    tests: [test_runs.py::test_a_run_list_holds_only_the_callers_own_runs]
+    rationale: The run list of an assistant shows the runs of every user of that assistant.
+
+  - id: M-RUN-33
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "run_service.retrieve_run(run_id, user_id=auth_key.user_id)"
+        replace: "run_service.retrieve_run(run_id)"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The run read route stops handing the caller's id to the service, so any user reads another user's run.
+
+  - id: M-RUN-34
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            run_id, user_id=auth_key.user_id, **payload\n"
+        replace: "            run_id, **payload\n"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The field patch route stops handing the caller's id to the service, so any user patches another user's run.
+
+  - id: M-RUN-35
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "    return svc.update_run(run_id, metadata, user_id=auth_key.user_id)\n"
+        replace: "    return svc.update_run(run_id, metadata)\n"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The metadata route stops handing the caller's id to the service, so any user rewrites another user's run metadata.
+
+  - id: M-RUN-36
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "        run_svc.retrieve_run(run_id, user_id=owner_id)\n"
+        replace: "        run_svc.retrieve_run(run_id)\n"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The event stream route skips the owner check at connection time, so any user can watch another user's run.
+
+  - id: M-RUN-37
+    invariant: INV-RUN-02
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            is_protected_key=bool(auth_key.is_protected),\n"
+        replace: "            is_protected_key=True,\n"
+    tests: [test_runs.py::test_the_create_route_hands_the_key_kind_to_admission]
+    rationale: The create route always claims the protected key, so an ordinary key reaches a protected Playground assistant.
+
+  - id: M-RUN-38
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        # Re-entering"
+        replace: "            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            run.expires_at = now\n            return\n\n        # Re-entering"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that expires gets the time of its expiry as its deadline.
+
+  - id: M-RUN-39
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                self._refuse_a_second_active_run(run)\n"
+        replace: "                pass\n"
+    tests: [test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run, test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active]
+    rationale: A finished run resumes while another run of its thread is still active.
+
+  - id: M-RUN-40
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    Run.thread_id == run.thread_id,\n"
+        replace: ""
+    tests: [test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active]
+    rationale: An active run of any thread holds back a run that resumes, not only one of its own thread.
+
+  - id: M-RUN-41
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    Run.status.notin_(TERMINAL_RUN_STATUSES),\n                )\n                .first()\n"
+        replace: "                    Run.status.notin_(\n                        (StatusEnum.completed, StatusEnum.failed, StatusEnum.expired)\n                    ),\n                )\n                .first()\n"
+    tests: [test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active]
+    rationale: A cancelled run of the thread counts as active and holds back a run that resumes.
+
+  - id: M-RUN-42
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                and run.status in TERMINAL_RUN_STATUSES\n"
+        replace: "                and run.status == StatusEnum.completed\n"
+    tests: [test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run]
+    rationale: Only a completed run is checked before it resumes; a failed or an expired one is not.
+
   - id: M-PI01-01
     invariant: PI-01
     file: apps/core/src/api/entities_api/services/runs_service.py
@@ -629,6 +984,15 @@ mutants:
         replace: ""
     tests: [test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else]
     rationale: Run admission no longer checks account quarantine first.
+
+  - id: M-PI01-02
+    invariant: PI-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            require_mutable_user(db, user_id)\n\n            # Acquire the per-thread mutex before any consistent\n            # read in this transaction. A waiter therefore creates\n            # its read snapshot only after the previous creator\n            # commits and releases the Thread row.\n            self._lock_thread_for_run_creation(\n                db,\n                run_data.thread_id,\n                user_id,\n            )\n"
+        replace: "            # Acquire the per-thread mutex before any consistent\n            # read in this transaction. A waiter therefore creates\n            # its read snapshot only after the previous creator\n            # commits and releases the Thread row.\n            self._lock_thread_for_run_creation(\n                db,\n                run_data.thread_id,\n                user_id,\n            )\n            require_mutable_user(db, user_id)\n"
+    tests: [test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else]
+    rationale: Run admission checks the thread before the account quarantine fence.
 
   - id: M-PI12-01
     invariant: PI-12
@@ -656,6 +1020,24 @@ mutants:
         replace: ""
     tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
     rationale: Purge ignores evidence retention holds.
+
+  - id: M-PI12-04
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "        AND NOT EXISTS (\n            SELECT 1 FROM execution_events AS ev\n            WHERE ev.origin_run_id = runs.id\n        )\n"
+        replace: ""
+    tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
+    rationale: Purge deletes a run that originated an execution event of another run's epoch.
+
+  - id: M-PI12-05
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "        AND NOT EXISTS (\n            SELECT 1\n            FROM actions AS a\n            JOIN run_delegations AS d\n              ON d.parent_action_id = a.id\n            WHERE a.run_id = runs.id\n        )\n"
+        replace: ""
+    tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
+    rationale: Purge deletes a run that owns the parent action of a delegation.
 
   # ---------------------------------------------------------------- execution ledger
   - id: M-LED-01

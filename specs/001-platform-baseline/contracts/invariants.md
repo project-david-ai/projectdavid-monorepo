@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 54 | 1 | 3 | 58 |
+| aggregate | 56 | 0 | 2 | 58 |
 | process | 12 | 0 | 0 | 12 |
 | architecture | 1 | 2 | 0 | 3 |
-| **all** | 67 | 3 | 3 | 73 |
+| **all** | 69 | 2 | 2 | 73 |
 
-117 test functions prove them, 18 gaps are registered (7 open, 11 closed) and 176 mutants are required to be killed.
+128 test functions prove them, 18 gaps are registered (5 open, 13 closed) and 218 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -80,7 +80,7 @@ Only an administrator changes another user, and verification and privilege flags
 
 - Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/serializers.py::UserUpdate`
 - Tests: `test_iam.py::test_a_non_admin_cannot_update_another_user`, `test_iam.py::test_verification_and_privilege_never_change_through_self_service`
-- Mutants: M-IAM-15, M-IAM-16
+- Mutants: M-IAM-15, M-IAM-16, M-IAM-18, M-IAM-19, M-IAM-20, M-IAM-21
 
 ### INV-IAM-08: aggregate User, violated
 
@@ -91,14 +91,14 @@ A tenant cannot learn whether another tenant's resource exists: a foreign id ans
 - Gaps: GAP-10 (medium)
 - Mutants: none (nothing enforces the rule yet)
 
-### INV-IAM-09: aggregate User, violated
+### INV-IAM-09: aggregate User, enforced
 
 A permitted profile update is persisted or rejected, never acknowledged and dropped.
 
-- Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/services/user_service.py::update_user`
-- Tests: `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`
-- Gaps: GAP-05 (medium)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/serializers.py::UserUpdate`, `apps/core/src/api/entities_api/services/user_service.py::update_user`
+- Tests: `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`
+- Closed gaps: GAP-05 (medium)
+- Mutants: M-IAM-17, M-IAM-22, M-IAM-23, M-IAM-24, M-IAM-25, M-IAM-26, M-IAM-27
 
 ### PI-02: process across identity, runs, ledger, accounting, enforced
 
@@ -236,19 +236,19 @@ Aggregates: Run.
 
 ### INV-RUN-01: aggregate Run, enforced
 
-A thread has at most one non-terminal run; a finished run never blocks the next.
+A thread has at most one non-terminal run, whether a run is admitted or a finished run is set back to an active status; a finished run never blocks the next.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::RunService`
-- Tests: `test_runs.py::test_a_finished_run_does_not_block_the_next_one`, `test_runs.py::test_a_thread_has_at_most_one_non_terminal_run`
-- Mutants: M-RUN-01, M-RUN-02
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_status`
+- Tests: `test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run`, `test_runs.py::test_a_finished_run_does_not_block_the_next_one`, `test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active`, `test_runs.py::test_a_thread_has_at_most_one_non_terminal_run`
+- Mutants: M-RUN-01, M-RUN-02, M-RUN-39, M-RUN-40, M-RUN-41, M-RUN-42
 
 ### INV-RUN-02: aggregate Run, enforced
 
-A run is admitted only on a thread the caller owns with an assistant the caller owns or was shared; its id, owner, status and clock are assigned by the server.
+A run is admitted only on a thread the caller owns with an assistant the caller owns or was shared (a protected assistant only with its owner's protected key, which the create route reads from the authenticated key); its id, owner, status, clock and deadline are assigned by the server.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::create_run`
-- Tests: `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`, `test_runs.py::test_run_identity_owner_status_and_clock_are_server_assigned`
-- Mutants: M-RUN-03, M-RUN-04
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/routers/runs_router.py::create_run`
+- Tests: `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`, `test_runs.py::test_run_identity_owner_status_and_clock_are_server_assigned`, `test_runs.py::test_the_create_route_hands_the_key_kind_to_admission`
+- Mutants: M-RUN-03, M-RUN-04, M-RUN-18, M-RUN-37
 
 ### INV-RUN-03: aggregate Run, enforced
 
@@ -258,18 +258,18 @@ The effective model is resolved once at admission (explicit override, else the a
 - Tests: `test_runs.py::test_the_effective_model_is_resolved_once_and_never_blank`
 - Mutants: M-RUN-05, M-RUN-06
 
-### INV-RUN-04: aggregate Run, partial
+### INV-RUN-04: aggregate Run, enforced
 
-Status and terminal timestamps move together: a run carries exactly the timestamp of its current terminal status and none while active.
+Status and terminal timestamps move together: a run carries exactly the timestamp of its current terminal status and none while active, and writing the status it already has leaves that timestamp as it was; no status change moves the deadline (expires_at). The failure text (last_error, incomplete_details) survives a failure and a change between two active statuses, and is cleared when a run completes, is cancelled or expires, or leaves a terminal status.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition`
-- Tests: `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status`, `test_runs.py::test_status_and_terminal_timestamps_move_together`
-- Gaps: GAP-13 (medium)
-- Mutants: M-RUN-07, M-RUN-08
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
+- Tests: `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status`, `test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status`, `test_runs.py::test_status_and_terminal_timestamps_move_together`
+- Closed gaps: GAP-13 (medium)
+- Mutants: M-RUN-07, M-RUN-08, M-RUN-15, M-RUN-16, M-RUN-17, M-RUN-19, M-RUN-20, M-RUN-21, M-RUN-22, M-RUN-23, M-RUN-24, M-RUN-25, M-RUN-26, M-RUN-27, M-RUN-28, M-RUN-29, M-RUN-38
 
 ### INV-RUN-05: aggregate Run, enforced
 
-A finished run cannot be cancelled, and cancellation is irreversible.
+The owner's cancellation refuses a finished run, and cancellation is irreversible: no status write moves a cancelled run to another status.
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::cancel_run`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_status`
 - Tests: `test_runs.py::test_a_finished_run_cannot_be_cancelled`, `test_runs.py::test_cancellation_is_irreversible`
@@ -277,11 +277,11 @@ A finished run cannot be cancelled, and cancellation is irreversible.
 
 ### INV-RUN-06: aggregate Run, enforced
 
-Only the owner reads, patches or cancels a run; only lifecycle fields are writable and usage is read-only (it comes from the attempt ledger).
+Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable and usage is read-only (it comes from the attempt ledger).
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
-- Tests: `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
-- Mutants: M-RUN-11, M-RUN-12, M-RUN-13
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/routers/runs_router.py`
+- Tests: `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
+- Mutants: M-RUN-11, M-RUN-12, M-RUN-13, M-RUN-30, M-RUN-31, M-RUN-32, M-RUN-33, M-RUN-34, M-RUN-35, M-RUN-36
 
 ### INV-RUN-07: aggregate Run, enforced
 
@@ -297,7 +297,7 @@ Run admission takes the account quarantine fence before any other check (lock or
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::create_run`
 - Tests: `test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else`
-- Mutants: M-PI01-01
+- Mutants: M-PI01-01, M-PI01-02
 
 ### PI-12: process across runs, ledger, enforced
 
@@ -305,7 +305,7 @@ Retention purge never deletes a run that owns or roots an execution epoch, is th
 
 - Code: `apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs`
 - Tests: `test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
-- Mutants: M-PI12-01, M-PI12-02, M-PI12-03
+- Mutants: M-PI12-01, M-PI12-02, M-PI12-03, M-PI12-04, M-PI12-05
 
 ## Execution ledger (`ledger`)
 
@@ -684,7 +684,7 @@ The run lifecycle is one published language: every context uses the same status 
 
 Errors that reach a client or a persisted public field are fixed messages; raw internal exception text, hosts, credentials and other tenants' identifiers never leave the server.
 
-- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`, `packages/services/src/projectdavid_services/services/file_service.py`
+- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`, `packages/services/src/projectdavid_services/services/file_service.py`
 - Tests: `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`, `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception`
 - Gaps: GAP-18 (medium)
 - Closed gaps: GAP-16 (medium)
@@ -696,13 +696,11 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped` |
 | GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_local_state_cannot_renew_the_grace_period` |
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
-| GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
 | GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | `test_structure.py::test_core_modules_are_imported_under_one_name_only` |
 | GAP-17 | medium | INV-LED-05 | The execution event hash chain has no in-product verifier or external anchor | documentation only |
-| GAP-18 | medium | INV-ARC-03 | Core HTTP errors still carry the text of the exception that was caught | `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception` |
+| GAP-18 | medium | INV-ARC-03 | Core still sends and stores the text of the exception that was caught | `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception` |
 
 ### Closed gaps
 
@@ -712,10 +710,12 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | Closed 2026-12-12: both listing routes list the authenticated key's own threads, and a path user id that is not the key's answers 404 whether that user exists or not. | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`, `test_conversation.py::test_a_user_lists_their_own_threads` |
 | GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | Closed 2026-12-12: create_message and the HTTP path of save_assistant_message_chunk record the authenticated caller as the sender and ignore the body's sender_id; only the run engine, which has no caller, records an assistant as the sender of its replies. | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies` |
 | GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. WebRTC sends UDP from the browser around the proxy and the routes, and no Chrome flag or CSP directive stops it, so an init script on the context removes the WebRTC and WebTransport constructors from every document and frame and refuses window.open (a popup's first document has them before any init script runs), and every request of a page other than the reader's own is aborted (a window a link opens ran its script first on Playwright 1.48.0). | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser` |
+| GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | Closed 2026-12-12: Core's UserUpdate has the six profile columns (full name, given name, family name, picture url, email and email verified) with the width of each column, and refuses any other field with 422 instead of dropping it, so the update is stored or refused. The address and its verification identify the account to the sign-in flows, which link a provider identity to the account that holds its verified email, so a non-administrator who changes either answers 403 (repeating the stored value is not a change). The service writes only profile columns, answers 409 when another account holds a new address (the look-up and the unique constraint both) and leaves a new address unverified unless the same update says otherwise. | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified` |
 | GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | Closed 2026-12-12: every read path of the services file service (metadata, content as a stream, base64, content with metadata, a new signed link and the trusted attachment hydration) selects only live rows through one helper, and Core's signed download route filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and to a stranger alike, including to a link minted before the deletion. Hard deletion still reaches a soft-deleted row, which is how its bytes are finally purged. | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to its published string before it compares. The callbacks still receive the status as the run carried it. | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`, `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
+| GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only a status transition writes them, together with the status. Because an earlier version of the route stored them, a patch that still carries one answers 422 (as one that carries usage does) and is refused whole, instead of being dropped without a word; the lifecycle fields the engine patches (started_at, current_turn, last_error, incomplete_details, meta_data) are unchanged. | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | GAP-16 | medium | INV-ARC-03 | HTTP 500 responses carry raw internal exception text | Closed 2026-12-12: the five 500 responses of the services file service (metadata, stream, base64, hard delete and soft delete) carry fixed messages; the exception text stays in the server log and on the exception chain. The same pattern in Core's routers and services is the new GAP-18, which a scan of the source found while this gap was closed. | `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message` |

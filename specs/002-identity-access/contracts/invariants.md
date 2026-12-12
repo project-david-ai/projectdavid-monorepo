@@ -11,11 +11,11 @@ Aggregates: User, ApiKey, AccountErasure.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 7 | 0 | 2 | 9 |
+| aggregate | 8 | 0 | 1 | 9 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 8 | 0 | 2 | 10 |
+| **all** | 9 | 0 | 1 | 10 |
 
-13 test functions prove them, 2 open gaps touch them and 18 mutants are required to be killed.
+18 test functions prove them, 1 open gap touches them (1 closed) and 29 mutants are required to be killed.
 
 ## Verify
 
@@ -84,7 +84,7 @@ Only an administrator changes another user, and verification and privilege flags
 
 - Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/serializers.py::UserUpdate`
 - Tests: `test_iam.py::test_a_non_admin_cannot_update_another_user`, `test_iam.py::test_verification_and_privilege_never_change_through_self_service`
-- Mutants: M-IAM-15, M-IAM-16
+- Mutants: M-IAM-15, M-IAM-16, M-IAM-18, M-IAM-19, M-IAM-20, M-IAM-21
 
 ### INV-IAM-08: aggregate User, violated
 
@@ -95,14 +95,14 @@ A tenant cannot learn whether another tenant's resource exists: a foreign id ans
 - Gaps: GAP-10 (medium)
 - Mutants: none (nothing enforces the rule yet)
 
-### INV-IAM-09: aggregate User, violated
+### INV-IAM-09: aggregate User, enforced
 
 A permitted profile update is persisted or rejected, never acknowledged and dropped.
 
-- Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/services/user_service.py::update_user`
-- Tests: `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`
-- Gaps: GAP-05 (medium)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/serializers.py::UserUpdate`, `apps/core/src/api/entities_api/services/user_service.py::update_user`
+- Tests: `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`
+- Closed gaps: GAP-05 (medium)
+- Mutants: M-IAM-17, M-IAM-22, M-IAM-23, M-IAM-24, M-IAM-25, M-IAM-26, M-IAM-27
 
 ### PI-02: process across identity, runs, ledger, accounting, enforced
 
@@ -131,8 +131,13 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped` |
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | Closed 2026-12-12: Core's UserUpdate has the six profile columns (full name, given name, family name, picture url, email and email verified) with the width of each column, and refuses any other field with 422 instead of dropping it, so the update is stored or refused. The address and its verification identify the account to the sign-in flows, which link a provider identity to the account that holds its verified email, so a non-administrator who changes either answers 403 (repeating the stored value is not a change). The service writes only profile columns, answers 409 when another account holds a new address (the look-up and the unique constraint both) and leaves a new address unverified unless the same update says otherwise. | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified` |
 
 ## Required mutants
 
@@ -155,6 +160,17 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM-13 | INV-IAM-05 | `apps/core/src/api/entities_api/services/erasure_state.py` | The receipt key loses its versioned domain separation. | `test_erasure_receipt_key_is_a_domain_separated_sha256` |
 | M-IAM-14 | INV-IAM-06 | `packages/orm/src/projectdavid_orm/projectdavid_orm/models.py` | One external identity can be linked to two users. | `test_an_external_identity_maps_to_at_most_one_user` |
 | M-IAM-15 | INV-IAM-07 | `apps/core/src/api/entities_api/routers/users_router.py` | Any user may update any other user. | `test_a_non_admin_cannot_update_another_user` |
-| M-IAM-16 | INV-IAM-07 | `apps/core/src/api/entities_api/serializers.py` | The self-service schema starts accepting verification and privilege flags. | `test_verification_and_privilege_never_change_through_self_service` |
+| M-IAM-16 | INV-IAM-07 | `apps/core/src/api/entities_api/serializers.py` | The profile schema starts accepting the privilege flag, so a body can carry it to the route. | `test_verification_and_privilege_never_change_through_self_service` |
+| M-IAM-17 | INV-IAM-09 | `apps/core/src/api/entities_api/serializers.py` | The profile schema ignores a field it does not have again, so the update is acknowledged and the field dropped. | `test_a_field_the_profile_does_not_have_is_refused_not_dropped` |
+| M-IAM-18 | INV-IAM-07 | `apps/core/src/api/entities_api/serializers.py` | A user may set the verification flag of their own address. | `test_verification_and_privilege_never_change_through_self_service` |
+| M-IAM-19 | INV-IAM-07 | `apps/core/src/api/entities_api/serializers.py` | A user may change the address that identifies the account to the sign-in flows. | `test_verification_and_privilege_never_change_through_self_service` |
+| M-IAM-20 | INV-IAM-07 | `apps/core/src/api/entities_api/routers/users_router.py` | A non-administrator's change to the address or its verification is let through. | `test_verification_and_privilege_never_change_through_self_service` |
+| M-IAM-21 | INV-IAM-07 | `apps/core/src/api/entities_api/routers/users_router.py` | A user who sends their whole profile back is refused for repeating the address that is stored. | `test_verification_and_privilege_never_change_through_self_service` |
+| M-IAM-22 | INV-IAM-09 | `apps/core/src/api/entities_api/services/user_service.py` | The service writes any field of the update it is given, so a schema that grows a privilege field would set it. | `test_the_service_refuses_a_field_that_is_not_a_profile_column` |
+| M-IAM-23 | INV-IAM-09 | `apps/core/src/api/entities_api/services/user_service.py` | A new address that another account holds is no longer refused with a conflict; both the look-up and the constraint answer are removed because either alone is enough. | `test_an_administrator_changes_an_email_and_a_new_address_is_unverified` |
+| M-IAM-24 | INV-IAM-09 | `apps/core/src/api/entities_api/services/user_service.py` | A new address inherits the verification of the old one. | `test_an_administrator_changes_an_email_and_a_new_address_is_unverified` |
+| M-IAM-25 | INV-IAM-09 | `apps/core/src/api/entities_api/services/user_service.py` | The update is answered from the session and never committed, so the change is acknowledged and lost. | `test_every_profile_field_a_user_may_send_is_stored` |
+| M-IAM-26 | INV-IAM-09 | `apps/core/src/api/entities_api/serializers.py` | A full name longer than its column is accepted and then cut or refused by the database. | `test_a_value_longer_than_its_column_is_refused_not_cut` |
+| M-IAM-27 | INV-IAM-09 | `apps/core/src/api/entities_api/serializers.py` | An email address longer than its column is accepted and then cut or refused by the database. | `test_a_value_longer_than_its_column_is_refused_not_cut` |
 | M-PI02-01 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Quarantine revokes ordinary keys but leaves protected service keys active. | `test_erasure_first_quarantines_the_account_and_fences_every_admission_path` |
 | M-PI02-02 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Quarantine revokes keys but never writes the durable receipt. | `test_erasure_first_quarantines_the_account_and_fences_every_admission_path` |
