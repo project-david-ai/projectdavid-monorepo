@@ -43,6 +43,11 @@ load_dotenv()
 router = APIRouter()
 logging_utility = LoggingUtility()
 
+# The longest lifetime a signed download link may be given: one day. A link is a bearer
+# credential, so a leaked one must not stay valid for years (PI-10). The services package
+# signs with the same bound (projectdavid_services.services.file_service).
+MAX_SIGNED_URL_LIFETIME_SECONDS = 86_400
+
 
 # ----------------------------------------------------------------------
 # Signed URL download
@@ -76,7 +81,12 @@ def download_file(
 
     logging_utility.info(f"Signature OK, proceeding to stream file_id: {file_id}")
 
-    file_record = db.query(FileModel).filter(FileModel.id == file_id).first()
+    # A link minted before a soft deletion must stop working with it (INV-KNW-02).
+    file_record = (
+        db.query(FileModel)
+        .filter(FileModel.id == file_id, FileModel.deleted_at.is_(None))
+        .first()
+    )
 
     if not file_record or not file_record.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
@@ -451,13 +461,23 @@ def generate_signed_url(
     file_id: str,
     expires_in: int = Query(
         600,
-        description="Seconds until link expires",
+        description=(
+            "Seconds until link expires, from 1 to "
+            f"{MAX_SIGNED_URL_LIFETIME_SECONDS} (one day)"
+        ),
     ),
     use_real_filename: bool = Query(False),
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
+
+    # No link outlives MAX_SIGNED_URL_LIFETIME_SECONDS, however the handler is reached.
+    if not 1 <= expires_in <= MAX_SIGNED_URL_LIFETIME_SECONDS:
+        raise HTTPException(
+            422,
+            f"expires_in must be between 1 and {MAX_SIGNED_URL_LIFETIME_SECONDS} seconds",
+        )
 
     file_record = (
         db.query(FileModel)
