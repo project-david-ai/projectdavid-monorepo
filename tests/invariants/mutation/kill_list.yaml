@@ -2279,6 +2279,42 @@ mutants:
     tests: [test_structure.py::test_the_training_application_imports_nothing_from_the_api_package]
     rationale: The training application imports a module its image does not ship, so it stops at startup.
 
+  - id: M-ARC03-38
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            raise SafeError(\"Could not reach the search service\") from exc\n"
+        replace: "            raise SafeError(f\"Could not reach SearxNG at {self.base_url}: {exc}\") from exc\n"
+    tests: [test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The search tool tells its caller the internal address of the search service and the transport's own error.
+
+  - id: M-ARC03-39
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "f\"{public_text(exc, 'the search service failed.')}\""
+        replace: "f\"{exc}\""
+    tests: [test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The search tool returns the text of any RuntimeError that its search raised.
+
+  - id: M-ARC03-40
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            raise SafeError(f\"SearxNG returned {exc.response.status_code}\") from exc\n"
+        replace: "            raise SafeError(f\"SearxNG returned {exc}\") from exc\n"
+    tests: [test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The search tool returns the text of the HTTP error of the search service instead of its status.
+
+  - id: M-ARC03-41
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/disk_preflight.py
+    edits:
+      - find: "                reason=\"Could not stat path\",\n"
+        replace: "                reason=f\"Could not stat path ({e})\",\n"
+    tests: [test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The disk check reports the text of the system error, with the path and the mount, as its reason.
+
   # ---------------------------------------------------------------- tool integration
   - id: M-TOL-01
     invariant: INV-TOL-01

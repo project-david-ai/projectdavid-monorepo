@@ -1285,6 +1285,7 @@ gaps:
       - apps/core/src/api/entities_api/routers/runs_router.py
       - apps/core/src/api/entities_api/services/actions_service.py
       - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+      - apps/core/src/api/entities_api/services/searxng_service.py
       - apps/core/src/api/entities_api/utilities/samba_client.py
       - packages/services/src/projectdavid_services/utilities/samba_client.py
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py
@@ -1312,6 +1313,7 @@ gaps:
       - apps/core/src/api/entities_api/platform_tools/handlers/platform_tool_service.py
       - apps/core/src/api/sandbox/services/code_execution_service.py
       - apps/core/src/api/training/services/dataset_service.py
+      - apps/core/src/api/training/services/disk_preflight.py
       - apps/core/src/api/training/services/training_service.py
       - apps/core/src/api/training/worker.py
     impact: >-
@@ -1332,12 +1334,13 @@ gaps:
       `last_error` and makes the `failed` transition independent of that write.
     encoded_by: []
     resolution: >-
-      Closed 2026-12-12: the 60 statements that a scan of the source found (a handler that
-      catches everything and puts the text of the exception into an HTTP error, a stream frame,
-      a tool result, the `last_error` of a run or a field of a job; 34 files of Core, its
-      sandbox and training applications, and the services package) now say fixed words, and the
-      exception goes to the server log with its traceback and the id of the run or the name of
-      the operation. Words that the product wrote for the caller are kept. An error raised as
+      Closed 2026-12-12: the 63 statements that a scan of the source found (a handler that
+      does not know what failed, `except Exception` or one for a class that wraps foreign
+      failures such as `RuntimeError` and `OSError`, and puts the text of the exception into an
+      HTTP error, a stream frame, a tool result, the `last_error` of a run or a field of a job;
+      36 files of Core, its sandbox and training applications, and the services package) now say
+      fixed words, and the exception goes to the server log with its traceback and the id of the
+      run or the name of the operation. Words that the product wrote for the caller are kept. An error raised as
       `SafeError` (or as an `HTTPException` with a text detail) passes through `public_text`, so
       a research failure, a refused tool request, a delegation abort and a dataset validation
       message still tell the caller what to change, and anything else becomes the fixed text of
@@ -1350,7 +1353,9 @@ gaps:
       its exception class and nothing else. Text of a provider or SDK error no longer reaches
       the caller of an inference stream, which the log still holds; whether a caller who brought
       their own key should see it is the maintainer's choice. The scan has limits: a handler
-      that catches one specific class is accepted as written, and an exception handed to a
+      that catches only classes whose text the code writes for the caller (`ValueError`,
+      `KeyError`, `SyntaxError`, `JSONDecodeError`, `ValidationError`, `UsageValidationError`,
+      `SafeError` and `HTTPException`) is accepted as written, and an exception handed to a
       helper other than `public_text`, `internal_error` and `fail_run` is not followed (the MCP
       executor's `failure_result` is one, and has its own proof).
     regression_tests:
@@ -1370,3 +1375,5 @@ gaps:
       - test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message
       - test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them
       - test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else
+      - test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns
+      - test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error

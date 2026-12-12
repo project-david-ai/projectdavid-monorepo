@@ -1,13 +1,16 @@
-"""Static scan for INV-ARC-03: the text of a caught exception must not leave a catch-all handler.
+"""Static scan for INV-ARC-03: the text of a caught exception must not leave the handler that caught it.
 
-An ``except Exception`` handler does not know what failed. The text of what it caught can carry a
-database error, a host, a credential or another tenant's identifier, so it may be logged and
-nothing else: it must not be put into a response, a stream frame, a tool result or a stored field.
-What a caller may read is a fixed message, or the words of an exception that was raised for the
-caller (``SafeError`` and its subclasses, ``HTTPException``).
+An ``except Exception`` handler does not know what failed, and neither does one for a class that
+libraries use to wrap foreign failures (``RuntimeError``, ``OSError``, ``httpx.RequestError``). The
+text of what it caught can carry a database error, a host, a credential or another tenant's
+identifier, so it may be logged and nothing else: it must not be put into a response, a stream
+frame, a tool result or a stored field. What a caller may read is a fixed message, or the words of
+an exception that was raised for the caller (``SafeError`` and its subclasses, ``HTTPException``).
 
-The scan reads the source with ``ast`` and reports, for every handler that catches everything and
-names the exception (``except Exception as exc``), each simple statement of the handler that
+The scan reads the source with ``ast`` and reports, for every handler that names the exception
+(``except Exception as exc``) and does not catch only a class whose text this code writes for the
+caller (``PLANNED_FAILURES``: validation of the caller's own input), each simple statement of the
+handler that
 
 * forms the text of the exception: an f-string, ``%`` or ``.format`` that takes it, ``str()``,
   ``repr()``, ``ascii()`` or ``format()`` of it, one of its text attributes (``.args``, ``.detail``,
@@ -17,15 +20,16 @@ names the exception (``except Exception as exc``), each simple statement of the 
 
 Exempt: log, ``print`` and ``echo`` calls (the log is where the text belongs), ``type(exc)``
 (a class name is not the text), the numeric attributes ``returncode``, ``status_code``, ``errno``
-and ``code``, the tests of ``if`` and ``while`` statements (reading the text to decide what to do
+and ``code`` (also of the response: ``exc.response.status_code``), the tests of ``if`` and ``while`` statements (reading the text to decide what to do
 is not sending it) and a call to ``public_text``, ``internal_error`` or ``fail_run``, which take
 the exception whole and choose the words.
 
 What the scan does not follow, and the proofs in ``test_error_text.py`` cover instead: an exception
 passed whole to a helper (``internal_error``, ``public_text``, ``fail_run``), and a wrapping
 ``raise OtherError(f"...{exc}") from exc`` of a class that is not meant for the caller, whose text
-reaches a client only through a handler that is itself scanned. Specific handlers (``except
-ValueError``) are not scanned: what they say was written by the code that raised the error.
+reaches a client only through a handler that is itself scanned (every handler is, except the ones
+of the planned classes). A handler of a planned class (``except ValueError``) is not scanned: what
+it says was written by the code that raised the error, or describes the caller's own input.
 Command-line tools (``/cli/``) write to the operator who started them, not to a client.
 """
 
@@ -37,7 +41,19 @@ from pathlib import Path
 SOURCE_ROOTS = ("apps/core/src", "packages/services/src")
 OPERATOR_PARTS = ("/cli/",)
 
-CATCH_ALL = {"Exception", "BaseException"}
+# Classes whose text this code writes for the caller, or that describes the caller's own input
+# (a field that is missing, a line that is not JSON, code that does not parse, a payload that
+# fails validation). A handler that catches only these is accepted as written; any other handler
+# that names its exception is scanned, because a class like RuntimeError or OSError carries the
+# text of whatever was wrapped in it. Add a class here only after reading every raise it catches.
+PLANNED_FAILURES = {
+    "ValueError",
+    "KeyError",
+    "SyntaxError",
+    "JSONDecodeError",
+    "ValidationError",
+    "UsageValidationError",
+}
 LOG_METHODS = {
     "debug",
     "info",
@@ -84,17 +100,26 @@ COMPOUND = (
 )
 
 
-def catches_everything(handler: ast.ExceptHandler) -> bool:
+def catches_unplanned(handler: ast.ExceptHandler, planned: set[str]) -> bool:
+    """True unless the handler catches only classes whose text was written for the caller."""
     if handler.type is None:
         return True
     caught = (
         handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
     )
-    return any(getattr(node, "id", None) in CATCH_ALL for node in caught)
+    names = {getattr(node, "id", getattr(node, "attr", None)) for node in caught}
+    return not names <= planned
 
 
 def _is_name(node: ast.AST, name: str) -> bool:
     return isinstance(node, ast.Name) and node.id == name
+
+
+def _root_name(node: ast.AST) -> str | None:
+    """The name an attribute chain starts from (``exc`` for ``exc.response``)."""
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
 
 
 def mentions(node: ast.AST, name: str) -> bool:
@@ -106,7 +131,7 @@ def mentions(node: ast.AST, name: str) -> bool:
     if (
         isinstance(node, ast.Attribute)
         and node.attr in NUMERIC_ATTRIBUTES
-        and _is_name(node.value, name)
+        and _root_name(node.value) == name
     ):
         return False
     if isinstance(node, ast.Name):
@@ -116,6 +141,12 @@ def mentions(node: ast.AST, name: str) -> bool:
 
 def forms_text(tree: ast.AST, name: str) -> bool:
     """True when ``tree`` turns the exception called ``name`` into text."""
+    # ``exc.response.status_code`` reads a number off the response: the response is not read as text.
+    numeric_owners = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr in NUMERIC_ATTRIBUTES
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.FormattedValue) and mentions(node.value, name):
             return True
@@ -123,7 +154,11 @@ def forms_text(tree: ast.AST, name: str) -> bool:
             if mentions(node.right, name):
                 return True
         if isinstance(node, ast.Attribute):
-            if node.attr in TEXT_ATTRIBUTES and _is_name(node.value, name):
+            if (
+                node.attr in TEXT_ATTRIBUTES
+                and _is_name(node.value, name)
+                and id(node) not in numeric_owners
+            ):
                 return True
         if not isinstance(node, ast.Call):
             continue
@@ -210,12 +245,13 @@ def sites_in(text: str, public: set[str] | None = None) -> list[tuple[int, str]]
     """``(line, source)`` of every statement in ``text`` that sends the text of a caught exception."""
     tree = ast.parse(text)
     public = public or public_exception_names([tree])
+    planned = PLANNED_FAILURES | public
     found = []
     for handler in ast.walk(tree):
         if not (
             isinstance(handler, ast.ExceptHandler)
             and handler.name
-            and catches_everything(handler)
+            and catches_unplanned(handler, planned)
         ):
             continue
         for statement in statements(handler):

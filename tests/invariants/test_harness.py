@@ -103,6 +103,7 @@ KEPT = {
     "a wrapping re-raise of a private class": 'raise RuntimeError(f"wrapped {exc}") from exc',
     "reading the text to decide": 'if "timeout" in str(exc):\n        retry = True',
     "numeric attributes": 'raise HTTPException(exc.status_code, detail=f"exit {exc.returncode}")',
+    "the status of the response": 'raise SafeError(f"returned {exc.response.status_code}") from exc',
     "the exception handed whole to a helper": 'raise internal_error("op", exc)',
     "a helper that chooses the words": 'words = public_text(exc, "fixed")',
     "the words of a helper inside an f-string": "return f\"Error: {public_text(exc, 'x')}\"",
@@ -134,6 +135,42 @@ def test_the_scan_leaves_alone_what_does_not_send_the_text_of_its_exception(name
     else:
         source = _handler(KEPT[name])
     assert sites_in(source) == [], name
+
+
+# RuntimeError and OSError carry whatever was wrapped in them, so a handler for one of them is as
+# blind as ``except Exception``; the classes below say what the code that raised them chose to say.
+WRAPPING = [
+    "RuntimeError",
+    "OSError",
+    "IOError",
+    "httpx.RequestError",
+    "(ValueError, RuntimeError)",
+    "BaseException",
+]
+PLANNED = [
+    "ValueError",
+    "KeyError",
+    "SyntaxError",
+    "json.JSONDecodeError",
+    "ValidationError",
+    "UsageValidationError",
+    "SafeError",
+    "Planned",
+    "HTTPException",
+    "(ValueError, KeyError)",
+]
+
+
+@pytest.mark.parametrize("caught", WRAPPING)
+def test_the_scan_also_reads_the_handlers_of_classes_that_wrap_foreign_failures(caught):
+    assert sites_in(_handler('return f"failed: {exc}"', caught=caught)), caught
+
+
+@pytest.mark.parametrize("caught", PLANNED)
+def test_the_scan_leaves_alone_the_handlers_of_classes_whose_text_was_written_for_the_caller(
+    caught,
+):
+    assert sites_in(_handler('return f"failed: {exc}"', caught=caught)) == [], caught
 
 
 def test_the_scan_reads_a_tree_and_skips_the_command_line_tools(tmp_path):

@@ -661,3 +661,84 @@ def test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else():
     )
     assert told["is_error"] is True
     assert "server__tool" in told["content"] and "RuntimeError" in told["content"]
+
+
+# ----------------------------------------------------------------------------------------------
+# what a handler of RuntimeError or OSError returns (found by the second pass over GAP-18)
+# ----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns(monkeypatch):
+    import httpx
+
+    from src.api.entities_api.orchestration.mixins import web_search_mixin as web
+
+    base_url = "http://searxng.internal.example:8080"
+    request = httpx.Request("GET", base_url)
+
+    def read(exc):
+        class Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def get(self, *args, **kwargs):
+                raise exc
+
+        monkeypatch.setattr(web.httpx, "AsyncClient", Client)
+        return asyncio.run(web.SearxNGClient(base_url=base_url).format_for_agent("q"))
+
+    def refusal(text):
+        return httpx.HTTPStatusError(
+            text, request=request, response=httpx.Response(503, request=request)
+        )
+
+    unreachable = _same_for_every_failure(
+        read, raised=(httpx.ConnectError(SECRET), httpx.ReadTimeout(OTHER))
+    )
+    refused = _same_for_every_failure(read, raised=(refusal(SECRET), refusal(OTHER)))
+    assert "Could not reach the search service" in unreachable
+    assert "SearxNG returned 503" in refused
+    assert "searxng.internal.example" not in unreachable + refused
+
+    # A failure of the search that nobody planned (the client was replaced, a library raised a
+    # RuntimeError of its own) gets the fixed words of the tool.
+    def read_a_search_that_breaks(exc):
+        async def search(self, *args, **kwargs):
+            raise exc
+
+        monkeypatch.setattr(web.SearxNGClient, "search", search)
+        return asyncio.run(web.SearxNGClient().format_for_agent("q"))
+
+    assert "the search service failed." in _same_for_every_failure(
+        read_a_search_that_breaks, raised=(RuntimeError(SECRET), RuntimeError(OTHER))
+    )
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_disk_check_that_fails_reports_no_text_of_the_system_error(
+    tmp_path, monkeypatch
+):
+    from src.api.training.services import disk_preflight
+
+    def read(exc):
+        def usage(path):
+            raise exc
+
+        monkeypatch.setattr(disk_preflight.shutil, "disk_usage", usage)
+        check = disk_preflight.DiskPreflight(
+            samba_path=str(tmp_path), scratch_path=str(tmp_path)
+        )
+        result = check.check_path(str(tmp_path), 1.0)
+        return {"ok": result.ok, "reason": result.reason}
+
+    told = _same_for_every_failure(
+        read, raised=(OSError(SECRET), PermissionError(OTHER))
+    )
+    assert told["ok"] is False and told["reason"] == "Could not stat path"

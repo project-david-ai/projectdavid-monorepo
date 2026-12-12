@@ -117,6 +117,10 @@ TRAINING_IMAGE = "apps/core/docker/training/Dockerfile"
 
 @pytest.mark.invariant("INV-ARC-03")
 def test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught(code_root):
+    """A handler that does not know what failed (``except Exception``, or one for a class that
+    wraps foreign failures such as ``RuntimeError`` and ``OSError``) may log the exception and
+    nothing more: ``error_text_scan.py`` lists the statements that send its text to a caller.
+    """
     sites = error_text_sites(code_root)
     assert not sites, (
         f"{len(sites)} statements send the text of a caught exception to a caller, a stream or a "
