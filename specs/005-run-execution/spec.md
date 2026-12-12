@@ -46,10 +46,11 @@ does_not_block or resume or admission or server_assigned or effective_model"`.
    set back to an active status, **Then** it answers 409 and stays finished, whereas it resumes
    when the thread's other runs are finished or belong to another thread (INV-RUN-01).
 2. **Given** B's thread, or an assistant A neither owns nor was shared, **When** A requests a run
-   with it, **Then** admission answers 403 and stores nothing; an assistant shared with A is
-   admitted; a soft-deleted assistant, or a protected one without its owner's protected key
-   (the create route reads the kind of key from the authenticated key), answers 404
-   (INV-RUN-02).
+   with it, **Then** admission answers 404, as it does for a thread or an assistant that does not
+   exist, and stores nothing (A is told 403 only when A is a participant of the thread, who can
+   see it but may not run in it); an assistant shared with A is admitted; a soft-deleted
+   assistant, or a protected one without its owner's protected key (the create route reads the
+   kind of key from the authenticated key), answers 404 (INV-RUN-02, INV-IAM-08).
 3. **Given** a run request carrying its own id, owner, status, timestamps or deadline
    (`expires_at`), **When** it is admitted, **Then** the server's values are stored instead
    (INV-RUN-02).
@@ -110,7 +111,8 @@ or lifecycle_fields or administrator or run_list or run_route"`.
 
 1. **Given** A's run, **When** stranger S reads, patches (even with a body that holds no
    writable field), updates, cancels or watches (the event stream) it, **Then** each call is
-   refused, on the service and on every route, and nothing changes (INV-RUN-06).
+   refused with the answer for a run that does not exist (404, the same words), on the service
+   and on every route, and nothing changes (INV-RUN-06, INV-IAM-08).
 2. **Given** A's run, **When** A patches `usage`, **Then** the call answers 422; **When** A
    patches owner, status, model, assistant or thread along with `current_turn` and
    `meta_data`, **Then** only the lifecycle fields change (INV-RUN-06).
@@ -159,7 +161,8 @@ audit trail that billing disputes and incident reviews rely on.
   (mutant M-RUN-10).
 - `expired` has no timestamp column; `expires_at` is the run's deadline, not a terminal
   timestamp, and no status change moves it.
-- Foreign run ids answer 403 today (GAP-10 in [002](../002-identity-access/spec.md)).
+- Foreign run ids answer 404, like missing ones, since GAP-10 of [002](../002-identity-access/spec.md)
+  was closed on 2026-12-12; the inference route authenticates the caller before it looks the run up.
 
 ## Requirements *(mandatory)*
 

@@ -58,8 +58,8 @@ concurrency harness of 001 T043 and is not buildable offline.
 - Phase 4 came from the second convergence pass. T019 to T022 are independent proofs with their
   mutants, T023 is a hardening of one proof, T024 and T025 correct and complete the documents and
   T026 brings the counts in line.
-- The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008) moves this context's 403
-  assertions for strangers in `test_runs.py` to 404.
+- The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008, done 2026-12-12) moved
+  this context's 403 assertions for strangers in `test_runs.py` to 404.
 
 ## Phase 3: Convergence
 
@@ -120,3 +120,10 @@ run mutants killed. T009 and T011 stay open on purpose.
 **Checkpoint (2026-12-12, fourth pass)**: T030 and T031 done. The context now has 9 invariants
 proved by 20 test functions and 49 required mutants (M-RUN-39 to M-RUN-42 are new), all killed.
 T009 and T011 stay open on purpose.
+
+**Checkpoint (2026-12-12, GAP-10)**: the run proofs for strangers now pin the answer for a
+missing id (`test_only_the_owner_reads_patches_or_cancels_a_run`, the route test and the
+admission test carry INV-IAM-08 too) and the identity mutants M-IAM-28, M-IAM-29, M-IAM-37, M-IAM-38,
+M-IAM-42 and M-IAM-43 guard the run checks, the assistant checks at admission and the inference
+route. The counts of this context are unchanged: 9 invariants proved by 20 test functions and 49
+required mutants. T009 and T011 stay open on purpose.

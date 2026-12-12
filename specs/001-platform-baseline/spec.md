@@ -27,7 +27,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 
 | Spec | Bounded context | Invariants it owns | Open gaps |
 |---|---|---|---|
-| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-09, PI-02 | GAP-10 (GAP-05 closed) |
+| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-09, PI-02 | none (GAP-05 and GAP-10 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-04 | none |
 | [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12 | none (GAP-13 closed) |
@@ -256,12 +256,11 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (73) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (259) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (275) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (18) is either open, and then encoded as a strict expected
-  failure (4) or documented with a reason (1), or closed (13), and then guarded by its
-  regression tests and at least one required mutant; fixing an open gap is detected
-  automatically.
+  failure (1), or closed (17), and then guarded by its regression tests and at least one
+  required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation, zero critical and zero high gaps remain (at baseline: 2
   critical, 4 high; today: 0 critical, 0 high, after GAP-01 and GAP-04 closed on 2026-12-11 and
   GAP-02, GAP-03, GAP-06 and GAP-09 on 2026-12-12).

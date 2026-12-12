@@ -58,7 +58,7 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes, with a platform gap | INV-RUN-02 and INV-RUN-06 enforced, on the service and on every route; foreign run ids answer 403 (GAP-10, owned by [002](../002-identity-access/spec.md)) |
+| I Tenant isolation | Passes | INV-RUN-02 and INV-RUN-06 enforced, on the service and on every route; foreign run, thread and assistant ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12) |
 | II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first |
 | III Aggregates own their invariants | Passes | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |

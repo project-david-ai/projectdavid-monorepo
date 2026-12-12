@@ -8,9 +8,10 @@
 
 Specify the Identity and access bounded context as it exists on `dev` and make its rules
 executable: 9 aggregate invariants on User, ApiKey and AccountErasure and the erasure process
-invariant PI-02, proved by 18 test functions and guarded by 29 required mutants. Two invariants
-were not kept at the baseline (GAP-05, GAP-10); they became remediation tasks. GAP-05 was closed
-in `apps/core` on 2026-12-12; GAP-10 is open. The shared method is recorded in
+invariant PI-02, proved by 19 test functions (INV-IAM-08 also on the routes of the other
+contexts) and guarded by 45 required mutants. Two invariants were not kept at the baseline
+(GAP-05, GAP-10); they became remediation tasks and were closed on 2026-12-12, GAP-05 in
+`apps/core` and GAP-10 in `apps/core` and `packages/services`. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -31,14 +32,14 @@ list (`python mutation/run_kill_list.py --context identity`)
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds (bcrypt dominates); its 29 mutants in
-under a minute on 4 cores (measured 2026-12-12: 40 seconds)
+**Performance Goals**: the context's tests in a few seconds (bcrypt dominates); its 45 mutants in
+about a minute on 4 cores (measured 2026-12-12: 65 seconds)
 
 **Constraints**: the baseline edited nothing under `apps/` or `packages/`, and the convergence
 tasks edit `apps/core` with the maintainer's approval; offline; key secrets are generated at run
 time, never committed
 
-**Scale/Scope**: 3 aggregates, 10 invariants (9 aggregate, 1 process), 2 gaps (1 closed, 1 open);
+**Scale/Scope**: 3 aggregates, 10 invariants (9 aggregate, 1 process), 2 gaps (both closed);
 upstream of every other context
 
 ## Constitution Check
@@ -48,18 +49,18 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Fails partly | GAP-10 (medium): foreign ids answer 403 in runs, threads, messages, assistants and files; authentication itself is enforced (INV-IAM-02) |
+| I Tenant isolation | Passes | INV-IAM-08 enforced: GAP-10 (medium, foreign ids answered 403 in runs, threads, messages, assistants and files) closed 2026-12-12; authentication itself is enforced (INV-IAM-02) |
 | II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05 enforced; the other contexts' fences are PI-01, PI-03 and INV-LED-08 |
 | III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 29 of 29 mutants killed |
+| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 45 of 45 mutants killed |
 
 The baseline was allowed to fail principles I and III here because it described existing
 behaviour; each failure is a gap with a task in [tasks.md](tasks.md). Principle III passes since
-GAP-05 closed.
+GAP-05 closed and principle I since GAP-10 closed.
 
 ## Project Structure
 
@@ -88,16 +89,23 @@ apps/core/src/api/entities_api/
 ├── serializers.py                       # UserUpdate, ADMIN_ONLY_USER_FIELDS (INV-IAM-07, INV-IAM-09)
 ├── routers/users_router.py              # update_user, delete_user (erasure)
 ├── routers/api_key_router.py            # self-service keys
+├── routers/files_router.py              # generate_signed_url (INV-IAM-08)
+├── routers/inference_router.py          # completions: authenticate, then look the run up (INV-IAM-08)
 └── services/
     ├── api_key_service.py               # create_key, protected-key guards
     ├── erasure_state.py                 # subject_hash, require_mutable_user
     ├── account_erasure.py               # begin_erasure (quarantine), erase_user
     ├── user_service.py                  # update_user, PROFILE_FIELDS (INV-IAM-09)
-    └── runs_service.py                  # _assert_owner (403 today: GAP-10)
-packages/services/src/projectdavid_services/services/file_service.py   # _assert_owner (GAP-10)
+    ├── runs_service.py                  # _assert_owner, the checks at run admission (INV-IAM-08)
+    ├── threads_service.py               # _assert_owner, _is_reader (INV-IAM-08)
+    ├── message_service.py               # _assert_thread_owner, _assert_message_owner (INV-IAM-08)
+    ├── assistants_service.py            # _assert_owner, sharing and unsharing (INV-IAM-08)
+    ├── mcp_registration_service.py      # _assert_assistant_owner (INV-IAM-08)
+    └── native_execution_service.py      # assert_assistant_access (INV-IAM-08)
+packages/services/src/projectdavid_services/services/file_service.py   # _owned_by (INV-IAM-08)
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py           # User, ApiKey, AccountErasure
 tests/invariants/test_iam.py             # the proofs (new)
-tests/invariants/mutation/kill_list.yaml # M-IAM-01 to M-IAM-27, M-PI02-01, M-PI02-02 (new)
+tests/invariants/mutation/kill_list.yaml # M-IAM-01 to M-IAM-43, M-PI02-01, M-PI02-02 (new)
 apps/core/tests/unit/test_user_profile_update.py   # PUT /v1/users/{id} over HTTP: stored or refused (GAP-05)
 ```
 

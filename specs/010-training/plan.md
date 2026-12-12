@@ -43,7 +43,7 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | INV-TRN-01 enforced, with 404 for foreign ids (the platform's target convention) |
+| I Tenant isolation | Passes | INV-TRN-01 enforced, with 404 for foreign ids (the platform's convention since GAP-10 closed) |
 | II Erasure fenced and durable | Passes | erasure refuses to complete while training artifacts remain ([002](../002-identity-access/spec.md)) |
 | III Aggregates own their invariants | Passes | INV-TRN-02 enforced inside the training service |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |

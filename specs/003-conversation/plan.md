@@ -56,7 +56,7 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Fails partly | thread and message routes still answer 403 for foreign ids (GAP-10, owned by [002](../002-identity-access/spec.md)). Closed: GAP-01 (critical, 2026-12-11) a stranger's thread read answers the missing-thread 404; GAP-02 (high, 2026-12-12) a listing is the key's own and any other user id answers 404 |
+| I Tenant isolation | Passes | foreign thread and message ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12: a participant, who can see the thread, is told 403 on a change; M-IAM-29 to M-IAM-33 guard it). Closed: GAP-01 (critical, 2026-12-11) a stranger's thread read answers the missing-thread 404; GAP-02 (high, 2026-12-12) a listing is the key's own and any other user id answers 404 |
 | II Erasure fenced and durable | Passes | GAP-03 (high) closed 2026-12-12: every message that arrives over HTTP carries its caller's id, so erasure deletes exactly the erased user's messages |
 | III Aggregates own their invariants | Passes | GAP-11 (medium) and GAP-12 (low) closed 2026-12-12: metadata updates persist and every detailed read reports the owner. The second pass closed the rest of "every accepted change is persisted": creation metadata and participant lists are stored, and an update writes only its three schema fields |
 | IV Evidence append-only and verifiable | Not applicable | the context keeps no evidence records |

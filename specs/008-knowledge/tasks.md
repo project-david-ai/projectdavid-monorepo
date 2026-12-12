@@ -48,9 +48,9 @@ Order: high, then medium. Each task ends by setting the invariant's status and t
 - T009 and T010 landed together. The signers were not unified (Core must not import a new symbol
   from the separately released services package), so each package keeps one signer with its own
   bound, and `test_a_signed_link_has_a_bounded_lifetime` pins both.
-- The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008) moves this context's 403
-  assertions for strangers in `test_knowledge.py` to 404 where the file's existence must not be
-  revealed.
+- The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008, done 2026-12-12) moved
+  this context's 403 assertions for strangers in `test_knowledge.py` to the answer for a missing
+  file.
 
 ## Phase 3: Convergence
 
@@ -71,3 +71,11 @@ Order: high, then medium. Each task ends by setting the invariant's status and t
 ## Phase 5: Convergence
 
 - [X] T021 Reword the SambaClient edge case in spec.md so that it says `FileService.get_file_as_signed_url` has no live caller in Core, because `routers/samba_router.py`, the only module that calls it, is not mounted and omits the required `user_id`, instead of saying "no caller" and "the only module that called it" in one sentence per Edge Cases (partial)
+
+**Checkpoint (2026-12-12, GAP-10)**: a stranger's file answers like a missing one on every read
+path, in Core's signing route and in the services signer
+(`test_a_foreign_file_answers_exactly_like_a_missing_one` carries INV-KNW-01, INV-KNW-02 and
+INV-IAM-08, so the file holds 15 test functions and the context 14). M-KNW-01, M-KNW-10 to
+M-KNW-12, M-KNW-14, M-KNW-15 and M-PI10-01 were rewritten against `FileService._owned_by` (M-KNW-15
+now guards the owner check of the services soft delete), and the identity mutants M-IAM-40 and
+M-IAM-41 guard the helper and the signing route. 29 of 29 knowledge mutants killed.

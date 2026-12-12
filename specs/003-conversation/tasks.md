@@ -59,8 +59,8 @@ GAP-10: thread and message routes still answer 403 for foreign ids.
 ## Dependencies and execution order
 
 - Phase 1 is complete.
-- T008 to T013 are independent. T008 must answer 404, not 403, so that it does not widen GAP-10
-  (foreign ids answer 403 today; the platform-wide task is in
+- T008 to T013 are independent. T008 had to answer 404, not 403, so that it did not widen
+  GAP-10 (closed on 2026-12-12; the platform-wide task is in
   [002 tasks](../002-identity-access/tasks.md)).
 - T010 should land before any erasure change, because erasure relies on `sender_id`.
 
@@ -94,3 +94,11 @@ conversation-side rule still open is the platform-wide GAP-10.
 
 - [X] T024 Let `POST /v1/threads` (`create_thread` in `routers/threads_router.py`) answer the service's refusals as they are, 400 for an unknown participant and 404 for an unknown creator, instead of turning every `HTTPException` into a 500 "Failed to create thread", with a route-level regression test in `tests/invariants/test_conversation.py`, a Core unit test and a required mutant, per spec: Edge Cases and FR-001 (partial) [done in `apps/core`, 2026-12-12: the create route re-raises the service's `HTTPException` and still hides any other failure behind the fixed 500, M-CNV-29]
 - [X] T025 Bring the artifacts in line with T024: the new mutant in `mutation/kill_list.yaml` and the re-rendered contracts, the creation edge case in `spec.md`, the counts in `spec.md`, `plan.md`, `tasks.md` and the 001 documents, and the gap report's "Other observations", per plan: project structure (partial)
+
+**Checkpoint (2026-12-12, non-disclosure)**: GAP-10 of 002 is closed, so the thread and message
+rules are kept for strangers too: `test_only_the_thread_owner_changes_or_deletes_a_thread` and
+`test_messages_are_read_and_written_only_by_the_thread_owner` now carry INV-IAM-08 and compare a
+stranger's answer with a missing id's, word for word, while a participant is told 403. M-IAM-29 to
+M-IAM-33 (identity mutants) guard the thread and message checks, and M-CNV-01, M-CNV-04, M-CNV-05
+and M-CNV-14 were rewritten against the moved lines. The counts of this context are unchanged: 9
+invariants proved by 20 test functions and 29 required mutants.

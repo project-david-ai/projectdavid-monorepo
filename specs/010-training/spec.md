@@ -15,8 +15,9 @@ and may cancel it; workers on GPU nodes run it and produce fine-tuned models. It
 from Identity and access ([002](../002-identity-access/spec.md)). Its rules are the invariants
 `INV-TRN-01` and `INV-TRN-02` in [contracts/invariants.md](contracts/invariants.md), proved by
 tests in `tests/invariants/test_training.py`. The code keeps both rules today, and it is the one
-context that already answers 404 for another tenant's id, the convention the platform adopts
-everywhere (INV-IAM-08 in [002](../002-identity-access/spec.md)).
+context that answered 404 for another tenant's id from the start, the convention the platform
+now follows everywhere (INV-IAM-08 in [002](../002-identity-access/spec.md), enforced since
+2026-12-12).
 
 ## User Scenarios & Testing *(mandatory)*
 

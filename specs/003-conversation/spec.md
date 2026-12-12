@@ -62,7 +62,8 @@ keeps_the_metadata or participant_list or only_the_fields or create_route"`.
 1. **Given** a new thread, **When** it is created, **Then** its owner is the creator, the
    creator is a participant and no request can reassign the owner (INV-CNV-01).
 2. **Given** A's thread, **When** a participant or a stranger updates or deletes it, **Then** the
-   call is refused and nothing changes (INV-CNV-01).
+   call is refused and nothing changes: the participant is told 403, the stranger gets the
+   answer for a thread that does not exist (INV-CNV-01, INV-IAM-08).
 3. **Given** A's thread, **When** A updates its metadata twice, **Then** both changes are
    persisted (INV-CNV-01; GAP-11, closed).
 4. **Given** A's thread, **When** the detailed read is returned, **Then** it reports A as the
@@ -90,7 +91,9 @@ deletes messages by sender (GAP-03 was high; closed 2026-12-12).
 **Acceptance Scenarios**:
 
 1. **Given** A's thread, **When** anyone other than A creates, lists, reads or deletes its
-   messages, **Then** the call is refused and nothing is persisted (INV-CNV-04).
+   messages, **Then** the call is refused and nothing is persisted: a participant is told 403, a
+   stranger gets the answer for a thread or a message that does not exist (INV-CNV-04,
+   INV-IAM-08).
 2. **Given** a message from A that attaches B's file or a soft-deleted file, **When** it is
    created, **Then** it is refused (INV-CNV-05).
 3. **Given** a message carrying the server-owned web media metadata, **When** a client creates
@@ -200,8 +203,9 @@ Full model: [data-model.md](data-model.md).
   high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure
   turning into an unexpected pass. GAP-01 was closed on 2026-12-11 and the other four on
   2026-12-12; none remains open.
-- **SC-004**: A stranger's read, list, change or delete of a thread is indistinguishable from
-  the same call on a missing thread (with GAP-10 of [002](../002-identity-access/spec.md)).
+- **SC-004**: A stranger's read, list, change or delete of a thread, and a stranger's use of its
+  messages, is indistinguishable from the same call on a missing thread or message (INV-IAM-08;
+  GAP-10 of [002](../002-identity-access/spec.md), closed on 2026-12-12).
 
 ## Assumptions
 
@@ -215,6 +219,7 @@ Full model: [data-model.md](data-model.md).
   /v1/threads/{id}` as the published `ThreadUpdate` schema promises (the list replaces the
   participants).
 - A foreign id answers like a missing one; the platform-wide rule is INV-IAM-08 in
-  [002](../002-identity-access/spec.md).
+  [002](../002-identity-access/spec.md), enforced here since 2026-12-12 (GAP-10). A participant,
+  who can see the thread, is told 403 when they try to change it or to use its messages.
 - Message content, tool calls and run linkage are written by Run execution and are specified
   there; this spec covers who may write and read messages and how they are attributed.

@@ -61,8 +61,8 @@ or signing or link_signer"`.
 
 **Acceptance Scenarios**:
 
-1. **Given** A's live file, **When** B mints a link for it, **Then** B is refused (403); **When**
-   A's link is altered (file, expiry, filename flag or signature), **Then** the download is
+1. **Given** A's live file, **When** B mints a link for it, **Then** B gets the answer for a
+   missing file (404, INV-IAM-08); **When** A's link is altered (file, expiry, filename flag or signature), **Then** the download is
    refused (403); **When** it has expired, **Then** the download is refused (400) (PI-10).
 2. **Given** no configured `SIGNED_URL_SECRET`, **When** a link is minted, **Then** minting
    fails closed (PI-10).
@@ -182,8 +182,8 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 7 invariants of this context (5 aggregate, 2 process) are proved by at least
-  one test (13 test functions in `tests/invariants/test_knowledge.py`, with 29 unit tests of
-  the services file service and 14 of Core's files router beside them; the file holds a 14th
+  one test (14 test functions in `tests/invariants/test_knowledge.py`, with 29 unit tests of
+  the services file service and 14 of Core's files router beside them; the file holds a 15th
   function that proves INV-ARC-03 for the file service's error messages, GAP-16 of
   [001](../001-platform-baseline/spec.md)); checked by `test_registry.py`.
 - **SC-002**: All 29 required knowledge mutants are killed (M-KNW-01 to M-KNW-15, M-PI08-01 to

@@ -3,15 +3,15 @@
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
-GAP-08 closed; GAP-15 closed; GAP-17 closed) |
+GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed) |
 **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 2 open, 16 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 1 open, 17 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 259 of 259 required mutants of those guards are killed by the suite. The
+enforced in code, and 275 of 275 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -28,21 +28,22 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   unbounded and forgeable download links (GAP-07, GAP-14), the raw error text of the services
   file service (GAP-16), the profile updates that were acknowledged and dropped (GAP-05), the
   terminal timestamps that a field patch could write (GAP-13), the replaceable license trust
-  anchor and grace marker (GAP-08), the second import spelling of Core (GAP-15) and the
-  unanchored hash chain (GAP-17) were closed on 2026-12-12.
+  anchor and grace marker (GAP-08), the second import spelling of Core (GAP-15), the
+  unanchored hash chain (GAP-17) and the existence oracle (GAP-10) were closed on 2026-12-12.
   The same raw error text in Core's own routers and services, and in the run engine (GAP-18),
   was found while closing GAP-16 and while converging the run context, and is open.
 
-All 18 gaps are registered. The 2 open ones are encoded as strict expected failures
+All 18 gaps are registered. The 1 open one is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 16 closed ones
+catalogue is updated. The 17 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
 reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core, services
 and the SDK now release from this monorepo, so the maintainer had the two critical fixes made in
 `apps/core` here, then the four conversation fixes, the four files fixes (also in
 `packages/services`), the run monitor fix (in `packages/sdk`), the profile update and run
-field patch, import root and ledger anchor fixes (in `apps/core`) and the license fixes (in
-`packages/platform`) of 2026-12-12; the other fixes are the Convergence phase in
+field patch, import root, ledger anchor and non-disclosure fixes (in `apps/core`, the last also
+in `packages/services`) and the license fixes (in
+`packages/platform`) of 2026-12-12; the remaining one is the Convergence phase in
 [tasks.md](tasks.md).
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
@@ -56,7 +57,7 @@ field patch, import root and ledger anchor fixes (in `apps/core`) and the licens
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
-| GAP-10 | medium | open | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
+| GAP-10 | medium | closed 2026-12-12 | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
 | GAP-11 | medium | closed 2026-12-12 | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
 | GAP-13 | medium | closed 2026-12-12 | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
 | GAP-14 | medium | closed 2026-12-12 | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
@@ -254,8 +255,8 @@ field patch, import root and ledger anchor fixes (in `apps/core`) and the licens
 - **Regression tests**: `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`
   (owner and stranger, every path) and `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`,
   with 29 unit tests of the services file service and 14 of Core's files router.
-- **Guard**: M-KNW-08 to M-KNW-15 (one per read path, and the order of the checks, so that a
-  stranger's answer stays 404); all are killed.
+- **Guard**: M-KNW-08 to M-KNW-14 (one per read path of a soft-deleted file; M-KNW-15 guards the
+  owner check of the services soft delete since GAP-10); all are killed.
 - **Effect on clients**: a soft-deleted file answers 404 on `GET /v1/files/{id}`,
   `GET /v1/files/{id}/base64` and its download links, also those minted before the deletion.
   The SDK handles the 404 as it does for a missing file. Core's images pick up the services
@@ -524,11 +525,70 @@ field patch, import root and ledger anchor fixes (in `apps/core`) and the licens
   stream, so its volume grows with activity (one line of about 200 bytes per active epoch per
   cycle; raise the interval to lower it).
 
-## Medium and low gaps (open)
+## Isolation gap (closed on 2026-12-12)
 
-- **GAP-10**: runs, threads, messages, assistants and files answer 403 for foreign ids and 404
-  for missing ones. The services `FileService._assert_owner` docstring promises the opposite;
-  training jobs already answer 404. Answer 404 everywhere.
+### GAP-10: a foreign id answered 403 and confirmed that it exists (closed)
+
+- **Where it was**: the ownership checks of runs (`RunService._assert_owner`, its assistant
+  check at admission and `NativeExecutionService.assert_assistant_access`), threads
+  (`ThreadService._assert_owner`), messages (`MessageService._assert_thread_owner` and
+  `_assert_message_owner`), assistants (`AssistantService._assert_owner`, which also guards
+  sharing, and the MCP registration check) and files (`FileService._assert_owner` in the
+  services package and the signing route `generate_signed_url`) answered 403 for another
+  tenant's id and 404 for a missing one. The inference route looked a run up before it looked at
+  the caller's key, so a caller with no key at all could tell a run that exists (401) from one
+  that does not (404). Training jobs, lineage reads and usage summaries already answered 404, and
+  the docstring of the services `FileService._assert_owner` promised it.
+- **Impact**: with an id (ids appear in URLs, logs, shared links and the SDK) anyone could tell
+  another tenant's real resource from an id that was never issued, which makes the other gaps
+  cheaper to aim. No content was exposed.
+- **Resolution**: someone who cannot see a resource gets the answer for a missing one, the same
+  status and the same words, on every read, change and use of a run, a thread, a message, an
+  assistant (also to share it, unshare it and configure its MCP tools) and a file (also to mint
+  a link): `Run not found`, `Thread not found`, `Message not found`, `Assistant not found`,
+  `File not found`. Someone who can already see the resource is told the truth: a participant
+  of a thread who changes or deletes it, reads or writes its messages or asks for a run in it,
+  and a user an assistant is shared with who changes, deletes, shares or configures it, get 403,
+  and nobody else does. The services file service reads every file through one helper
+  (`_owned_by`) that returns nothing for a missing and for a foreign record alike, so each method
+  answers its own "missing" way, and Core's signing route does the same. The inference route
+  authenticates first and then answers `Run not found` for any run that is not the caller's; its
+  other 403s (a thread or an assistant that does not match the run) stay, because the caller
+  owns the run. Sharing and unsharing check the assistant and the caller's ownership before they
+  look up the user to share with, so only an owner learns whether that user exists. The owner's
+  path no longer reads the association table.
+- **Regression tests**: eleven test functions (13 cases) in `test_iam.py`, `test_runs.py`,
+  `test_conversation.py`, `test_assistants.py` and `test_knowledge.py`, built on `answer()` in
+  `invariant_support.py`, which returns the status and the words of a call with the ids that
+  were asked about blanked, so a stranger's answer and a missing id's are compared whole: every
+  service, every run route, the signing route, the sharing calls and the inference route (also
+  with no key and with a malformed one). Each of them fails on the code before the fix.
+- **Guard**: M-IAM-28 to M-IAM-43 (a 403 for a stranger in each family of checks, a participant
+  or a shared user told 404, the target user looked up before the owner check, the file helper
+  and the signing route raising 403, the inference route answering 403 and looking the run up
+  before it authenticates); all are killed. Twelve older mutants whose lines moved were
+  rewritten (M-CNV-01, M-CNV-04, M-CNV-05, M-CNV-14, M-AGT-01, M-KNW-01, M-KNW-10 to M-KNW-12,
+  M-KNW-14, M-KNW-15 and M-PI10-01); M-KNW-15 now guards the owner check of the services soft
+  delete, because the order of the two checks that it used to guard cannot differ any more.
+- **What it does not do**: some answers stay 403 on purpose because they say nothing about an
+  id: a non-administrator who names another user's id (refused before the user is looked up),
+  the administrator-only routes, the signature check of a signed link or a sandbox token, the
+  key-type check on a caller's own registrations, and the inference route's thread and
+  assistant checks against a run the caller owns. Naming a user as a participant of a thread,
+  or as the one to share an assistant with, still tells the owner whether that user id exists,
+  because that is the operation itself; user ids are random and only an owner can reach it. The
+  manual scripts under `apps/core/tests/integration` still accept 403 or 404 and need a live
+  stack, so they were not run; only their labels changed.
+- **Effect on clients**: a call that names another tenant's run, thread, message, assistant or
+  file fails with 404, the status the SDK already handles for a missing resource, instead of
+  403. A thread participant and a user an assistant is shared with are still told 403 when they
+  try to change what they can see. A caller without a valid key gets 401 from the inference
+  route for any run id. Core's images pick up the file part of the fix (the services package)
+  with the next release of `projectdavid-services`; until then their file routes keep answering
+  403 for another tenant's file, except the signing route, which Core decides itself.
+
+## Medium gap (open)
+
 - **GAP-18**: 20 sites in Core put the text of the exception they caught into an
   `HTTPException` detail: `api_key_router` (4), `inference_router` (3), `runs_router` (1),
   `tools_router` (7), `actions_service` (1) and the training `dataset_service` (4). Database
@@ -655,8 +715,8 @@ field patch, import root and ledger anchor fixes (in `apps/core`) and the licens
 
 ## What was verified and what was not
 
-- **Verified offline**: 351 invariant test cases against the real production code (73
-  invariants, 12 contexts), 259 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 355 invariant test cases against the real production code (73
+  invariants, 12 contexts), 275 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 4.5 minutes on 4
   cores (the tests alone about 50 seconds).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,

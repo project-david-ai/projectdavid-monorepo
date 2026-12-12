@@ -8,8 +8,8 @@
 
 Specify the Knowledge bounded context as it exists on `dev` and make its rules executable: 5
 aggregate invariants on File and VectorStore and the process invariants PI-08 (fenced
-ingestion) and PI-10 (signed download links), proved by 13 test functions (the file holds a
-14th, which proves INV-ARC-03 for the file service's messages, GAP-16 of 001) and guarded by 29
+ingestion) and PI-10 (signed download links), proved by 14 test functions (the file holds a
+15th, which proves INV-ARC-03 for the file service's messages, GAP-16 of 001) and guarded by 29
 required mutants. Two rules were only partly kept; their 3 gaps (GAP-06, GAP-07, GAP-14) are
 closed by convergence tasks in Core and the services package, so all 7 invariants are enforced.
 The shared method is recorded in [001 research](../001-platform-baseline/research.md).
@@ -55,17 +55,17 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Fails partly | foreign file ids answer 403 (GAP-10, owned by [002](../002-identity-access/spec.md)). Closed: GAP-06 (high, 2026-12-12) every read path of a soft-deleted file, including a link minted before the deletion, answers 404 |
+| I Tenant isolation | Passes | a foreign file id answers like a missing one on every read path, in the signing route and in the services signer (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12). Closed: GAP-06 (high, 2026-12-12) every read path of a soft-deleted file, including a link minted before the deletion, answers 404 |
 | II Erasure fenced and durable | Passes | store use and ingestion take the erasure fence; erasure waits for ingestion to drain |
 | III Aggregates own their invariants | Passes | admission, visibility and publication are decided inside the store's ingestion services |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
 | V Secrets never leave, errors say nothing | Passes | GAP-07 (link lifetime bounded to a day), GAP-14 (no fallback signing secret) and GAP-16 (fixed storage-error messages in the services file service) closed 2026-12-12; the same pattern in Core's other routers is GAP-18 in [001](../001-platform-baseline/spec.md) |
 | VI Outbound access policy-gated | Not applicable | storage and vector database are internal infrastructure |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
-| VIII Invariants are executable | Passes | 7 of 7 invariants proved, 29 of 29 mutants killed (M-KNW-08 to M-KNW-15 guard GAP-06, M-PI10-05 to M-PI10-11 guard GAP-07 and GAP-14) |
+| VIII Invariants are executable | Passes | 7 of 7 invariants proved, 29 of 29 mutants killed (M-KNW-08 to M-KNW-14 guard GAP-06, M-KNW-15 guards the owner check of the services soft delete, M-PI10-05 to M-PI10-11 guard GAP-07 and GAP-14) |
 
 The baseline failed principles I, V and VII here because it describes existing behaviour; the
-gaps are closed (tasks T008 to T010), and principle I still fails partly through GAP-10.
+gaps are closed (tasks T008 to T010, and GAP-10 of 002), so all three pass.
 
 ## Project Structure
 

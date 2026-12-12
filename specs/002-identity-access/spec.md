@@ -109,12 +109,22 @@ get for an id that does not exist.
 **Why this priority**: an existence oracle confirms which ids are real and helps target the
 other gaps; it exposes no content by itself.
 
-**Independent Test**: `cd tests/invariants && python -m pytest test_iam.py -k cross_tenant`.
+**Independent Test**: `cd tests/invariants && python -m pytest test_iam.py -k "cross_tenant or inference_route"`; the proofs on the routes of
+the other contexts are listed under GAP-10 in [contracts/invariants.md](contracts/invariants.md).
 
 **Acceptance Scenarios**:
 
-1. **Given** B's run, thread, message, assistant or file, **When** A requests it by id, **Then**
-   A gets 404, the same as for a missing id (INV-IAM-08; fails today: GAP-10, which answers 403).
+1. **Given** B's run, thread, message, assistant or file, **When** A, who cannot see it, reads,
+   changes, deletes or uses it by id, **Then** A gets 404 with the same words as for a missing
+   id (INV-IAM-08; GAP-10, closed 2026-12-12).
+2. **Given** B's thread with participant P, or B's assistant shared with P, **When** P tries to
+   change or delete it, **Then** P is told 403, because P can already see it, while a stranger
+   is told what a missing id is told (INV-IAM-08).
+3. **Given** a request without a valid key, **When** it names a run by id, **Then** the answer
+   is 401 whether or not the run exists (INV-IAM-08).
+4. **Given** an assistant that A does not own, **When** A tries to share it with a user id,
+   **Then** A gets the assistant's answer first: only an owner learns whether that user exists
+   (INV-IAM-08).
 
 ### Edge Cases
 
@@ -139,6 +149,13 @@ other gaps; it exposes no content by itself.
   an address that a user could claim for themselves before its owner signs in would hand that
   owner's identity to the claimant; that is why the address and its verification are an
   administrator's to change.
+- Naming a user as a thread participant, or as the one to share an assistant with, is itself a
+  lookup of that user, so the owner learns whether the id exists; user ids are random and only
+  an owner can reach the lookup (INV-IAM-08).
+- Some 403s stay because they say nothing about an id: another user's id on the users routes
+  (refused before the user is looked up), the administrator routes, the signature check of a
+  signed link or a sandbox token, the key-type check on a caller's own registrations, and the
+  inference route's thread and assistant checks against a run the caller owns.
 
 ## Requirements *(mandatory)*
 
@@ -161,8 +178,11 @@ other gaps; it exposes no content by itself.
 - **FR-007** (profile authority): Only an administrator MUST change another user, and the email
   address, its verification and the privilege flag MUST NOT change through self-service (the
   privilege flag is not a profile field at all). Invariant: INV-IAM-07.
-- **FR-008** (non-disclosure): A foreign id MUST answer exactly like a missing id (404).
-  Invariant: INV-IAM-08 (violated: GAP-10).
+- **FR-008** (non-disclosure): A foreign id MUST answer exactly like a missing id (404, in the
+  same words) on every read, change and use, except for a caller who can already see the
+  resource (a thread participant, a user an assistant is shared with), who is told 403 when it
+  is not theirs to change; a caller without a valid key MUST learn nothing about an id.
+  Invariant: INV-IAM-08 (enforced since 2026-12-12; was violated: GAP-10).
 - **FR-009** (profile durability): A permitted profile update MUST be persisted or rejected,
   never acknowledged and dropped. Invariant: INV-IAM-09 (enforced since 2026-12-12; was
   violated: GAP-05).
@@ -183,12 +203,15 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 10 invariants of this context (9 aggregate, 1 process) are proved by at least
-  one test (18 test functions); checked by `test_registry.py`.
-- **SC-002**: All 29 required identity mutants are killed; checked by
+  one test (19 test functions in `test_iam.py`; INV-IAM-08 is also proved on the routes of the
+  other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py` and
+  `test_knowledge.py`); checked by `test_registry.py`.
+- **SC-002**: All 45 required identity mutants are killed (M-IAM-01 to M-IAM-43, M-PI02-01 and
+  M-PI02-02); checked by
   `python mutation/run_kill_list.py --context identity`.
 - **SC-003**: After remediation, the 2 gaps of this context (GAP-05 and GAP-10, both medium) are
-  closed, each detected by its strict expected failure turning into an unexpected pass. GAP-05
-  was closed on 2026-12-12; GAP-10 is open.
+  closed, each detected by its strict expected failure turning into an unexpected pass. Both
+  were closed on 2026-12-12; none is open.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 
@@ -197,10 +220,12 @@ Full model: [data-model.md](data-model.md).
 - The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
   (AGENTS.md forbade edits under `apps/` and `packages/` until the cutover); since Core and the
   services package release from this monorepo, the maintainer has had the gaps closed here
-  (GAP-05 on 2026-12-12).
+  (GAP-05 and GAP-10 on 2026-12-12).
 - Answering 404 for foreign ids is the intended contract: the services package's
-  `FileService._assert_owner` docstring promises non-disclosure and training jobs already answer
-  404 (research decision D5 in [001 research](../001-platform-baseline/research.md)).
+  `FileService._assert_owner` docstring promised non-disclosure and training jobs already
+  answered 404 (research decision D5 in [001 research](../001-platform-baseline/research.md)). A
+  caller who can already see the resource (a thread participant, a user an assistant is shared
+  with) is told 403 when it is not theirs to change, because a 404 would deny what they see.
 - Sign-in through external identity providers happens before the API and is out of scope; this
   spec starts at the user row and the API key.
 - Erasure completion (deleting resources after quarantine) is specified only as far as the

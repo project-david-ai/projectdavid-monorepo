@@ -101,7 +101,7 @@ ones guard the two fixes).
 
 ### Medium and low
 
-- [ ] T031 [P] [US1] GAP-10: answer 404 for foreign ids in runs, threads, messages, assistants and files (`_assert_owner` helpers) [legacy: projectdavid-core, projectdavid-services] (INV-IAM-08) [context tasks: 002: T008]
+- [X] T031 [P] [US1] GAP-10: answer 404 for foreign ids in runs, threads, messages, assistants and files (`_assert_owner` helpers) [done in `apps/core` and `packages/services`, 2026-12-12: a caller who cannot see a resource gets the answer for a missing id in the same words, a participant or a shared user who can see it is told 403 on a change, the inference route authenticates before it looks a run up, sharing checks the assistant before the target user, M-IAM-28 to M-IAM-43] (INV-IAM-08) [context tasks: 002: T008]
 - [X] T032 [P] [US1] GAP-05: align Core's `UserUpdate` serializer with the editable User columns or answer 422 [done in `apps/core`, 2026-12-12: six profile columns with their widths, anything else 422, the address and its verification an administrator's (403), the service writes profile columns only and answers 409 for a taken address, M-IAM-16 to M-IAM-27] (INV-IAM-09) [context tasks: 002: T009]
 - [X] T033 [P] [US1] GAP-11: assign a new metadata dict in `ThreadService.update_thread` [done in `apps/core`, 2026-12-12: M-CNV-20] (INV-CNV-01) [context tasks: 003: T011]
 - [X] T034 [P] [US1] GAP-12: populate `owner_id` in `_create_thread_read_detailed` [done in `apps/core`, 2026-12-12: M-CNV-21] (INV-CNV-01) [context tasks: 003: T012]
@@ -156,6 +156,12 @@ mutants are killed (the 23 new ones, M-LED-14 to M-LED-36, guard the pinned dige
 verifier, the anchoring window, the sinks, the daemon and the verify command). 2 gaps remain
 open: GAP-10 and GAP-18.
 
+**Checkpoint (2026-12-12, non-disclosure)**: GAP-10 is closed with its regression tests
+(INV-IAM-08 is enforced on the runs, threads, messages, assistants and files of Core and the
+services package, and on the signing and inference routes), and 275 of 275 mutants are killed
+(the 16 new ones, M-IAM-28 to M-IAM-43, guard the fix; 12 older ones whose lines moved were
+rewritten). 1 gap remains open: GAP-18.
+
 ### Suite operations (this repository)
 
 - [X] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI [done 2026-12-12: job `invariants` in `ci.yml` runs `pytest -m "not mutation"` on every change and `ci-gate` requires it; `invariants-nightly.yml` runs the kill list every night against `dev`; both call `_invariants.yml`]
@@ -170,7 +176,7 @@ open: GAP-10 and GAP-18.
   own bound). A fix made in a legacy repository needs the
   MIGRATION.md catch-up import before its catalogue flip lands here; a fix made here (T025,
   T026) flips the catalogue in the same change.
-- T025 and T026 are done (2026-12-11); T027, T028, T029, T030, T033, T034, T036, T037 and T038
-  are done (2026-12-12).
+- T025 and T026 are done (2026-12-11); T027 to T041 are done (2026-12-12). T046 (GAP-18) is the
+  one remaining gap.
 - T042 should land before the cutover so that every later change to `packages/` and `apps/`
   runs the suite.

@@ -67,11 +67,19 @@
 
 ### D5. 404 for foreign ids is the contract
 
-- **Decision**: INV-IAM-08 requires foreign ids to answer like missing ones.
-- **Rationale**: the services package's `FileService._assert_owner` docstring states the intent
+- **Decision**: INV-IAM-08 requires foreign ids to answer like missing ones: the same status and
+  the same words, on every read, change and use. A caller who can already see the resource (a
+  thread participant, a user an assistant is shared with) is told 403 when it is not theirs to
+  change, because a 404 would deny what they see; a caller without a valid key learns nothing
+  about an id (the inference route authenticates before it looks a run up).
+- **Rationale**: the services package's `FileService._assert_owner` docstring stated the intent
   ("we never confirm the file exists to a caller who doesn't own it"), the training context and
   several newer Core paths (lineage reads, usage summaries) already answer 404, and 403 turns
-  every id into an existence oracle. The older 403 paths are GAP-10.
+  every id into an existence oracle. The older 403 paths were GAP-10, closed on 2026-12-12.
+- **Left as 403 on purpose**: answers that say nothing about an id (another user's id on the
+  users routes, which is refused before the user is looked up, the administrator routes, the
+  signature checks, the key-type check). Whether naming a user id as a participant or a share
+  target may tell the owner that the user exists is accepted: that is the operation itself.
 
 ### D6. Layered guards
 
