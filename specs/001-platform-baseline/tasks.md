@@ -109,7 +109,7 @@ ones guard the two fixes).
 - [X] T036 [P] [US1] GAP-07: bound `expires_in` in `generate_signed_url` [done in `apps/core` and `packages/services`, 2026-12-12: 1 to 86,400 seconds, 422 outside, in both signers, M-PI10-05 to M-PI10-07] (PI-10) [context tasks: 008: T010]
 - [X] T037 [P] [US1] GAP-14: remove the `default_secret_key` fallback and the incompatible signers (or share Core's) [done in `packages/services` and `apps/core`, 2026-12-12: the services signer reads `SIGNED_URL_SECRET` and `DOWNLOAD_BASE_URL` and signs Core's payload, both `SambaClient` signers deleted, M-PI10-08 to M-PI10-11] (PI-10) [context tasks: 008: T009]
 - [X] T038 [P] [US1] GAP-16: return fixed 500 messages with a correlation id in the services `FileService` [done in `packages/services`, 2026-12-12: five fixed messages, the detail stays in the log with the file id (no correlation id was added), M-ARC03-03 to M-ARC03-07] (INV-ARC-03)
-- [ ] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [legacy: projectdavid-platform] (INV-DST-02) [context tasks: 011: T006]
+- [X] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [done in `packages/platform`, 2026-12-12: the key is a constant that nothing at run time replaces, and a marker that cannot be read, has no time zone or is dated more than a day ahead is no grace, M-DST-04 to M-DST-12] (INV-DST-02) [context tasks: 011: T006]
 - [ ] T040 GAP-15: one import root for Core modules plus a lint rule [legacy: projectdavid-core] (INV-ARC-01)
 - [ ] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [legacy: projectdavid-core] (INV-LED-05) [context tasks: 006: T008]
 - [ ] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames may be a product decision (INV-ARC-03)
@@ -140,11 +140,16 @@ rewritten M-IAM-16, guard the fixes, the proofs that the convergence passes on t
 found too weak and the rule that a finished run resumes only beside no active run).
 5 gaps remain open: GAP-08, GAP-10, GAP-15, GAP-17 and GAP-18.
 
+**Checkpoint (2026-12-12, licensing)**: the distribution context has no open gap. GAP-08 is closed
+with its regression tests (INV-DST-02 is enforced), and 228 of 228 mutants are killed (the 10 new
+ones, M-DST-04 to M-DST-13, guard the fix and the naive-expiry side finding). 4 gaps remain open:
+GAP-10, GAP-15, GAP-17 and GAP-18.
+
 ### Suite operations (this repository)
 
 - [X] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI [done 2026-12-12: job `invariants` in `ci.yml` runs `pytest -m "not mutation"` on every change and `ci-gate` requires it; `invariants-nightly.yml` runs the kill list every night against `dev`; both call `_invariants.yml`]
 - [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]
-- [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, ~~`create_thread` with `participant_ids=None`~~ done 2026-12-12 with M-CNV-22 (five more conversation side findings, M-CNV-23 to M-CNV-29, were found and fixed the same day), naive license timestamps) [context tasks: 003: T013, 011: T007]
+- [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, ~~`create_thread` with `participant_ids=None`~~ done 2026-12-12 with M-CNV-22 (five more conversation side findings, M-CNV-23 to M-CNV-29, were found and fixed the same day), ~~naive license timestamps~~ done 2026-12-12 with M-DST-13) [context tasks: 003: T013, 011: T007]
 
 ## Dependencies and execution order
 

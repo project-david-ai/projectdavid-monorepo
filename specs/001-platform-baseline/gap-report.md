@@ -2,15 +2,16 @@
 
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
-GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed) |
+GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
+GAP-08 closed) |
 **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 5 open, 13 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 4 open, 14 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 218 of 218 required mutants of those guards are killed by the suite. The
+enforced in code, and 228 of 228 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -26,20 +27,21 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   (GAP-11), the owner missing from the detailed thread read (GAP-12, the low one), the
   unbounded and forgeable download links (GAP-07, GAP-14), the raw error text of the services
   file service (GAP-16), the profile updates that were acknowledged and dropped (GAP-05) and
-  the terminal timestamps that a field patch could write (GAP-13) were closed on 2026-12-12.
+  the terminal timestamps that a field patch could write (GAP-13) and the replaceable license
+  trust anchor and grace marker (GAP-08) were closed on 2026-12-12.
   The same raw error text in Core's own routers and services, and in the run engine (GAP-18),
   was found while closing GAP-16 and while converging the run context, and is open.
 
-All 18 gaps are registered. Of the 5 open ones, 4 are encoded as strict expected failures
+All 18 gaps are registered. Of the 4 open ones, 3 are encoded as strict expected failures
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 13 closed ones
+catalogue is updated; GAP-17 is an absent capability and is documented only. The 14 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
 reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core, services
 and the SDK now release from this monorepo, so the maintainer had the two critical fixes made in
 `apps/core` here, then the four conversation fixes, the four files fixes (also in
-`packages/services`), the run monitor fix (in `packages/sdk`) and the profile update and run
-field patch fixes (in `apps/core`) of 2026-12-12; the other fixes are the Convergence phase in
-[tasks.md](tasks.md).
+`packages/services`), the run monitor fix (in `packages/sdk`), the profile update and run
+field patch fixes (in `apps/core`) and the license fixes (in `packages/platform`) of 2026-12-12;
+the other fixes are the Convergence phase in [tasks.md](tasks.md).
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
@@ -51,7 +53,7 @@ field patch fixes (in `apps/core`) of 2026-12-12; the other fixes are the Conver
 | GAP-09 | high | closed 2026-12-12 | VII | PI-11 | The SDK `HttpRunMonitor` never recognised `action_required` or a terminal status |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
-| GAP-08 | medium | open | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
+| GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
 | GAP-10 | medium | open | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
 | GAP-11 | medium | closed 2026-12-12 | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
 | GAP-13 | medium | closed 2026-12-12 | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
@@ -394,11 +396,51 @@ field patch fixes (in `apps/core`) of 2026-12-12; the other fixes are the Conver
 - **Effect on clients**: a client that patched `completed_at` or `failed_at` now gets 422. Nothing
   in this repository did.
 
+## Licensing gap (closed on 2026-12-12)
+
+### GAP-08: the license trust anchor and the grace marker could be replaced locally (closed)
+
+- **Where it was**: `packages/platform/projectdavid_platform/license_validator.py`.
+  `_get_public_key` returned `PDAVID_PUBLIC_KEY_B64` from the environment when it was set, and
+  `validate_license` took the age of the grace period from `~/.pdavid/.grace_start` without
+  looking at the marker's date.
+- **Impact**: anyone who could set the variable could sign a license of their own and have it
+  accepted, and a marker dated years ahead gave a negative age, so the unlicensed grace period
+  never ended. A marker that was not a date, or held a time without a time zone, crashed the
+  validator.
+- **Resolution**: the trust anchor is the constant `_PDAVID_PUBLIC_KEY` and nothing at run time
+  replaces it, so a key rotation ships as a release. `_read_grace_start` reads the marker and the
+  result is `missing` (not a crash) when the file cannot be read, does not hold a date, holds a
+  time without a time zone, or is dated more than a day ahead of the clock (`GRACE_CLOCK_SKEW`,
+  which covers a clock set to the wrong time zone and corrected later; inside it the age counts as
+  zero, never negative). The same change makes a signed license whose expiry has no time zone
+  `invalid` instead of a `TypeError` (the side finding of 011 T007).
+- **Regression tests**: in `test_distribution.py`
+  `test_runtime_configuration_cannot_replace_the_license_trust_anchor` and
+  `test_a_grace_marker_dated_in_the_future_is_no_grace` (the two former strict expected failures),
+  `test_a_clock_corrected_by_hours_does_not_end_the_grace_period`,
+  `test_a_grace_marker_in_the_past_counts_the_period_from_its_date`,
+  `test_a_grace_marker_that_cannot_be_read_is_no_grace`,
+  `test_a_grace_marker_that_is_not_a_file_is_no_grace` and
+  `test_a_license_whose_expiry_has_no_time_zone_is_invalid`, with 9 unit tests in
+  `packages/platform/tests/test_license_validator.py`.
+- **Guard**: M-DST-04 to M-DST-13: the variable replacing the anchor again, the future check
+  removed, the unreadable-marker check removed, a marker that cannot be read starting a new period,
+  the operating system's refusal not caught, a marker without a time zone trusted as UTC, a
+  tolerance of zero or of ten years, the negative age not clamped, and a naive expiry reaching the
+  clock; all are killed.
+- **Not closed**: deleting the marker starts the grace period again. The check is offline and
+  nothing outside the machine remembers the first run, so a license is the only control against
+  that (the remediation's "tie the grace period to signed state" would need the issuer to take
+  part). And whoever edits the installed package can remove the check: the validator is a
+  compliance control, not a lock.
+- **Effect on operators**: a deployment that set `PDAVID_PUBLIC_KEY_B64` to a key other than the
+  built-in one has its licenses refused as invalid after the upgrade, because the variable is no
+  longer read, until a platform release carries that key. A grace marker that cannot be trusted
+  ends the grace period at once; the message of the result says why.
+
 ## Medium and low gaps (open)
 
-- **GAP-08**: `_get_public_key` prefers `PDAVID_PUBLIC_KEY_B64` from the environment, so anyone
-  can self-sign a license; a grace marker dated in the future gives a negative age and an
-  endless grace period. Pin the anchor in code; reject future markers.
 - **GAP-10**: runs, threads, messages, assistants and files answer 403 for foreign ids and 404
   for missing ones. The services `FileService._assert_owner` docstring promises the opposite;
   training jobs already answer 404. Answer 404 everywhere.
@@ -512,8 +554,9 @@ field patch fixes (in `apps/core`) of 2026-12-12; the other fixes are the Conver
   id now counts once at creation instead of answering 400.
 - Users are added to threads as participants without their consent; participants can read the
   thread but cannot change it or its messages (INV-CNV-04 confines messages to the owner).
-- `validate_license` subtracts a timezone-aware `now` from the license's `expires_at`; a license
-  signed with a naive timestamp raises `TypeError` instead of returning INVALID.
+- `validate_license` subtracted a timezone-aware `now` from the license's `expires_at`, so a
+  license signed with a naive timestamp raised `TypeError` instead of returning INVALID. Fixed on
+  2026-12-12 with GAP-08 (M-DST-13); the issuer script always signs a time zone.
 - An assistant can reference another tenant's vector store id; retrieval is still authorised
   against the run owner (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is
   accepted silently.
@@ -529,8 +572,8 @@ field patch fixes (in `apps/core`) of 2026-12-12; the other fixes are the Conver
 
 ## What was verified and what was not
 
-- **Verified offline**: 327 invariant test cases against the real production code (73
-  invariants, 12 contexts), 218 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 336 invariant test cases against the real production code (73
+  invariants, 12 contexts), 228 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 4.5 minutes on 4
   cores (the tests alone about 50 seconds).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
