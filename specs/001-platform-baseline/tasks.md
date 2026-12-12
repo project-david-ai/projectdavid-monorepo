@@ -115,7 +115,7 @@ ones guard the two fixes).
 
 ### Suite operations (this repository)
 
-- [ ] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI
+- [X] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI [done 2026-12-12: job `invariants` in `ci.yml` runs `pytest -m "not mutation"` on every change and `ci-gate` requires it; `invariants-nightly.yml` runs the kill list every night against `dev`; both call `_invariants.yml`]
 - [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]
 - [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, `create_thread` with `participant_ids=None`, naive license timestamps) [context tasks: 003: T013, 011: T007]
 

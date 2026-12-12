@@ -85,3 +85,13 @@ INVARIANTS_CODE_ROOT=/path/to/another/checkout python -m pytest -m "not mutation
 The suite then imports `apps/core/src` and `packages/*` from that root; `test_harness.py`
 proves it. This is how the kill list runs, and how a legacy repository's fix can be checked
 before it is imported.
+
+## In CI
+
+The `invariants` job of `ci.yml` runs `python -m pytest -m "not mutation"` on every pull request
+and push, and `ci-gate` requires it. `invariants-nightly.yml` runs the kill list every night
+against `dev` (and on demand from the Actions tab). Both use `.github/workflows/_invariants.yml`;
+the installation steps there are the canonical ones, and the commands above are their local
+equivalent. When the job fails on your change, run the same command in `tests/invariants` with
+Python 3.11. A failure of the nightly run names the surviving mutant: strengthen the test, as
+"Work with the kill list" says.

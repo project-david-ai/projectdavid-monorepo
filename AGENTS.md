@@ -41,3 +41,7 @@ Scaffolding is everything outside `packages/` and `apps/`: `.github/`, `tools/`,
 - Third-party actions are pinned by commit id with the version in a comment. Keep it that way.
 - A change to `.github/workflows/ci.yml`, `_core.yml`, `.github/actions/**` or `tools/ci/**` runs every package's CI,
   including all core image builds. Batch such changes.
+- The domain invariant suite runs in CI on every change (job `invariants`, required through `ci-gate`;
+  its kill list runs nightly). Before pushing a change under `packages/`, `apps/core` or
+  `tests/invariants`, run `python -m pytest -m "not mutation"` in `tests/invariants` (setup:
+  `specs/001-platform-baseline/quickstart.md`).
