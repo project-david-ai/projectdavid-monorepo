@@ -159,9 +159,10 @@ killed through the error type).
   complete); a correlation id in every message (the log already finds the exception by the run
   id or the operation, and the id would need a new field in every response).
 - **Evidence**: the scan of the source found 63 statements in 36 files before the fix and none
-  after it; sixteen proofs drive the engine, the routes, the training services, the search tool
-  and the MCP executor with an exception whose text holds a database URL, a host and a
-  credential; 34 mutants put the text back on each path.
+  after it; eighteen proofs drive the engine (through each of the three places where it fails a run),
+  the routes, the training services, the search tool and the MCP executor with an exception
+  whose text holds a database URL, a host and a credential; 40 mutants put the text back on
+  each path or break what keeps a run's failure honest.
 
 ## Coverage limits
 

@@ -51,8 +51,8 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in under 2 minutes and the whole suite, kill list included, in
-under 15 minutes on 4 cores (measured 2026-12-12: about 70 seconds for the 607 tests that run on
-every change, and about 11 minutes for the kill list of 309 mutants; the 5 minutes that the
+under 15 minutes on 4 cores (measured 2026-12-12: about 70 seconds for the 609 tests that run on
+every change, and about 11 minutes for the kill list of 315 mutants; the 5 minutes that the
 baseline fitted into ended with the mutants that the fixes added, and the kill list runs every
 night, not on every change)
 
@@ -61,7 +61,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 `packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no change to CI workflows
 (they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 372 invariant test cases (916 with the registry, harness and kill-list cases), 309 mutants, 18 gaps (0 open, 18 closed)
+**Scale/Scope**: 12 contexts, 73 invariants, 374 invariant test cases (924 with the registry, harness and kill-list cases), 315 mutants, 18 gaps (0 open, 18 closed)
 
 ## Constitution Check
 
@@ -77,7 +77,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 309 of 309 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 315 of 315 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
@@ -129,7 +129,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 309 required mutants
+    ├── kill_list.yaml           # 315 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core
 ```

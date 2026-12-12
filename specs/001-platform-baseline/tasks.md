@@ -112,7 +112,7 @@ ones guard the two fixes).
 - [X] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [done in `packages/platform`, 2026-12-12: the key is a constant that nothing at run time replaces, and a marker that cannot be read, has no time zone or is dated more than a day ahead is no grace, M-DST-04 to M-DST-12] (INV-DST-02) [context tasks: 011: T006]
 - [X] T040 GAP-15: one import root for Core modules plus a lint rule [done in `apps/core`, 2026-12-12: 51 modules (104 imports) import `src.api.entities_api`, the wheel's two entry points keep `entities_api`, supervisord gives every daemon `/app`, M-ARC01-01 to M-ARC01-08] (INV-ARC-01)
 - [X] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [done in `apps/core`, 2026-12-12: `execution_ledger_integrity.py`, an anchor daemon started by supervisord and the verify command, M-LED-14 to M-LED-36] (INV-LED-05) [context tasks: 006: T008]
-- [X] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [done in `apps/core` and `packages/services`, 2026-12-12: the scan was extended to every handler that does not know what failed and found 63 statements in 36 files, all say fixed words and log the exception (`utilities/safe_errors.py`; the training application has its own copy), words written for the caller are kept through `SafeError` and `public_text`, the engine stores `RUN_FAILED` and `fail_run` fails the run whether or not that write works, an MCP failure names its class only, M-ARC03-08 to M-ARC03-41] [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames no longer reach the caller, which the maintainer may overrule (INV-ARC-03)
+- [X] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [done in `apps/core` and `packages/services`, 2026-12-12: the scan was extended to every handler that does not know what failed and found 63 statements in 36 files, all say fixed words and log the exception (`utilities/safe_errors.py`; the training application has its own copy), words written for the caller are kept through `SafeError` and `public_text`, the engine stores `RUN_FAILED` and `fail_run` fails the run whether or not that write works, an MCP failure names its class only, M-ARC03-08 to M-ARC03-47] [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames no longer reach the caller, which the maintainer may overrule (INV-ARC-03)
 
 **Checkpoint (2026-12-12)**: the conversation context has no open gap. GAP-02, GAP-03, GAP-11 and
 GAP-12 are closed with their regression tests (INV-CNV-01, INV-CNV-03 and INV-CNV-07 are
@@ -164,10 +164,11 @@ rewritten). 1 gap remains open: GAP-18.
 
 **Checkpoint (2026-12-12, error text)**: GAP-18 is closed with its regression tests (INV-ARC-03 is
 enforced on Core's routers, run engine, workers and tools, on the training application and on the
-services package), and 309 of 309 mutants are killed (the 34 new ones, M-ARC03-08 to M-ARC03-41,
+services package), and 315 of 315 mutants are killed (the 40 new ones, M-ARC03-08 to M-ARC03-47,
 guard the fixed texts and the log on each path, the `failed` transition that no longer depends on
-the reason's write, the cut to the width of `last_error`, `public_text` and the training image's
-import boundary). No gap remains open.
+the reason's write and that cannot stop the error frame, the turn limit, the words kept by the
+guard around the conversation, the cut to the width of `last_error`, `public_text` and the
+training image's import boundary). No gap remains open.
 
 ### Suite operations (this repository)
 

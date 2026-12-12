@@ -11,7 +11,7 @@ GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 309 of 309 required mutants of those guards are killed by the suite. The
+enforced in code, and 315 of 315 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -630,9 +630,14 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   every other exception, so a research failure (no citations, a missed synthesis deadline), a
   delegation abort, a refused tool request and a dataset validation message still tell the
   caller what to change. The engine stores `RUN_FAILED` (or the authored reason, cut to the 256
-  characters of the column) in `last_error` and streams `STREAM_FAILED`; `fail_run` writes the
-  reason and then moves the run to `failed` in a second, independent step and never raises, so
-  a reason that cannot be stored no longer leaves a run `in_progress`. An MCP tool that fails
+  characters of the column) in `last_error` and streams `STREAM_FAILED` (or the authored
+  reason: after `Stream failure: ` when the provider's stream failed, alone from the guard
+  around the conversation). It fails a run in three places, the handler of a failed provider
+  stream, that guard (where most research failures arrive) and the turn limit (which writes
+  `Maximum conversation turns exceeded` and, in `incomplete_details`, the turn count), and always
+  through `fail_run`, which writes the reason and then moves the run to `failed` in a second,
+  independent step and never raises, so a reason that cannot be stored no longer leaves a run
+  `in_progress` and a transition that is refused still lets the stream tell that the run stopped. An MCP tool that fails
   tells the model its exception class and nothing else, both Samba clients list the class of a
   failed connection attempt, and the search tool says `Could not reach the search service`. The training application ships alone in its image
   (`apps/core/docker/training` copies `src/api/training` only), so it has its own copy of the
@@ -642,21 +647,27 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 - **Regression tests**: `test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught`
   (the scan: 63 statements before, none now; `test_harness.py` pins what it finds, 19 shapes of
   statement and 6 classes of handler, and what it leaves alone, 15 shapes and 10 classes),
-  `test_the_training_application_imports_nothing_from_the_api_package`, and sixteen functions in
+  `test_the_training_application_imports_nothing_from_the_api_package`, and eighteen functions in
   `test_error_text.py` that drive the real code with an exception
   whose text holds a database URL, a host and a credential, and compare the answers to two
   different exceptions so a fixed answer is told from a leaked one: the engine's failed provider
-  stream, an unexpected failure of the engine and a reason that cannot be stored (the run still
-  fails), the words planned for a caller (kept, and cut to the column) and what `public_text`
-  lets through, the log (text, traceback and run id), the API key routes (4), the tool routes
+  stream, an unexpected failure of the engine, its turn limit, a reason that cannot be stored
+  (the run still fails) and a transition that is refused (the stream still tells it), each
+  through the three places where the engine fails a run, the words planned for a caller (kept
+  at the stream handler and at the guard around the conversation, and cut to the column) and
+  what `public_text` lets through, the log (text, traceback and run id), the API key routes (4), the tool routes
   (7), the run list, the action creation, the inference route (stateless and provider setup),
   the training services (dataset delete, job enqueue), dataset preparation (its owner reads only
   words written for them), the MCP failure result, the search tool and the disk check. The scan
-  and the sixteen proofs fail on the code before the fix; the image boundary test passes on both,
-  because it guards the design of the fix.
-- **Guard**: M-ARC03-08 to M-ARC03-41 (34 mutants: a fixed text turned back into the text of
-  the exception on each path above, the log dropped, the `failed` transition made to depend on
-  the reason's write, the cut to 256 characters removed, `public_text` returning every text or
+  and seventeen of the eighteen proofs fail on the code before the fix; the image boundary test and
+  the turn-limit proof pass on both, the first because it guards the design of the fix and the
+  second because it pins what the fix kept.
+- **Guard**: M-ARC03-08 to M-ARC03-47 (40 mutants: a fixed text turned back into the text of
+  the exception on each path above, the log dropped (at the stream handler and at the guard
+  around the conversation), the `failed` transition made to depend on the reason's write or to
+  escape the engine when it is refused, the turn limit that never fails the run or loses its
+  details, the guard around the conversation that tells the fixed text where the product wrote
+  words, the cut to 256 characters removed, `public_text` returning every text or
   dropping the authored ones, and the training image importing from the API package); all are
   killed.
 - **What it does not do**: the scan accepts a handler that catches only classes whose text the
@@ -787,8 +798,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 
 ## What was verified and what was not
 
-- **Verified offline**: 372 invariant test cases against the real production code (73
-  invariants, 12 contexts), 309 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 374 invariant test cases against the real production code (73
+  invariants, 12 contexts), 315 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. The tests take about 70 seconds on 4
   cores and the kill list about 11 minutes, so the whole suite takes about 12 minutes (the
   baseline's 5 minutes ended with the mutants that the fixes added; the kill list runs every

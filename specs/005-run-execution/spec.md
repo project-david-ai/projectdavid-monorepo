@@ -73,7 +73,8 @@ cancelled, and a cancelled run stays cancelled.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_runs.py -k "timestamps or
 status_change or contradict or cannot_be_cancelled or irreversible"`, and for scenario 5
-`python -m pytest test_error_text.py -k "provider_stream or engine or cannot_be_stored"`.
+`python -m pytest test_error_text.py -k "provider_stream or engine or cannot_be_stored or
+turn_limit or planned_for_the_caller"`.
 
 **Acceptance Scenarios**:
 
@@ -97,8 +98,12 @@ status_change or contradict or cannot_be_cancelled or irreversible"`, and for sc
    database address and a credential, **When** the engine fails the run, **Then** its
    `last_error` and the error frame of its stream hold fixed words (or the words of a failure
    that the product raised for the caller) and nothing of the exception, the exception is in the
-   server log with the run id, and the run is `failed` even if the reason cannot be stored
-   (INV-ARC-03; GAP-18 closed 2026-12-12, proved in `test_error_text.py`).
+   server log with the run id, and the run is `failed` even if the reason cannot be stored.
+   The same holds when the run is out of turns (`Maximum conversation turns exceeded`, with the
+   turn count in `incomplete_details`), and the stream still ends with its error frame when the
+   `failed` transition itself is refused (INV-ARC-03; GAP-18 closed 2026-12-12, proved in
+   `test_error_text.py` for each of the three places where the engine fails a run: a failed
+   provider stream, the guard around the conversation and the turn limit).
 
 ---
 

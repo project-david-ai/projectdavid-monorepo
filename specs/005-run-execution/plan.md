@@ -20,7 +20,10 @@ third pass corrected wording (T027 to T029). The fourth found a rule the code di
 status write let a finished run be set back to an active status while another run of its thread
 was active, which admission refuses (T030, closed with a lock and a check in `update_run_status`,
 two test functions and four mutants), and a requirement that over-stated who refuses a finished
-run's cancellation (T031). The shared method is recorded in
+run's cancellation (T031). The fifth, after GAP-18 was closed, found that the proofs of the
+engine's three ways of failing a run (a failed provider stream, the guard around the
+conversation, the turn limit) let seven plausible faults live, closed by T032 to T034 with two
+test functions and six mutants of INV-ARC-03. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -62,7 +65,7 @@ v1.0.0.*
 | II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first |
 | III Aggregates own their invariants | Passes | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |
-| V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text in `Run.last_error` and streams a fixed error frame, the exception goes to the server log, and the `failed` transition does not depend on writing the reason: GAP-18 (INV-ARC-03) closed 2026-12-12, task T011 |
+| V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034 |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
 | VIII Invariants are executable | Passes | 9 of 9 invariants proved, 49 of 49 mutants killed |
@@ -100,11 +103,17 @@ apps/core/src/api/entities_api/
 │                                        # INV-RUN-01), update_run_fields,
 │                                        # TERMINAL_TIMESTAMP_FIELDS (INV-RUN-04),
 │                                        # list_runs, list_runs_by_assistant_id, _assert_owner
-└── daemons/purge_expired_runs.py        # _batch_delete_runs (PI-12)
+├── daemons/purge_expired_runs.py        # _batch_delete_runs (PI-12)
+├── orchestration/engine/orchestrator_core.py  # process_conversation: the three places where the engine
+│                                        # fails a run (a failed provider stream, the guard around
+│                                        # the conversation, the turn limit), each through fail_run
+└── utilities/safe_errors.py             # fail_run, public_text, SafeError and the fixed texts (GAP-18)
 packages/common/src/projectdavid_common/schemas/enums.py     # StatusEnum
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py # Run, Action
 tests/invariants/test_runs.py            # the proofs (new)
-tests/invariants/mutation/kill_list.yaml # M-RUN-01 to M-RUN-42, M-PI01-01 and 02, M-PI12-01 to 05 (new)
+tests/invariants/test_error_text.py      # the engine's three ways of failing a run (INV-ARC-03, GAP-18)
+tests/invariants/mutation/kill_list.yaml # M-RUN-01 to M-RUN-42, M-PI01-01 and 02, M-PI12-01 to 05 (new);
+                                         # the engine's failure paths: M-ARC03-11 to 16 and 42 to 47
 apps/core/tests/unit/test_run_field_patch_terminal_clocks.py   # a patch never writes a terminal clock (GAP-13)
 apps/core/tests/unit/test_run_resume_beside_active_run.py      # a resume is refused beside an active run; lock order
 ```
