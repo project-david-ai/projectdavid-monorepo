@@ -22,6 +22,13 @@ from urllib.parse import urldefrag  # noqa: F401
 from src.api.entities_api.clients.inference_accounting_context import (  # noqa: F401
     inference_accounting_turn,
 )
+from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
+    RUN_FAILED,
+    STREAM_FAILED,
+    SafeError,
+    fail_run,
+    public_text,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOT = ROOT / "src" / "api" / "entities_api" / "orchestration"
@@ -446,7 +453,10 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(w.save_attempts, 1)
         self.assertEqual(w.complete_attempts, 0)
         self.assertEqual(w.saved, [])
-        self.assertIn("save failed", w._native_exec.run.last_error)
+        # The text of a persistence failure is not the caller's to read (INV-ARC-03).
+        self.assertEqual(w._native_exec.run.last_error, RUN_FAILED)
+        self.assertEqual(frames[-1]["content"], STREAM_FAILED)
+        self.assertNotIn("save failed", json.dumps(frames))
 
     async def test_terminal_write_failure(self):
         w = FakeWorker("supervisor", natural=True, evidence=True)
@@ -462,7 +472,10 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(w.save_attempts, 1)
         self.assertEqual(w.complete_attempts, 1)
         self.assertEqual(w.saved, [REPORT])
-        self.assertIn("commit failed", w._native_exec.run.last_error)
+        # The text of a persistence failure is not the caller's to read (INV-ARC-03).
+        self.assertEqual(w._native_exec.run.last_error, RUN_FAILED)
+        self.assertEqual(frames[-1]["content"], STREAM_FAILED)
+        self.assertNotIn("commit failed", json.dumps(frames))
 
     async def test_protocol_markup_not_final(self):
         w = FakeWorker("worker", natural=True, evidence=True)

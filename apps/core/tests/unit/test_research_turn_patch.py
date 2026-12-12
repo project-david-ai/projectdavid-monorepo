@@ -22,6 +22,13 @@ from urllib.parse import urldefrag  # noqa: F401
 from src.api.entities_api.clients.inference_accounting_context import (  # noqa: F401
     inference_accounting_turn,
 )
+from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
+    RUN_FAILED,
+    STREAM_FAILED,
+    SafeError,
+    fail_run,
+    public_text,
+)
 
 ROOT = (
     Path(__file__).resolve().parents[2]
@@ -409,7 +416,8 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await w.go()
         self.assertEqual((w.dispatched, len(w.contexts)), (0, 0))
         self.assertEqual(w._native_exec.run.status, "failed")
-        self.assertIn("execution admission rejected", w._native_exec.run.last_error)
+        # What the admission check raised is not the caller's to read (INV-ARC-03).
+        self.assertEqual(w._native_exec.run.last_error, RUN_FAILED)
 
     async def test_missing_citation_retried_without_tools(self):
         w = FakeWorker(

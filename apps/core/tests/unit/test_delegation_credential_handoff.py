@@ -16,6 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import AsyncGenerator, Optional
 
+from src.api.entities_api.utilities.safe_errors import SafeError
+
 
 class _StatusEnum:
     completed = SimpleNamespace(value="completed")
@@ -60,15 +62,22 @@ def _delegation_type():
 
     assert len(methods) == 2
 
+    abort = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "DelegationAbort"
+    )
+
     extracted = ast.Module(
         body=[
+            abort,
             ast.ClassDef(
                 name="IsolatedDelegationMixin",
                 bases=[],
                 keywords=[],
                 body=methods,
                 decorator_list=[],
-            )
+            ),
         ],
         type_ignores=[],
     )
@@ -79,6 +88,7 @@ def _delegation_type():
         "aclosing": aclosing,
         "json": json,
         "os": os,
+        "SafeError": SafeError,
         "LOG": logging.getLogger(__name__),
         "Optional": Optional,
         "AsyncGenerator": AsyncGenerator,
