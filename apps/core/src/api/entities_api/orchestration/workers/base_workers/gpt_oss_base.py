@@ -13,13 +13,11 @@ from abc import ABC, abstractmethod
 from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
-from entities_api.cache.assistant_cache import AssistantCache
-from entities_api.platform_tools.delegated_model_map.delegation_model_map import (
-    get_delegated_model,
-)
 from projectdavid import StreamEvent
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.cache.assistant_cache import AssistantCache
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.clients.multimodal_utils import (
@@ -31,6 +29,9 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
+    get_delegated_model,
+)
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -430,7 +431,7 @@ class GptOssBaseWorker(
 
             wire_capture = None
             if self.CAPTURE_RESEARCH_WIRE and harmony_turn:
-                from entities_api.clients.gpt_oss_wire import GptOssWireCapture
+                from src.api.entities_api.clients.gpt_oss_wire import GptOssWireCapture
 
                 wire_capture = GptOssWireCapture(
                     run_id,
@@ -562,7 +563,9 @@ class GptOssBaseWorker(
                 if wire_capture is None:
                     tool_calls_batch = legacy_calls
                 else:
-                    from entities_api.clients.gpt_oss_wire import merge_mirrored_calls
+                    from src.api.entities_api.clients.gpt_oss_wire import (
+                        merge_mirrored_calls,
+                    )
 
                     wire_calls = self.normalize_structured_function_calls(
                         wire_capture.calls

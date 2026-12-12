@@ -7,12 +7,12 @@ import time
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import jwt
-from entities_api.platform_tools.handlers.computer.shell_command_interface import (
-    run_shell_commands_async,
-)
 from projectdavid_common.utilities.tool_validator import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.platform_tools.handlers.computer.shell_command_interface import (
+    run_shell_commands_async,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 

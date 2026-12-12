@@ -1,8 +1,9 @@
 import os
 
-from entities_api.cache.assistant_cache import AssistantCache
-from entities_api.cache.message_cache import MessageCache
 from redis import Redis as SyncRedis
+
+from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.cache.message_cache import MessageCache
 
 
 def get_sync_invalidator() -> AssistantCache:

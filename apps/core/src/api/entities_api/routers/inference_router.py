@@ -4,10 +4,6 @@ from contextlib import asynccontextmanager
 from typing import Dict, List, Literal, Optional
 
 from anyio import CancelScope, Event, Lock, create_task_group, sleep
-from entities_api.clients.inference_accounting_context import (
-    InferenceIdentity,
-    inference_accounting_scope,
-)
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from projectdavid_common import ValidationInterface
@@ -15,6 +11,10 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from redis import Redis
 
+from src.api.entities_api.clients.inference_accounting_context import (
+    InferenceIdentity,
+    inference_accounting_scope,
+)
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_api_key, get_redis
 from src.api.entities_api.models.models import Run

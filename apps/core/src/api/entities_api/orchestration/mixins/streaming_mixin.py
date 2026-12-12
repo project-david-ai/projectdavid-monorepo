@@ -120,7 +120,7 @@ class StreamingMixin:
 
     async def _provider_deltas(self, raw_stream, run_id):
         """Close the active HTTP iterator on cancellation, truncation or deadline."""
-        from entities_api.clients.delta_normalizer import DeltaNormalizer
+        from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 
         await self._native_exec.assert_execution_active(run_id)
         budget = getattr(self, "_research_budget", None)

@@ -20,7 +20,7 @@ try:
 except ModuleNotFoundError:
     AsyncRedis = None
 
-from entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.cache.assistant_cache import AssistantCache
 
 logging_utility = LoggingUtility()
 

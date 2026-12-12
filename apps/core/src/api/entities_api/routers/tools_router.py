@@ -1,7 +1,6 @@
 # src/api/entities_api/routers/tools_router.py
 from typing import List, Optional
 
-from entities_api.services.scratchpad_service import ScratchpadService
 from fastapi import APIRouter, Depends, HTTPException, status
 from projectdavid_common.utilities.check_admin_status import _is_admin
 from pydantic import BaseModel
@@ -18,6 +17,7 @@ from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import User as UserModel
 from src.api.entities_api.orchestration.mixins.web_search_mixin import SearxNGClient
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.scratchpad_service import ScratchpadService
 from src.api.entities_api.services.web_reader import UniversalWebReader
 
 # --- Router Setup ---

@@ -11,10 +11,11 @@ from abc import ABC, abstractmethod
 from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
-from entities_api.cache.assistant_cache import AssistantCache
 from projectdavid import StreamEvent
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.cache.assistant_cache import AssistantCache
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.clients.multimodal_utils import (

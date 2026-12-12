@@ -1,19 +1,18 @@
 import uuid
 from typing import Any
 
-from entities_api.platform_tools.definitions.delegation.delegate_research_task import (
+from src.api.entities_api.platform_tools.definitions.delegation.delegate_research_task import (
     delegate_research_task,
 )
-from entities_api.platform_tools.tool_reigistry.junior_network_engineer import (
+from src.api.entities_api.platform_tools.tool_reigistry.junior_network_engineer import (
     JUNIOR_ENGINEER_TOOLS,
 )
-from entities_api.platform_tools.tool_reigistry.research_worker import (
+from src.api.entities_api.platform_tools.tool_reigistry.research_worker import (
     RESEARCH_WORKER_MAX_TURNS,
 )
-from entities_api.platform_tools.tool_reigistry.senior_network_engineer import (
+from src.api.entities_api.platform_tools.tool_reigistry.senior_network_engineer import (
     SENIOR_ENGINEER_TOOLS,
 )
-
 from src.api.entities_api.services.logging_service import LoggingUtility
 
 LOG = LoggingUtility()

@@ -229,7 +229,7 @@ class OllamaNativeStream:
 
 
 async def _smoke_test_xml_tool_call() -> None:
-    from entities_api.clients.delta_normalizer import DeltaNormalizer
+    from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 
     print("\n══════════════════════════════════════════")
     print("  SMOKE TEST — <fc> XML TOOL CALL CYCLE")
@@ -295,7 +295,7 @@ Example:
             tool_call_received = chunk["content"]
             fn_name = tool_call_received.get("name", "?")
             fn_args = tool_call_received.get("arguments", "{}")
-            print(f"\n\n[FINAL ASSEMBLED XML TOOL CALL DETECTED]")
+            print("\n\n[FINAL ASSEMBLED XML TOOL CALL DETECTED]")
             print(f"  name      : {fn_name}")
             print(f"  arguments : {fn_args}")
 
