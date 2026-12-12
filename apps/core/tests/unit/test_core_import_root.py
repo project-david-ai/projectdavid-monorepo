@@ -20,6 +20,8 @@ ENTRY_MODULES = (
     "src.api.entities_api.daemons.purge_expired_runs",
     "src.api.entities_api.daemons.purge_orphaned_threads",
     "src.api.entities_api.daemons.purge_soft_deleted_files",
+    "src.api.entities_api.daemons.anchor_execution_ledger",
+    "src.api.entities_api.daemons.verify_execution_ledger",
 )
 
 PROBE = textwrap.dedent(
