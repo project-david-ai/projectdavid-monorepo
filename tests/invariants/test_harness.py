@@ -7,9 +7,12 @@ runs this module against that copy first, so a kill can never come from testing 
 from __future__ import annotations
 
 import importlib
+import textwrap
 from pathlib import Path
 
 import pytest
+from error_text_scan import error_text_sites, sites_in
+from invariant_support import answer
 
 
 @pytest.mark.parametrize(
@@ -29,3 +32,184 @@ def test_production_code_is_imported_from_the_code_root(module, code_root):
     assert origin.is_relative_to(
         code_root
     ), f"{module} came from {origin}, not {code_root}"
+
+
+def test_answer_blanks_the_longest_asked_id_first_and_ignores_empty_ones():
+    """``answer()`` is what makes a foreign id and a missing id comparable (INV-IAM-08).
+
+    A text may repeat the ids the caller asked about. They are blanked, so that two refusals
+    compare equal exactly when nothing but those ids differs; a fragment of an id that contains
+    another id, or a text rewritten around an empty id, would make the comparison lie.
+    """
+    from fastapi import HTTPException
+
+    def refuse(detail):
+        raise HTTPException(status_code=404, detail=detail)
+
+    async def refuse_later(detail):
+        raise HTTPException(status_code=404, detail=detail)
+
+    blank = (404, "Run <asked> not found")
+    text = "Run run_1234 not found"
+    # an id that contains another id leaves no fragment of itself, whatever the order
+    assert answer(refuse, text, asked=("run_1", "run_1234")) == blank
+    assert answer(refuse, text, asked=("run_1234", "run_1")) == blank
+    # every occurrence of every asked id goes
+    assert answer(refuse, "run_9, run_9 and thr_9", asked=("run_9", "thr_9")) == (
+        404,
+        "<asked>, <asked> and <asked>",
+    )
+    # an empty id cannot rewrite the text
+    assert answer(refuse, "Run not found", asked=("",)) == (404, "Run not found")
+    # a coroutine is run to completion and refuses in the same words
+    assert answer(refuse_later, text, asked=("run_1234",)) == blank
+    # a call that returns is not a refusal, and an error that is not a refusal is not swallowed
+    assert answer(lambda: 7) == (None, 7)
+    with pytest.raises(KeyError):
+        answer(lambda: {}["missing"])
+
+
+# What the scan of INV-ARC-03 must find, and must leave alone. The handler is the unit: each
+# snippet is one ``except Exception as exc`` block and ``SENT`` ones put the text of ``exc`` where
+# a client, a stream, a tool result or a stored field can read it.
+SENT = {
+    "an f-string in an HTTP detail": 'raise HTTPException(500, detail=f"Failed: {exc}")',
+    "str() in a returned result": 'return {"error": str(exc)}',
+    "repr() in a stored field": "run.last_error = repr(exc)",
+    "an f-string in a streamed frame": 'yield json.dumps({"content": f"Stream error: {exc}"})',
+    "a % format": 'message = "failed %s" % exc',
+    "a .format call": 'message = "failed {}".format(exc)',
+    "the args of the exception": "errors.append(exc.args[0])",
+    "the detail of the exception": 'await socket.send_json({"detail": exc.detail})',
+    "the response of a provider error": "body = exc.response.text",
+    "a text attribute read with getattr": 'detail = getattr(exc, "detail", "x")',
+    "a traceback text": "report = traceback.format_exc()",
+    "a plain HTTP detail that is the exception": "raise HTTPException(500, detail=exc)",
+    "a function of ours that is not one of the helpers": 'return f"Error: {describe(exc)}"',
+    "a SafeError built from the text": 'raise SafeError(f"bad: {exc}")',
+    "a subclass of SafeError built from the text": "raise Planned(str(exc))",
+    "text inside an if block": 'if retry:\n        pass\n    else:\n        return {"e": str(exc)}',
+    "text inside a for block": 'for item in items:\n        out.append(f"{item}: {exc}")',
+    "text inside a with block": "with lock:\n        state.error = str(exc)",
+    "text inside a nested try": "try:\n        pass\n    finally:\n        state.error = str(exc)",
+}
+KEPT = {
+    "a log call with the exception": 'logger.error("failed: %s", exc, exc_info=True)',
+    "a log call with an f-string": 'LOG.error(f"failed {exc}")',
+    "print and echo": "print(exc)\n    click.echo(str(exc))",
+    "a fixed HTTP detail": 'raise HTTPException(500, detail="Internal server error") from exc',
+    "the class of the exception": 'return f"{type(exc).__name__}"',
+    "a specific handler's text": None,  # built below: it is another kind of handler
+    "a wrapping re-raise of a private class": 'raise RuntimeError(f"wrapped {exc}") from exc',
+    "reading the text to decide": 'if "timeout" in str(exc):\n        retry = True',
+    "numeric attributes": 'raise HTTPException(exc.status_code, detail=f"exit {exc.returncode}")',
+    "the status of the response": 'raise SafeError(f"returned {exc.response.status_code}") from exc',
+    "the exception handed whole to a helper": 'raise internal_error("op", exc)',
+    "a helper that chooses the words": 'words = public_text(exc, "fixed")',
+    "the words of a helper inside an f-string": "return f\"Error: {public_text(exc, 'x')}\"",
+    "a nested function": "def later():\n        return str(exc)",
+    "a handler without a name": None,  # built below
+}
+
+
+def _handler(body, caught="Exception", name="exc"):
+    clause = f"except {caught} as {name}:" if name else f"except {caught}:"
+    return (
+        "class Planned(SafeError):\n    pass\n\n\n"
+        f"def f():\n  try:\n    pass\n  {clause}\n    {body}\n"
+    )
+
+
+@pytest.mark.parametrize("name", sorted(SENT))
+def test_the_scan_finds_every_way_a_catch_all_sends_the_text_of_its_exception(name):
+    found = sites_in(_handler(SENT[name]))
+    assert found, f"not found: {name}"
+
+
+@pytest.mark.parametrize("name", sorted(KEPT))
+def test_the_scan_leaves_alone_what_does_not_send_the_text_of_its_exception(name):
+    if name == "a specific handler's text":
+        source = _handler("return str(exc)", caught="ValueError")
+    elif name == "a handler without a name":
+        source = _handler("return 'x'", name=None)
+    else:
+        source = _handler(KEPT[name])
+    assert sites_in(source) == [], name
+
+
+# RuntimeError and OSError carry whatever was wrapped in them, so a handler for one of them is as
+# blind as ``except Exception``; the classes below say what the code that raised them chose to say.
+WRAPPING = [
+    "RuntimeError",
+    "OSError",
+    "IOError",
+    "httpx.RequestError",
+    "(ValueError, RuntimeError)",
+    "BaseException",
+]
+PLANNED = [
+    "ValueError",
+    "KeyError",
+    "SyntaxError",
+    "json.JSONDecodeError",
+    "ValidationError",
+    "UsageValidationError",
+    "SafeError",
+    "Planned",
+    "HTTPException",
+    "(ValueError, KeyError)",
+]
+
+
+@pytest.mark.parametrize("caught", WRAPPING)
+def test_the_scan_also_reads_the_handlers_of_classes_that_wrap_foreign_failures(caught):
+    assert sites_in(_handler('return f"failed: {exc}"', caught=caught)), caught
+
+
+@pytest.mark.parametrize("caught", PLANNED)
+def test_the_scan_leaves_alone_the_handlers_of_classes_whose_text_was_written_for_the_caller(
+    caught,
+):
+    assert sites_in(_handler('return f"failed: {exc}"', caught=caught)) == [], caught
+
+
+def test_the_scan_reads_a_tree_and_skips_the_command_line_tools(tmp_path):
+    def write(relative, text):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text), encoding="utf-8")
+
+    leak = """
+        def go():
+            try:
+                pass
+            except Exception as exc:
+                return str(exc)
+    """
+    write("apps/core/src/api/entities_api/routers/a.py", leak)
+    write("apps/core/src/api/entities_api/cli/tool.py", leak)
+    write("packages/services/src/projectdavid_services/b.py", leak)
+    write("packages/sdk/src/projectdavid/c.py", leak)  # not a server: out of scope
+    # a class derived from SafeError in one file is a public exception in every file
+    write(
+        "apps/core/src/api/entities_api/errors.py",
+        """
+        class Abort(SafeError):
+            pass
+        """,
+    )
+    write(
+        "apps/core/src/api/entities_api/services/d.py",
+        """
+        def go():
+            try:
+                pass
+            except Exception as exc:
+                raise Abort(str(exc))
+        """,
+    )
+    assert error_text_sites(tmp_path) == [
+        "apps/core/src/api/entities_api/routers/a.py:6",
+        "apps/core/src/api/entities_api/services/d.py:6",
+        "packages/services/src/projectdavid_services/b.py:6",
+    ]

@@ -15,8 +15,8 @@ against the thread's owner, so messages live inside this boundary.
 |---|---|---|
 | `id` | server-assigned id | |
 | `owner_id` | the creator | fixed at creation, never reassigned (INV-CNV-01) |
-| participants (`thread_participants`) | users the owner added; includes the owner | read access only (INV-CNV-02) |
-| `meta_data` | owner-editable JSON | every accepted change persists (INV-CNV-01, GAP-11) |
+| participants (`thread_participants`) | users the owner added; includes the owner | read access only (INV-CNV-02); the owner's `participant_ids` replaces the list on update and the owner always stays in it (INV-CNV-01) |
+| `meta_data` | owner-editable JSON | stored as sent at creation; every accepted change persists, and every detailed read reports the owner (INV-CNV-01; GAP-11 and GAP-12, closed) |
 | `tool_resources`, `created_at`, `object` | descriptive | |
 
 **Message** (entity inside Thread, table `messages`): `role`, `content`, `attachments`
@@ -27,7 +27,9 @@ against the thread's owner, so messages live inside this boundary.
 - Attachments reference live files of the author (INV-CNV-05), checked against Knowledge's File
   aggregate ([008](../008-knowledge/data-model.md)).
 - `meta_data.web_media` is server-owned; client writes are refused with 422 (INV-CNV-06).
-- `sender_id` of a user message is the authenticated principal (INV-CNV-07, violated: GAP-03).
+- `sender_id` of a message that arrives over HTTP (user message, assistant message, tool output) is
+  the authenticated principal, whatever the body names; only the run engine records an assistant
+  as the sender of its replies (INV-CNV-07; GAP-03, closed).
 - Lists are ordered by `sequence_no` (INV-CNV-08).
 
 ### Scratchpad (root)
@@ -53,7 +55,8 @@ unique constraint on `scratchpads`. Mutant M-CNV-11 removes both.
 
 ## State and lifecycle
 
-- Thread: created (owner + participants) -> updated by the owner -> deleted by the owner. No
+- Thread: created (owner + participants + metadata) -> updated by the owner (metadata, tool
+  resources, participants; nothing else is applied) -> deleted by the owner. No
   status field; deletion removes the thread and, through foreign keys, its scratchpad.
 - Message: written once by the owner or by a run; tool and assistant messages carry run linkage.
 

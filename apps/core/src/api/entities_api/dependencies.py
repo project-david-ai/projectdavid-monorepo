@@ -3,27 +3,27 @@ from datetime import datetime
 from typing import Optional
 
 import redis.asyncio as aioredis
-
-# --- CACHE IMPORTS ---
-from entities_api.cache.assistant_cache import AssistantCache
-from entities_api.cache.inventory_cache import InventoryCache
-from entities_api.cache.message_cache import MessageCache
-from entities_api.cache.scratchpad_cache import ScratchpadCache
-from entities_api.cache.web_cache import WebSessionCache
-
-# --- SERVICE IMPORTS ---
-from entities_api.services.scratchpad_service import ScratchpadService
-from entities_api.services.web_reader import UniversalWebReader
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import APIKeyHeader
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
+
+# --- CACHE IMPORTS ---
+from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.cache.inventory_cache import InventoryCache
+from src.api.entities_api.cache.message_cache import MessageCache
+from src.api.entities_api.cache.scratchpad_cache import ScratchpadCache
+from src.api.entities_api.cache.web_cache import WebSessionCache
 
 # --- DB & MODEL IMPORTS ---
 from src.api.entities_api.db.database import SessionLocal, get_db
 from src.api.entities_api.models.models import ApiKey, User
 from src.api.entities_api.services.erasure_state import erasure_state
 from src.api.entities_api.services.request_activity import track_authenticated_request
+
+# --- SERVICE IMPORTS ---
+from src.api.entities_api.services.scratchpad_service import ScratchpadService
+from src.api.entities_api.services.web_reader import UniversalWebReader
 
 API_KEY_NAME = "X-API-Key"
 _api_key_scheme = APIKeyHeader(name=API_KEY_NAME, auto_error=False)

@@ -1,15 +1,9 @@
-import hashlib
-import hmac
 import io
 import os
 import socket
 import time
-from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlencode
 
-from fastapi import HTTPException
-from projectdavid_orm.projectdavid_orm.models import File
 from smb.SMBConnection import SMBConnection
 
 
@@ -87,9 +81,8 @@ class SambaClient:
                     print(f"{error_msg} with params: {params}")
                     errors.append(error_msg)
             except Exception as e:
-                error_msg = str(e)
-                print(f"Connection attempt failed with params {params}: {error_msg}")
-                errors.append(error_msg)
+                print(f"Connection attempt failed with params {params}: {e}")
+                errors.append(type(e).__name__)
         raise Exception(f"Failed to connect to SMB server. Errors: {', '.join(errors)}")
 
     def list_files(self, remote_dir: str = ""):
@@ -151,28 +144,6 @@ class SambaClient:
             self.conn.rename(self.share, old_remote_path, new_remote_path)
         except Exception as e:
             raise Exception(f"Failed to rename file/directory: {str(e)}")
-
-    def get_file_as_signed_url(self, file_id: str, expires_in: int = 3600) -> str:
-        file_record = self.db.query(File).filter(File.id == file_id).first()
-        if not file_record:
-            raise HTTPException(
-                status_code=404, detail=f"File with ID {file_id} not found"
-            )
-        secret_key = os.getenv("SIGNED_URL_SECRET", "default_secret_key")
-        expiration_time = datetime.utcnow() + timedelta(seconds=expires_in)
-        expiration_timestamp = int(expiration_time.timestamp())
-        data = f"{file_id}:{expiration_timestamp}"
-        signature = hmac.new(
-            key=secret_key.encode(), msg=data.encode(), digestmod=hashlib.sha256
-        ).hexdigest()
-        query_params = {
-            "file_id": file_id,
-            "expires": expiration_timestamp,
-            "signature": signature,
-        }
-        base_url = os.getenv("BASE_URL", "http://localhost:9000")
-        signed_url = f"{base_url}/v1/files/download?{urlencode(query_params)}"
-        return signed_url
 
     def find_file_by_id_to_bytes(self, file_id: str, remote_dir: str = "") -> bytes:
         """

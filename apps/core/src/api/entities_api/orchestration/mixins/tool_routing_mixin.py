@@ -259,7 +259,7 @@ class ToolRoutingMixin:
         Fails closed: any error loading the assistant config results in an
         empty allow-set, causing all platform tool calls to be rejected.
         """
-        from entities_api.constants.tools import PLATFORM_TOOL_MAP
+        from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
 
         try:
             cache = self.get_assistant_cache()

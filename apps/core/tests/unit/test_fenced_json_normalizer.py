@@ -4,7 +4,8 @@ import asyncio
 import json
 
 import pytest
-from entities_api.clients import delta_normalizer as normalizer
+
+from src.api.entities_api.clients import delta_normalizer as normalizer
 
 
 @pytest.fixture(params=[False, True], ids=["python", "rust"])

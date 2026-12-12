@@ -54,6 +54,10 @@ CODE_TREES = (
     "packages/services/src",
     "packages/sdk/src",
     "packages/platform/projectdavid_platform",
+    # process configuration that the suite reads statically (supervisord, the image's path)
+    "apps/core/docker/api",
+    # what the training image ships: it holds only src/api/training (INV-ARC-03)
+    "apps/core/docker/training",
 )
 # The pre-flight also proves that the copy, not the checkout, is what the suite imports.
 PREFLIGHT_TESTS = (
@@ -148,7 +152,8 @@ def check(mutants: list[dict], root: Path = REPO_ROOT) -> None:
                 target.read_text(encoding="utf-8"), edits, mutant["id"], path
             )
             # A mutant must be valid Python (bytes, so a UTF-8 BOM is handled like the interpreter).
-            compile(mutated.encode("utf-8"), str(target), "exec")
+            if path.endswith(".py"):
+                compile(mutated.encode("utf-8"), str(target), "exec")
         for node in mutant["tests"]:
             module = node.split("::", 1)[0]
             if not (SUITE_DIR / module).is_file() or "::" not in node:

@@ -11,17 +11,20 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 |---|---|---|
 | `run_id`, polling interval | what to watch | |
 | `on_status_change` | called on every status change | |
-| `on_action_required` | called when the run waits for tool output | must fire on `action_required` (PI-11) |
-| `on_complete` | called once when the run ends | must fire on `completed`, `failed`, `cancelled`, `expired` (PI-11) |
-| `on_error` | called on polling or action errors | |
-| `TERMINAL_STATUSES`, `ACTION_REQUIRED_STATUS` | the comparison constants | today a tuple wrapping a set and the tuple `("pending_action",)`, so no status string matches (GAP-09) |
+| `on_action_required` | called when the run waits for tool output | must fire on `action_required` (PI-11), on every poll that finds the run waiting, with the actions still pending |
+| `on_complete` | called once when the run ends | must fire on `completed`, `failed`, `cancelled`, `expired` and on no other status (PI-11); the monitor then stops |
+| `on_error` | called on polling or action errors | a failed poll ends the monitor; a failed fetch of the actions, or an exception raised by the action callback (they share one error path), is reported as `Error fetching actions: ...` and polling goes on |
+| `TERMINAL_STATUSES`, `ACTION_REQUIRED_STATUS` | the comparison constants | a frozenset of the four published terminal strings and the string `action_required`, taken from the values of `StatusEnum`; before GAP-09 was closed they were a tuple wrapping a set and the tuple `("pending_action",)`, so no status string matched |
+| `_published` | the status of a poll as the string the server publishes | the value of an enum member, a string as is; the callbacks still receive the status as the run carried it |
 
 ## Published statuses
 
-The server publishes `StatusEnum` values as strings. For runs: `queued`, `in_progress`,
-`action_required` (member name `pending_action`), `cancelling`, `completed`, `failed`,
-`cancelled`, `expired`. The terminal set `{completed, failed, cancelled, expired}` is the same in
-runs, the ledger, the reconciler and erasure (INV-ARC-02 in
+The server publishes `StatusEnum` values as strings. For runs, which the SDK reads as
+`RunStatus`: `queued`, `in_progress`, `action_required` (member name `pending_action`),
+`completed`, `failed`, `cancelled`, `expired`, and `pending`, `processing` and `retrying`.
+`StatusEnum` also has `cancelling`, but cancelling a run moves it straight to `cancelled` and
+`RunStatus` has no such member. The terminal set `{completed, failed, cancelled, expired}` is the
+same in runs, the ledger, the reconciler and erasure (INV-ARC-02 in
 [001](../001-platform-baseline/spec.md)).
 
 ## Relationships to other contexts

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from src.api.training.models.models import TrainingJob
 from src.api.training.services.dataset_service import DatasetService
 from src.api.training.services.disk_preflight import DiskPreflight
+from src.api.training.services.safe_errors import JOB_FAILED
 from src.api.training.services.training_config_resolver import resolve_training_config
 
 logging_utility = UtilsInterface.LoggingUtility()
@@ -429,7 +430,7 @@ class TrainingService:
         except Exception as e:
             logging_utility.error("Failed to enqueue job %s to Redis: %s", job.id, e)
             job.status = StatusEnum.failed
-            job.config = {**(job.config or {}), "queue_error": str(e)}
+            job.config = {**(job.config or {}), "queue_error": JOB_FAILED}
             self.db.commit()
             raise HTTPException(
                 status_code=500, detail="Failed to enqueue training job to worker."

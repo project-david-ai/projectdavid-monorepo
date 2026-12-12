@@ -1,7 +1,4 @@
 # src/api/entities_api/orchestration/mixins/create_supervisor.py
-from entities_api.platform_tools.tool_reigistry.research_supervisor import (
-    SUPERVISOR_TOOLS,
-)
 from projectdavid import Entity
 
 from src.api.entities_api.orchestration.instructions.assembler import (
@@ -9,6 +6,9 @@ from src.api.entities_api.orchestration.instructions.assembler import (
 )
 from src.api.entities_api.orchestration.instructions.include_lists import (
     LEVEL_4_SUPERVISOR_INSTRUCTIONS,
+)
+from src.api.entities_api.platform_tools.tool_reigistry.research_supervisor import (
+    SUPERVISOR_TOOLS,
 )
 
 

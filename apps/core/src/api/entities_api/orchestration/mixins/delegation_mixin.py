@@ -17,8 +17,18 @@ from src.api.entities_api.services.native_execution_service import (
     NativeExecutionService,
 )
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 LOG = LoggingUtility()
+
+
+class DelegationAbort(SafeError):
+    """A delegation that cannot start.
+
+    Its words are authored for the caller and may be shown to it. The text of any other
+    exception is not (INV-ARC-03): the handler of a failed delegation passes on the
+    ``public_message`` of this class only.
+    """
 
 
 class _RegisteredProviderInferenceClient:
@@ -500,17 +510,17 @@ class DelegationMixin:
 
         try:
             if action is None:
-                raise RuntimeError(
+                raise DelegationAbort(
                     "DELEGATE ABORT: No durable parent Action was created."
                 )
 
             # Provider secrets must not be propagated to child HTTP requests.
             if not provider_key_id and not inference_api_key:
-                raise RuntimeError(
+                raise DelegationAbort(
                     "DELEGATE ABORT: No credential was supplied to delegation."
                 )
             if not project_david_api_key:
-                raise RuntimeError(
+                raise DelegationAbort(
                     "DELEGATE ABORT: Project David API key was not supplied to delegation."
                 )
 
@@ -535,7 +545,7 @@ class DelegationMixin:
             root_run_id = parent_metadata.get("root_run_id") or run_id
             inference_model = parent_metadata.get("delegated_model")
             if not isinstance(inference_model, str) or not inference_model.strip():
-                raise RuntimeError(
+                raise DelegationAbort(
                     f"DELEGATE ABORT: No delegated model found in run {run_id} meta_data."
                 )
             inference_model = inference_model.strip()
@@ -545,7 +555,7 @@ class DelegationMixin:
                 parent_provider = str(parent_run.model).strip().lower().split("/", 1)[0]
                 child_provider = inference_model.lower().split("/", 1)[0]
                 if parent_provider != child_provider:
-                    raise RuntimeError(
+                    raise DelegationAbort(
                         "DELEGATE ABORT: Delegated model requires a credential "
                         "registered for its own provider."
                     )
@@ -945,8 +955,8 @@ class DelegationMixin:
             execution_had_error = True
             LOG.error("[DELEGATE] Research delegation failed: %s", exc, exc_info=True)
             safe_reason = (
-                str(exc)
-                if str(exc).startswith("DELEGATE ABORT:")
+                exc.public_message
+                if isinstance(exc, DelegationAbort)
                 else "Internal worker execution error; consult Core logs."
             )
 

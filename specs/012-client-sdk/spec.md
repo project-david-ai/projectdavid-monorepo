@@ -14,7 +14,8 @@ The `projectdavid` SDK is the main client of the platform. It conforms to the ru
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
 run and calls back when the status changes, when a tool call is required and when the run ends.
 Its rule is the process invariant `PI-11` in [contracts/invariants.md](contracts/invariants.md),
-proved by `tests/invariants/test_sdk.py`. The code does not keep the rule today (GAP-09).
+proved by `tests/invariants/test_sdk.py`. The code did not keep the rule until GAP-09 was closed
+on 2026-12-12.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -23,8 +24,9 @@ proved by `tests/invariants/test_sdk.py`. The code does not keep the rule today 
 A developer starts a run with the SDK and uses the run monitor to react: run their tool when the
 run asks for one, and handle the result when the run finishes.
 
-**Why this priority**: with the mismatch, clients that use the monitor never run their tools and
-never see completion, so their runs stall until they expire (GAP-09 is high).
+**Why this priority**: while the mismatch lasted (GAP-09, high, closed on 2026-12-12), clients
+that used the monitor never ran their tools and never saw completion, so their runs stalled until
+they expired.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_sdk.py -k sdk_monitor`.
 
@@ -33,18 +35,31 @@ never see completion, so their runs stall until they expire (GAP-09 is high).
 1. **Given** a run that moves `queued`, `in_progress`, `action_required`, `completed`, **When**
    the monitor polls it, **Then** the action-required callback fires once with the pending
    actions, the completion callback fires once with `completed`, and no error is reported,
-   whether the statuses arrive as strings or as enum values (PI-11; fails today: GAP-09).
-2. **Given** a run that ends `failed`, `cancelled` or `expired`, **When** the monitor polls it,
-   **Then** the completion callback fires (PI-11; the test drives `completed`, and the other three
-   share its terminal set, INV-ARC-02).
+   whether the statuses arrive as strings or as enum values (PI-11).
+2. **Given** a run that ends `completed`, `failed`, `cancelled` or `expired`, **When** the monitor
+   polls it, **Then** the completion callback fires once with that status and the monitor stops
+   polling (PI-11; the test drives each of the four, as strings and as enum values).
+3. **Given** a run in any other published status (`queued`, `in_progress`, `pending`,
+   `processing` or `retrying`), **When** the monitor polls it, **Then** it keeps watching: no
+   completion and no action callback fire until the run ends (PI-11; the test takes these
+   statuses from `RunStatus`, so a newly published status joins the proof).
 
 ### Edge Cases
 
 - The server's enum member is `pending_action` but its published value is `action_required`; a
   client must compare against the published string.
-- `HttpRunMonitor.TERMINAL_STATUSES` is a tuple that wraps a set, so a status string is never a
-  member; `ACTION_REQUIRED_STATUS` is the tuple `("pending_action",)`, which no status string
-  equals.
+- Before GAP-09 was closed, `HttpRunMonitor.TERMINAL_STATUSES` was a tuple that wrapped a set, so
+  a status string was never a member, and `ACTION_REQUIRED_STATUS` was the tuple
+  `("pending_action",)`, which no status string equals. They are now a frozenset of the four
+  published terminal strings and the string `"action_required"`, both taken from the values of
+  `StatusEnum`, and the monitor reduces each poll's status, a string or an enum member, to its
+  published string before it compares. The callbacks still receive the status as the run
+  carried it.
+- While a run stays in `action_required`, the action callback is called again on every poll that
+  finds it waiting, with the actions still pending (the monitor is level-triggered, and the
+  callback runs on the monitor's own thread). A client that hands the work to another thread
+  should mark the action `processing` first, as `RunsClient.poll_and_execute_action` does, or
+  the next poll can hand it the same action again.
 - The terminal vocabulary of runs, the ledger, the reconciler and erasure is one set, checked by
   INV-ARC-02 in [001](../001-platform-baseline/spec.md); this spec covers the SDK's side.
 
@@ -53,8 +68,8 @@ never see completion, so their runs stall until they expire (GAP-09 is high).
 ### Functional Requirements
 
 - **FR-001** (published language): The SDK run monitor MUST recognise every status the server
-  publishes, including `action_required` and each terminal status. Invariant: PI-11 (violated:
-  GAP-09).
+  publishes, including `action_required` and each terminal status. Invariant: PI-11 (enforced;
+  GAP-09 closed on 2026-12-12).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -67,15 +82,18 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: PI-11 is proved by at least one test (1 test function); checked by
-  `test_registry.py`.
-- **SC-002**: After remediation, GAP-09 (high) is closed, detected by its strict expected failure
-  turning into an unexpected pass, and the monitor's status comparison gets required mutants.
+- **SC-001**: PI-11 is proved by at least one test (3 test functions, 20 cases: the action and
+  completion path, each terminal status and each status that is not final, each as strings and
+  as enum values); checked by `test_registry.py`.
+- **SC-002**: GAP-09 (high) is closed (2026-12-12), detected by its strict expected failure
+  turning into an unexpected pass, and the monitor's status comparison has 10 required mutants
+  (M-PI11-01 to M-PI11-10), all killed, beside 24 unit tests in the SDK package.
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid` SDK repository first (AGENTS.md forbids edits under `packages/`).
+- The code on `dev` at 25af2f7 was the behaviour specified; GAP-09 was remediated in this
+  monorepo after the cutover (2026-12-12), and the fix reaches users with the next release of the
+  `projectdavid` package.
 - The suite drives the monitor against an in-process stand-in for the run API; no network.
 - Other SDK clients (threads, files, vector stores, MCP) carry no catalogued invariant; they
   inherit the server's rules.

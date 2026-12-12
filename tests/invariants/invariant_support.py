@@ -52,6 +52,33 @@ def http_status(call: Callable[..., Any], *args, **kwargs) -> int | None:
     return outcome(call, *args, **kwargs)[0]
 
 
+def answer(
+    call: Callable[..., Any], *args, asked: tuple[str, ...] = (), **kwargs
+) -> tuple[int | None, Any]:
+    """Run a FastAPI service or route; return what the caller is *told*.
+
+    A refusal is ``(status, text)``: its status and its detail, where every id in ``asked``
+    (the ids the caller put in the request) is blanked out, because a text may repeat the id it
+    was asked about. A call that returns is ``(None, value)``. Two refusals are
+    indistinguishable to a caller exactly when their answers are equal, which is what a foreign
+    id and a missing id must be (INV-IAM-08).
+    """
+    from fastapi import HTTPException
+
+    try:
+        result = call(*args, **kwargs)
+        if asyncio.iscoroutine(result):
+            result = asyncio.run(result)
+    except HTTPException as exc:
+        text = str(exc.detail)
+        # The longest id first, so an id that contains another id leaves no fragment of itself;
+        # an empty id would rewrite the whole text, so it is skipped.
+        for identifier in sorted(filter(None, asked), key=len, reverse=True):
+            text = text.replace(identifier, "<asked>")
+        return exc.status_code, text
+    return None, result
+
+
 def principal(user_id: str, *, protected: bool = False) -> SimpleNamespace:
     """The minimal authenticated-key shape the routers read (user_id, is_protected)."""
     return SimpleNamespace(user_id=user_id, is_protected=protected)

@@ -7,11 +7,13 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
-(Convergence) holds the task for this context's gap. AGENTS.md forbids edits under `packages/`
-until the cutover, so the fix lands in the legacy repository in brackets and reaches this
-monorepo through the catch-up import; its gap test then passes unexpectedly and the task ends by
-flipping the catalogue entry. The same work is ordered across contexts in
-[001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
+(Convergence) holds the task for this context's gap. The fix landed in this monorepo (the cutover
+is done and the legacy repositories are archived), with regression tests in
+`tests/invariants/test_sdk.py` and the SDK package, required mutants in
+`mutation/kill_list.yaml` and a closed entry for its gap in `tests/invariants/invariants.yaml`; the
+bracketed legacy repository name records where the code lived when the task was written. The same
+work is ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under the id
+given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -24,13 +26,23 @@ flipping the catalogue entry. The same work is ordered across contexts in
 - [X] T002 [US1] Encode GAP-09 as a strict expected failure (PI-11) against a stand-in run API in `tests/invariants/test_sdk.py`
 - [X] T003 Render [contracts/invariants.md](contracts/invariants.md) with `python tests/invariants/render_contracts.py`
 
-**Checkpoint**: 1 invariant proved by 1 test function, 1 gap encoded; no mutant is required
-until code enforces the rule.
+**Checkpoint**: 1 invariant proved by 1 test function, 1 gap encoded; no mutant was required
+until code enforced the rule.
 
 ## Phase 2: Convergence (remediation of registered gaps)
 
-- [ ] T004 [US1] GAP-09 (high): compare against the published status strings in `HttpRunMonitor` (`action_required` and the terminal set as plain strings), then add required mutants for the comparison [legacy: projectdavid (SDK)] (001: T030)
+- [X] T004 [US1] GAP-09 (high): compare against the published status strings in `HttpRunMonitor` (`action_required` and the terminal set as plain strings), then add required mutants for the comparison [legacy: projectdavid (SDK)] (001: T030)
+
+**Checkpoint**: PI-11 enforced: 3 test functions (20 cases) in `test_sdk.py`, 24 unit tests in the
+SDK package, M-PI11-01 to M-PI11-10 killed, GAP-09 closed.
 
 ## Dependencies and execution order
 
-- Phase 1 is complete; T004 is independent.
+- Phase 1 is complete; T004 is independent and landed (2026-12-12).
+
+## Phase 3: Convergence
+
+- [X] T005 Add a third PI-11 proof to `tests/invariants/test_sdk.py`, `test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final`, that drives every published run status that is neither terminal nor `action_required` (`queued`, `in_progress`, `pending`, `processing` and `retrying`, taken from `RunStatus` so that a new status joins the proof), each as a string and as an enum value and followed by `completed`, and asserts that no action callback fires, that completion fires once with `completed` and that no error is reported; add required mutant M-PI11-10 (`retrying`, a status that is not final, listed with the terminal ones) mapped to it in `tests/invariants/mutation/kill_list.yaml` and re-render the contracts per FR-001 and Constitution VIII (partial)
+- [X] T006 Make the stand-ins of `tests/invariants/test_sdk.py` and of `packages/sdk/tests/unit/test_run_monitor.py` return pending actions in the shape Core returns (`action_id`, `tool_call_id`, `tool_name`, `function_arguments`, `action_status`) instead of `{"id": ...}` per plan: Technical Context, Testing (partial)
+- [X] T007 Add a unit test to `packages/sdk/tests/unit/test_run_monitor.py` that an exception raised by the action callback is reported through `on_error` as `Error fetching actions: ...` and that polling goes on, and update the `on_error` row of data-model.md to say that the fetch of the actions and the callback share one error path per spec: Edge Cases (partial)
+- [X] T008 Update spec.md, plan.md, data-model.md and the Phase 2 checkpoint of tasks.md so that they count 3 test functions (20 cases), 10 required mutants (M-PI11-01 to M-PI11-10) and 24 unit tests in the SDK package, and so that AC2 and the data model say that a status that is not final never ends the monitor per SC-001 and SC-002 (partial)

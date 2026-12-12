@@ -36,7 +36,7 @@ CODE_ROOT = Path(os.environ.get("INVARIANTS_CODE_ROOT", str(REPO_ROOT))).resolve
 # Import roots, in the order Core's own pytest configuration and Dockerfiles use them.
 SOURCE_DIRS = (
     "apps/core",  # `src.api.entities_api...`
-    "apps/core/src/api",  # `entities_api...` (a second spelling some Core modules use)
+    "apps/core/src/api",  # `entities_api...`, the name the installed wheel uses (its CLI only)
     "packages/orm/src",
     "packages/common/src",
     "packages/services/src",
@@ -126,16 +126,10 @@ def engine(tmp_path):
 
     previous = core_database.SessionLocal.kw.get("bind")
     core_database.SessionLocal.configure(bind=eng)
-    alias = sys.modules.get("entities_api.db.database")
-    alias_previous = alias.SessionLocal.kw.get("bind") if alias else None
-    if alias is not None:
-        alias.SessionLocal.configure(bind=eng)
     try:
         yield eng
     finally:
         core_database.SessionLocal.configure(bind=previous)
-        if alias is not None:
-            alias.SessionLocal.configure(bind=alias_previous)
         eng.dispose()
 
 

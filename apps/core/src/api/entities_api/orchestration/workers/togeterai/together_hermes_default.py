@@ -1,7 +1,7 @@
 import os
 
-from entities_api.clients.unified_async_client import get_cached_client
-from entities_api.orchestration.workers.base_workers.hermes_type_default_base import (
+from src.api.entities_api.clients.unified_async_client import get_cached_client
+from src.api.entities_api.orchestration.workers.base_workers.hermes_type_default_base import (
     HermesDefaultBaseWorker,
 )
 

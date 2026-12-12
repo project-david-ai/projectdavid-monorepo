@@ -14,7 +14,7 @@ and Core's `training/services/training_service.py`. Invariant ids refer to
 | `dataset_id`, `base_model`, `framework`, `config` | what to train | |
 | `status` | `queued`, `in_progress`, `cancelling`, `cancelled`, `completed`, `failed` | cancellation never rewrites `completed` or `failed` (INV-TRN-02) |
 | `started_at`, `completed_at`, `failed_at`, `cancelled_at` | lifecycle clocks | a finished job never gets `cancelled_at` (INV-TRN-02) |
-| `last_error`, `metrics`, `output_path`, `node_id` | results and placement | |
+| `last_error`, `metrics`, `output_path`, `node_id` | results and placement | `last_error` holds a fixed message, never the text of an exception (INV-ARC-03; GAP-18 closed 2026-12-12) |
 | `created_at`, `updated_at`, `deleted_at` | clocks and soft deletion | |
 
 ## Cancellation

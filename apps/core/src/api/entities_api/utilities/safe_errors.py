@@ -1,0 +1,128 @@
+# src/api/entities_api/utilities/safe_errors.py
+"""Fixed words for failures that nobody planned (INV-ARC-03, constitution principle V).
+
+What a client, a stream frame, a tool result or a stored public field says about an unplanned
+failure is one of these texts and nothing else. The exception itself goes to the log, with its
+traceback and the ids that find it again, because its text can carry a database error, a host, a
+credential or another tenant's identifier. Planned refusals (validation, ownership, quota) keep
+their own authored words and do not come through here.
+
+A failure that code raises on purpose, with words written for the person who reads them, is a
+``SafeError`` (or an ``HTTPException``): ``public_text`` passes those words on and replaces the
+text of every other exception with a fixed one.
+
+The texts are short on purpose: ``RUN_FAILED`` is stored in ``Run.last_error``, which is 256
+characters wide, so a text that fits cannot fail the write that precedes the ``failed``
+transition.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from fastapi import HTTPException
+from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.services.logging_service import LoggingUtility
+
+logging_utility = LoggingUtility()
+
+INTERNAL_ERROR = "Internal server error"
+
+# The width of Run.last_error (VARCHAR(256)): a longer text fails the write on MySQL in strict mode.
+LAST_ERROR_WIDTH = 256
+
+# Stored in Run.last_error (VARCHAR(256)) when the engine fails a run.
+RUN_FAILED = (
+    "The run failed because of an internal error. The details are in the server log."
+)
+# The error frame of a run stream and of the inference route.
+STREAM_FAILED = (
+    "Stream error: the run was stopped by an internal error. "
+    "The details are in the server log."
+)
+# What a tool tells the model and the user when it fails unexpectedly.
+TOOL_FAILED = (
+    "The tool failed because of an internal error. The details are in the server log."
+)
+# Stored on a training job or a dataset whose background work failed.
+JOB_FAILED = (
+    "The job failed because of an internal error. The details are in the server log."
+)
+
+
+def internal_error(
+    operation: str,
+    exc: BaseException,
+    *,
+    detail: str = INTERNAL_ERROR,
+    status_code: int = 500,
+) -> HTTPException:
+    """Log ``exc`` with its traceback and return the error that says only ``detail``.
+
+    Call it inside the ``except`` block that caught the exception and ``raise`` the result.
+    """
+    logging_utility.error("%s failed: %s", operation, exc, exc_info=exc)
+    return HTTPException(status_code=status_code, detail=detail)
+
+
+class SafeError(RuntimeError):
+    """A failure raised on purpose, whose message was written for the caller to read.
+
+    Raise it only with a literal or with words the code composes itself, never with the text of
+    another exception. ``public_text`` hands ``public_message`` to the caller; every exception
+    that is not a ``SafeError`` or an ``HTTPException`` has its text replaced.
+    """
+
+    def __init__(self, public_message: str):
+        super().__init__(public_message)
+        self.public_message = public_message
+
+
+def public_text(exc: BaseException, fixed: str) -> str:
+    """The words ``exc`` may show a caller: its own when it was raised for that, else ``fixed``.
+
+    Authored words are a ``SafeError``'s message and the string detail of an ``HTTPException``
+    (what the router that raised it already meant to send). The text of anything else (a
+    database error, a provider error, a bug) is never returned.
+    """
+    if isinstance(exc, SafeError):
+        return exc.public_message
+    if isinstance(exc, HTTPException) and isinstance(exc.detail, str):
+        return exc.detail
+    return fixed
+
+
+async def fail_run(
+    native_exec: Any,
+    run_id: str,
+    last_error: str,
+    *,
+    incomplete_details: Optional[str] = None,
+) -> None:
+    """Say why a run failed, then fail it, whatever the first write does.
+
+    ``last_error`` is a fixed text from this module or the words of a ``SafeError``, never the
+    text of the exception that caused the failure: a field that every reader of the run sees
+    must not carry database errors, hosts or other tenants' identifiers. The reason and the
+    transition are two writes that do not depend on each other, so a reason that cannot be
+    stored (a column too narrow, a database that refuses the update) cannot leave the run
+    ``in_progress`` and its thread blocked. This function never raises.
+    """
+    fields: Dict[str, Any] = {"last_error": last_error[:LAST_ERROR_WIDTH]}
+    if incomplete_details is not None:
+        fields["incomplete_details"] = incomplete_details
+
+    try:
+        await native_exec.update_run_fields(run_id, **fields)
+    except Exception as write_exc:
+        logging_utility.warning(
+            "Failed to write the error of run %s (non-fatal): %s", run_id, write_exc
+        )
+
+    try:
+        await native_exec.update_run_status(run_id, StatusEnum.failed.value)
+    except Exception as status_exc:
+        logging_utility.warning(
+            "Failed to move run %s to failed (non-fatal): %s", run_id, status_exc
+        )

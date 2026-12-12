@@ -4,10 +4,6 @@ from contextlib import asynccontextmanager
 from typing import Dict, List, Literal, Optional
 
 from anyio import CancelScope, Event, Lock, create_task_group, sleep
-from entities_api.clients.inference_accounting_context import (
-    InferenceIdentity,
-    inference_accounting_scope,
-)
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from projectdavid_common import ValidationInterface
@@ -15,6 +11,10 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from redis import Redis
 
+from src.api.entities_api.clients.inference_accounting_context import (
+    InferenceIdentity,
+    inference_accounting_scope,
+)
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_api_key, get_redis
 from src.api.entities_api.models.models import Run
@@ -40,6 +40,7 @@ from src.api.entities_api.services.web_media_selection import (
     WebMediaFrame,
     is_untrusted_media_frame,
 )
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED, internal_error
 
 router = APIRouter()
 logging_utility = LoggingUtility()
@@ -309,14 +310,8 @@ async def completions(
                     top_p=stream_request.top_p,
                 )
         except Exception as exc:
-            logging_utility.error(
-                "Stateless completion failed: %s",
-                exc,
-                exc_info=True,
-            )
-            raise HTTPException(
-                status_code=500,
-                detail=f"Stateless completion failed: {exc}",
+            raise internal_error(
+                "Stateless completion", exc, detail="Stateless completion failed."
             ) from exc
 
         return JSONResponse(
@@ -352,17 +347,17 @@ async def completions(
     #   - project_api_key        → Project David key (X-API-Key header)
     #
     # Chain of trust:
-    #   1. Run exists and was created under auth (run.user_id is trusted)
-    #   2. run.thread_id matches the request (no thread grafting)
-    #   3. run.assistant_id matches the request (no assistant grafting)
-    #   4. Caller has owner/shared access to the assistant
+    #   1. The caller authenticates first: nobody who has not proved who
+    #      they are learns whether a run exists
+    #   2. Run exists and was created under auth (run.user_id is trusted)
+    #   3. The caller is the run owner; any other run answers like a
+    #      missing one (INV-IAM-08)
+    #   4. run.thread_id matches the request (no thread grafting)
+    #   5. run.assistant_id matches the request (no assistant grafting)
+    #   6. Caller has owner/shared access to the assistant
     # ------------------------------------------------------------------
     try:
         native = NativeExecutionService()
-
-        run = await native.retrieve_run(stream_request.run_id)
-        if not run:
-            raise HTTPException(status_code=404, detail="Run not found.")
 
         # Authenticate the Project David X-API-Key and bind it to the run owner
         # before allowing the credential into delegated execution.
@@ -374,11 +369,12 @@ async def completions(
             authenticated_user_id = authenticated_key.user_id
             authenticated_is_protected = bool(authenticated_key.is_protected)
 
-        if authenticated_user_id != run.user_id:
-            raise HTTPException(
-                status_code=403,
-                detail="API key identity does not match the run owner.",
-            )
+        run = await native.retrieve_run(stream_request.run_id)
+
+        # Another tenant's run answers exactly like a missing one: the text is the
+        # run service's own, so the two cannot be told apart.
+        if not run or authenticated_user_id != run.user_id:
+            raise HTTPException(status_code=404, detail="Run not found")
 
         if run.thread_id != stream_request.thread_id:
             raise HTTPException(
@@ -464,8 +460,9 @@ async def completions(
         logging_utility.warning("Invalid inference model for provider routing: %s", e)
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
-        logging_utility.error(f"Provider setup failed: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(
+            "Provider setup", e, detail="Provider setup failed."
+        ) from e
 
     # Bind the validated inference model to the durable Run for accounting.
     # Only a queued Run may adopt a different model. A row lock prevents
@@ -563,9 +560,11 @@ async def completions(
 
             except Exception as e:
                 error_occurred = True
-                logging_utility.error(f"Stream loop error: {e}", exc_info=True)
+                logging_utility.error(
+                    "[%s] Stream loop error: %s", run_id, e, exc_info=True
+                )
                 yield _frame_chunk(
-                    {"type": "error", "run_id": run_id, "message": str(e)},
+                    {"type": "error", "run_id": run_id, "message": STREAM_FAILED},
                     run_id,
                 )
             finally:
@@ -644,8 +643,11 @@ async def completions(
                     )
 
     except Exception as e:
-        logging_utility.error(f"Buffered generator error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Buffered completion failed: {e}")
+        raise internal_error(
+            f"Buffered completion of run {run_id}",
+            e,
+            detail="Buffered completion failed.",
+        ) from e
 
     elapsed = time.time() - start_time
 

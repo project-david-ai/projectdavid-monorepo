@@ -67,11 +67,20 @@
 
 ### D5. 404 for foreign ids is the contract
 
-- **Decision**: INV-IAM-08 requires foreign ids to answer like missing ones.
-- **Rationale**: the services package's `FileService._assert_owner` docstring states the intent
+- **Decision**: INV-IAM-08 requires foreign ids to answer like missing ones: the same status and
+  the same words, on every read, change and use. A caller who can already see the resource (a
+  thread participant, a user an assistant is shared with) is told 403 when it is not theirs to
+  change, because a 404 would deny what they see; a caller without a valid key learns nothing
+  about an id (the inference route authenticates before it looks a run up).
+- **Rationale**: the services package's `FileService._assert_owner` docstring stated the intent
   ("we never confirm the file exists to a caller who doesn't own it"), the training context and
   several newer Core paths (lineage reads, usage summaries) already answer 404, and 403 turns
-  every id into an existence oracle. The older 403 paths are GAP-10.
+  every id into an existence oracle. The older 403 paths were GAP-10, closed on 2026-12-12.
+- **Left as 403 on purpose**: answers that say nothing about an id (another user's id on the
+  users routes and the API key routes, which is refused before the user is looked up, the
+  administrator routes, the signature checks, the key-type check). Whether naming a user id as a
+  participant or a share target may tell the owner that the user exists is accepted: that is the
+  operation itself.
 
 ### D6. Layered guards
 
@@ -127,6 +136,37 @@ killed through the error type).
   the pinned browserless image over CDP on 2026-12-11 showed the old code returning internal
   content and the new code reaching only public addresses, over TCP, HTTP and UDP.
 
+### D10. Unplanned failures say fixed words, planned ones keep theirs (GAP-18)
+
+- **Decision**: a failure that nobody planned (a database error, a provider error, a bug)
+  reaches a client, a stream frame, a tool result or a stored public field as a fixed text
+  (`utilities/safe_errors.py`), and the exception goes to the server log with its traceback and
+  the id of the run or the name of the operation. A failure that the code raises on purpose, with
+  words written for the person who reads them, is a `SafeError` (or an `HTTPException` with a
+  text) and passes through `public_text` with its own words. The run engine fails a run in
+  three places (the handler of a failed provider stream, the guard around the conversation and
+  the turn limit), each through `fail_run`: it stores a fixed text in `Run.last_error` (or the
+  words of a failure raised for the caller, cut to the 256 characters of the column) and moves
+  the run to `failed` in a second write that does not depend on the first. The training
+  application ships alone in its image, so it keeps its own copy of the helper, and a proof pins
+  that it imports nothing from the API package.
+- **Rationale**: Principle V forbids raw exception text, hosts, credentials and other tenants'
+  identifiers in anything that leaves the server. A fixed text everywhere would also throw away
+  the words that tell a caller what to change (which line of a dataset is invalid, why a
+  research run could not finish, which tool request was refused), and those are the product's
+  own. Splitting by who wrote the words keeps them, and a scan of every handler that does not
+  know what failed (`except Exception`, or one for a class like `RuntimeError` or `OSError` that
+  carries whatever was wrapped in it) finds the places where the split is missing.
+- **Alternatives**: one fixed text for every failure (the owner of a dataset could not learn
+  what is wrong with it); masking hosts and credentials in the exception text (cannot be proved
+  complete); a correlation id in every message (the log already finds the exception by the run
+  id or the operation, and the id would need a new field in every response).
+- **Evidence**: the scan of the source found 63 statements in 36 files before the fix and none
+  after it; eighteen proofs drive the engine (through each of the three places where it fails a run),
+  the routes, the training services, the search tool and the MCP executor with an exception
+  whose text holds a database URL, a host and a credential; 40 mutants put the text back on
+  each path or break what keeps a run's failure honest.
+
 ## Coverage limits
 
 | Area | Status | Why |
@@ -134,9 +174,12 @@ killed through the error type).
 | Row locks and lock order (MySQL `FOR UPDATE`) | Reviewed, not tested | SQLite ignores row locks; a concurrency harness on MySQL is follow-up work |
 | Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
 | Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine. The web reader's egress was also checked once against a real Chromium over CDP (not the browserless image) |
+| Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
 
-Core's own unit tests were run once as a baseline in the same environment: 1404 passed, 11
-failed, 9 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension
-missing here, unrelated to this work.
+Core's own unit tests were run as a baseline in the same environment: 1404 passed, 11 failed, 9
+skipped; the 11 failures are tool-routing tests that need a compiled Rust extension missing
+there, unrelated to this work. With the extension built as CI builds it (`maturin build` in
+`apps/core/rust/fc_parser`) they pass: the last run, on 2026-12-12 after the gap fixes and their
+own unit tests, was 1670 passed, 9 skipped.

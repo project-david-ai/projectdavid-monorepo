@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import configparser
 import hashlib
+import importlib
+import io
 import json
+import logging
 import time
 
 import pytest
@@ -12,10 +16,26 @@ from projectdavid_orm.projectdavid_orm.execution_ledger import (
     RunExecutionEpoch,
 )
 from sqlalchemy.exc import IntegrityError
+from src.api.entities_api.services import execution_ledger_integrity as integrity
+from src.api.entities_api.services.execution_ledger_integrity import (
+    AnchorFormatError,
+    FileAnchorSink,
+    LedgerAnchor,
+    LedgerAnchorer,
+    LogAnchorSink,
+    anchor_epoch_heads,
+    build_anchor_sink,
+    parse_anchor_line,
+    read_anchors,
+    verify_epoch_chain,
+    verify_ledger,
+)
 from src.api.entities_api.services.execution_ledger_service import (
+    EVENT_RECORD_FIELDS,
     ExecutionLedgerService,
     LedgerConflict,
     LedgerValidationError,
+    event_record_digest,
 )
 from src.api.entities_api.services.execution_lifecycle_reconciler import (
     ExecutionLifecycleReconciler,
@@ -254,6 +274,604 @@ def test_events_form_a_verifiable_per_epoch_hash_chain(db, make, lineage, ledger
             event_type="spoofed",
             actor_id=actor.id,
         )
+
+
+# --- The chain against the outside world (GAP-17) --------------------------------------------
+#
+# The digest chain finds an edit only when somebody holds the head of the chain where the
+# database cannot reach. Product code publishes those heads (anchors) and verifies a chain
+# against them. The tests tamper with the rows the way an administrator with write access
+# would, with their own independent copy of the digest (_recompute), so the product's
+# verifier has to find the damage without sharing a mistake with the writer.
+
+KNOWN_RECORD = {
+    "epoch_id": "epoch_known",
+    "actor_id": None,
+    "origin_run_id": "run_known",
+    "event_type": "tool_called",
+    "schema_version": 1,
+    "evidence_class": "structured",
+    "occurred_at_us": 1_700_000_000_000_001,
+    "recorded_at_us": 1_700_000_000_000_002,
+    "evidence_expires_at": 1_731_536_000,
+    "action_id_snapshot": None,
+    "tool_call_id_snapshot": "call_1",
+    "details": {"tool_name": "búsqueda", "attempt": 2},
+    "evidence_ref": "ref_1",
+    "evidence_sha256": "ab" * 32,
+    "previous_digest": "cd" * 32,
+}
+KNOWN_TEXT = (
+    '{"action_id_snapshot":null,"actor_id":null,'
+    '"details":{"attempt":2,"tool_name":"búsqueda"},"epoch_id":"epoch_known",'
+    '"event_type":"tool_called","evidence_class":"structured",'
+    '"evidence_expires_at":1731536000,"evidence_ref":"ref_1",'
+    f'"evidence_sha256":"{"ab" * 32}","occurred_at_us":1700000000000001,'
+    f'"origin_run_id":"run_known","previous_digest":"{"cd" * 32}",'
+    '"recorded_at_us":1700000000000002,"schema_version":1,'
+    '"tool_call_id_snapshot":"call_1"}'
+)
+KNOWN_DIGEST = "34ca26fff9c9f2eee9acef86f389dfcdee479330e07cc556c9d4c3d3563ca178"
+
+
+class ListSink:
+    """An anchor sink that keeps what it is given, like a collector outside the database."""
+
+    def __init__(self):
+        self.anchors = []
+
+    def publish(self, anchors):
+        self.anchors.extend(anchors)
+
+
+def _events(db, epoch_id):
+    return (
+        db.query(ExecutionEvent)
+        .filter(ExecutionEvent.epoch_id == epoch_id)
+        .order_by(ExecutionEvent.id)
+        .all()
+    )
+
+
+def _append(db, ledger, epoch, count):
+    for index in range(count):
+        ledger.append_event(
+            db,
+            epoch_id=epoch.id,
+            event_type="tool_called",
+            details={"attempt": index},
+        )
+    db.commit()
+    return _events(db, epoch.id)
+
+
+def _new_epoch(db, make, ledger, owner, assistant):
+    run = make.run(owner, make.thread(owner), assistant)
+    epoch = ledger.reserve_epoch(db, run_id=run.id)
+    db.commit()
+    return epoch
+
+
+def _rechain(db, events):
+    """What an administrator with write access does: make the chain consistent again."""
+    previous = None
+    for event in events:
+        event.previous_digest = previous
+        event.record_digest = _recompute(event)
+        previous = event.record_digest
+    db.commit()
+
+
+def _kinds(report):
+    return sorted((problem.kind, problem.event_id) for problem in report.problems)
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer():
+    # Anchors are kept outside the database for years: the text that is hashed must never
+    # drift between releases (key order, separators, non-ASCII characters, the field set).
+    assert hashlib.sha256(KNOWN_TEXT.encode("utf-8")).hexdigest() == KNOWN_DIGEST
+    assert event_record_digest(KNOWN_RECORD) == KNOWN_DIGEST
+    assert set(EVENT_RECORD_FIELDS) == set(KNOWN_RECORD)
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_the_verifier_accepts_every_chain_the_service_writes(db, make, lineage, ledger):
+    owner, assistant, run, epoch, actor = lineage
+    ledger.append_event(
+        db,
+        epoch_id=epoch.id,
+        event_type="run_started",
+        actor_id=actor.id,
+        occurred_at_us=1_700_000_000_000_000,
+    )
+    ledger.append_event(
+        db,
+        epoch_id=epoch.id,
+        event_type="tool_called",
+        actor_id=actor.id,
+        action_id=make.action(run).id,
+        tool_call_id="call_1",
+        evidence_class="tool_output",
+        evidence_ref="ref_1",
+        evidence_sha256="AB" * 32,
+        details={"tool_name": "búsqueda", "duration_ms": 12.5, "attempt": 2},
+    )
+    ledger.append_event(
+        db, epoch_id=epoch.id, event_type="run_finished", evidence_class="security"
+    )
+    quiet = _new_epoch(db, make, ledger, owner, assistant)
+    db.commit()
+
+    events = _events(db, epoch.id)
+    report = verify_epoch_chain(db, epoch.id)
+    assert report.ok and report.problems == ()
+    assert (report.event_count, report.head_digest, report.anchors_checked) == (
+        3,
+        events[-1].record_digest,
+        0,
+    )
+
+    empty = verify_epoch_chain(db, quiet.id)
+    assert empty.ok and (empty.event_count, empty.head_digest) == (0, None)
+
+    everything = verify_ledger(db)
+    assert everything.ok and (everything.epochs, everything.events) == (2, 3)
+    only = verify_ledger(db, epoch_ids=[epoch.id])
+    assert (only.epochs, only.events) == (1, 3)
+
+
+def _edit_a_detail(db, events):
+    events[1].details = {"attempt": 99}
+    db.commit()
+    return [("bad_digest", events[1].id)]
+
+
+def _edit_a_digest(db, events):
+    events[1].record_digest = "0" * 64
+    db.commit()
+    return [("bad_digest", events[1].id), ("bad_link", events[2].id)]
+
+
+def _remove_a_middle_event(db, events):
+    db.delete(events[1])
+    db.commit()
+    return [("bad_link", events[2].id)]
+
+
+def _remove_the_first_event(db, events):
+    db.delete(events[0])
+    db.commit()
+    return [("bad_link", events[1].id)]
+
+
+@pytest.mark.invariant("INV-LED-05")
+@pytest.mark.parametrize(
+    "tamper",
+    [_edit_a_detail, _edit_a_digest, _remove_a_middle_event, _remove_the_first_event],
+)
+def test_the_verifier_names_the_event_that_was_edited_or_removed(
+    db, make, lineage, ledger, tamper
+):
+    owner, assistant, run, epoch, actor = lineage
+    untouched = _new_epoch(db, make, ledger, owner, assistant)
+    _append(db, ledger, untouched, 2)
+    events = _append(db, ledger, epoch, 4)
+    assert verify_ledger(db).ok
+
+    expected = tamper(db, events)
+
+    report = verify_epoch_chain(db, epoch.id)
+    assert not report.ok
+    assert _kinds(report) == sorted(expected)
+    assert verify_epoch_chain(db, untouched.id).ok  # damage stays in its epoch
+    assert [failed.epoch_id for failed in verify_ledger(db).failed] == [epoch.id]
+
+
+def _rewrite_consistently(db, events):
+    events[2].details = {"attempt": 99}
+    _rechain(db, events)
+
+
+def _drop_the_newest_events(db, events):
+    for event in events[3:]:
+        db.delete(event)
+    db.commit()
+
+
+@pytest.mark.invariant("INV-LED-05")
+@pytest.mark.parametrize(
+    "attack, kind",
+    [
+        (_rewrite_consistently, "anchor_mismatch"),
+        (_drop_the_newest_events, "anchor_ahead"),
+    ],
+)
+def test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short(
+    db, make, lineage, ledger, attack, kind
+):
+    owner, assistant, run, epoch, actor = lineage
+    bystander = _new_epoch(db, make, ledger, owner, assistant)
+    _append(db, ledger, bystander, 2)
+    events = _append(db, ledger, epoch, 5)
+    sink = ListSink()
+    anchor_epoch_heads(db, sink, since=None, now=1_800_000_000)
+    assert len(sink.anchors) == 2
+    anchor = next(a for a in sink.anchors if a.epoch_id == epoch.id)
+    assert (anchor.event_count, anchor.head_digest) == (5, events[-1].record_digest)
+    _append(db, ledger, epoch, 2)  # the chain legitimately outgrows its anchor
+    events = _events(db, epoch.id)
+    grown = verify_epoch_chain(db, epoch.id, sink.anchors)
+    assert (
+        grown.ok and grown.anchors_checked == 1
+    )  # the other epoch's anchor is not its
+
+    attack(db, events)
+
+    # The chain is self-consistent again, so on its own it looks fine ...
+    assert verify_epoch_chain(db, epoch.id).ok
+    # ... and only the anchor, held outside the database, shows what happened.
+    report = verify_epoch_chain(db, epoch.id, sink.anchors)
+    assert [problem.kind for problem in report.problems] == [kind]
+    assert report.anchors_checked == 1
+    checked = verify_ledger(db, anchors=sink.anchors)
+    assert [failed.epoch_id for failed in checked.failed] == [epoch.id]
+    assert checked.anchors == 2
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_anchoring_publishes_the_head_of_each_recently_active_epoch(
+    db, make, lineage, ledger, monkeypatch
+):
+    owner, assistant, run, first, actor = lineage
+    second = _new_epoch(db, make, ledger, owner, assistant)
+    old = _new_epoch(db, make, ledger, owner, assistant)
+    quiet = _new_epoch(db, make, ledger, owner, assistant)
+    _append(db, ledger, first, 3)
+    _append(db, ledger, second, 1)
+    _append(db, ledger, old, 2)
+    now = 1_800_000_000
+    first.last_seen_at = now - 10
+    second.last_seen_at = now - 3_600  # exactly at the start of the window
+    old.last_seen_at = now - 10 * 86_400
+    quiet.last_seen_at = now - 10  # active, but holds no events
+    db.commit()
+
+    sink = ListSink()
+    assert anchor_epoch_heads(db, sink, since=now - 3_600, now=now) == 2
+    assert {anchor.epoch_id: anchor for anchor in sink.anchors} == {
+        first.id: LedgerAnchor(
+            epoch_id=first.id,
+            event_count=3,
+            head_digest=_events(db, first.id)[-1].record_digest,
+            anchored_at=now,
+        ),
+        second.id: LedgerAnchor(
+            epoch_id=second.id,
+            event_count=1,
+            head_digest=_events(db, second.id)[-1].record_digest,
+            anchored_at=now,
+        ),
+    }
+
+    # An anchor says where a chain stood and nothing else about the work.
+    line = sink.anchors[0].to_line()
+    assert set(json.loads(line.split(" ", 1)[1])) == {
+        "v",
+        "epoch_id",
+        "event_count",
+        "head_digest",
+        "anchored_at",
+    }
+    for private in (owner.id, run.id, assistant.id, actor.id):
+        assert private not in line
+
+    # No window at all means every epoch that holds events, and large ledgers are read in
+    # batches without losing the last one.
+    monkeypatch.setattr(integrity, "_BATCH_SIZE", 2)
+    every = ListSink()
+    assert anchor_epoch_heads(db, every, since=None, now=now) == 3
+    assert {anchor.epoch_id for anchor in every.anchors} == {
+        first.id,
+        second.id,
+        old.id,
+    }
+
+    # The head moves with the chain.
+    _append(db, ledger, first, 1)
+    first.last_seen_at = now + 30  # appending stamps the real clock
+    db.commit()
+    later = ListSink()
+    anchor_epoch_heads(db, later, since=now - 3_600, now=now + 60)
+    moved = {anchor.epoch_id: anchor for anchor in later.anchors}[first.id]
+    assert moved.event_count == 4 and moved.anchored_at == now + 60
+    assert moved.head_digest == _events(db, first.id)[-1].record_digest
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended(
+    db, make, lineage, ledger, session_factory
+):
+    owner, assistant, run, epoch, actor = lineage
+    start = 1_800_000_000
+    _append(db, ledger, epoch, 2)
+    epoch.last_seen_at = start - 10
+    db.commit()
+
+    class Clock:
+        now = start
+
+        def __call__(self):
+            return self.now
+
+    class Flaky(ListSink):
+        failing = True
+
+        def publish(self, anchors):
+            if self.failing:
+                raise OSError("disk full")
+            super().publish(anchors)
+
+    def anchorer(sink, overlap):
+        return LedgerAnchorer(
+            sink,
+            lookback_seconds=3_600,
+            overlap_seconds=overlap,
+            session_factory=session_factory,
+            clock=clock,
+        )
+
+    clock = Clock()
+    flaky = Flaky()
+    exact = anchorer(flaky, 0)
+    with pytest.raises(OSError):
+        exact.run_once()
+    # The sink works again: the cycle that failed is covered by the next one.
+    flaky.failing = False
+    clock.now = start + 300
+    assert exact.run_once() == 1
+    assert flaky.anchors[0].event_count == 2
+
+    # A cycle reads from where the last successful one began, less the overlap.
+    _append(db, ledger, epoch, 1)
+    epoch.last_seen_at = start + 400
+    db.commit()
+    clock.now = start + 600
+    assert exact.run_once() == 1  # the epoch moved after the last cycle began
+    clock.now = start + 900
+    assert exact.run_once() == 0  # nothing since: no repeats without an overlap
+    overlapping = anchorer(ListSink(), 600)
+    clock.now = start + 900
+    assert overlapping.run_once() == 1  # the first cycle reaches back by the lookback
+    clock.now = start + 1_000
+    assert overlapping.run_once() == 1  # the overlap reads the epoch a second time
+
+    # Without a window the first cycle of a process still reads only the lookback; the
+    # operator's sweep reads everything.
+    epoch.last_seen_at = start - 10 * 86_400
+    db.commit()
+    clock.now = start + 2_000
+    assert anchorer(ListSink(), 0).run_once() == 0
+    assert anchorer(ListSink(), 0).run_once(everything=True) == 1
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused(tmp_path):
+    anchor = LedgerAnchor(
+        epoch_id="epoch_x",
+        event_count=7,
+        head_digest="ab" * 32,
+        anchored_at=1_800_000_000,
+    )
+    line = anchor.to_line()
+    assert parse_anchor_line(line) == anchor
+    assert parse_anchor_line(f"2026-12-12 09:00:01  INFO      {line}\n") == anchor
+    assert (
+        parse_anchor_line("2026-12-12 09:00:01  INFO      Published 1 anchor(s).")
+        is None
+    )
+    assert parse_anchor_line("") is None
+
+    other = LedgerAnchor("epoch_y", 1, "cd" * 32, 5)
+    log = ["noise\n", f"  {line}\n", "more noise\n", f"INFO {other.to_line()}\n"]
+    assert read_anchors(log) == [anchor, other]
+
+    payload = json.loads(line.split(" ", 1)[1])
+    damaged = [
+        "LEDGER_ANCHOR not json",
+        "LEDGER_ANCHOR []",
+        "LEDGER_ANCHOR " + json.dumps({**payload, "extra": 1}),
+        "LEDGER_ANCHOR "
+        + json.dumps({k: v for k, v in payload.items() if k != "epoch_id"}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "v": 2}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "epoch_id": ""}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "epoch_id": "e" * 65}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "event_count": 0}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "event_count": True}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "head_digest": "AB" * 32}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "head_digest": "ab" * 31}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "anchored_at": -1}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "anchored_at": "soon"}),
+    ]
+    for text in damaged:
+        with pytest.raises(AnchorFormatError):
+            parse_anchor_line(text)
+    with pytest.raises(AnchorFormatError, match="line 2"):
+        read_anchors([line + "\n", damaged[0] + "\n"])
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused(
+    tmp_path, caplog
+):
+    anchors = [
+        LedgerAnchor("epoch_a", 1, "ab" * 32, 10),
+        LedgerAnchor("epoch_b", 2, "cd" * 32, 10),
+    ]
+
+    with caplog.at_level(logging.INFO, logger="execution_ledger.anchor"):
+        LogAnchorSink().publish(anchors)
+    assert [record.getMessage() for record in caplog.records] == [
+        anchor.to_line() for anchor in anchors
+    ]
+
+    path = tmp_path / "anchors.log"
+    path.write_text("kept\n", encoding="utf-8")
+    sink = FileAnchorSink(str(path))
+    sink.publish(anchors[:1])
+    sink.publish(anchors[1:])
+    assert path.read_text(encoding="utf-8").splitlines()[0] == "kept"
+    assert read_anchors(path.read_text(encoding="utf-8").splitlines()) == anchors
+
+    assert isinstance(build_anchor_sink(None), LogAnchorSink)
+    assert isinstance(build_anchor_sink("log"), LogAnchorSink)
+    assert isinstance(build_anchor_sink(f"file:{path}"), FileAnchorSink)
+    for spec in ("file:", "file:  ", "s3://bucket/anchors", "LOG", "syslog"):
+        with pytest.raises(ValueError):
+            build_anchor_sink(spec)
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_the_verify_command_reports_what_it_finds_and_exits_accordingly(
+    db, make, lineage, ledger, session_factory, tmp_path
+):
+    command = importlib.import_module(
+        "src.api.entities_api.daemons.verify_execution_ledger"
+    )
+    owner, assistant, run, epoch, actor = lineage
+    other = _new_epoch(db, make, ledger, owner, assistant)
+    events = _append(db, ledger, epoch, 4)
+    _append(db, ledger, other, 2)
+    sink = ListSink()
+    anchor_epoch_heads(db, sink, since=None, now=1_800_000_000)
+    collected = tmp_path / "anchors.log"
+    collected.write_text(
+        "2026-12-12 09:00:00  INFO      Published 2 ledger anchor(s).\n"
+        + "".join(
+            f"2026-12-12 09:00:01  INFO      {anchor.to_line()}\n"
+            for anchor in sink.anchors
+        ),
+        encoding="utf-8",
+    )
+
+    def run_command(*arguments):
+        out = io.StringIO()
+        status = command.main(list(arguments), out=out, session_factory=session_factory)
+        return status, out.getvalue()
+
+    status, text = run_command("--anchors", str(collected))
+    assert status == 0, text
+    assert "LEDGER CHAINS OK" in text and "PROBLEM" not in text
+    assert "EPOCHS CHECKED: 2" in text and "EVENTS CHECKED: 6" in text
+    assert "ANCHORS CHECKED: 2" in text
+
+    events[1].details = {"attempt": 99}  # an edit in place
+    db.commit()
+    status, text = run_command()
+    assert status == 1
+    assert f"PROBLEM epoch={epoch.id} kind=bad_digest event={events[1].id}" in text
+    assert (
+        "LEDGER CHAIN PROBLEMS: 1 epoch(s)" in text and "LEDGER CHAINS OK" not in text
+    )
+    status, text = run_command("--epoch", other.id)  # naming another epoch skips it
+    assert status == 0 and "EPOCHS CHECKED: 1" in text
+
+    # An anchor of an epoch that is no longer in the database is a finding too.
+    ghost = LedgerAnchor("epoch_gone", 1, "ef" * 32, 1)
+    with_ghost = tmp_path / "ghost.log"
+    with_ghost.write_text(ghost.to_line() + "\n", encoding="utf-8")
+    status, text = run_command("--anchors", str(with_ghost), "--epoch", "epoch_gone")
+    assert status == 1 and "PROBLEM epoch=epoch_gone kind=epoch_missing event=-" in text
+
+    # A damaged anchor or an unreadable file is not "no anchors": nothing is verified.
+    damaged = tmp_path / "damaged.log"
+    damaged.write_text('LEDGER_ANCHOR {"v":1}\n', encoding="utf-8")
+    for unreadable in (damaged, tmp_path / "absent.log"):
+        status, text = run_command("--anchors", str(unreadable))
+        assert status == 2 and text.startswith("ERROR") and "CHECKED" not in text
+
+
+@pytest.mark.invariant("INV-LED-05")
+def test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it(
+    code_root, session_factory, db, make, lineage, ledger, monkeypatch, caplog
+):
+    config = configparser.RawConfigParser()
+    config.read_string(
+        (code_root / "apps/core/docker/api/supervisord.conf").read_text(
+            encoding="utf-8"
+        )
+    )
+    program = config["program:anchor_execution_ledger"]
+    assert program["autostart"] == "true" and program["autorestart"] == "true"
+    script = program["command"].split()[-1].removeprefix("/app/")
+    assert (code_root / "apps/core" / script).is_file()
+
+    daemon = importlib.import_module(
+        "src.api.entities_api.daemons.anchor_execution_ledger"
+    )
+    for variable in (
+        "LEDGER_ANCHOR_SINK",
+        "LEDGER_ANCHOR_INTERVAL_SECONDS",
+        "LEDGER_ANCHOR_LOOKBACK_SECONDS",
+        "LEDGER_ANCHOR_OVERLAP_SECONDS",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    anchorer, interval = daemon.build_anchorer()
+    assert interval == 300
+
+    # By default the anchors go to the process's log, one line per epoch.
+    owner, assistant, run, epoch, actor = lineage
+    events = _append(db, ledger, epoch, 2)
+    with caplog.at_level(logging.INFO, logger="execution_ledger.anchor"):
+        assert anchorer.run_once(everything=True) == 1
+    (record,) = [r for r in caplog.records if r.name == "execution_ledger.anchor"]
+    published = parse_anchor_line(record.getMessage())
+    assert (published.epoch_id, published.event_count, published.head_digest) == (
+        epoch.id,
+        2,
+        events[-1].record_digest,
+    )
+
+    # A mistyped setting stops the daemon instead of silently anchoring nowhere.
+    for variable, value in (
+        ("LEDGER_ANCHOR_SINK", "s3://bucket/anchors"),
+        ("LEDGER_ANCHOR_SINK", "file:"),
+        ("LEDGER_ANCHOR_INTERVAL_SECONDS", "0"),
+        ("LEDGER_ANCHOR_INTERVAL_SECONDS", "soon"),
+        ("LEDGER_ANCHOR_LOOKBACK_SECONDS", "0"),
+        ("LEDGER_ANCHOR_OVERLAP_SECONDS", "-1"),
+    ):
+        monkeypatch.setenv(variable, value)
+        with pytest.raises(SystemExit):
+            daemon.build_anchorer()
+        monkeypatch.delenv(variable)
+    monkeypatch.setenv("LEDGER_ANCHOR_OVERLAP_SECONDS", "0")  # no overlap is allowed
+    daemon.build_anchorer()
+
+    class Stop(Exception):
+        pass
+
+    class Cycles:
+        calls = 0
+
+        def run_once(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise OSError("disk full")
+            return 2
+
+    sleeps = []
+
+    def stop_after_two(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise Stop
+
+    cycles = Cycles()
+    monkeypatch.setattr(daemon.time, "sleep", stop_after_two)
+    with pytest.raises(Stop):
+        daemon.run_daemon(cycles, 77)
+    assert cycles.calls == 2 and sleeps == [77, 77]
 
 
 @pytest.mark.invariant("INV-LED-06")

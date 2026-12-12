@@ -7,11 +7,13 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
-(Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `packages/`
-until the cutover, so each fix lands in the legacy repository in brackets and reaches this
-monorepo through the catch-up import; its gap tests then pass unexpectedly and the task ends by
-flipping the catalogue entry. The same work is ordered across contexts in
-[001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
+(Convergence) holds one task per gap of this context. The fixes landed in this monorepo (the
+cutover is done and the legacy repositories are archived), with regression tests in
+`tests/invariants/test_distribution.py` and the platform package, required mutants in
+`mutation/kill_list.yaml` and a closed entry for the gap in `tests/invariants/invariants.yaml`;
+the bracketed legacy repository name records where the code lived when the task was written. The
+same work is ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under the
+id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -30,9 +32,16 @@ flipping the catalogue entry. The same work is ordered across contexts in
 
 ## Phase 2: Convergence (remediation of registered gaps)
 
-- [ ] T006 [US2] GAP-08 (medium): pin the license trust anchor in code (drop the `PDAVID_PUBLIC_KEY_B64` override) and treat a future-dated grace marker as no grace; then add required mutants for both guards [legacy: projectdavid-platform] (001: T039)
-- [ ] T007 [P] [US1] Side finding: make `validate_license` return `invalid` for a license with a naive `expires_at` instead of raising `TypeError` [legacy: projectdavid-platform] (part of 001: T044)
+- [X] T006 [US2] GAP-08 (medium): pin the license trust anchor in code (drop the `PDAVID_PUBLIC_KEY_B64` override) and treat a future-dated grace marker as no grace; then add required mutants for both guards [legacy: projectdavid-platform] (001: T039)
+- [X] T007 [P] [US1] Side finding: make `validate_license` return `invalid` for a license with a naive `expires_at` instead of raising `TypeError` [legacy: projectdavid-platform] (part of 001: T044)
+
+**Checkpoint (2026-12-12)**: INV-DST-02 enforced: 9 test functions (13 cases) in
+`test_distribution.py` and 9 unit tests in the platform package, M-DST-04 to M-DST-13 killed
+(13 of 13 for the context), GAP-08 closed. The marker is read by `_read_grace_start`; one that
+cannot be read, has no time zone or is dated more than a day ahead is no grace, and the key is a
+constant (the environment variable is no longer read). Deleting the marker still restarts the
+period: an offline check cannot prevent that.
 
 ## Dependencies and execution order
 
-- Phase 1 is complete; T006 and T007 are independent.
+- Both phases are complete; T006 and T007 were independent.

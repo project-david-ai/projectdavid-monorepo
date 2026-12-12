@@ -41,7 +41,8 @@ the platform's most direct data breach (GAP-01 was critical; closed 2026-12-11).
 3. **Given** threads owned by A and B, **When** A lists threads, **Then** only the threads A owns
    or participates in are returned (INV-CNV-03).
 4. **Given** B's threads, **When** A lists threads naming B's user id in the path, **Then** none
-   of B's threads are returned (INV-CNV-03; fails today: GAP-02).
+   of B's threads are returned and the answer is the one for a user that does not exist
+   (INV-CNV-03; GAP-02, closed).
 
 ---
 
@@ -53,18 +54,25 @@ change the API accepts is kept, and reads say who the owner is.
 **Why this priority**: ownership is what every other conversation rule is decided against.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_conversation.py -k
-"ownership_is_fixed or changes_or_deletes or update_is_persisted or reports_the_owner"`.
+"ownership_is_fixed or changes_or_deletes or update_is_persisted or reports_the_owner or
+keeps_the_metadata or participant_list or only_the_fields or create_route"`.
 
 **Acceptance Scenarios**:
 
 1. **Given** a new thread, **When** it is created, **Then** its owner is the creator, the
    creator is a participant and no request can reassign the owner (INV-CNV-01).
 2. **Given** A's thread, **When** a participant or a stranger updates or deletes it, **Then** the
-   call is refused and nothing changes (INV-CNV-01).
+   call is refused and nothing changes: the participant is told 403, the stranger gets the
+   answer for a thread that does not exist (INV-CNV-01, INV-IAM-08).
 3. **Given** A's thread, **When** A updates its metadata twice, **Then** both changes are
-   persisted (INV-CNV-01; fails today: GAP-11).
+   persisted (INV-CNV-01; GAP-11, closed).
 4. **Given** A's thread, **When** the detailed read is returned, **Then** it reports A as the
-   owner (INV-CNV-01; fails today: GAP-12).
+   owner (INV-CNV-01; GAP-12, closed).
+5. **Given** a request that creates a thread with metadata, **When** the thread is read back,
+   **Then** it carries that metadata (INV-CNV-01; side finding, task T018).
+6. **Given** A's thread, **When** A sends a participant list, **Then** the list replaces the
+   participants and A stays one; a list that names an unknown user is refused and changes
+   nothing, and nobody but A may send one (INV-CNV-01; side finding, task T019).
 
 ---
 
@@ -75,21 +83,24 @@ person who sent it, attaches only that person's live files, cannot forge metadat
 owns, and appears in the order it was stored.
 
 **Why this priority**: forged senders impersonate tenants and corrupt account erasure, which
-deletes messages by sender (GAP-03 is high).
+deletes messages by sender (GAP-03 was high; closed 2026-12-12).
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_conversation.py -k
-"message or attachments"`.
+"message or attachments or reserved or run_engine or tool_output"`.
 
 **Acceptance Scenarios**:
 
 1. **Given** A's thread, **When** anyone other than A creates, lists, reads or deletes its
-   messages, **Then** the call is refused and nothing is persisted (INV-CNV-04).
+   messages, **Then** the call is refused and nothing is persisted: a participant is told 403, a
+   stranger gets the answer for a thread or a message that does not exist (INV-CNV-04,
+   INV-IAM-08).
 2. **Given** a message from A that attaches B's file or a soft-deleted file, **When** it is
    created, **Then** it is refused (INV-CNV-05).
 3. **Given** a message carrying the server-owned web media metadata, **When** a client creates
    it, **Then** it is refused (INV-CNV-06).
 4. **Given** A's message request whose body names B as sender, **When** it is stored, **Then**
-   the message is attributed to A (INV-CNV-07; fails today: GAP-03).
+   the message is attributed to A, whether it is a user message, an assistant message posted over
+   HTTP or a tool output (INV-CNV-07; GAP-03, closed; tool outputs, task T021).
 5. **Given** messages whose clocks disagree with their insertion order, **When** they are
    listed, **Then** they come back in persistence order (INV-CNV-08).
 
@@ -116,12 +127,23 @@ that thread's owner.
 
 - A participant is added by the owner without consent; participants read the thread but never
   change it or its messages (INV-CNV-04 confines messages to the owner).
-- `ThreadService.create_thread` fails when called internally with `participant_ids=None`; the
-  router always passes a list (side finding, task T013).
+- `ThreadService.create_thread` called internally without participants (`participant_ids=None`)
+  creates a thread that holds its creator alone; it used to fail (side finding, task T013, fixed
+  2026-12-12). The router always passes a list.
+- A participant list sent with an update replaces the participants; the owner is always kept in
+  it, a repeated id counts once, an empty list leaves the owner alone, and a dropped participant
+  loses read access. An id that is not a user answers 400 and stores nothing, not even the
+  metadata sent in the same request, whether it comes with an update or with `POST /v1/threads`
+  (the create route used to turn the service's 400 into a 500, task T024); `participant_ids:
+  null` (what the SDK sends when it names none) changes nothing (side finding, task T019).
+- The update applies only the three fields of `ThreadUpdate` (`meta_data`, `tool_resources`,
+  `participant_ids`); a field added to the schema later is not written to the row, so an update
+  can never reassign the owner (side finding, task T020).
 - Two messages stored in the same clock tick: order comes from `sequence_no`, which the suite's
   SQLite harness assigns on insert like MySQL does.
-- Erasure deletes messages by `sender_id`, so a forged sender (GAP-03) makes erasure delete the
-  wrong messages and miss the right ones; fixing GAP-03 restores erasure's reach.
+- Erasure deletes messages by `sender_id`, so a forged sender (GAP-03) made erasure delete the
+  wrong messages and miss the right ones; since GAP-03 was closed every message that arrives over
+  HTTP carries its caller's id, so erasure reaches exactly the erased user's own messages.
 - The scratchpad uniqueness rule is held twice, by a service check and a unique constraint; the
   kill list removes both layers together (M-CNV-11).
 
@@ -131,20 +153,28 @@ that thread's owner.
 
 - **FR-001** (ownership): A thread's owner MUST be its creator, who is also a participant, and
   MUST never change; only the owner changes or deletes the thread; every accepted change MUST be
-  persisted; reads MUST report the owner. Invariant: INV-CNV-01 (partial: GAP-11, GAP-12).
+  persisted (the metadata sent at creation, and later the metadata, tool resources and
+  participant list the owner sends; a change that cannot be persisted is rejected, not
+  acknowledged); reads MUST report the owner. Invariant: INV-CNV-01 (enforced since GAP-11 and
+  GAP-12 were closed, and since the creation metadata and the participant list are stored).
 - **FR-002** (read): Only the owner and the participants MUST be able to read a thread, and
   anyone else MUST get the answer for a missing thread. Invariant: INV-CNV-02 (enforced since
   GAP-01 was closed).
 - **FR-003** (list): Listing MUST return only threads the caller owns or participates in,
-  whatever user id the request names. Invariant: INV-CNV-03 (partial: GAP-02).
+  whatever user id the request names: the authenticated key decides, and any other user id
+  MUST get the answer for a user that does not exist. Invariant: INV-CNV-03 (enforced since
+  GAP-02 was closed).
 - **FR-004** (message access): Messages MUST be created, listed, read and deleted only by the
   thread owner, and a refused write MUST persist nothing. Invariant: INV-CNV-04.
 - **FR-005** (attachments): A message MUST attach only live files owned by its author.
   Invariant: INV-CNV-05.
 - **FR-006** (reserved metadata): Clients MUST NOT write the server-owned web media metadata.
   Invariant: INV-CNV-06.
-- **FR-007** (attribution): A user message MUST be attributed to the authenticated principal,
-  never to a body field. Invariant: INV-CNV-07 (violated: GAP-03).
+- **FR-007** (attribution): A message that arrives over HTTP (a user message, an assistant
+  message or a tool output) MUST be attributed to the authenticated principal, never to a body
+  field; only the run engine, which has no principal, records an assistant as the sender of its
+  replies. Invariant: INV-CNV-07 (enforced since GAP-03 was closed, and for tool outputs since
+  task T021).
 - **FR-008** (order): Messages MUST be ordered by their persistence sequence, never by a client
   or wall clock. Invariant: INV-CNV-08.
 - **FR-009** (scratchpad): A thread MUST have at most one scratchpad, created and read only by
@@ -163,24 +193,33 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 9 conversation invariants are proved by at least one test (14 test functions);
+- **SC-001**: All 9 conversation invariants are proved by at least one test (20 test functions);
   checked by `test_registry.py`.
 - **SC-002**: All required conversation mutants are killed (11 at baseline, 14 since GAP-01
-  was closed); checked by `python mutation/run_kill_list.py --context conversation`.
+  was closed, 22 since the other four gaps were, 29 since the side findings of the second
+  convergence pass were fixed); checked by
+  `python mutation/run_kill_list.py --context conversation`.
 - **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03
   high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure
-  turning into an unexpected pass. GAP-01 was closed on 2026-12-11; 4 remain open.
-- **SC-004**: A stranger's read, list, change or delete of a thread is indistinguishable from
-  the same call on a missing thread (with GAP-10 of [002](../002-identity-access/spec.md)).
+  turning into an unexpected pass. GAP-01 was closed on 2026-12-11 and the other four on
+  2026-12-12; none remains open.
+- **SC-004**: A stranger's read, list, change or delete of a thread, and a stranger's use of its
+  messages, is indistinguishable from the same call on a missing thread or message (INV-IAM-08;
+  GAP-10 of [002](../002-identity-access/spec.md), closed on 2026-12-12).
 
 ## Assumptions
 
 - The code on `dev` at 25af2f7 is the behaviour specified. Remediation was planned for the
-  legacy `projectdavid-core` repository (AGENTS.md forbids edits under `apps/` until the
+  legacy `projectdavid-core` repository (AGENTS.md forbade edits under `apps/` until the
   cutover); at the maintainer's request the critical fix (GAP-01) landed in `apps/core` here, on
-  2026-12-11, because Core fixes and releases now happen in this repository.
-- Participants are other tenants the owner chose to add; read access is their only right.
+  2026-12-11, and the other four on 2026-12-12, because Core fixes and releases now happen in
+  this repository.
+- Participants are other tenants the owner chose to add; read access is their only right. The
+  owner manages the list: at creation, and afterwards with `participant_ids` on `PUT
+  /v1/threads/{id}` as the published `ThreadUpdate` schema promises (the list replaces the
+  participants).
 - A foreign id answers like a missing one; the platform-wide rule is INV-IAM-08 in
-  [002](../002-identity-access/spec.md).
+  [002](../002-identity-access/spec.md), enforced here since 2026-12-12 (GAP-10). A participant,
+  who can see the thread, is told 403 when they try to change it or to use its messages.
 - Message content, tool calls and run linkage are written by Run execution and are specified
   there; this spec covers who may write and read messages and how they are attributed.

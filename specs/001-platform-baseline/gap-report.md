@@ -1,53 +1,70 @@
 # Gap report: constitution and spec versus the existing code
 
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
-closed) | **Constitution**: v1.0.0 | **Catalogue**: `tests/invariants/invariants.yaml` (73
-invariants, 17 gaps: 15 open, 2 closed)
+closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
+GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
+GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed) |
+**Constitution**: v1.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 0 open, 18 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 131 of 131 required mutants of those guards are killed by the suite. The
+enforced in code, and 315 of 315 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
   a model could make the web reader fetch internal and cloud metadata addresses (GAP-04). No
   critical gap is open.
-- **4 high**: thread enumeration of any user (GAP-02), forgeable message senders that also
-  corrupt erasure (GAP-03), soft-deleted files that stay readable (GAP-06), and an SDK run
-  monitor that never sees tool calls or completion (GAP-09).
-- **10 medium** and **1 low**: an existence oracle (403 instead of 404), dropped updates,
-  unbounded or forgeable download links, a replaceable license trust anchor, raw error text,
-  duplicate module imports and an unanchored hash chain.
+- **4 high, all closed on 2026-12-12**: thread enumeration of any user (GAP-02), forgeable
+  message senders that also corrupt erasure (GAP-03), soft-deleted files that stayed readable
+  (GAP-06) and an SDK run monitor that never saw tool calls or completion (GAP-09). No high gap
+  is open.
+- **11 medium** and **1 low**, all closed on 2026-12-12: an existence oracle (403 instead of
+  404), dropped updates, unbounded or forgeable download links, a replaceable license trust
+  anchor, raw error text, duplicate module imports and an unanchored hash chain. The dropped
+  thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
+  the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
+  of the services file service (GAP-16), the profile updates that were acknowledged and dropped
+  (GAP-05), the terminal timestamps that a field patch could write (GAP-13), the replaceable
+  license trust anchor and grace marker (GAP-08), the second import spelling of Core (GAP-15),
+  the unanchored hash chain (GAP-17), the existence oracle (GAP-10) and the same raw error text
+  in Core's own routers, tools, workers and run engine (GAP-18, found while closing GAP-16 and
+  while converging the run context) were closed on 2026-12-12. No gap is open.
 
-All 17 gaps are registered. Of the 15 open ones, 14 are encoded as strict expected failures
-(`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 2 closed ones
-keep their entries (`status: closed`, resolution, regression tests), and required mutants that
-reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core and
-services now release from this monorepo, so the maintainer had the two critical fixes made in
-`apps/core` here; the other fixes are the Convergence phase in [tasks.md](tasks.md).
+All 18 gaps are registered and closed. A gap that is registered and not yet fixed is encoded as
+a strict expected failure (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and
+the suite fails until the catalogue is updated. The 18 closed ones keep their entries
+(`status: closed`, resolution, regression tests), and required mutants that reopen them are
+killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
+release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
+here, then the four conversation fixes, the four files fixes (also in `packages/services`), the
+run monitor fix (in `packages/sdk`), the profile update and run field patch, import root, ledger
+anchor, non-disclosure and error text fixes (in `apps/core`, the last two also in
+`packages/services`) and the license fixes (in `packages/platform`) of 2026-12-12;
+[tasks.md](tasks.md) records each of them.
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
 | GAP-01 | critical | closed 2026-12-11 | I | INV-CNV-02 | `GET /v1/threads/{id}` returned any tenant's thread with its participants |
 | GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
-| GAP-02 | high | open | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
-| GAP-03 | high | open | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
-| GAP-06 | high | open | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
-| GAP-09 | high | open | VII | PI-11 | The SDK `HttpRunMonitor` never recognises `action_required` or a terminal status |
-| GAP-05 | medium | open | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
-| GAP-07 | medium | open | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
-| GAP-08 | medium | open | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
-| GAP-10 | medium | open | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
-| GAP-11 | medium | open | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
-| GAP-13 | medium | open | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
-| GAP-14 | medium | open | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
-| GAP-15 | medium | open | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
-| GAP-16 | medium | open | V | INV-ARC-03 | HTTP 500 responses carry raw internal exception text |
-| GAP-17 | medium | open | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
-| GAP-12 | low | open | III | INV-CNV-01 | The detailed thread read never reports the owner |
+| GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
+| GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
+| GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
+| GAP-09 | high | closed 2026-12-12 | VII | PI-11 | The SDK `HttpRunMonitor` never recognised `action_required` or a terminal status |
+| GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
+| GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
+| GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
+| GAP-10 | medium | closed 2026-12-12 | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
+| GAP-11 | medium | closed 2026-12-12 | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
+| GAP-13 | medium | closed 2026-12-12 | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
+| GAP-14 | medium | closed 2026-12-12 | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
+| GAP-15 | medium | closed 2026-12-12 | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
+| GAP-16 | medium | closed 2026-12-12 | V | INV-ARC-03 | HTTP 500 responses of the services file service carry raw internal exception text |
+| GAP-17 | medium | closed 2026-12-12 | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
+| GAP-18 | medium | closed 2026-12-12 | V | INV-ARC-03 | Core sent and stored the text of the exception that was caught |
+| GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -160,69 +177,610 @@ services now release from this monorepo, so the maintainer had the two critical 
   Chrome's error page text instead of the fixed message; no connection is made. The page cache
   key moved to `web_session:v3:`, so no page read before the fix is served again.
 
-## High gaps
+## Conversation gaps (all closed on 2026-12-12)
 
-- **GAP-02** (`list_user_threads`, `list_user_thread_records`): the user id in the path is
-  trusted, so any user enumerates any other user's threads. Derive the user from the key.
-  Proof: `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`.
-- **GAP-03** (`MessageService.create_message`): `sender_id` is copied from the body. Users can
-  impersonate each other, and account erasure deletes messages by `sender_id`
-  (`account_erasure.py`), so erasing a user also deletes messages another tenant forged in that
-  user's name in the other tenant's own thread, and misses messages the erased user forged
-  under someone else's id. Proof:
-  `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`.
-- **GAP-06** (`files_router.py`: `retrieve_file_metadata`, `get_file_as_base64`,
-  `download_file`): soft deletion only stops new links; metadata, base64 content and links
-  minted before the deletion keep working. Proof:
-  `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`.
-- **GAP-09** (`packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`):
-  `TERMINAL_STATUSES` is a tuple wrapping a set and `ACTION_REQUIRED_STATUS` is
-  `("pending_action",)` while the server publishes `action_required`, so membership tests against
-  a status string never match; clients using the monitor never see tool calls or completion.
-  Proof: `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`.
+### GAP-02: any user could enumerate any other user's threads (closed)
 
-## Medium and low gaps
+- **Where it was**: `routers/threads_router.py::list_user_threads` and `list_user_thread_records`
+  passed the user id from the path to the service and never compared it with the key.
+- **Impact**: with another user's id, any authenticated user listed that user's thread ids and
+  records.
+- **Resolution**: both routes go through `_own_user_id`: the key decides whose threads are
+  listed, and a path user id that is not the key's answers `404 User not found`, whether that
+  user exists or not, so the answer confirms nothing about other tenants.
+- **Regression tests**: `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`
+  (an existing user's id and a missing id give the same answer, on both routes) and
+  `test_a_user_lists_their_own_threads` (owned and shared threads, both routes).
+- **Guard**: M-CNV-15 and M-CNV-16 make a route follow the path again, M-CNV-17 drops the
+  refusal; all are killed.
+- **Effect on clients**: a call that names another user's id gets 404 where it got that user's
+  threads. The SDK's `list_threads` and `list_thread_records` raise `httpx.HTTPStatusError` for
+  it; calls for the caller's own id are unchanged.
 
-- **GAP-05**: Core's `UserUpdate` serializer has only `name`, which is not a `User` column, so
-  `UserService.update_user` finds nothing to set and answers 200. Align the schema or answer 422.
-- **GAP-07**: `generate_signed_url` accepts any `expires_in`; the suite mints a 32-year link.
-  Bound it (for example 1 to 3600 seconds).
-- **GAP-08**: `_get_public_key` prefers `PDAVID_PUBLIC_KEY_B64` from the environment, so anyone
-  can self-sign a license; a grace marker dated in the future gives a negative age and an
-  endless grace period. Pin the anchor in code; reject future markers.
-- **GAP-10**: runs, threads, messages, assistants and files answer 403 for foreign ids and 404
-  for missing ones. The services `FileService._assert_owner` docstring promises the opposite;
-  training jobs already answer 404. Answer 404 everywhere.
-- **GAP-11**: `ThreadService.update_thread` mutates the stored metadata dict in place, so the
-  ORM sees no change after the first update. Assign a new dict or flag it modified.
-- **GAP-13**: `update_run_fields` lets `completed_at` and `failed_at` (both in
-  `MUTABLE_RUN_FIELDS`) be patched while the status is unchanged. Only status transitions should
-  write them.
-- **GAP-14**: `FileService.get_file_as_signed_url` and `SambaClient.get_file_as_signed_url` sign
-  with `"default_secret_key"` when `SIGNED_URL_SECRET` is unset, in a payload format Core's
-  `_verify_sig` rejects. Only the unmounted `samba_router` calls them today; remove the fallback
-  or the signers.
-- **GAP-15**: 53 Core modules import `entities_api.*`, others `src.api.entities_api.*`, and some
-  (`dependencies.py`) mix both. Python loads two copies of such modules, duplicating singletons,
-  caches and locks. Pick one root and lint for the other.
-- **GAP-16**: `FileService.get_file_as_base64` (services package) returns `str(exc)` in a 500,
-  disclosing storage hosts and account names. Log with a correlation id; return a fixed message.
-- **GAP-17**: `ExecutionLedgerService.append_event` builds a per-epoch hash chain but, as its
-  docstring says, the chain only detects alteration against a trusted anchor, which the product
-  does not keep. Anchor the latest digest externally and ship a verifier.
-- **GAP-12** (low): `_create_thread_read_detailed` never sets `owner_id`.
+### GAP-03: a message's sender came from the request body (closed)
+
+- **Where it was**: `MessageService.create_message` and the HTTP path of
+  `save_assistant_message_chunk` (`POST /v1/messages/assistant`) copied `sender_id` from the
+  body.
+- **Impact**: users could attribute messages to other users. Account erasure deletes messages
+  by `sender_id` (`account_erasure.py`), so erasing a user also deleted messages another tenant
+  forged in that user's name in the other tenant's own thread, and missed messages the erased
+  user forged under someone else's id.
+- **Resolution**: both HTTP paths record the authenticated caller as the sender and ignore the
+  body's `sender_id`. Only the run engine, which has no caller, records an assistant as the
+  sender of its replies (`sender_id=assistant_id`). The trusted internal creators are unchanged.
+  Erasure itself needed no change: it deletes by `sender_id == user_id`, which now reaches
+  exactly the messages the erased user posted.
+- **Regression tests**:
+  `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal` (both
+  routes, user and assistant roles, a forged sender) and
+  `test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies`.
+- **Guard**: M-CNV-18 (`create_message` copies the body again) and M-CNV-19 (the assistant
+  route keeps the body's sender); both are killed.
+- **Effect on clients**: `sender_id` of a message created over HTTP is the caller's user id,
+  also when the body sent none (the SDK's `create_message` sends none, so those messages had no
+  sender before). Messages stored before this change keep the sender they were stored with.
+
+### GAP-11 and GAP-12: thread metadata and the owner on reads (closed)
+
+- **GAP-11** (`ThreadService.update_thread`) merged new metadata into the stored dict in place,
+  so the ORM saw no change after the first update and later changes were acknowledged and lost.
+  It now assigns a new merged dict. Guard: M-CNV-20 (in-place update again). `PUT
+  /v1/threads/{id}/metadata` already did this.
+- **GAP-12** (`_create_thread_read_detailed`) never set `owner_id`. Every detailed read (create,
+  get, update, update metadata) now carries it. Guard: M-CNV-21.
+- **Side finding closed with them**: `ThreadService.create_thread` crashed on `in_(None)` when
+  called without participants; it now creates a thread that holds its creator alone (M-CNV-22).
+- **Regression tests**: `test_every_accepted_thread_update_is_persisted` (both update paths),
+  `test_the_detailed_thread_read_reports_the_owner` (five reads, one of them by a participant),
+  and `test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`.
+
+## Files gaps (all closed on 2026-12-12)
+
+### GAP-06: a soft-deleted file stayed readable (closed)
+
+- **Where it was**: `FileService.get_file_by_id` and `get_file_as_base64` (behind
+  `retrieve_file_metadata` and `get_file_as_base64` in Core) and Core's `download_file` never
+  looked at `deleted_at`, so soft deletion only stopped new links.
+- **Impact**: after the owner deleted a file, its metadata, content and every link minted
+  earlier kept working, contrary to what the delete button promises and to erasure.
+- **Resolution**: every read of the services file service (metadata, content as a stream,
+  base64, content with metadata, a new signed link and the trusted attachment hydration) goes
+  through `FileService._live_file`, which selects live rows only. Core's signed download route
+  filters `deleted_at` in its own query, so a release of the services package is not needed for
+  it. A soft-deleted file answers 404, to its owner and to a stranger alike, and so does a link
+  minted before the deletion. Hard deletion still reaches the row, which is how its bytes are
+  finally purged.
+- **Regression tests**: `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`
+  (owner and stranger, every path) and `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`,
+  with 29 unit tests of the services file service and 14 of Core's files router.
+- **Guard**: M-KNW-08 to M-KNW-14 (one per read path of a soft-deleted file; M-KNW-15 guards the
+  owner check of the services soft delete since GAP-10); all are killed.
+- **Effect on clients**: a soft-deleted file answers 404 on `GET /v1/files/{id}`,
+  `GET /v1/files/{id}/base64` and its download links, also those minted before the deletion.
+  The SDK handles the 404 as it does for a missing file. Core's images pick up the services
+  part of the fix with the next release of `projectdavid-services`.
+
+### GAP-07 and GAP-14: signed links without a bound and a signer without a secret (closed)
+
+- **GAP-07** (`generate_signed_url`) accepted any `expires_in`; the suite minted a 32-year link.
+  Core's route and the services signer now answer 422 outside 1 to 86,400 seconds (a day, not
+  the 3,600 this report first suggested, so that no plausible client breaks). The bound is the
+  constant `MAX_SIGNED_URL_LIFETIME_SECONDS` in each package. Guard: M-PI10-05 to M-PI10-07.
+- **GAP-14** (`FileService.get_file_as_signed_url` and both copies of
+  `SambaClient.get_file_as_signed_url`) signed with `"default_secret_key"` when
+  `SIGNED_URL_SECRET` was unset, in a payload format Core's `_verify_sig` rejects, so its links
+  never worked. The services signer now reads `SIGNED_URL_SECRET` and `DOWNLOAD_BASE_URL` like
+  Core (500 when either is missing: no fallback key), signs Core's payload including the
+  filename flag (a new keyword `use_real_filename`) and returns links that Core verifies and
+  streams. The two `SambaClient` signers could never run (a storage client has no database) and
+  are deleted. Core and the services package still hold one signer each, because Core must not
+  import a new symbol from a package that releases separately. Guard: M-PI10-08 to M-PI10-11.
+- **Regression tests**: `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` (both
+  signers: 0, -5, 86,401 and 10**9 refused, 86,400 honoured) and
+  `test_every_link_signer_fails_closed_and_speaks_cores_format` (no secret and no base URL
+  refused; the services link verifies in Core and downloads through Core's route).
+- **Effect on clients**: a request with `expires_in` above 86,400 or below 1 answers 422 where
+  it minted a link (the SDK's `get_signed_url` logs the error and returns `None`); the default
+  of 600 seconds is unchanged. A caller of the services signer that relied on the fallback
+  secret must configure the two variables; the links it produced could not be verified by Core.
+
+### GAP-16: raw exception text in the services file service (closed)
+
+- **Where it was**: five 500 responses of `FileService` (metadata, content stream, base64,
+  hard delete and soft delete) carried `str(exc)`, which disclosed storage hosts, share names
+  and account names.
+- **Resolution**: they carry fixed messages (`"Failed to retrieve file."`,
+  `"Failed to delete file."` and `"Failed to soft-delete file."`); the exception text stays in
+  the server log and on the exception chain.
+- **Regression test**: `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`
+  (storage failures and database failures on every path).
+- **Guard**: M-ARC03-03 to M-ARC03-07 (one per site); all are killed.
+- **What remains**: the same pattern in Core was GAP-18, below (closed).
+
+## Client SDK gap (closed on 2026-12-12)
+
+### GAP-09: the SDK run monitor never saw tool calls or completion (closed)
+
+- **Where it was**: `packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`
+  compared a run's status with `TERMINAL_STATUSES`, a one-element tuple that wrapped the set of
+  terminal strings, and with `ACTION_REQUIRED_STATUS`, the tuple `("pending_action",)`, which is
+  the name of the `StatusEnum` member; the server publishes its value, `action_required`.
+- **Impact**: a client that used the monitor was never told that a run waited for its tool output
+  and never saw the run end, so its runs stalled until they expired and its monitor kept polling
+  until it was stopped.
+- **Resolution**: both constants are built from the values of `StatusEnum` (`TERMINAL_STATUSES`
+  is a frozenset of `completed`, `failed`, `cancelled` and `expired`, `ACTION_REQUIRED_STATUS` is
+  `"action_required"`), and the monitor reduces each poll's status, a string or an enum member,
+  to its published string before it compares. The callbacks still receive the status as the run
+  carried it.
+- **Regression tests**: `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
+  (the former strict expected failure, as strings and as enum values),
+  `test_the_sdk_monitor_completes_on_every_terminal_status` (each of the four, both forms) and
+  `test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` (each of the five
+  other published run statuses, both forms, so the monitor cannot end early), with 24 unit tests
+  of the monitor in the SDK package (`tests/unit/test_run_monitor.py`).
+- **Guard**: M-PI11-01 to M-PI11-10 reopen it (the member name instead of the published value,
+  the set wrapped in a tuple again, each of the four terminal statuses dropped, a status compared
+  by its repr instead of its value, each of the two comparisons inverted, and a status that is not
+  final listed with the terminal ones); all are killed. The tenth was added by the 012
+  convergence check, whose first pass found that the two earlier proofs let it survive.
+- **Effect on clients**: the monitor now does what its callbacks promise: the action callback
+  fires when the run waits, and the completion callback fires once and the monitor stops. The
+  two class attributes are now a frozenset and a string where they were tuples; nothing in this
+  repository reads them. The action callback is level-triggered: it is called on every poll that
+  finds the run waiting, so a client that hands the work to another thread should mark the
+  action `processing` first, as `RunsClient.poll_and_execute_action` does. The fix reaches users
+  with the next release of `projectdavid`.
+
+## Identity and run gaps (closed on 2026-12-12)
+
+### GAP-05: a profile update was acknowledged and dropped (closed)
+
+- **Where it was**: `apps/core/src/api/entities_api/serializers.py::UserUpdate` had one field,
+  `name`, which is not a `User` column. FastAPI ignored every other field of the body, and
+  `UserService.update_user` found nothing to set, so every `PUT /v1/users/{id}` answered 200 and
+  changed nothing, whatever a client sent (the SDK's `update_user` sends the six profile fields
+  the published schema has).
+- **Impact**: a user's edit of their own profile was lost without a word. The obvious repair,
+  accepting the published fields, would have been worse than the gap: the sign-in flows link an
+  external identity to the account that holds its verified email, so a user who could set
+  their own address, or its verification flag, could claim an address before its owner signed in
+  and receive that owner's identity.
+- **Resolution**: Core's `UserUpdate` now has the six profile columns (full name, given name,
+  family name, picture url, email and email verified), each as wide as its column, and refuses
+  any other field (`name`, `is_admin`, `id`, ...) with 422 instead of dropping it. The address and
+  its verification are an administrator's to change: a non-administrator who sends a different
+  value for either answers 403 and nothing is stored; repeating the stored value is not a change,
+  so a client that sends its whole profile back is not refused. The service writes only the six
+  columns (a field that is not one answers 422 even if a schema grows it), answers 409 when
+  another account holds a new address (the look-up and the unique constraint both) and leaves a
+  new address unverified unless the same update sets its verification, as an address from an
+  identity provider is.
+- **Regression tests**: `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`
+  (the former strict expected failure), `test_every_profile_field_a_user_may_send_is_stored`,
+  `test_a_field_the_profile_does_not_have_is_refused_not_dropped`,
+  `test_a_value_longer_than_its_column_is_refused_not_cut`,
+  `test_the_service_refuses_a_field_that_is_not_a_profile_column` and
+  `test_an_administrator_changes_an_email_and_a_new_address_is_unverified`; the INV-IAM-07 proof
+  `test_verification_and_privilege_never_change_through_self_service` now covers the address
+  too. 27 Core unit tests send real HTTP requests (`tests/unit/test_user_profile_update.py`).
+- **Guard**: M-IAM-16 (rewritten) and M-IAM-17 to M-IAM-27: the schema ignoring unknown fields
+  again or accepting `is_admin`, the reserved pair shrinking to either field, the self-service
+  check removed or refusing repeated values, the service writing any field, both layers of the
+  address conflict removed, a new address inheriting verification, the update never committed,
+  and the widths of the full name and the address dropped; all are killed.
+- **Effect on clients**: `PUT /v1/users/{id}` now stores what it is sent. A body with a field
+  outside the six answers 422 (a client that sent `name` used to get 200 and nothing stored); a
+  non-administrator who changes their address or its verification answers 403; an administrator
+  who gives an address another account holds answers 409, and a new address is unverified unless
+  the update says otherwise.
+
+### GAP-13: a field patch could write terminal timestamps (closed)
+
+- **Where it was**: `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
+  listed `completed_at` and `failed_at` in `MUTABLE_RUN_FIELDS`, so `PATCH /v1/runs/{id}/fields`
+  could stamp them on a run whose status had not changed.
+- **Impact**: a run in progress could claim to have completed or failed, which breaks the rule that
+  status and terminal timestamps move together and that a run carries only its current terminal
+  status's timestamp (INV-RUN-04). The engine never wrote them this way.
+- **Resolution**: both left `MUTABLE_RUN_FIELDS`, so only a status transition writes them, together
+  with the status. A patch that still carries one answers 422, as one that carries `usage` does,
+  and is refused whole, because the route used to store them and a client that sent one should be
+  told, not ignored. The refusal comes before any session is opened, so it does not reveal whether
+  the run exists. The lifecycle fields the engine patches (`started_at`, `current_turn`,
+  `last_error`, `incomplete_details`, `meta_data`) are unchanged.
+- **Regression tests**: `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` (the
+  former strict expected failure, for each of the two clocks), with 7 Core unit tests
+  (`tests/unit/test_run_field_patch_terminal_clocks.py`).
+- **Guard**: M-RUN-15 to M-RUN-17 (one clock no longer refused, the other no longer refused, and the
+  original defect: both writable and the refusal removed); all are killed.
+- **Effect on clients**: a client that patched `completed_at` or `failed_at` now gets 422. Nothing
+  in this repository did.
+
+## Licensing gap (closed on 2026-12-12)
+
+### GAP-08: the license trust anchor and the grace marker could be replaced locally (closed)
+
+- **Where it was**: `packages/platform/projectdavid_platform/license_validator.py`.
+  `_get_public_key` returned `PDAVID_PUBLIC_KEY_B64` from the environment when it was set, and
+  `validate_license` took the age of the grace period from `~/.pdavid/.grace_start` without
+  looking at the marker's date.
+- **Impact**: anyone who could set the variable could sign a license of their own and have it
+  accepted, and a marker dated years ahead gave a negative age, so the unlicensed grace period
+  never ended. A marker that was not a date, or held a time without a time zone, crashed the
+  validator.
+- **Resolution**: the trust anchor is the constant `_PDAVID_PUBLIC_KEY` and nothing at run time
+  replaces it, so a key rotation ships as a release. `_read_grace_start` reads the marker and the
+  result is `missing` (not a crash) when the file cannot be read, does not hold a date, holds a
+  time without a time zone, or is dated more than a day ahead of the clock (`GRACE_CLOCK_SKEW`,
+  which covers a clock set to the wrong time zone and corrected later; inside it the age counts as
+  zero, never negative). The same change makes a signed license whose expiry has no time zone
+  `invalid` instead of a `TypeError` (the side finding of 011 T007).
+- **Regression tests**: in `test_distribution.py`
+  `test_runtime_configuration_cannot_replace_the_license_trust_anchor` and
+  `test_a_grace_marker_dated_in_the_future_is_no_grace` (the two former strict expected failures),
+  `test_a_clock_corrected_by_hours_does_not_end_the_grace_period`,
+  `test_a_grace_marker_in_the_past_counts_the_period_from_its_date`,
+  `test_a_grace_marker_that_cannot_be_read_is_no_grace`,
+  `test_a_grace_marker_that_is_not_a_file_is_no_grace` and
+  `test_a_license_whose_expiry_has_no_time_zone_is_invalid`, with 9 unit tests in
+  `packages/platform/tests/test_license_validator.py`.
+- **Guard**: M-DST-04 to M-DST-13: the variable replacing the anchor again, the future check
+  removed, the unreadable-marker check removed, a marker that cannot be read starting a new period,
+  the operating system's refusal not caught, a marker without a time zone trusted as UTC, a
+  tolerance of zero or of ten years, the negative age not clamped, and a naive expiry reaching the
+  clock; all are killed.
+- **Not closed**: deleting the marker starts the grace period again. The check is offline and
+  nothing outside the machine remembers the first run, so a license is the only control against
+  that (the remediation's "tie the grace period to signed state" would need the issuer to take
+  part). And whoever edits the installed package can remove the check: the validator is a
+  compliance control, not a lock.
+- **Effect on operators**: a deployment that set `PDAVID_PUBLIC_KEY_B64` to a key other than the
+  built-in one has its licenses refused as invalid after the upgrade, because the variable is no
+  longer read, until a platform release carries that key. A grace marker that cannot be trusted
+  ends the grace period at once; the message of the result says why.
+
+## Architecture gap (closed on 2026-12-12)
+
+### GAP-15: Core imported itself under two package names (closed)
+
+- **Where it was**: 53 modules of `apps/core/src/api/entities_api` (107 imports: the engine and
+  its workers, the inference clients, the platform tools, the assistant utilities,
+  `dependencies.py`, two routers, two purge daemons and the wheel's entry points) imported
+  `entities_api.*`, while 127 modules, the application and most routers among them, imported
+  `src.api.entities_api.*`, the name the API image runs
+  (`uvicorn --app-dir /app src.api.entities_api.app:app`). Some of the 53 did both.
+- **Impact**: Python keys a module by the name it was imported under, so each spelling loaded its
+  own copy, with its own singletons, caches, locks and engines. One process that held the
+  application, the engine and the daemons' modules loaded 64 modules under the second name, 26 of
+  them also under the first. A fix to a rule in one copy did not reach the other, and a test that
+  patched one copy proved nothing about the other. A Core unit test
+  (`test_legacy_and_src_import_paths_share_accounting_context`) existed because the inference
+  client, imported under the canonical name, had to import its accounting scope under the second
+  name, so that both copies of the client saw one scope.
+- **Resolution**: 51 modules (104 imports) now spell the package `src.api.entities_api`. Two keep
+  the other name on purpose, `__main__.py` and `cli/bootstrap_admin.py`: they are the entry points
+  of the installed `entities_api` wheel (`platform-api`, `python -m entities_api`), which contains
+  no `src` package, and each runs in a process of its own. The supervisord programs that run daemon
+  scripts have `/app` on their `PYTHONPATH` (two daemons were converted and needed it; the file
+  purge daemon already imported the canonical name with a path that lacked `/app`, so it could not
+  start: `ModuleNotFoundError: No module named 'src'`, unnoticed because it is not started by
+  default), and the dev compose example starts the production module. Core's unit tests, its
+  integration scripts and the route extractor were converted to match; the suite's harness no
+  longer binds a second database session factory.
+- **Regression tests**: `test_structure.py::test_core_modules_are_imported_under_one_name_only`
+  (the former strict expected failure; it accepts exactly the two entry points and forbids them
+  the canonical name) and `test_every_process_core_starts_can_import_the_canonical_root`
+  (supervisord and the image's path), with one Core unit test that starts a process, imports the
+  application, the engine and three daemons, and finds no module under the second name
+  (`tests/unit/test_core_import_root.py`).
+- **Guard**: M-ARC01-01 to M-ARC01-08: a runtime module and a daemon importing the second name
+  again, a command line module beside the entry points doing it, an entry point importing a
+  package the wheel does not have, three supervisord settings (a daemon, the daemon that is not
+  started by default, the API process) and the image's path losing `/app`; all are killed. The
+  runner now copies `apps/core/docker/api` and mutates files that are not Python.
+- **Effect on operators**: none for the images (the same modules run under one name). A daemon
+  that ran with `PYTHONPATH=/app/src/api` now runs with `/app`, as its siblings already did.
+
+## Ledger gap (closed on 2026-12-12)
+
+### GAP-17: the event hash chain had no external anchor and no verifier (closed)
+
+- **Where it was**: `ExecutionLedgerService.append_event` links each event of an epoch to the
+  digest of its predecessor and says in its docstring that this detects alteration only against
+  a trusted anchor. The product kept no anchor and shipped no tool that recomputes a chain.
+- **Impact**: whoever could write `execution_events` could rewrite a chain consistently (edit an
+  event, recompute every later digest) or cut off its newest events, and nothing inside or outside
+  the database would show it.
+- **Resolution**: `services/execution_ledger_integrity.py` publishes, for every epoch active in
+  a window, the number of events of its chain and the digest of the last one (an anchor: epoch id,
+  count, digest and time, nothing about the owner, the run or the work). The anchor daemon is a
+  new supervisord program that starts with the API image and every five minutes writes one
+  `LEDGER_ANCHOR {json}` line per active epoch to the process's log, or appends it to a file
+  (`LEDGER_ANCHOR_SINK=file:<path>`); a cycle that fails leaves its window open, each cycle reads
+  back by an overlap (10 minutes) for events whose transaction commits late, and a mistyped
+  setting stops the daemon instead of anchoring nowhere. `daemons/verify_execution_ledger.py`
+  is a read-only command: it recomputes every chain from the stored rows and names an edited
+  event or one removed from the middle, and, given the lines an operator collected, it reports a
+  chain that was rewritten consistently, one that lost its newest events (`anchor_ahead`) and an
+  anchored epoch that is gone. A chain that merely grew past its anchor still verifies. The
+  text that is hashed became one function (`event_record_digest`) pinned by a known-answer
+  proof, because anchors outlive releases. The operator guide is
+  `apps/core/docs/execution-ledger-anchors.md`.
+- **Regression tests**: ten functions in `test_execution_ledger.py`: the pinned digest text, the
+  verifier accepting what the service writes, naming an edited or removed event, exposing a
+  rewritten or truncated chain only against an anchor, anchoring (window, batches, no payload),
+  the window after a failed publication, the line format and its damage, the sinks and a mistyped
+  setting, the verify command's output and exit status, and the daemon's configuration.
+- **Guard**: M-LED-14 to M-LED-36 (the digest text, the verifier's three checks, the anchor
+  comparison, the window and its boundary, the batching, the sinks, the line parser, the
+  daemon's loop, settings and supervisord program, and the verify command); all are killed.
+- **What it does not do**: it cannot keep the anchors out of an administrator's reach. The sink
+  must be a log pipeline or a volume the database's administrators cannot rewrite, and an
+  alteration made before the next cycle (or to an event whose transaction stays open for longer
+  than the overlap) is not covered yet. An erased account removes its epochs, so its anchors
+  show as `epoch_missing`; compare with the erasure receipts. Nothing prunes the anchor
+  stream, so its volume grows with activity (one line of about 200 bytes per active epoch per
+  cycle; raise the interval to lower it).
+
+## Isolation gap (closed on 2026-12-12)
+
+### GAP-10: a foreign id answered 403 and confirmed that it exists (closed)
+
+- **Where it was**: the ownership checks of runs (`RunService._assert_owner`, its assistant
+  check at admission and `NativeExecutionService.assert_assistant_access`), threads
+  (`ThreadService._assert_owner`), messages (`MessageService._assert_thread_owner` and
+  `_assert_message_owner`), assistants (`AssistantService._assert_owner`, which also guards
+  sharing, and the MCP registration check) and files (`FileService._assert_owner` in the
+  services package and the signing route `generate_signed_url`) answered 403 for another
+  tenant's id and 404 for a missing one. The inference route looked a run up before it looked at
+  the caller's key, so a caller with no key at all could tell a run that exists (401) from one
+  that does not (404). Training jobs, lineage reads and usage summaries already answered 404, and
+  the docstring of the services `FileService._assert_owner` promised it.
+- **Impact**: with an id (ids appear in URLs, logs, shared links and the SDK) anyone could tell
+  another tenant's real resource from an id that was never issued, which makes the other gaps
+  cheaper to aim. No content was exposed.
+- **Resolution**: someone who cannot see a resource gets the answer for a missing one, the same
+  status and the same words, on every read, change and use of a run, a thread, a message, an
+  assistant (also to share it, unshare it and configure its MCP tools) and a file (also to mint
+  a link): `Run not found`, `Thread not found`, `Message not found`, `Assistant not found`,
+  `File not found`. Someone who can already see the resource is told the truth: a participant
+  of a thread who changes or deletes it, reads or writes its messages or asks for a run in it,
+  and a user an assistant is shared with who changes, deletes, shares or configures it, get 403,
+  and nobody else does. The services file service reads every file through one helper
+  (`_owned_by`) that returns nothing for a missing and for a foreign record alike, so each method
+  answers its own "missing" way, and Core's signing route does the same. The inference route
+  authenticates first and then answers `Run not found` for any run that is not the caller's; its
+  other 403s (a thread or an assistant that does not match the run) stay, because the caller
+  owns the run. Sharing and unsharing check the assistant and the caller's ownership before they
+  look up the user to share with, so only an owner learns whether that user exists. The owner's
+  path no longer reads the association table.
+- **Regression tests**: eleven test functions (13 cases) in `test_iam.py`, `test_runs.py`,
+  `test_conversation.py`, `test_assistants.py` and `test_knowledge.py`, built on `answer()` in
+  `invariant_support.py`, which returns the status and the words of a call with the ids that
+  were asked about blanked, so a stranger's answer and a missing id's are compared whole: every
+  service, every run route, the signing route, the sharing calls and the inference route (also
+  with no key and with a malformed one). Each of them fails on the code before the fix.
+- **Guard**: M-IAM-28 to M-IAM-43 (a 403 for a stranger in each family of checks, a participant
+  or a shared user told 404, the target user looked up before the owner check, the file helper
+  and the signing route raising 403, the inference route answering 403 and looking the run up
+  before it authenticates); all are killed. Twelve older mutants whose lines moved were
+  rewritten (M-CNV-01, M-CNV-04, M-CNV-05, M-CNV-14, M-AGT-01, M-KNW-01, M-KNW-10 to M-KNW-12,
+  M-KNW-14, M-KNW-15 and M-PI10-01); M-KNW-15 now guards the owner check of the services soft
+  delete, because the order of the two checks that it used to guard cannot differ any more.
+- **What it does not do**: some answers stay 403 on purpose because they say nothing about an
+  id: a non-administrator who names another user's id (refused before the user is looked up),
+  the administrator-only routes, the signature check of a signed link or a sandbox token, the
+  key-type check on a caller's own registrations, and the inference route's thread and
+  assistant checks against a run the caller owns. Naming a user as a participant of a thread,
+  or as the one to share an assistant with, still tells the owner whether that user id exists,
+  because that is the operation itself; user ids are random and only an owner can reach it. The
+  manual scripts under `apps/core/tests/integration` still accept 403 or 404 and need a live
+  stack, so they were not run; only their labels changed.
+- **Effect on clients**: a call that names another tenant's run, thread, message, assistant or
+  file fails with 404, the status the SDK already handles for a missing resource, instead of
+  403. A thread participant and a user an assistant is shared with are still told 403 when they
+  try to change what they can see. A caller without a valid key gets 401 from the inference
+  route for any run id. Core's images pick up the file part of the fix (the services package)
+  with the next release of `projectdavid-services`; until then their file routes keep answering
+  403 for another tenant's file, except the signing route, which Core decides itself.
+
+## Error text gap (closed on 2026-12-12)
+
+### GAP-18: Core sent and stored the text of the exceptions it caught (closed)
+
+- **Where it was**: a scan of the source (`tests/invariants/error_text_scan.py`, which reads every
+  handler that does not know what failed) found 63 statements in 36 files that put the text of
+  the exception they caught where a caller reads it. The 20 sites first registered built an
+  `HTTPException` detail: `api_key_router` (4), `inference_router` (3), `runs_router` (1),
+  `tools_router` (7), `actions_service` (1) and the training `dataset_service` (4). The run
+  engine stored `str(exception)` in `Run.last_error`, which every reader of the run sees, at the
+  stream failure and at its outer exception guard (2 sites), and streamed the text in error
+  frames (`Stream failure: ...` in the orchestrator, `Stream error: ...` in eight of its
+  workers, `DeepSeek SDK error: ...` in the DeepSeek inference worker and `[vLLM stream error:
+  ...]` in the vLLM raw stream client). The mixins of the engine (code interpreter, shell, web
+  search, scratchpad, device inventory, file search, platform and consumer tool handlers,
+  delegation: 15 statements), the shell command client, the unreferenced `PlatformToolService`,
+  the sandbox's code execution service, the lifecycle reconciler, both Samba clients and the
+  training worker and job service returned the text as the result of a tool, a frame, a finding
+  or a stored field. `McpToolExecutor.failure_result` did the same in a helper that the scan
+  does not follow; it was found by reading. The scan first read only the handlers of
+  `Exception`; the convergence pass over the fix showed that a handler of `RuntimeError` or
+  `OSError` is as blind, because those classes carry whatever was wrapped in them, and widened it
+  to every handler that is not one of the validation classes. That found three more statements:
+  the search tool (and the unreferenced `SearxNGService`) told its caller the internal address of
+  the search service and the transport's own error, and the training disk check reported the
+  system error as its reason.
+- **Impact**: database errors, hosts, credentials and other callers' identifiers reached the
+  client, its stream, the run record and the model that read a tool's result. Besides the leak,
+  `Run.last_error` is `VARCHAR(256)` in the ORM and in the baseline migration: on MySQL in strict
+  mode (the default of the `mysql:8.0` image) a longer exception text failed the
+  `update_run_fields` write, and the `update_run_status(failed)` call that followed it in the
+  same block was never made, so the run stayed `in_progress` and its thread kept answering 409.
+  The suite's SQLite does not enforce the width, so no test saw it.
+- **Resolution**: each of the 63 statements says fixed words, and the exception goes to the
+  server log with its traceback and the id of the run or the name of the operation. The words
+  and the helpers are in `utilities/safe_errors.py`: `internal_error` logs and returns the
+  `HTTPException`, and `RUN_FAILED`, `STREAM_FAILED`, `TOOL_FAILED` and `JOB_FAILED` are the
+  texts of the engine, the streams, the tools and the training jobs; every route also says what
+  failed (`Failed to create API key.`, `Web browsing failed.`, `Provider setup failed.`).
+  Words that the product wrote for the caller are kept: a `SafeError`, or an `HTTPException`
+  with a text, passes through `public_text`, which returns its words and replaces the text of
+  every other exception, so a research failure (no citations, a missed synthesis deadline), a
+  delegation abort, a refused tool request and a dataset validation message still tell the
+  caller what to change. The engine stores `RUN_FAILED` (or the authored reason, cut to the 256
+  characters of the column) in `last_error` and streams `STREAM_FAILED` (or the authored
+  reason: after `Stream failure: ` when the provider's stream failed, alone from the guard
+  around the conversation). It fails a run in three places, the handler of a failed provider
+  stream, that guard (where most research failures arrive) and the turn limit (which writes
+  `Maximum conversation turns exceeded` and, in `incomplete_details`, the limit), and always
+  through `fail_run`, which writes the reason and then moves the run to `failed` in a second,
+  independent step and never raises, so a reason that cannot be stored no longer leaves a run
+  `in_progress` and a transition that is refused still lets the stream tell that the run
+  stopped. An MCP tool that fails tells the model its exception class and nothing else, both
+  Samba clients list the class of a failed connection attempt, and the search tool says
+  `Could not reach the search service`. The training application ships alone in its image
+  (`apps/core/docker/training` copies `src/api/training` only), so it has its own copy of the
+  helper, and a proof pins that it imports nothing from the API package. Training jobs and
+  datasets store `JOB_FAILED` or a validation message written for the owner (a dataset file that
+  is not UTF-8 now says so).
+- **Regression tests**: `test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught`
+  (the scan: 63 statements before, none now; `test_harness.py` pins what it finds, 19 shapes of
+  statement and 6 classes of handler, and what it leaves alone, 15 shapes and 10 classes),
+  `test_the_training_application_imports_nothing_from_the_api_package`, and eighteen functions in
+  `test_error_text.py` that drive the real code with an exception
+  whose text holds a database URL, a host and a credential, and compare the answers to two
+  different exceptions so a fixed answer is told from a leaked one: the engine's failed provider
+  stream, an unexpected failure of the engine, its turn limit, a reason that cannot be stored
+  (the run still fails) and a transition that is refused (the stream still tells it), each
+  through the three places where the engine fails a run, the words planned for a caller (kept
+  at the stream handler and at the guard around the conversation, and cut to the column) and
+  what `public_text` lets through, the log (text, traceback and run id), the API key routes
+  (4), the tool routes (7), the run list, the action creation, the inference route (stateless
+  and provider setup), the training services (dataset delete, job enqueue), dataset
+  preparation (its owner reads only words written for them), the MCP failure result, the
+  search tool and the disk check. The scan and seventeen of the eighteen proofs fail on the
+  code before the fix; the image boundary test and the turn-limit proof pass on both, the
+  first because it guards the design of the fix and the second because it pins what the fix
+  kept.
+- **Guard**: M-ARC03-08 to M-ARC03-47 (40 mutants: a fixed text turned back into the text of
+  the exception on each path above, the log dropped (at the stream handler and at the guard
+  around the conversation), the `failed` transition made to depend on the reason's write or to
+  escape the engine when it is refused, the turn limit that never fails the run or loses its
+  details, the guard around the conversation that tells the fixed text where the product wrote
+  words, the cut to 256 characters removed, `public_text` returning every text or
+  dropping the authored ones, and the training image importing from the API package); all are
+  killed.
+- **What it does not do**: the scan accepts a handler that catches only classes whose text the
+  code writes for the caller, or that describes the caller's own input (`ValueError`,
+  `KeyError`, `SyntaxError`, `JSONDecodeError`, `ValidationError`, `UsageValidationError`,
+  `SafeError`, `HTTPException`; every other class is scanned, a new one needs a review of what
+  raises it before it joins the list), and does not follow an exception that is handed to a
+  helper other than `public_text`, `internal_error` and `fail_run`; the MCP failure result is
+  such a helper and has its own proof, and a new one would need one. An exception that a handler
+  wraps in an error of a class that is not public (`raise RuntimeError(f"...{e}")`) passes the
+  scan, because whichever handler finally answers is scanned in turn, unless that handler is one
+  of the accepted classes. Error text that is not an exception's, such as a string a provider
+  returns in its reply, is out of its reach.
+- **Effect on clients**: the text of a provider or SDK error (a rejected key, an unknown model,
+  a quota) no longer reaches the caller of an inference stream. The frame says `Stream error:
+  the run was stopped by an internal error. The details are in the server log.`, the run's
+  `last_error` says `The run failed because of an internal error. The details are in the server
+  log.`, and an operator finds the cause in the log by the run id. A caller who brought their
+  own provider key sees only that frame when the provider refuses the key; letting such messages
+  through is the maintainer's choice (the texts are `STREAM_FAILED` and `RUN_FAILED`, and the
+  workers' frames use them). A tool that fails unexpectedly tells the model and the user `The
+  tool failed because of an internal error.` The Samba client part of the fix (the services
+  package) reaches Core's images with the next release of `projectdavid-services`.
 
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
   routes and OpenAPI operations.
-- `routers/samba_router.py` is not mounted anywhere; it is the only caller of the GAP-14 signers.
-- `ThreadService.create_thread` crashes (`in_(None)`) when `participant_ids` is omitted at the
-  service level; the router always passes a list, so only internal callers can hit it.
+- `routers/samba_router.py` is not mounted anywhere. It is the only caller of
+  `FileService.get_file_as_signed_url`, and it calls four `FileService` read methods without the
+  required `user_id`, so it could not run even if it were mounted. Deleting it is the
+  maintainer's decision.
+- `projectdavid_common.constants.platform` holds a second copy of the run monitor's two
+  constants, and its `ACTION_REQUIRED_STATUS` is the member name `"pending_action"` as well (its
+  `TERMINAL_STATUSES` is a correct set of strings). Nothing imports either one, so no behaviour
+  depends on them, but a client that did would repeat GAP-09. Delete them or build them from
+  `StatusEnum` (found while closing GAP-09, 2026-12-12).
+- `utils/monitor_launcher.py::MonitorLauncher`, which runs the monitor on a thread, is not
+  constructed anywhere in the SDK, and its `events` argument defaults to `None`, so building one
+  without an object that carries `HttpRunMonitor` raises `AttributeError`. Its default action
+  handler reads `id` and `function_args` from each pending action, while Core's pending-action
+  rows carry `action_id` and `function_arguments`, so its log line would show `None` and `{}`.
+  `Entity` declares a `_run_monitor` attribute and never sets it. Align the keys or remove the
+  launcher (found while closing GAP-09, 2026-12-12).
+- Core's `start_cancellation_monitor` (`orchestration/mixins/streaming_mixin.py`) keeps its own
+  terminal set, which also holds `deleted`. No run is ever `deleted` (`RunStatus` has no such
+  member, the status route accepts only `RunStatus` values and no code assigns it to a run), so
+  the extra member is harmless, but it
+  is one more copy of the terminal statuses that INV-ARC-02 does not compare and that can drift
+  from the four it does (found while closing GAP-09, 2026-12-12).
+- `RunCreate` carries `max_completion_tokens` (default 1000), `max_prompt_tokens` (default 500)
+  and `tool_choice` (default `none`), and the `runs` table has the three columns, but
+  `RunService.create_run` copies none of them into the new run and nothing in Core reads them
+  from a run: a caller who sets a cap gets a run whose read model shows `null` (found while
+  converging the run context, 2026-12-12). Either store and enforce them or take them off the
+  request model; that is a product decision.
+- The run purge daemon makes three passes, and only the first is about expired runs: `queued`
+  runs and `pending_action` runs created more than `STUCK_RUN_MAX_AGE_HOURS` (24 hours by
+  default) ago are hard-deleted too, behind the same evidence guard (PI-12), and their actions go
+  with them. The age counts from the run's creation, not from the moment it began to wait, so a
+  run that is awaiting a tool result when it turns a day old is deleted however recently it
+  began to wait. No invariant or test covers the age rule of those two passes; whether a day
+  counted from creation is the right limit is a product decision (found while converging the run
+  context, 2026-12-12).
+- A finished run could be set back to an active status while another run of its thread was
+  active: `RunService.update_run_status` accepted any target except away from `cancelled`, so it
+  broke INV-RUN-01 on a path that does not go through admission. The engine's own turn start
+  cannot take it (`assert_execution_active` refuses a finished run before the turn begins); the
+  administrator's status route could, and so could a status write that arrives after its run has
+  finished. Found by the fourth converge pass over the run context and fixed on 2026-12-12
+  (M-RUN-39 to M-RUN-42): the write takes the thread row, as admission does, and answers 409
+  "Thread already has a non-terminal run." A refused write raises into its caller; in the engine
+  an exception inside a turn reaches the outer handler, which stores a fixed reason in
+  `last_error` and marks the run `failed` (GAP-18). Whether an administrator
+  should be able to move a finished run to `cancelled`, which the status write allows today, is
+  a product decision.
+- `RunService.update_run_fields` still drops any key that is not in `MUTABLE_RUN_FIELDS`
+  (`status`, `model`, `assistant_id`, a typo) without a word, as its docstring and INV-RUN-06's
+  proof say; only `usage` and the two terminal clocks are refused. A mistyped field of a patch is
+  acknowledged and lost, the pattern GAP-05 and GAP-13 closed for the profile and the clocks
+  (found while closing GAP-13, 2026-12-12).
+- `download_file` prints and logs `Entered /files/download route ...` at error level for every
+  request; the line holds a file id and no secret, but it fills the error log.
+- Core's and the services package's signers compute the expiry with
+  `datetime.utcnow().timestamp()`, which reads the naive UTC time as local time. Signer and
+  verifier share the idiom, so links verify and expire on time, but the `expires` value is the
+  true epoch only when the server's timezone is UTC.
+- `ThreadService.create_thread` crashed (`in_(None)`) when `participant_ids` was omitted at the
+  service level; the router always passes a list, so only internal callers could hit it. Fixed
+  on 2026-12-12 with the conversation gaps.
+- Found by converge passes over the conversation context on 2026-12-12 and fixed the
+  same day (M-CNV-23 to M-CNV-29): `create_thread` stored `{}` and acknowledged the metadata a
+  client sent (constitution III: every accepted change is persisted); `PUT /v1/threads/{id}`
+  acknowledged a `participant_ids` list and dropped it, so an owner could neither share a thread
+  later nor revoke a participant (now the owner's list replaces the participants and the owner
+  always stays one); `update_thread` wrote any other field it carried straight onto the row, so
+  a field added to the update schema would have been able to reassign the owner (now only the
+  three schema fields are applied); and a tool output submitted over HTTP had no author (now it
+  records the caller like every other message that arrives over HTTP); `POST /v1/threads` turned
+  the service's 400 for an unknown participant into a 500 "Failed to create thread" (now the 400
+  reaches the client, and any other failure still answers the fixed 500). A repeated participant
+  id now counts once at creation instead of answering 400.
+- The `entities_api` wheel (`pip install entities_api`) can run only its command line: the server
+  modules import `src.api.entities_api`, a package the wheel does not contain (the application
+  module and most routers already did before GAP-15). Core releases as images; whether the wheel should keep shipping the
+  server modules, or the package should be renamed, is the maintainer's call.
 - Users are added to threads as participants without their consent; participants can read the
   thread but cannot change it or its messages (INV-CNV-04 confines messages to the owner).
-- `validate_license` subtracts a timezone-aware `now` from the license's `expires_at`; a license
-  signed with a naive timestamp raises `TypeError` instead of returning INVALID.
+- `validate_license` subtracted a timezone-aware `now` from the license's `expires_at`, so a
+  license signed with a naive timestamp raised `TypeError` instead of returning INVALID. Fixed on
+  2026-12-12 with GAP-08 (M-DST-13); the issuer script always signs a time zone.
 - An assistant can reference another tenant's vector store id; retrieval is still authorised
   against the run owner (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is
   accepted silently.
@@ -231,21 +789,30 @@ services now release from this monorepo, so the maintainer had the two critical 
   a crawler without the outbound network policy. Nothing constructs them today
   (`PlatformToolService` is never instantiated and `search_service` is never imported), so they
   are not a path; remove them, or route their URLs through the policy before anything uses
-  them (found by the 009 convergence check, 2026-12-11).
+  them (found by the 009 convergence check, 2026-12-11). `PlatformToolService` could not be
+  imported either: `web_search_handler.py` and `search_service.py` take `WEB_SEARCH_BASE_URL`
+  from Core's `constants/platform.py`, which does not define it (the common package does), and
+  nothing sets `platform_tool_service` on the engine, which the platform tool mixin expects
+  (found while closing GAP-18, 2026-12-12).
 - Several guards are layered (query filter plus post-check, service check plus unique
   constraint, owner check before and after root resolution). Good practice; the kill list
   removes both layers where removing one is invisible.
 
 ## What was verified and what was not
 
-- **Verified offline**: 215 invariant test cases against the real production code (73
-  invariants, 12 contexts), 131 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. Total suite time about 3 minutes on 4
-  cores.
+- **Verified offline**: 374 invariant test cases against the real production code (73
+  invariants, 12 contexts), 315 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. The tests take about a minute on 4
+  cores and the kill list 5 to 11 minutes depending on the load of the machine, so the whole
+  suite takes 7 to 12 minutes (7 minutes 15 seconds in the last run; the baseline's 5 minutes
+  ended with the mutants that the fixes added; the kill list runs every night, the tests on every
+  change).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
-  Core's Rust extensions, and the private portal and governance repositories (out of scope by
-  rule). Core's own unit tests were run once as a baseline; their failures come from a missing
-  compiled Rust extension in this environment, not from this work.
+  Core's Rust extensions (the invariant suite does not run them), and the private portal and
+  governance repositories (out of scope by rule). Core's own unit tests were run as a baseline,
+  where 11 failed for want of the compiled Rust extension that the environment lacked, not
+  because of this work; with the extension built as CI builds it, all of them pass (1670 passed,
+  9 skipped on 2026-12-12).
 - **Reproduce**: see [quickstart.md](quickstart.md).

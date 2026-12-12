@@ -26,7 +26,8 @@ published request and response language), `apps/core` (the services that enforce
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
 validation language used by Core, the services package and the SDK. That kernel is why a
-vocabulary split (GAP-09) or a second import spelling (GAP-15) can break several contexts at once.
+vocabulary split (GAP-09, closed on 2026-12-12) or a second import spelling (GAP-15, closed on 2026-12-12) can break
+several contexts at once.
 
 ## Aggregates
 
@@ -35,7 +36,8 @@ vocabulary split (GAP-09) or a second import spelling (GAP-15) can break several
 - **User** (root): id, email, oauth provider and provider user id, `is_admin`,
   `email_verified`. Invariants: one external identity per user (INV-IAM-06); privilege and
   verification change only through administrators (INV-IAM-07); updates persist or fail
-  (INV-IAM-09, violated: GAP-05); a user with a receipt admits no mutation (INV-IAM-04).
+  (INV-IAM-09, enforced since GAP-05 closed on 2026-12-12); a user with a receipt admits no
+  mutation (INV-IAM-04).
 - **ApiKey** (root): prefix (8 characters, unique), bcrypt hash, owner, `is_active`,
   `is_protected`, `expires_at`. Invariants: hash-only storage (INV-IAM-01), admission rule
   (INV-IAM-02), protected keys outside self-service (INV-IAM-03).
@@ -125,8 +127,8 @@ vocabulary split (GAP-09) or a second import spelling (GAP-15) can break several
 | PI-07 | Lineage readable only by the run owner | identity, runs, ledger | enforced |
 | PI-08 | Ingestion fenced by generation and lease, bounded retries | identity, knowledge | enforced |
 | PI-09 | Provider secret released only for an active matching key | identity, accounting | enforced |
-| PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | partial (GAP-07, GAP-14) |
-| PI-11 | The SDK monitor recognises every published status | runs, sdk | violated (GAP-09) |
+| PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | enforced (GAP-07 and GAP-14 closed) |
+| PI-11 | The SDK monitor recognises every published status | runs, sdk | enforced (GAP-09 closed) |
 | PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
 
 ## Lock order (reviewed, not tested)

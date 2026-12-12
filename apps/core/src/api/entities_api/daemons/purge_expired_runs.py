@@ -62,7 +62,7 @@ Supervisord stanza
   stdout_logfile_maxbytes=0
   stderr_logfile=/dev/stderr
   stderr_logfile_maxbytes=0
-  environment=PYTHONPATH="/app/src/api"
+  environment=PYTHONPATH="/app"
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ from sqlalchemy import text
 load_dotenv()
 
 # ── Reuse the centralised engine / session factory ────────────────────────────
-from entities_api.db.database import SessionLocal, wait_for_databases
+from src.api.entities_api.db.database import SessionLocal, wait_for_databases
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 

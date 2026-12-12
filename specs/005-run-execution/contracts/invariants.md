@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 6 | 1 | 0 | 7 |
+| aggregate | 7 | 0 | 0 | 7 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 8 | 1 | 0 | 9 |
+| **all** | 9 | 0 | 0 | 9 |
 
-14 test functions prove them, 1 open gap touches them and 18 mutants are required to be killed.
+20 test functions prove them, 0 open gaps touch them (1 closed) and 49 mutants are required to be killed.
 
 ## Verify
 
@@ -32,19 +32,19 @@ The first command runs the modules that hold this context's proofs, the second a
 
 ### INV-RUN-01: aggregate Run, enforced
 
-A thread has at most one non-terminal run; a finished run never blocks the next.
+A thread has at most one non-terminal run, whether a run is admitted or a finished run is set back to an active status; a finished run never blocks the next.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::RunService`
-- Tests: `test_runs.py::test_a_finished_run_does_not_block_the_next_one`, `test_runs.py::test_a_thread_has_at_most_one_non_terminal_run`
-- Mutants: M-RUN-01, M-RUN-02
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_status`
+- Tests: `test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run`, `test_runs.py::test_a_finished_run_does_not_block_the_next_one`, `test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active`, `test_runs.py::test_a_thread_has_at_most_one_non_terminal_run`
+- Mutants: M-RUN-01, M-RUN-02, M-RUN-39, M-RUN-40, M-RUN-41, M-RUN-42
 
 ### INV-RUN-02: aggregate Run, enforced
 
-A run is admitted only on a thread the caller owns with an assistant the caller owns or was shared; its id, owner, status and clock are assigned by the server.
+A run is admitted only on a thread the caller owns with an assistant the caller owns or was shared (a protected assistant only with its owner's protected key, which the create route reads from the authenticated key); its id, owner, status, clock and deadline are assigned by the server.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::create_run`
-- Tests: `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`, `test_runs.py::test_run_identity_owner_status_and_clock_are_server_assigned`
-- Mutants: M-RUN-03, M-RUN-04
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/routers/runs_router.py::create_run`
+- Tests: `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`, `test_runs.py::test_run_identity_owner_status_and_clock_are_server_assigned`, `test_runs.py::test_the_create_route_hands_the_key_kind_to_admission`
+- Mutants: M-RUN-03, M-RUN-04, M-RUN-18, M-RUN-37
 
 ### INV-RUN-03: aggregate Run, enforced
 
@@ -54,18 +54,18 @@ The effective model is resolved once at admission (explicit override, else the a
 - Tests: `test_runs.py::test_the_effective_model_is_resolved_once_and_never_blank`
 - Mutants: M-RUN-05, M-RUN-06
 
-### INV-RUN-04: aggregate Run, partial
+### INV-RUN-04: aggregate Run, enforced
 
-Status and terminal timestamps move together: a run carries exactly the timestamp of its current terminal status and none while active.
+Status and terminal timestamps move together: a run carries exactly the timestamp of its current terminal status and none while active, and writing the status it already has leaves that timestamp as it was; no status change moves the deadline (expires_at). The failure text (last_error, incomplete_details) survives a failure and a change between two active statuses, and is cleared when a run completes, is cancelled or expires, or leaves a terminal status.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition`
-- Tests: `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status`, `test_runs.py::test_status_and_terminal_timestamps_move_together`
-- Gaps: GAP-13 (medium)
-- Mutants: M-RUN-07, M-RUN-08
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
+- Tests: `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status`, `test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status`, `test_runs.py::test_status_and_terminal_timestamps_move_together`
+- Closed gaps: GAP-13 (medium)
+- Mutants: M-RUN-07, M-RUN-08, M-RUN-15, M-RUN-16, M-RUN-17, M-RUN-19, M-RUN-20, M-RUN-21, M-RUN-22, M-RUN-23, M-RUN-24, M-RUN-25, M-RUN-26, M-RUN-27, M-RUN-28, M-RUN-29, M-RUN-38
 
 ### INV-RUN-05: aggregate Run, enforced
 
-A finished run cannot be cancelled, and cancellation is irreversible.
+The owner's cancellation refuses a finished run, and cancellation is irreversible: no status write moves a cancelled run to another status.
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::cancel_run`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_status`
 - Tests: `test_runs.py::test_a_finished_run_cannot_be_cancelled`, `test_runs.py::test_cancellation_is_irreversible`
@@ -73,11 +73,11 @@ A finished run cannot be cancelled, and cancellation is irreversible.
 
 ### INV-RUN-06: aggregate Run, enforced
 
-Only the owner reads, patches or cancels a run; only lifecycle fields are writable and usage is read-only (it comes from the attempt ledger).
+Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable and usage is read-only (it comes from the attempt ledger).
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
-- Tests: `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
-- Mutants: M-RUN-11, M-RUN-12, M-RUN-13
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/routers/runs_router.py`
+- Tests: `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
+- Mutants: M-RUN-11, M-RUN-12, M-RUN-13, M-RUN-30, M-RUN-31, M-RUN-32, M-RUN-33, M-RUN-34, M-RUN-35, M-RUN-36
 
 ### INV-RUN-07: aggregate Run, enforced
 
@@ -93,7 +93,7 @@ Run admission takes the account quarantine fence before any other check (lock or
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::create_run`
 - Tests: `test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else`
-- Mutants: M-PI01-01
+- Mutants: M-PI01-01, M-PI01-02
 
 ### PI-12: process across runs, ledger, enforced
 
@@ -101,7 +101,7 @@ Retention purge never deletes a run that owns or roots an execution epoch, is th
 
 - Code: `apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs`
 - Tests: `test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
-- Mutants: M-PI12-01, M-PI12-02, M-PI12-03
+- Mutants: M-PI12-01, M-PI12-02, M-PI12-03, M-PI12-04, M-PI12-05
 
 ## Process invariants owned by other contexts
 
@@ -115,15 +115,19 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-05 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | runs, ledger | enforced | none |
 | PI-06 | [Tool integration and outbound network](../../../specs/009-tool-integration/spec.md) | runs, tooling | enforced | none |
 | PI-07 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | identity, runs, ledger | enforced | none |
-| PI-11 | [Client SDK (published language consumer)](../../../specs/012-client-sdk/spec.md) | runs, sdk | violated | GAP-09 |
+| PI-11 | [Client SDK (published language consumer)](../../../specs/012-client-sdk/spec.md) | runs, sdk | enforced | none |
 
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
+No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only a status transition writes them, together with the status. Because an earlier version of the route stored them, a patch that still carries one answers 422 (as one that carries usage does) and is refused whole, instead of being dropped without a word; the lifecycle fields the engine patches (started_at, current_turn, last_error, incomplete_details, meta_data) are unchanged. | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
 
 ## Required mutants
 
@@ -145,7 +149,38 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN-12 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A field patch may overwrite structural columns such as the owner. | `test_only_lifecycle_fields_are_writable_and_usage_is_read_only` |
 | M-RUN-13 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | Run usage may be written directly instead of coming from the attempt ledger. | `test_only_lifecycle_fields_are_writable_and_usage_is_read_only` |
 | M-RUN-14 | INV-RUN-07 | `apps/core/src/api/entities_api/routers/runs_router.py` | Any authenticated user may set a run's status. | `test_only_an_administrator_sets_a_run_status_through_the_api` |
+| M-RUN-15 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A patch that carries completed_at is no longer refused and the field is dropped without a word. | `test_a_field_patch_cannot_contradict_the_run_status` |
+| M-RUN-16 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A patch that carries failed_at is no longer refused and the field is dropped without a word. | `test_a_field_patch_cannot_contradict_the_run_status` |
+| M-RUN-17 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The terminal timestamps are writable through a field patch again, so a run in progress can claim completion. | `test_a_field_patch_cannot_contradict_the_run_status` |
+| M-RUN-18 | INV-RUN-02 | `apps/core/src/api/entities_api/services/runs_service.py` | A run takes its deadline from the request instead of the server's clock. | `test_run_identity_owner_status_and_clock_are_server_assigned` |
+| M-RUN-19 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that fails after it completed keeps its completion time. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-20 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that is cancelled after it finished keeps the completion or failure time of its earlier attempt. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-21 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that expires after it finished keeps the completion or failure time of its earlier attempt. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-22 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that completes after a failed attempt keeps that attempt's error text. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-23 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that is cancelled keeps the error text of its earlier attempt. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-24 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that expires keeps the error text of its earlier attempt. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-25 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that goes back to an active status keeps the error text of its finished attempt. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-26 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that fails loses the error text the engine wrote just before. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-27 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | Writing the completed status again moves the completion time. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-28 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | Writing the failed status again moves the failure time. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-29 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | Writing the cancelled status again moves the cancellation time. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-30 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A field patch with no writable key answers with another user's run, because the read skips the owner check. | `test_only_the_owner_reads_patches_or_cancels_a_run` |
+| M-RUN-31 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | The run list shows every user's runs instead of the caller's own. | `test_a_run_list_holds_only_the_callers_own_runs` |
+| M-RUN-32 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | The run list of an assistant shows the runs of every user of that assistant. | `test_a_run_list_holds_only_the_callers_own_runs` |
+| M-RUN-33 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | The run read route stops handing the caller's id to the service, so any user reads another user's run. | `test_every_run_route_acts_for_the_caller_it_authenticated` |
+| M-RUN-34 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | The field patch route stops handing the caller's id to the service, so any user patches another user's run. | `test_every_run_route_acts_for_the_caller_it_authenticated` |
+| M-RUN-35 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | The metadata route stops handing the caller's id to the service, so any user rewrites another user's run metadata. | `test_every_run_route_acts_for_the_caller_it_authenticated` |
+| M-RUN-36 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | The event stream route skips the owner check at connection time, so any user can watch another user's run. | `test_every_run_route_acts_for_the_caller_it_authenticated` |
+| M-RUN-37 | INV-RUN-02 | `apps/core/src/api/entities_api/routers/runs_router.py` | The create route always claims the protected key, so an ordinary key reaches a protected Playground assistant. | `test_the_create_route_hands_the_key_kind_to_admission` |
+| M-RUN-38 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that expires gets the time of its expiry as its deadline. | `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` |
+| M-RUN-39 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | A finished run resumes while another run of its thread is still active. | `test_a_finished_run_cannot_resume_beside_an_active_run`, `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
+| M-RUN-40 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | An active run of any thread holds back a run that resumes, not only one of its own thread. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
+| M-RUN-41 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | A cancelled run of the thread counts as active and holds back a run that resumes. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
+| M-RUN-42 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Only a completed run is checked before it resumes; a failed or an expired one is not. | `test_a_finished_run_cannot_resume_beside_an_active_run` |
 | M-PI01-01 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission no longer checks account quarantine first. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
+| M-PI01-02 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission checks the thread before the account quarantine fence. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI12-01 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a delegated run that owns an execution epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
 | M-PI12-02 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a root run that other runs' epochs still reference. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
 | M-PI12-03 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge ignores evidence retention holds. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
+| M-PI12-04 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a run that originated an execution event of another run's epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
+| M-PI12-05 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a run that owns the parent action of a delegation. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |

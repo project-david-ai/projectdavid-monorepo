@@ -27,6 +27,7 @@ from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
 )
 from src.api.entities_api.services.runs_service import RunService
+from src.api.entities_api.utilities.safe_errors import internal_error
 
 ent_validator = ValidationInterface()
 logging_utility = UtilsInterface.LoggingUtility()
@@ -122,10 +123,11 @@ def update_run_fields(
     Targeted mid-run lifecycle field update.
 
     Accepts any subset of the MUTABLE_RUN_FIELDS whitelist:
-        started_at, completed_at, failed_at, last_error,
-        incomplete_details, current_turn, usage, meta_data
+        started_at, last_error, incomplete_details, current_turn, meta_data
 
-    All other keys in the payload are silently ignored by the service layer.
+    ``usage``, ``completed_at`` and ``failed_at`` answer 422: usage is read-only and
+    only a status transition writes a terminal timestamp. All other keys in the
+    payload are silently ignored by the service layer.
     No admin privileges required — the orchestrator calls this internally
     on behalf of the run owner.
     """
@@ -265,14 +267,9 @@ def list_runs(
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-
-        logging_utility.error(
-            "list_runs 500 for user %s:\n%s",
-            user_id,
-            traceback.format_exc(),
-        )
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(
+            f"Listing runs for user {user_id}", e, detail="Failed to list runs."
+        ) from e
 
 
 @router.get(

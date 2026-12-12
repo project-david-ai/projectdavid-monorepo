@@ -6,19 +6,19 @@
 
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
-**Organization**: Phases 1 to 8 record the baseline that this branch delivers (done). The
-Convergence phase lists the work that makes the code meet the constitution: one task per gap.
-Because AGENTS.md forbids edits under `packages/` and `apps/` until the cutover, each
-remediation task was planned for the legacy repository named in brackets, to reach this monorepo
-through the catch-up import; its gap test then passes unexpectedly and the task's last step is
-to flip the catalogue entry. Core and services now release from this monorepo, so the
-maintainer had the two critical tasks (T025, T026) done in `apps/core` here on 2026-12-11; a
-closed gap keeps its catalogue entry with `status: closed`, its resolution and its regression
-tests. Each remediation task is also listed in the tasks.md of the bounded
-context it belongs to, under the id in "context tasks" (for example `003: T008` is T008 of
-[specs/003-conversation](../003-conversation/tasks.md)); this file keeps the order across
-contexts. GAP-15 and GAP-16 (T040, T038) belong to the platform's architecture rules, which this
-spec owns.
+**Organization**: Phases 1 to 8 record the baseline that this branch delivered (done). The
+Convergence phases list the work that makes the code meet the constitution: one task per gap
+(Phase 9), then what the later convergence passes found (Phase 10). The baseline planned each
+remediation task for a legacy repository, because AGENTS.md forbade edits under `packages/` and
+`apps/` until the cutover. The cutover is done and the legacy repositories are archived, and
+Core, the services and the SDK release from this monorepo, so the maintainer had the two critical
+tasks (T025, T026) done in `apps/core` here on 2026-12-11 and the tasks for every other gap on
+2026-12-12. Each fix flipped its catalogue entry in the same change: a closed gap keeps its entry
+with `status: closed`, its resolution and its regression tests. Each remediation task is also
+listed in the tasks.md of the bounded context it belongs to, under the id in "context tasks"
+(for example `003: T008` is T008 of [specs/003-conversation](../003-conversation/tasks.md)); this
+file keeps the order across contexts. GAP-15, GAP-16 and GAP-18 (T040, T038, T046) belong to the
+platform's architecture rules, which this spec owns.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -94,38 +94,112 @@ ones guard the two fixes).
 
 ### High
 
-- [ ] T027 [P] [US1] GAP-02: derive the user from the API key in `list_user_threads` and `list_user_thread_records` [legacy: projectdavid-core] (INV-CNV-03) [context tasks: 003: T009]
-- [ ] T028 [P] [US1] GAP-03: set `sender_id` from the principal for user messages in `MessageService.create_message`; review erasure's `sender_id` deletion afterwards [legacy: projectdavid-core] (INV-CNV-07) [context tasks: 003: T010]
-- [ ] T029 [P] [US1] GAP-06: filter `deleted_at` on metadata, base64 and signed download routes in `routers/files_router.py` [legacy: projectdavid-core] (INV-KNW-02) [context tasks: 008: T008]
-- [ ] T030 [P] [US5] GAP-09: compare against the published status strings in `HttpRunMonitor` [legacy: projectdavid (SDK)] (PI-11) [context tasks: 012: T004]
+- [X] T027 [P] [US1] GAP-02: derive the user from the API key in `list_user_threads` and `list_user_thread_records` [done in `apps/core`, 2026-12-12: `_own_user_id` in `threads_router.py`, a path user id that is not the key's answers 404, M-CNV-15 to M-CNV-17] (INV-CNV-03) [context tasks: 003: T009]
+- [X] T028 [P] [US1] GAP-03: set `sender_id` from the principal for user messages in `MessageService.create_message`; review erasure's `sender_id` deletion afterwards [done in `apps/core`, 2026-12-12: `create_message` and the HTTP path of `save_assistant_message_chunk` record the caller, M-CNV-18 and M-CNV-19; erasure re-read: it deletes by `sender_id`, so a body can no longer put another tenant's messages in its reach] (INV-CNV-07) [context tasks: 003: T010]
+- [X] T029 [P] [US1] GAP-06: filter `deleted_at` on metadata, base64 and signed download routes in `routers/files_router.py` [done in `packages/services` and `apps/core`, 2026-12-12: `FileService._live_file` behind every read and the filter in `download_file`, M-KNW-08 to M-KNW-15] (INV-KNW-02) [context tasks: 008: T008]
+- [X] T030 [P] [US5] GAP-09: compare against the published status strings in `HttpRunMonitor` [done in `packages/sdk`, 2026-12-12: `TERMINAL_STATUSES` and `ACTION_REQUIRED_STATUS` are the published values of `StatusEnum` and the monitor compares each poll's published string, M-PI11-01 to M-PI11-10] (PI-11) [context tasks: 012: T004]
 
 ### Medium and low
 
-- [ ] T031 [P] [US1] GAP-10: answer 404 for foreign ids in runs, threads, messages, assistants and files (`_assert_owner` helpers) [legacy: projectdavid-core, projectdavid-services] (INV-IAM-08) [context tasks: 002: T008]
-- [ ] T032 [P] [US1] GAP-05: align Core's `UserUpdate` serializer with the editable User columns or answer 422 [legacy: projectdavid-core] (INV-IAM-09) [context tasks: 002: T009]
-- [ ] T033 [P] [US1] GAP-11: assign a new metadata dict in `ThreadService.update_thread` [legacy: projectdavid-core] (INV-CNV-01) [context tasks: 003: T011]
-- [ ] T034 [P] [US1] GAP-12: populate `owner_id` in `_create_thread_read_detailed` [legacy: projectdavid-core] (INV-CNV-01) [context tasks: 003: T012]
-- [ ] T035 [P] [US3] GAP-13: drop terminal timestamps from `MUTABLE_RUN_FIELDS`; only status transitions write them [legacy: projectdavid-core] (INV-RUN-04) [context tasks: 005: T008]
-- [ ] T036 [P] [US1] GAP-07: bound `expires_in` in `generate_signed_url` [legacy: projectdavid-core] (PI-10) [context tasks: 008: T010]
-- [ ] T037 [P] [US1] GAP-14: remove the `default_secret_key` fallback and the incompatible signers (or share Core's) [legacy: projectdavid-services] (PI-10) [context tasks: 008: T009]
-- [ ] T038 [P] [US1] GAP-16: return fixed 500 messages with a correlation id in the services `FileService` [legacy: projectdavid-services] (INV-ARC-03)
-- [ ] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [legacy: projectdavid-platform] (INV-DST-02) [context tasks: 011: T006]
-- [ ] T040 GAP-15: one import root for Core modules plus a lint rule [legacy: projectdavid-core] (INV-ARC-01)
-- [ ] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [legacy: projectdavid-core] (INV-LED-05) [context tasks: 006: T008]
+- [X] T031 [P] [US1] GAP-10: answer 404 for foreign ids in runs, threads, messages, assistants and files (`_assert_owner` helpers) [done in `apps/core` and `packages/services`, 2026-12-12: a caller who cannot see a resource gets the answer for a missing id in the same words, a participant or a shared user who can see it is told 403 on a change, the inference route authenticates before it looks a run up, sharing checks the assistant before the target user, M-IAM-28 to M-IAM-43] (INV-IAM-08) [context tasks: 002: T008]
+- [X] T032 [P] [US1] GAP-05: align Core's `UserUpdate` serializer with the editable User columns or answer 422 [done in `apps/core`, 2026-12-12: six profile columns with their widths, anything else 422, the address and its verification an administrator's (403), the service writes profile columns only and answers 409 for a taken address, M-IAM-16 to M-IAM-27] (INV-IAM-09) [context tasks: 002: T009]
+- [X] T033 [P] [US1] GAP-11: assign a new metadata dict in `ThreadService.update_thread` [done in `apps/core`, 2026-12-12: M-CNV-20] (INV-CNV-01) [context tasks: 003: T011]
+- [X] T034 [P] [US1] GAP-12: populate `owner_id` in `_create_thread_read_detailed` [done in `apps/core`, 2026-12-12: M-CNV-21] (INV-CNV-01) [context tasks: 003: T012]
+- [X] T035 [P] [US3] GAP-13: drop terminal timestamps from `MUTABLE_RUN_FIELDS`; only status transitions write them [done in `apps/core`, 2026-12-12: both left `MUTABLE_RUN_FIELDS` and a patch that still carries one answers 422, M-RUN-15 to M-RUN-17] (INV-RUN-04) [context tasks: 005: T008]
+- [X] T036 [P] [US1] GAP-07: bound `expires_in` in `generate_signed_url` [done in `apps/core` and `packages/services`, 2026-12-12: 1 to 86,400 seconds, 422 outside, in both signers, M-PI10-05 to M-PI10-07] (PI-10) [context tasks: 008: T010]
+- [X] T037 [P] [US1] GAP-14: remove the `default_secret_key` fallback and the incompatible signers (or share Core's) [done in `packages/services` and `apps/core`, 2026-12-12: the services signer reads `SIGNED_URL_SECRET` and `DOWNLOAD_BASE_URL` and signs Core's payload, both `SambaClient` signers deleted, M-PI10-08 to M-PI10-11] (PI-10) [context tasks: 008: T009]
+- [X] T038 [P] [US1] GAP-16: return fixed 500 messages with a correlation id in the services `FileService` [done in `packages/services`, 2026-12-12: five fixed messages, the detail stays in the log with the file id (no correlation id was added), M-ARC03-03 to M-ARC03-07] (INV-ARC-03)
+- [X] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [done in `packages/platform`, 2026-12-12: the key is a constant that nothing at run time replaces, and a marker that cannot be read, has no time zone or is dated more than a day ahead is no grace, M-DST-04 to M-DST-12] (INV-DST-02) [context tasks: 011: T006]
+- [X] T040 GAP-15: one import root for Core modules plus a lint rule [done in `apps/core`, 2026-12-12: 51 modules (104 imports) import `src.api.entities_api`, the wheel's two entry points keep `entities_api`, supervisord gives every daemon `/app`, M-ARC01-01 to M-ARC01-08] (INV-ARC-01)
+- [X] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [done in `apps/core`, 2026-12-12: `execution_ledger_integrity.py`, an anchor daemon started by supervisord and the verify command, M-LED-14 to M-LED-36] (INV-LED-05) [context tasks: 006: T008]
+- [X] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [done in `apps/core` and `packages/services`, 2026-12-12: the scan was extended to every handler that does not know what failed and found 63 statements in 36 files, all say fixed words and log the exception (`utilities/safe_errors.py`; the training application has its own copy), words written for the caller are kept through `SafeError` and `public_text`, the engine stores `RUN_FAILED` and `fail_run` fails the run whether or not that write works, an MCP failure names its class only, M-ARC03-08 to M-ARC03-47] [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames no longer reach the caller, which the maintainer may overrule (INV-ARC-03)
+
+**Checkpoint (2026-12-12)**: the conversation context has no open gap. GAP-02, GAP-03, GAP-11 and
+GAP-12 are closed with their regression tests (INV-CNV-01, INV-CNV-03 and INV-CNV-07 are
+enforced), and 146 of 146 mutants are killed (the 15 new ones, M-CNV-15 to M-CNV-29, guard the
+fixes and five side findings: `create_thread` without participants, creation metadata and
+participant lists that were acknowledged and dropped, an update that wrote any field it carried,
+tool outputs without an author, and a create route that answered a refused participant list with
+a 500). 11 gaps remain open.
+
+**Checkpoint (2026-12-12, files)**: the knowledge context has no open gap. GAP-06, GAP-07,
+GAP-14 and GAP-16 are closed with their regression tests (INV-KNW-02 and PI-10 are enforced),
+and 166 of 166 mutants are killed (the 20 new ones, M-KNW-08 to M-KNW-15, M-PI10-05 to
+M-PI10-11 and M-ARC03-03 to M-ARC03-07, guard the fixes). A scan of the source made while GAP-16
+was closed found the same raw exception text at 20 sites of Core: GAP-18 (T046). 8 gaps remain
+open.
+
+**Checkpoint (2026-12-12, SDK)**: the client SDK context has no open gap and no high gap is open.
+GAP-09 is closed with its regression tests (PI-11 is enforced), and 176 of 176 mutants are killed
+(the 10 new ones, M-PI11-01 to M-PI11-10, guard the fix). 7 gaps remain open.
+
+**Checkpoint (2026-12-12, identity and runs)**: GAP-05 and GAP-13 are closed with their regression
+tests (INV-IAM-09 and INV-RUN-04 are enforced), and 218 of 218 mutants are killed (the 42 new ones,
+M-IAM-17 to M-IAM-27, M-RUN-15 to M-RUN-42, M-PI01-02, M-PI12-04 and M-PI12-05, and the
+rewritten M-IAM-16, guard the fixes, the proofs that the convergence passes on the run context
+found too weak and the rule that a finished run resumes only beside no active run).
+5 gaps remain open: GAP-08, GAP-10, GAP-15, GAP-17 and GAP-18.
+
+**Checkpoint (2026-12-12, licensing)**: the distribution context has no open gap. GAP-08 is closed
+with its regression tests (INV-DST-02 is enforced), and 228 of 228 mutants are killed (the 10 new
+ones, M-DST-04 to M-DST-13, guard the fix and the naive-expiry side finding). 4 gaps remain open:
+GAP-10, GAP-15, GAP-17 and GAP-18.
+
+**Checkpoint (2026-12-12, import root)**: GAP-15 is closed with its regression tests (INV-ARC-01 is
+enforced and no longer exempt from mutation), and 236 of 236 mutants are killed (the 8 new ones,
+M-ARC01-01 to M-ARC01-08, guard the spelling of the imports, the wheel's entry points and the
+supervisord and image paths). 3 gaps remain open: GAP-10, GAP-17 and GAP-18.
+
+**Checkpoint (2026-12-12, ledger anchors)**: the ledger context has no open gap. GAP-17 is closed
+with its regression tests (INV-LED-05 now covers the anchors and the verifier), and 259 of 259
+mutants are killed (the 23 new ones, M-LED-14 to M-LED-36, guard the pinned digest text, the
+verifier, the anchoring window, the sinks, the daemon and the verify command). 2 gaps remain
+open: GAP-10 and GAP-18.
+
+**Checkpoint (2026-12-12, non-disclosure)**: GAP-10 is closed with its regression tests
+(INV-IAM-08 is enforced on the runs, threads, messages, assistants and files of Core and the
+services package, and on the signing and inference routes), and 275 of 275 mutants are killed
+(the 16 new ones, M-IAM-28 to M-IAM-43, guard the fix; 12 older ones whose lines moved were
+rewritten). 1 gap remains open: GAP-18.
+
+**Checkpoint (2026-12-12, error text)**: GAP-18 is closed with its regression tests (INV-ARC-03 is
+enforced on Core's routers, run engine, workers and tools, on the training application and on the
+services package), and 315 of 315 mutants are killed (the 40 new ones, M-ARC03-08 to M-ARC03-47,
+guard the fixed texts and the log on each path, the `failed` transition that no longer depends on
+the reason's write and that cannot stop the error frame, the turn limit, the words kept by the
+guard around the conversation, the cut to the width of `last_error`, `public_text` and the
+training image's import boundary). No gap remains open.
 
 ### Suite operations (this repository)
 
 - [X] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI [done 2026-12-12: job `invariants` in `ci.yml` runs `pytest -m "not mutation"` on every change and `ci-gate` requires it; `invariants-nightly.yml` runs the kill list every night against `dev`; both call `_invariants.yml`]
 - [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]
-- [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, `create_thread` with `participant_ids=None`, naive license timestamps) [context tasks: 003: T013, 011: T007]
+- [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, ~~`create_thread` with `participant_ids=None`~~ done 2026-12-12 with M-CNV-22 (five more conversation side findings, M-CNV-23 to M-CNV-29, were found and fixed the same day), ~~naive license timestamps~~ done 2026-12-12 with M-DST-13) [context tasks: 003: T013, 011: T007]
 
 ## Dependencies and execution order
 
 - Phases 1 to 8 are complete.
 - T025 to T041 are independent of each other except T028 before re-checking erasure, and T037
-  before T036 if the signers are unified. A fix made in a legacy repository needs the
-  MIGRATION.md catch-up import before its catalogue flip lands here; a fix made here (T025,
-  T026) flips the catalogue in the same change.
-- T025 and T026 are done (2026-12-11).
-- T042 should land before the cutover so that every later change to `packages/` and `apps/`
-  runs the suite.
+  before T036 if the signers are unified (they were not: each package keeps one signer with its
+  own bound). The baseline planned a catch-up import for a fix made in a legacy repository;
+  every fix was made here instead, so each flipped the catalogue in the same change.
+- T025 and T026 are done (2026-12-11); T027 to T041 and T046 are done (2026-12-12). No gap
+  remains open.
+- T042 is done (2026-12-12): every later change to `packages/` and `apps/` runs the suite.
+- Phase 10 came from the final convergence pass: T047 to T049 correct statements that the
+  history made stale.
+
+## Phase 10: Convergence
+
+- [X] T047 LOW: say in `plan.md` and `tasks.md` what happened instead of what was planned: the first paragraph of the Summary of `plan.md` still says that remediation is planned as tasks for the legacy repositories and that AGENTS.md forbids edits under `packages/` and `apps/`, the Constraints say "no change to CI workflows" although T042 added the `invariants` job to `ci.yml` and the nightly workflow, the Language/Version names Python 3.12 although the CI job runs the suite on 3.11, and the structure tree says that convergence edits `apps/core` only; the Organization paragraph of `tasks.md` says that each remediation task was planned for "the legacy repository named in brackets" (no task line names one) and its dependency list says that a fix made in a legacy repository needs the catch-up import, names T025 and T026 as the only fixes made here and says that T042 "should land before the cutover" although it is done, per plan: summary, constraints and technical context (partial) [done 2026-12-12: the Summary of `plan.md` says what the baseline planned and that the cutover made every fix possible here, its Constraints name the job and the nightly workflow that T042 added, its Language/Version says 3.12 locally and 3.11 in CI, its structure tree names the four trees that convergence edits, and the Organization paragraph and the dependency list of this file tell the same history]
+- [X] T048 LOW: bring the context specs in line with the same history: the Assumptions of `spec.md` in `004-agent-configuration`, `006-execution-ledger`, `007-inference-accounting` and `010-training` say that changes land in the legacy `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`), those of `003-conversation` and `009-tool-integration` say in the present tense that AGENTS.md forbids edits, the Organization paragraph of `006-execution-ledger/tasks.md` says that each fix lands in a legacy repository and reaches this monorepo through the catch-up import although GAP-17 was fixed here, and those of `003-conversation/tasks.md` and `009-tool-integration/tasks.md` say in the present tense that AGENTS.md forbids edits and that each fix was planned for the legacy repository "in brackets" (no task line of either names one), per spec: Assumptions (partial) [done 2026-12-12: the six specs say that the baseline did not edit the code (AGENTS.md forbade it until the cutover) and, where a gap was closed, that the changes landed in this monorepo, and the three Organization paragraphs say what was planned and what the cutover changed, as those of 002, 005, 008, 011 and 012 already do]
+- [X] T049 LOW: correct the statements of the quickstart, the README, the research and the gap report that the suite and the code no longer bear out: `quickstart.md` expects that "every gap test reports `XFAIL`" (no gap is open, so none can) and mentions how a legacy repository's fix is checked; the `test_harness.py` row of `tests/invariants/README.md` omits the tests of the error text scan; D10 of `research.md` says that the engine stores "a fixed text" in `Run.last_error` without the words of a failure raised for the caller; `research.md` and the gap report give the baseline run of Core's own unit tests (1404 passed, 11 failed for want of a compiled Rust extension) as if it were the last one, whereas with the extension built as in CI they pass (1670 passed, 9 skipped); and two paragraphs of the GAP-18 resolution in the gap report run past the line width, per quickstart and plan: technical context (partial) [done 2026-12-12: the quickstart expects no `XFAIL` and checks a fix against the code from before it, the README row names the scan's own tests, D10 names the words that a failure raised for the caller keeps and the three places where the engine fails a run, `research.md` and the gap report give both runs of Core's unit tests (the baseline's and the last one), and the two paragraphs are re-wrapped]
+
+**Checkpoint (2026-12-12, final pass)**: the final convergence pass over the baseline, after the
+last gap closed, found the statements that T047 to T049 corrected and nothing else to append: all
+18 gaps stay closed, the catalogue, the contracts and the counts match the suite (73 invariants,
+374 invariant test cases, 609 without the mutants, 924 collected, 315 mutants), and the structure
+tree and the commands of the quickstart match the repository. T043 (the MySQL concurrency
+harness) and the remainder of T044 (the duplicate `api_key_router` mount and the unmounted
+`samba_router`) stay open on purpose: the first needs infrastructure that the suite does not
+have, the second are maintainer's choices, listed in the pull request.

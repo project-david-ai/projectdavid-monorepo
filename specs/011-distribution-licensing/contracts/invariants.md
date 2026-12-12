@@ -11,10 +11,10 @@ Aggregates: License.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 1 | 0 | 1 | 2 |
-| **all** | 1 | 0 | 1 | 2 |
+| aggregate | 2 | 0 | 0 | 2 |
+| **all** | 2 | 0 | 0 | 2 |
 
-4 test functions prove them, 1 open gap touches them and 3 mutants are required to be killed.
+9 test functions prove them, 0 open gaps touch them (1 closed) and 13 mutants are required to be killed.
 
 ## Verify
 
@@ -34,25 +34,29 @@ The first command runs the modules that hold this context's proofs, the second a
 Only a license signed by the trust anchor and unexpired is valid, and the unlicensed grace period is finite.
 
 - Code: `packages/platform/projectdavid_platform/license_validator.py::validate_license`
-- Tests: `test_distribution.py::test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid`, `test_distribution.py::test_without_a_license_the_grace_period_is_finite`
-- Mutants: M-DST-01, M-DST-02, M-DST-03
+- Tests: `test_distribution.py::test_a_license_whose_expiry_has_no_time_zone_is_invalid`, `test_distribution.py::test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid`, `test_distribution.py::test_without_a_license_the_grace_period_is_finite`
+- Mutants: M-DST-01, M-DST-02, M-DST-03, M-DST-13
 
-### INV-DST-02: aggregate License, violated
+### INV-DST-02: aggregate License, enforced
 
-Neither runtime configuration nor local state can replace the trust anchor or renew the grace period.
+Runtime configuration cannot replace the trust anchor, and the grace marker cannot extend the grace period: a marker that cannot be read, or that is dated more than a day ahead of the clock, is no grace at all.
 
-- Code: `packages/platform/projectdavid_platform/license_validator.py::_get_public_key`
-- Tests: `test_distribution.py::test_local_state_cannot_renew_the_grace_period`, `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`
-- Gaps: GAP-08 (medium)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `packages/platform/projectdavid_platform/license_validator.py::_get_public_key`, `packages/platform/projectdavid_platform/license_validator.py::_read_grace_start`, `packages/platform/projectdavid_platform/license_validator.py::validate_license`
+- Tests: `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace`, `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`
+- Closed gaps: GAP-08 (medium)
+- Mutants: M-DST-04, M-DST-05, M-DST-06, M-DST-07, M-DST-08, M-DST-09, M-DST-10, M-DST-11, M-DST-12
 
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_local_state_cannot_renew_the_grace_period` |
+No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | Closed 2026-12-12: the trust anchor is the constant in license_validator.py and nothing at run time replaces it (the environment variable is no longer read), so a key rotation ships as a release. The grace marker is read by one helper and gives no grace when it cannot be read, holds a time without a time zone, or is dated more than a day ahead of the clock (the tolerance, GRACE_CLOCK_SKEW, covers a clock set to the wrong time zone and corrected later; inside it the age is never negative). The result is then missing, not a crash. The same change refuses a signed license whose expiry has no time zone (side finding, 011 T007). Not closed, and not closable offline, is the third route the remediation text hints at: deleting the marker starts the period again, because nothing outside the machine remembers it ("tie the grace period to signed state" would need the license issuer to take part). | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace` |
 
 ## Required mutants
 
@@ -63,3 +67,13 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-DST-01 | INV-DST-01 | `packages/platform/projectdavid_platform/license_validator.py` | License signatures are never verified. | `test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid` |
 | M-DST-02 | INV-DST-01 | `packages/platform/projectdavid_platform/license_validator.py` | Expired licenses stay valid. | `test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid` |
 | M-DST-03 | INV-DST-01 | `packages/platform/projectdavid_platform/license_validator.py` | The unlicensed grace period never ends. | `test_without_a_license_the_grace_period_is_finite` |
+| M-DST-04 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | An environment variable replaces the trust anchor again, so anyone who sets it can sign a license. | `test_runtime_configuration_cannot_replace_the_license_trust_anchor` |
+| M-DST-05 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A marker dated years ahead keeps the unlicensed grace period open for as long as it says. | `test_a_grace_marker_dated_in_the_future_is_no_grace` |
+| M-DST-06 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A marker that cannot be read is no longer refused and the validator fails on it instead of answering. | `test_a_grace_marker_that_cannot_be_read_is_no_grace` |
+| M-DST-07 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A marker that cannot be read starts a fresh grace period, so damaging the file renews it. | `test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_a_grace_marker_that_is_not_a_file_is_no_grace` |
+| M-DST-08 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A marker that the operating system refuses to read crashes the validator instead of giving no grace. | `test_a_grace_marker_that_is_not_a_file_is_no_grace` |
+| M-DST-09 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A marker written by hand without a time zone is trusted as UTC. | `test_a_grace_marker_that_cannot_be_read_is_no_grace` |
+| M-DST-10 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A clock that was a few hours ahead and was corrected ends the grace period of an honest operator. | `test_a_clock_corrected_by_hours_does_not_end_the_grace_period` |
+| M-DST-11 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | The tolerated clock error is so wide that a marker dated years ahead still gives grace. | `test_a_grace_marker_dated_in_the_future_is_no_grace` |
+| M-DST-12 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A marker ahead of the clock has a negative age and reports more than the whole grace period as remaining. | `test_a_clock_corrected_by_hours_does_not_end_the_grace_period` |
+| M-DST-13 | INV-DST-01 | `packages/platform/projectdavid_platform/license_validator.py` | A signed license whose expiry has no time zone fails the validator with a TypeError instead of being refused. | `test_a_license_whose_expiry_has_no_time_zone_is_invalid` |

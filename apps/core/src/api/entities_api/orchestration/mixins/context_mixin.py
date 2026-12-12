@@ -3,9 +3,10 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from entities_api.constants.tools import PLATFORM_TOOL_MAP
-from entities_api.orchestration.instructions.assembler import assemble_instructions
-
+from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
+from src.api.entities_api.orchestration.instructions.assembler import (
+    assemble_instructions,
+)
 from src.api.entities_api.orchestration.instructions.include_lists import (
     L2_INSTRUCTIONS,
     L3_INSTRUCTIONS,
@@ -20,6 +21,7 @@ from src.api.entities_api.platform_tools.definitions.record_tool_decision import
     record_tool_decision,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 LOG = LoggingUtility()
 
@@ -64,7 +66,7 @@ class ContextMixin:
             getattr(self, "_research_turn_state_loaded", False)
             and getattr(self, "_research_turn_state_persisted", False)
         ):
-            raise RuntimeError("Research requires durable Run turn accounting")
+            raise SafeError("Research requires durable Run turn accounting")
         research_turns = (
             self._SUPERVISOR_RESEARCH_TURNS
             if deep_research
@@ -232,7 +234,7 @@ class ContextMixin:
                 deduped_platform_tools.append(tool)
 
         if text_only_web_search:
-            from entities_api.platform_tools.definitions.web_search.perform_web_search import (
+            from src.api.entities_api.platform_tools.definitions.web_search.perform_web_search import (
                 perform_web_search_text,
             )
 

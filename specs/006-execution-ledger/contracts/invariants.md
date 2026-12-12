@@ -15,7 +15,7 @@ Aggregates: ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 10 | 0 | 0 | 10 |
 
-13 test functions prove them, 1 open gap touches them and 16 mutants are required to be killed.
+23 test functions prove them, 0 open gaps touch them (1 closed) and 39 mutants are required to be killed.
 
 ## Verify
 
@@ -64,12 +64,12 @@ An actor's identity snapshot (assistant) is write-once.
 
 ### INV-LED-05: aggregate ExecutionEvent, enforced
 
-Events of an epoch form a hash chain: each record digest covers the event and its predecessor's digest, so any alteration is detectable against a trusted anchor.
+Events of an epoch form a hash chain: each record digest covers the event and its predecessor's digest, so any alteration is detectable against a trusted anchor. The product publishes the head of every active chain outside the database and ships a verifier that recomputes a chain and compares it with the anchors it collected.
 
-- Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event`
-- Tests: `test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain`
-- Gaps: GAP-17 (medium)
-- Mutants: M-LED-07, M-LED-08
+- Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::event_record_digest`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::anchor_epoch_heads`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain`, `apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py`, `apps/core/src/api/entities_api/daemons/verify_execution_ledger.py`, `apps/core/docker/api/supervisord.conf`
+- Tests: `test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended`, `test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused`, `test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch`, `test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused`, `test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain`, `test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short`, `test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it`, `test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer`, `test_execution_ledger.py::test_the_verifier_accepts_every_chain_the_service_writes`, `test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed`, `test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly`
+- Closed gaps: GAP-17 (medium)
+- Mutants: M-LED-07, M-LED-08, M-LED-14, M-LED-15, M-LED-16, M-LED-17, M-LED-18, M-LED-19, M-LED-20, M-LED-21, M-LED-22, M-LED-23, M-LED-24, M-LED-25, M-LED-26, M-LED-27, M-LED-28, M-LED-29, M-LED-30, M-LED-31, M-LED-32, M-LED-33, M-LED-34, M-LED-35, M-LED-36
 
 ### INV-LED-06: aggregate ExecutionEvent, enforced
 
@@ -124,9 +124,13 @@ This context takes part in these cross-context rules; each is specified, proved 
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-17 | medium | INV-LED-05 | The execution event hash chain has no in-product verifier or external anchor | documentation only |
+No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-17 | medium | INV-LED-05 | The execution event hash chain has no in-product verifier or external anchor | Closed 2026-12-12: execution_ledger_integrity.py publishes, for every epoch that was active in a window, how many events its chain holds and the digest of the last one (an anchor holds an epoch id, a count, a digest and a time, nothing about the work) to a sink outside the database. The anchor daemon starts with the API image and writes one LEDGER_ANCHOR line per active epoch every five minutes to the process's log, or appends it to a file (LEDGER_ANCHOR_SINK=file:<path>); a failed cycle leaves its window open, and a mistyped sink stops the daemon. daemons/verify_execution_ledger.py recomputes every chain (an edited event, an event removed from the middle) and, given the collected anchors, finds a chain that was rewritten consistently, one that lost its newest events, and an anchored epoch that is gone. The text that is hashed is now one function, pinned by a known-answer proof, because anchors outlive releases. What the product cannot do is keep the anchors out of the administrators' reach: the sink must be a log pipeline or a volume they cannot rewrite, and an alteration made before the next cycle (or to an event whose transaction stays open longer than the ten-minute overlap) is not covered yet. | `test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer`, `test_execution_ledger.py::test_the_verifier_accepts_every_chain_the_service_writes`, `test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed`, `test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short`, `test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch`, `test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended`, `test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused`, `test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused`, `test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly`, `test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it` |
 
 ## Required mutants
 
@@ -147,6 +151,29 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-LED-11 | INV-LED-07 | `apps/core/src/api/entities_api/services/execution_ledger_service.py` | A run delegates to itself. | `test_a_delegation_links_a_parent_action_to_a_child_run_under_the_same_root` |
 | M-LED-12 | INV-LED-07 | `apps/core/src/api/entities_api/services/execution_ledger_service.py` | A delegation cites an Action of an unrelated run. | `test_a_delegation_links_a_parent_action_to_a_child_run_under_the_same_root` |
 | M-LED-13 | INV-LED-08 | `apps/core/src/api/entities_api/services/execution_ledger_service.py` | New execution starts for an account under erasure. | `test_new_execution_is_fenced_for_an_owner_under_erasure` |
+| M-LED-14 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_service.py` | The record digest no longer sorts the keys, so every anchor kept outside the database stops matching. | `test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer` |
+| M-LED-15 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_service.py` | The record digest hashes a text with spaces, so the chain and its anchors no longer match the released format. | `test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer` |
+| M-LED-16 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_service.py` | The record digest escapes non-ASCII characters, which changes the digest of an event that names one. | `test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer` |
+| M-LED-17 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_service.py` | The verifier rebuilds a record without the evidence digest, so it rejects honest events and would miss an edit of that field. | `test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer`, `test_the_verifier_accepts_every_chain_the_service_writes` |
+| M-LED-18 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | The verifier stops checking that an event follows its predecessor, so a removed event goes unnoticed. | `test_the_verifier_names_the_event_that_was_edited_or_removed` |
+| M-LED-19 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | The verifier stops recomputing digests, so an edited event goes unnoticed. | `test_the_verifier_names_the_event_that_was_edited_or_removed` |
+| M-LED-20 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | An epoch that lost its newest events still verifies against an anchor of the longer chain. | `test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short` |
+| M-LED-21 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | An anchor is compared with the newest event instead of the anchored one, so an honest chain that kept growing fails. | `test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short` |
+| M-LED-22 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | An epoch is checked against the anchors of other epochs. | `test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short` |
+| M-LED-23 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | An epoch last active at the very start of the window is left out of the anchors. | `test_anchoring_publishes_the_head_of_each_recently_active_epoch` |
+| M-LED-24 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | The anchor holds the digest of the first event of an epoch instead of its last. | `test_anchoring_publishes_the_head_of_each_recently_active_epoch` |
+| M-LED-25 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | The last batch of epochs is never anchored. | `test_anchoring_publishes_the_head_of_each_recently_active_epoch` |
+| M-LED-26 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | A cycle that fails to publish still moves the window forward, so the epochs it should have anchored are skipped. | `test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended` |
+| M-LED-27 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | The overlap is ignored, so an event that commits late is never anchored. | `test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended` |
+| M-LED-28 | INV-LED-05 | `apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py` | One failed cycle ends the anchor daemon. | `test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it` |
+| M-LED-29 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | The file sink overwrites the anchors it published before. | `test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused` |
+| M-LED-30 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | A mistyped sink silently falls back to the log. | `test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused` |
+| M-LED-31 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | An anchor with missing or extra fields is read as if it were whole. | `test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused` |
+| M-LED-32 | INV-LED-05 | `apps/core/src/api/entities_api/services/execution_ledger_integrity.py` | Anchors are found only at the start of a line, so a log line with a timestamp in front is missed. | `test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused` |
+| M-LED-33 | INV-LED-05 | `apps/core/docker/api/supervisord.conf` | The image no longer starts the anchor daemon. | `test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it` |
+| M-LED-34 | INV-LED-05 | `apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py` | A zero or unreadable interval no longer stops the anchor daemon. | `test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it` |
+| M-LED-35 | INV-LED-05 | `apps/core/src/api/entities_api/daemons/verify_execution_ledger.py` | The verify command exits with success although it found a problem. | `test_the_verify_command_reports_what_it_finds_and_exits_accordingly` |
+| M-LED-36 | INV-LED-05 | `apps/core/src/api/entities_api/daemons/verify_execution_ledger.py` | The verify command ignores the epochs it was asked to check. | `test_the_verify_command_reports_what_it_finds_and_exits_accordingly` |
 | M-PI05-01 | PI-05 | `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py` | A run waiting on the client is classified like an abandoned one. | `test_reconciliation_classifies_without_treating_inactivity_as_proof` |
 | M-PI05-02 | PI-05 | `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py` | The repair path writes to live executions. | `test_reconciliation_repairs_only_terminal_runs_and_never_touches_live_ones` |
 | M-PI07-01 | PI-07 | `apps/core/src/api/entities_api/routers/runs_router.py` | Both ownership checks are lost, so any user reads another user's execution lineage. | `test_execution_lineage_is_readable_only_by_its_owner` |

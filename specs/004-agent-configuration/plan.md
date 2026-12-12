@@ -7,8 +7,9 @@
 ## Summary
 
 Specify the Agent configuration bounded context as it exists on `dev` and make its rules
-executable: 4 aggregate invariants on Assistant, proved by 6 test functions and guarded by 5
-required mutants. The code keeps every rule today, so the context has no remediation tasks; its
+executable: 4 aggregate invariants on Assistant, proved by 8 test functions and guarded by 5
+required mutants (M-IAM-34 to M-IAM-39 of the identity context guard the
+non-disclosure of assistants). The code keeps every rule today, so the context has no remediation tasks; its
 plan is to keep it that way as the code changes. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
@@ -44,7 +45,7 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes, with a platform gap | INV-AGT-01 to INV-AGT-03 enforced; foreign ids answer 403 (GAP-10, owned by [002](../002-identity-access/spec.md)) |
+| I Tenant isolation | Passes | INV-AGT-01 to INV-AGT-03 enforced; a stranger's id answers like a missing one and a user the assistant is shared with is told 403 on a change (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12) |
 | II Erasure fenced and durable | Passes | assistant mutations take the erasure fence (`require_mutable_user`) |
 | III Aggregates own their invariants | Passes | id uniqueness, the reserved namespace and managed tools are decided inside the aggregate's service |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |

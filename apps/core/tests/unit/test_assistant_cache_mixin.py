@@ -127,7 +127,7 @@ def test_path3_constructs_from_redis():
     # AssistantCache is imported locally inside the property — patch at its
     # source module, not at the mixin module where it has no module-level name.
     with patch(
-        "entities_api.cache.assistant_cache.AssistantCache",
+        "src.api.entities_api.cache.assistant_cache.AssistantCache",
         return_value=mock_cache_instance,
     ) as MockCache:
         obj = RedisClass(redis=mock_redis)
@@ -143,7 +143,7 @@ def test_path3_caches_constructed_instance():
     mock_cache_instance = MagicMock(name="AssistantCache")
 
     with patch(
-        "entities_api.cache.assistant_cache.AssistantCache",
+        "src.api.entities_api.cache.assistant_cache.AssistantCache",
         return_value=mock_cache_instance,
     ):
         obj = RedisClass(redis=mock_redis)

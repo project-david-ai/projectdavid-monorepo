@@ -151,7 +151,7 @@ def run_sweep() -> dict:
 
     # ── Test 6: Intruder creates run against owner's assistant ────────────────
     print(
-        "\n--- Test 6: Intruder creates run against owner's assistant (expecting 403) ---"
+        "\n--- Test 6: Intruder creates run against owner's assistant (expecting 404) ---"
     )
     if owner_assistant_id:
         try:

@@ -7,11 +7,12 @@ from abc import ABC, abstractmethod
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
 from dotenv import load_dotenv
-from entities_api.cache.assistant_cache import AssistantCache
-from entities_api.clients.delta_normalizer import DeltaNormalizer
 from projectdavid import StreamEvent
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.dependencies import get_redis, get_redis_sync
@@ -19,6 +20,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -266,8 +268,8 @@ class NvidiaBaseWorker(
                 accumulated += "</plan>"
 
         except Exception as exc:
-            LOG.error(f"DEBUG: Stream Exception: {exc}")
-            err = {"type": "error", "content": f"Stream error: {exc}", "run_id": run_id}
+            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            err = {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
             yield json.dumps(err)
             await self._shunt_to_redis_stream(redis, stream_key, err)
         finally:

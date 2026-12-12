@@ -87,7 +87,8 @@ the registration never granted.
 ### Edge Cases
 
 - Sharing grants use in runs, never management; even a read through the management API answers
-  403 for a shared user today (GAP-10 in [002](../002-identity-access/spec.md) asks for 404).
+  403 for a shared user, who can already see the assistant, and 404 for a stranger (INV-IAM-08;
+  GAP-10 in [002](../002-identity-access/spec.md), closed on 2026-12-12).
 - An assistant can reference another tenant's vector store id; retrieval is still authorised
   against the run owner in Knowledge ([008](../008-knowledge/spec.md)), so nothing leaks, but the
   reference is accepted silently (an observation, not a gap).
@@ -121,7 +122,7 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 4 agent invariants are proved by at least one test (6 test functions); checked
+- **SC-001**: All 4 agent invariants are proved by at least one test (8 test functions); checked
   by `test_registry.py`.
 - **SC-002**: All 5 required agent mutants are killed; checked by
   `python mutation/run_kill_list.py --context agent`.
@@ -130,11 +131,14 @@ Full model: [data-model.md](data-model.md).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; changes land in the legacy
-  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
+  (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
+  monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - Whether a shared user may use an assistant in a run is decided by Run execution at admission
   ([005](../005-run-execution/spec.md)); this context guarantees that sharing never grants
   management.
-- A foreign id should answer like a missing one (INV-IAM-08 in
-  [002](../002-identity-access/spec.md)); assistants answer 403 today and are covered by GAP-10
-  there, not by a gap of this context.
+- A foreign id answers like a missing one (INV-IAM-08 in
+  [002](../002-identity-access/spec.md), enforced since GAP-10 closed on 2026-12-12): a stranger
+  gets 404 for every read, change, share and use of an assistant, and a user the assistant is
+  shared with, who can see it, gets 403 when they try to change it. Neither is a gap of this
+  context.

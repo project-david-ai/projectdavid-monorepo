@@ -15,6 +15,18 @@ validator = ValidationInterface()
 logging_utility = UtilsInterface.LoggingUtility()
 
 
+def _own_user_id(path_user_id: str, auth_key: ApiKeyModel) -> str:
+    """The user a listing is for: the key's own user, whatever the path names.
+
+    The listing routes carry a user id in the path for the sake of existing clients,
+    but the key decides whose threads are listed. Any other id, an existing user's or
+    not, gets the same 404, so a listing never confirms that another tenant exists.
+    """
+    if path_user_id != auth_key.user_id:
+        raise HTTPException(status_code=404, detail="User not found")
+    return auth_key.user_id
+
+
 @router.post("", response_model=ValidationInterface.ThreadReadDetailed)
 def create_thread(
     thread: ValidationInterface.ThreadCreate,
@@ -30,6 +42,9 @@ def create_thread(
         return ThreadService().create_thread(
             thread_in, user_id=auth_key.user_id
         )  # ← FIXED
+    except HTTPException:
+        # The service's refusals (400 for an unknown participant) reach the client as they are.
+        raise
     except Exception as e:
         logging_utility.error(f"Error creating thread: {e}")
         raise HTTPException(status_code=500, detail="Failed to create thread")
@@ -63,9 +78,7 @@ def list_user_threads(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logging_utility.info(f"[{auth_key.user_id}] Listing threads for user {user_id}")
-    return ThreadService().list_threads_by_user(
-        user_id
-    )  # ← read-only, no user_id needed
+    return ThreadService().list_threads_by_user(_own_user_id(user_id, auth_key))
 
 
 @router.get(
@@ -80,7 +93,7 @@ def list_user_thread_records(
     logging_utility.info(
         f"[{auth_key.user_id}] Listing thread records for user {user_id}"
     )
-    return ThreadService().list_thread_records_by_user(user_id)
+    return ThreadService().list_thread_records_by_user(_own_user_id(user_id, auth_key))
 
 
 @router.put(

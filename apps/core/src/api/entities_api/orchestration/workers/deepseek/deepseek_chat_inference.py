@@ -7,12 +7,12 @@ import time
 from typing import Any, AsyncGenerator, Generator, Optional
 
 from dotenv import load_dotenv
-from entities_api.clients.async_to_sync import async_to_sync_stream
-from entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from projectdavid_common import ValidationInterface
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
+from src.api.entities_api.clients.async_to_sync import async_to_sync_stream
 from src.api.entities_api.dependencies import get_redis
+from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from src.api.entities_api.orchestration.mixins import (
     AssistantCacheMixin,
     CodeInterpreterMixin,
@@ -29,6 +29,7 @@ from src.api.entities_api.orchestration.mixins import (
 from src.api.entities_api.orchestration.workers.deepseek.deepseek_async_client import (
     AsyncDeepSeekClient,
 )
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -282,7 +283,8 @@ class DeepSeekChatInference(_ProviderMixins, OrchestratorCore):
                 ):
                     yield from _flush_fc()
         except Exception as exc:
-            err = {"type": "error", "content": f"DeepSeek SDK error: {exc}"}
+            LOG.error("[%s] DeepSeek SDK error: %s", run_id, exc, exc_info=True)
+            err = {"type": "error", "content": STREAM_FAILED}
             if p := self._filter_fc(json.dumps(err)):
                 yield p
             self._shunt_to_redis_stream(redis, stream_key, err)

@@ -7,12 +7,14 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
-(Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `apps/`
-until the cutover, so each fix was planned for the legacy repository in brackets, to reach this
-monorepo through the catch-up import; its gap test then passes unexpectedly and the task ends by
-flipping the catalogue entry. Since Core fixes and releases now happen in this repository, the
-maintainer had the critical fix (T008) made in `apps/core` here instead. The same work is ordered across contexts in
-[001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
+(Convergence) holds one task per gap of this context. The baseline planned each fix for a
+legacy repository, because AGENTS.md forbade edits under `apps/` until the cutover. The cutover
+is done and the legacy repositories are archived: the maintainer had the critical fix (T008) made
+in `apps/core` here on 2026-12-11 and the other gaps and the side finding (T009 to T013) on
+2026-12-12, each with its regression tests, required mutants and a closed entry in
+`tests/invariants/invariants.yaml`. The later phases hold what the convergence passes found. The
+same work is ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under the
+id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -39,21 +41,27 @@ and the gap entry in `tests/invariants/invariants.yaml`, adding a required mutan
 guard in `mutation/kill_list.yaml`, and re-rendering the contracts.
 
 - [X] T008 [US1] GAP-01 (critical): authorise `GET /v1/threads/{id}` in `ThreadService.get_thread` (owner or participant, else 404); then drop INV-CNV-02's `mutation_exempt` and add a mutant for the new check [done in `apps/core`, 2026-12-11: `_assert_reader`, M-CNV-12 to M-CNV-14] (001: T025)
-- [ ] T009 [P] [US1] GAP-02 (high): derive the user from the API key in `list_user_threads` and `list_user_thread_records` instead of the path [legacy: projectdavid-core] (001: T027)
-- [ ] T010 [P] [US3] GAP-03 (high): set `sender_id` from the principal for user messages in `MessageService.create_message`, then re-check that erasure's deletion by `sender_id` reaches exactly the erased user's messages [legacy: projectdavid-core] (001: T028)
-- [ ] T011 [P] [US2] GAP-11 (medium): assign a new metadata dict (or flag it modified) in `ThreadService.update_thread` [legacy: projectdavid-core] (001: T033)
-- [ ] T012 [P] [US2] GAP-12 (low): populate `owner_id` in `_create_thread_read_detailed` [legacy: projectdavid-core] (001: T034)
-- [ ] T013 [P] Side finding: make `ThreadService.create_thread` accept `participant_ids=None` [legacy: projectdavid-core] (part of 001: T044)
+- [X] T009 [P] [US1] GAP-02 (high): derive the user from the API key in `list_user_threads` and `list_user_thread_records` instead of the path [done in `apps/core`, 2026-12-12: `_own_user_id` in `threads_router.py`, a path user id that is not the key's answers 404, M-CNV-15 to M-CNV-17] (001: T027)
+- [X] T010 [P] [US3] GAP-03 (high): set `sender_id` from the principal for user messages in `MessageService.create_message`, then re-check that erasure's deletion by `sender_id` reaches exactly the erased user's messages [done in `apps/core`, 2026-12-12: `create_message` and the HTTP path of `save_assistant_message_chunk` record the caller, M-CNV-18 and M-CNV-19; erasure re-checked by reading `account_erasure.py`: it deletes by `sender_id == user_id`, so a body can no longer put another tenant's messages in its reach] (001: T028)
+- [X] T011 [P] [US2] GAP-11 (medium): assign a new metadata dict (or flag it modified) in `ThreadService.update_thread` [done in `apps/core`, 2026-12-12: M-CNV-20] (001: T033)
+- [X] T012 [P] [US2] GAP-12 (low): populate `owner_id` in `_create_thread_read_detailed` [done in `apps/core`, 2026-12-12: M-CNV-21] (001: T034)
+- [X] T013 [P] Side finding: make `ThreadService.create_thread` accept `participant_ids=None` [done in `apps/core`, 2026-12-12: a thread created without participants holds its creator alone, M-CNV-22] (part of 001: T044)
 
 **Checkpoint (2026-12-11)**: GAP-01 closed. INV-CNV-02 is enforced; its former strict
 expected failure is a regression test (also for threads created before `owner_id`), and
 M-CNV-12 to M-CNV-14 reopen it and are killed. 14 of 14 conversation mutants killed.
 
+**Checkpoint (2026-12-12)**: GAP-02, GAP-03, GAP-11 and GAP-12 closed, so all 5 conversation gaps
+are closed. INV-CNV-01, INV-CNV-03 and INV-CNV-07 are enforced; their former strict expected
+failures are regression tests, and M-CNV-15 to M-CNV-22 reopen them and are killed. 22 of 22
+conversation mutants killed. The one conversation-side rule left open is the platform-wide
+GAP-10: thread and message routes still answer 403 for foreign ids.
+
 ## Dependencies and execution order
 
 - Phase 1 is complete.
-- T008 to T013 are independent. T008 must answer 404, not 403, so that it does not widen GAP-10
-  (foreign ids answer 403 today; the platform-wide task is in
+- T008 to T013 are independent. T008 had to answer 404, not 403, so that it did not widen
+  GAP-10 (closed on 2026-12-12; the platform-wide task is in
   [002 tasks](../002-identity-access/tasks.md)).
 - T010 should land before any erasure change, because erasure relies on `sender_id`.
 
@@ -66,3 +74,32 @@ M-CNV-12 to M-CNV-14 reopen it and are killed. 14 of 14 conversation mutants kil
 ## Phase 4: Convergence
 
 - [X] T017 Put the baseline sentence of the Summary in `plan.md` in the past tense (it says four invariants are only partly kept; three are since GAP-01 closed) per plan: summary (contradicts)
+
+## Phase 5: Convergence
+
+- [X] T018 CRITICAL (Constitution III): store the `meta_data` a client sends when it creates a thread in `ThreadService.create_thread` (it writes `{}` and still answers 200), with a regression test in `tests/invariants/test_conversation.py`, a Core unit test and a required mutant, per FR-001 and Constitution III (contradicts) [done in `apps/core`, 2026-12-12: `create_thread` stores a copy of the metadata it is given, M-CNV-23]
+- [X] T019 CRITICAL (Constitution III): apply the `participant_ids` a client sends to `PUT /v1/threads/{id}` in `ThreadService.update_thread` (it sets a stray attribute and answers 200): the owner's list replaces the participants, the owner always stays one, an unknown id answers 400 as at creation, and `None` leaves them as they are; with regression tests, Core unit tests and required mutants, per FR-001 and Constitution III (contradicts) [done in `apps/core`, 2026-12-12: `_resolve_participants`, shared by creation and update (a repeated id now counts once at creation too), M-CNV-24 to M-CNV-26]
+- [X] T020 Remove the catch-all `setattr` loop from `ThreadService.update_thread`, so that only `meta_data`, `tool_resources` and `participant_ids` are applied and a field added to `ThreadUpdate` later cannot rewrite `owner_id`, per FR-001 (unrequested) [done in `apps/core`, 2026-12-12: the loop is gone, M-CNV-27 puts it back]
+- [X] T021 Attribute a tool output submitted over HTTP (`MessageService.submit_tool_output`, `POST /v1/messages/tools`) to the authenticated principal like every other message that arrives over HTTP, with a regression test and a required mutant, per FR-007 (partial) [done in `apps/core`, 2026-12-12: `submit_tool_output` records the caller, the trusted internal path is unchanged, M-CNV-28]
+- [X] T022 Add the reserved-metadata and run-engine proofs to User Story 3's Independent Test selection in `spec.md` (`-k "message or attachments"` skips both), per US3 Independent Test (partial) [done: the selection now also names `reserved`, `run_engine` and `tool_output`, and User Story 2's names the three new thread tests]
+- [X] T023 Bring the artifacts in line with T018 to T021: INV-CNV-01 and INV-CNV-07 (rule text and code lists) in `tests/invariants/invariants.yaml`, the new mutants in `mutation/kill_list.yaml`, the re-rendered contracts, the counts in `spec.md`, `plan.md`, `data-model.md` and `tasks.md`, the 001 gap report and its "Other observations", per plan: project structure (partial)
+
+**Checkpoint (2026-12-12, second and third pass)**: converge found five defects the baseline had
+not catalogued (creation metadata dropped, participant lists dropped, a catch-all field writer, a
+tool output without an author, a create route that turned a refused participant list into a 500)
+and they are fixed. INV-CNV-01 and INV-CNV-07 now also cover them; 20 test functions prove the 9
+invariants and 29 of 29 conversation mutants are killed (M-CNV-23 to M-CNV-29 are new). The one
+conversation-side rule still open is the platform-wide GAP-10.
+
+## Phase 6: Convergence
+
+- [X] T024 Let `POST /v1/threads` (`create_thread` in `routers/threads_router.py`) answer the service's refusals as they are, 400 for an unknown participant and 404 for an unknown creator, instead of turning every `HTTPException` into a 500 "Failed to create thread", with a route-level regression test in `tests/invariants/test_conversation.py`, a Core unit test and a required mutant, per spec: Edge Cases and FR-001 (partial) [done in `apps/core`, 2026-12-12: the create route re-raises the service's `HTTPException` and still hides any other failure behind the fixed 500, M-CNV-29]
+- [X] T025 Bring the artifacts in line with T024: the new mutant in `mutation/kill_list.yaml` and the re-rendered contracts, the creation edge case in `spec.md`, the counts in `spec.md`, `plan.md`, `tasks.md` and the 001 documents, and the gap report's "Other observations", per plan: project structure (partial)
+
+**Checkpoint (2026-12-12, non-disclosure)**: GAP-10 of 002 is closed, so the thread and message
+rules are kept for strangers too: `test_only_the_thread_owner_changes_or_deletes_a_thread` and
+`test_messages_are_read_and_written_only_by_the_thread_owner` now carry INV-IAM-08 and compare a
+stranger's answer with a missing id's, word for word, while a participant is told 403. M-IAM-29 to
+M-IAM-33 (identity mutants) guard the thread and message checks, and M-CNV-01, M-CNV-04, M-CNV-05
+and M-CNV-14 were rewritten against the moved lines. The counts of this context are unchanged: 9
+invariants proved by 20 test functions and 29 required mutants.
