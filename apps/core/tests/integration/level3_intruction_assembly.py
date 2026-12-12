@@ -1,5 +1,7 @@
-from entities_api.orchestration.instructions.assembler import assemble_instructions
-from entities_api.orchestration.instructions.include_lists import (
+from src.api.entities_api.orchestration.instructions.assembler import (
+    assemble_instructions,
+)
+from src.api.entities_api.orchestration.instructions.include_lists import (
     L3_INSTRUCTIONS,
     NO_CORE_INSTRUCTIONS,
 )

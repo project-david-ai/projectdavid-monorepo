@@ -1,10 +1,8 @@
 """Purge failures must retain storage locators for a later retry."""
 
 import importlib.util
-import sys
 from datetime import datetime
 from pathlib import Path
-from types import ModuleType
 from unittest.mock import Mock
 
 import httpx
@@ -27,12 +25,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_cli(monkeypatch, name):
-    # The unchanged vector-store daemon still uses the short bootstrap path.
-    if name == "purge_soft_deleted_vector_stores":
-        stub = ModuleType("entities_api.db.database")
-        stub.SessionLocal = Mock()
-        stub.wait_for_databases = Mock()
-        monkeypatch.setitem(sys.modules, stub.__name__, stub)
     spec = importlib.util.spec_from_file_location(
         name, ROOT / "src/api/entities_api/daemons" / f"{name}.py"
     )

@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union  # noqa: F401
 from urllib.parse import urldefrag  # noqa: F401
 
-from entities_api.clients.inference_accounting_context import (  # noqa: F401
+from src.api.entities_api.clients.inference_accounting_context import (  # noqa: F401
     inference_accounting_turn,
 )
 
