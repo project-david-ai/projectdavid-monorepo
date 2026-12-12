@@ -1891,6 +1891,96 @@ mutants:
     tests: [test_distribution.py::test_without_a_license_the_grace_period_is_finite]
     rationale: The unlicensed grace period never ends.
 
+  - id: M-DST-04
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "def _get_public_key() -> str:\n    return _PDAVID_PUBLIC_KEY\n"
+        replace: "def _get_public_key() -> str:\n    return os.environ.get(\"PDAVID_PUBLIC_KEY_B64\", _PDAVID_PUBLIC_KEY)\n"
+    tests: [test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor]
+    rationale: An environment variable replaces the trust anchor again, so anyone who sets it can sign a license.
+
+  - id: M-DST-05
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        if grace_start is None or grace_start - now > GRACE_CLOCK_SKEW:"
+        replace: "        if grace_start is None:"
+    tests: [test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace]
+    rationale: A marker dated years ahead keeps the unlicensed grace period open for as long as it says.
+
+  - id: M-DST-06
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        if grace_start is None or grace_start - now > GRACE_CLOCK_SKEW:"
+        replace: "        if grace_start - now > GRACE_CLOCK_SKEW:"
+    tests: [test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace]
+    rationale: A marker that cannot be read is no longer refused and the validator fails on it instead of answering.
+
+  - id: M-DST-07
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "    except (OSError, ValueError):\n        return None\n"
+        replace: "    except (OSError, ValueError):\n        return datetime.now(timezone.utc)\n"
+    tests: [test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace, test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace]
+    rationale: A marker that cannot be read starts a fresh grace period, so damaging the file renews it.
+
+  - id: M-DST-08
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "    except (OSError, ValueError):"
+        replace: "    except ValueError:"
+    tests: [test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace]
+    rationale: A marker that the operating system refuses to read crashes the validator instead of giving no grace.
+
+  - id: M-DST-09
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "    if started.tzinfo is None:\n        return None\n    return started\n"
+        replace: "    if started.tzinfo is None:\n        return started.replace(tzinfo=timezone.utc)\n    return started\n"
+    tests: [test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace]
+    rationale: A marker written by hand without a time zone is trusted as UTC.
+
+  - id: M-DST-10
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "GRACE_CLOCK_SKEW = timedelta(days=1)"
+        replace: "GRACE_CLOCK_SKEW = timedelta(days=0)"
+    tests: [test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period]
+    rationale: A clock that was a few hours ahead and was corrected ends the grace period of an honest operator.
+
+  - id: M-DST-11
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "GRACE_CLOCK_SKEW = timedelta(days=1)"
+        replace: "GRACE_CLOCK_SKEW = timedelta(days=3650)"
+    tests: [test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace]
+    rationale: The tolerated clock error is so wide that a marker dated years ahead still gives grace.
+
+  - id: M-DST-12
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        days_in_grace = max(0, (now - grace_start).days)"
+        replace: "        days_in_grace = (now - grace_start).days"
+    tests: [test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period]
+    rationale: A marker ahead of the clock has a negative age and reports more than the whole grace period as remaining.
+
+  - id: M-DST-13
+    invariant: INV-DST-01
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        if expires_at.tzinfo is None:\n            # A date without a time zone cannot be compared with the clock.\n            raise ValueError(\"expires_at has no time zone\")\n"
+        replace: "        pass\n"
+    tests: [test_distribution.py::test_a_license_whose_expiry_has_no_time_zone_is_invalid]
+    rationale: A signed license whose expiry has no time zone fails the validator with a TypeError instead of being refused.
+
   # ---------------------------------------------------------------- training
   - id: M-TRN-01
     invariant: INV-TRN-01

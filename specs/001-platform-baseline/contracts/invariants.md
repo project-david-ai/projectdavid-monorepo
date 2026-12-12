@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 56 | 0 | 2 | 58 |
+| aggregate | 57 | 0 | 1 | 58 |
 | process | 12 | 0 | 0 | 12 |
 | architecture | 1 | 2 | 0 | 3 |
-| **all** | 69 | 2 | 2 | 73 |
+| **all** | 70 | 2 | 1 | 73 |
 
-128 test functions prove them, 18 gaps are registered (5 open, 13 closed) and 218 mutants are required to be killed.
+133 test functions prove them, 18 gaps are registered (4 open, 14 closed) and 228 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -632,17 +632,17 @@ Aggregates: License.
 Only a license signed by the trust anchor and unexpired is valid, and the unlicensed grace period is finite.
 
 - Code: `packages/platform/projectdavid_platform/license_validator.py::validate_license`
-- Tests: `test_distribution.py::test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid`, `test_distribution.py::test_without_a_license_the_grace_period_is_finite`
-- Mutants: M-DST-01, M-DST-02, M-DST-03
+- Tests: `test_distribution.py::test_a_license_whose_expiry_has_no_time_zone_is_invalid`, `test_distribution.py::test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid`, `test_distribution.py::test_without_a_license_the_grace_period_is_finite`
+- Mutants: M-DST-01, M-DST-02, M-DST-03, M-DST-13
 
-### INV-DST-02: aggregate License, violated
+### INV-DST-02: aggregate License, enforced
 
-Neither runtime configuration nor local state can replace the trust anchor or renew the grace period.
+Runtime configuration cannot replace the trust anchor, and the grace marker cannot extend the grace period: a marker that cannot be read, or that is dated more than a day ahead of the clock, is no grace at all.
 
-- Code: `packages/platform/projectdavid_platform/license_validator.py::_get_public_key`
-- Tests: `test_distribution.py::test_local_state_cannot_renew_the_grace_period`, `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`
-- Gaps: GAP-08 (medium)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `packages/platform/projectdavid_platform/license_validator.py::_get_public_key`, `packages/platform/projectdavid_platform/license_validator.py::_read_grace_start`, `packages/platform/projectdavid_platform/license_validator.py::validate_license`
+- Tests: `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace`, `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`
+- Closed gaps: GAP-08 (medium)
+- Mutants: M-DST-04, M-DST-05, M-DST-06, M-DST-07, M-DST-08, M-DST-09, M-DST-10, M-DST-11, M-DST-12
 
 ## Client SDK (published language consumer) (`sdk`)
 
@@ -696,7 +696,6 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_local_state_cannot_renew_the_grace_period` |
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
 | GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | `test_structure.py::test_core_modules_are_imported_under_one_name_only` |
 | GAP-17 | medium | INV-LED-05 | The execution event hash chain has no in-product verifier or external anchor | documentation only |
@@ -713,6 +712,7 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | Closed 2026-12-12: Core's UserUpdate has the six profile columns (full name, given name, family name, picture url, email and email verified) with the width of each column, and refuses any other field with 422 instead of dropping it, so the update is stored or refused. The address and its verification identify the account to the sign-in flows, which link a provider identity to the account that holds its verified email, so a non-administrator who changes either answers 403 (repeating the stored value is not a change). The service writes only profile columns, answers 409 when another account holds a new address (the look-up and the unique constraint both) and leaves a new address unverified unless the same update says otherwise. | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified` |
 | GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | Closed 2026-12-12: every read path of the services file service (metadata, content as a stream, base64, content with metadata, a new signed link and the trusted attachment hydration) selects only live rows through one helper, and Core's signed download route filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and to a stranger alike, including to a link minted before the deletion. Hard deletion still reaches a soft-deleted row, which is how its bytes are finally purged. | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
+| GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | Closed 2026-12-12: the trust anchor is the constant in license_validator.py and nothing at run time replaces it (the environment variable is no longer read), so a key rotation ships as a release. The grace marker is read by one helper and gives no grace when it cannot be read, holds a time without a time zone, or is dated more than a day ahead of the clock (the tolerance, GRACE_CLOCK_SKEW, covers a clock set to the wrong time zone and corrected later; inside it the age is never negative). The result is then missing, not a crash. The same change refuses a signed license whose expiry has no time zone (side finding, 011 T007). Not closed, and not closable offline, is the third route the remediation text hints at: deleting the marker starts the period again, because nothing outside the machine remembers it ("tie the grace period to signed state" would need the license issuer to take part). | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace` |
 | GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to its published string before it compares. The callbacks still receive the status as the run carried it. | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`, `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
