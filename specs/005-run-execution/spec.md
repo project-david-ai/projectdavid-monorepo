@@ -27,26 +27,32 @@ follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-07` and the proces
 
 A tenant starts a run of an assistant on a thread. The run is admitted only on the tenant's own
 thread, with an assistant the tenant owns or was shared, never for an account under erasure, and
-never while another run on the thread is still active. The server assigns the run's id, owner,
-status and clock and resolves the model once.
+never while another run on the thread is still active; a finished run that is set back to an
+active status is held to the same rule. The server assigns the run's id, owner, status and clock
+and resolves the model once.
 
 **Why this priority**: admission is the gate to compute, tools and provider credentials; a
 wrong admission spends another tenant's resources or races a second run on one conversation.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_runs.py -k "non_terminal or
-does_not_block or admission or server_assigned or effective_model"`.
+does_not_block or resume or admission or server_assigned or effective_model"`.
 
 **Acceptance Scenarios**:
 
 1. **Given** a thread with a non-terminal run, **When** a second run is requested, **Then** it
    answers 409 and the thread keeps one run; **Given** only finished runs, **Then** the next run
-   is admitted as `queued` and blocks the thread in turn (INV-RUN-01).
+   is admitted as `queued` and blocks the thread in turn; **Given** a finished run (completed,
+   failed or expired) and another run of its thread that is active, **When** the finished run is
+   set back to an active status, **Then** it answers 409 and stays finished, whereas it resumes
+   when the thread's other runs are finished or belong to another thread (INV-RUN-01).
 2. **Given** B's thread, or an assistant A neither owns nor was shared, **When** A requests a run
    with it, **Then** admission answers 403 and stores nothing; an assistant shared with A is
-   admitted; a soft-deleted assistant, or a protected one without its owner's protected key,
-   answers 404 (INV-RUN-02).
-3. **Given** a run request carrying its own id, owner, status or timestamps, **When** it is
-   admitted, **Then** the server's values are stored instead (INV-RUN-02).
+   admitted; a soft-deleted assistant, or a protected one without its owner's protected key
+   (the create route reads the kind of key from the authenticated key), answers 404
+   (INV-RUN-02).
+3. **Given** a run request carrying its own id, owner, status, timestamps or deadline
+   (`expires_at`), **When** it is admitted, **Then** the server's values are stored instead
+   (INV-RUN-02).
 4. **Given** an assistant model `"  model-a  "`, **When** a run inherits it, **Then** the run's
    model is `model-a`; **Given** an explicit override, **Then** the override is used; **Given**
    a blank override or a blank assistant model, **Then** admission answers 422 and stores
@@ -65,49 +71,63 @@ cancelled, and a cancelled run stays cancelled.
 **Why this priority**: reconciliation, billing and clients all decide from this state.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_runs.py -k "timestamps or
-contradict or cannot_be_cancelled or irreversible"`.
+status_change or contradict or cannot_be_cancelled or irreversible"`.
 
 **Acceptance Scenarios**:
 
 1. **Given** an in-progress run, **When** it fails, completes, resumes, expires or is cancelled,
    **Then** it carries only the matching terminal timestamp (none while active, none for
-   `expired`) (INV-RUN-04).
-2. **Given** an in-progress run, **When** a field patch writes `completed_at`, **Then** the run
-   does not claim completion without a terminal status (INV-RUN-04; fails today: GAP-13).
-3. **Given** a completed, failed, cancelled or expired run, **When** it is cancelled, **Then** the
-   call answers 400 and the status is unchanged (INV-RUN-05).
+   `expired`), whatever terminal status it came from, and its deadline (`expires_at`) is not
+   touched; **When** the status it already has is written again, **Then** its timestamp is left
+   as it was; **When** it completes, is cancelled or expires, or leaves a terminal status,
+   **Then** it carries no failure text (`last_error`, `incomplete_details`), while a run that
+   fails keeps the text the engine wrote just before, and a change between two active statuses
+   leaves the text alone (INV-RUN-04).
+2. **Given** an in-progress run, **When** a field patch carries `completed_at` or `failed_at`,
+   **Then** the patch is refused whole (422) and the run does not claim a terminal status
+   (INV-RUN-04; GAP-13 closed 2026-12-12).
+3. **Given** a completed, failed, cancelled or expired run, **When** its owner cancels it,
+   **Then** the call answers 400 and the status is unchanged (INV-RUN-05).
 4. **Given** a cancelled run, **When** anything moves it to another status, **Then** the call
-   answers 409; cancelling again is idempotent (INV-RUN-05).
+   answers 409; writing the `cancelled` status again is idempotent, whereas the cancel route
+   answers 400 for it, as the previous scenario says (INV-RUN-05).
 
 ---
 
 ### User Story 3 - Only the owner touches a run, and only its lifecycle (Priority: P2)
 
-The run owner reads, patches and cancels the run. A patch changes only lifecycle fields; usage
-comes only from the usage attempt ledger; only an administrator sets a status through the API.
+The run owner reads, patches and cancels the run, and the lists of runs hold only the caller's
+own. A patch changes only lifecycle fields; usage comes only from the usage attempt ledger; only
+an administrator sets a status through the API.
 
 **Why this priority**: a writable owner, model or usage column would let a tenant rewrite
 billing evidence or hijack a run.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_runs.py -k "only_the_owner
-or lifecycle_fields or administrator"`.
+or lifecycle_fields or administrator or run_list or run_route"`.
 
 **Acceptance Scenarios**:
 
-1. **Given** A's run, **When** stranger S reads, patches, updates or cancels it, **Then** each
-   call is refused and nothing changes (INV-RUN-06).
+1. **Given** A's run, **When** stranger S reads, patches (even with a body that holds no
+   writable field), updates, cancels or watches (the event stream) it, **Then** each call is
+   refused, on the service and on every route, and nothing changes (INV-RUN-06).
 2. **Given** A's run, **When** A patches `usage`, **Then** the call answers 422; **When** A
    patches owner, status, model, assistant or thread along with `current_turn` and
    `meta_data`, **Then** only the lifecycle fields change (INV-RUN-06).
 3. **Given** a non-administrator, **When** they set a run's status through the API, **Then** the
    call answers 403; an administrator may (INV-RUN-07).
+4. **Given** A's runs on two threads, an assistant shared with S and a run of S's own on it,
+   **When** A or S lists runs (all, by thread, by status or by assistant), **Then** each list
+   holds only the caller's own runs, and a pagination cursor taken from another user's run is as
+   unknown as a made-up one (INV-RUN-06).
 
 ---
 
 ### User Story 4 - Housekeeping never destroys evidence (Priority: P2)
 
-A daemon purges expired runs. It never deletes a run that the execution ledger, an evidence
-retention hold or a delegation still depends on.
+A daemon purges expired runs, and `queued` or `pending_action` runs created more than a day
+ago. It never deletes a run that the execution ledger, an evidence retention hold or a
+delegation still depends on, whichever pass picks it.
 
 **Why this priority**: deleting a run that roots an epoch or parents a delegation breaks the
 audit trail that billing disputes and incident reviews rely on.
@@ -123,41 +143,58 @@ audit trail that billing disputes and incident reviews rely on.
 ### Edge Cases
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
-  the thread before reading active runs. SQLite ignores these locks, so the race is reviewed,
-  not proved (task T043 in [001 tasks](../001-platform-baseline/tasks.md)).
+  the thread before reading active runs, and a status write that makes a run active locks the
+  same three before the run. SQLite ignores these locks, so the race is reviewed, not proved
+  (task T043 in [001 tasks](../001-platform-baseline/tasks.md)); a Core unit test pins the order
+  of the locking statements and the session of the check.
 - A finished run may re-enter an active status for a new execution attempt, which the ledger
-  records as a new epoch (INV-LED-01 in [006](../006-execution-ledger/spec.md)); its old terminal
-  timestamps are cleared when it does (mutant M-RUN-08 keeps them and is killed).
+  records as a new epoch (INV-LED-01 in [006](../006-execution-ledger/spec.md)), but not while
+  another run of its thread is active: the write answers 409 as admission does (mutants M-RUN-39
+  to M-RUN-42). Its old terminal timestamps and its failure text are cleared when it does
+  resume (mutants M-RUN-08 and M-RUN-25 keep them and are killed). The engine's own turn start
+  cannot reach this: `assert_execution_active` refuses a finished run before the turn begins, so
+  the writes in question come from the administrator's status route and from a status write that
+  arrives after its run has finished.
 - A late provider thread that reports completion after cancellation must not revive the run
   (mutant M-RUN-10).
 - `expired` has no timestamp column; `expires_at` is the run's deadline, not a terminal
-  timestamp.
+  timestamp, and no status change moves it.
 - Foreign run ids answer 403 today (GAP-10 in [002](../002-identity-access/spec.md)).
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001** (one active run): A thread MUST have at most one non-terminal run, and a finished
-  run MUST NOT block the next. Invariant: INV-RUN-01.
+- **FR-001** (one active run): A thread MUST have at most one non-terminal run, whether a run is
+  admitted or a finished run is set back to an active status, and a finished run MUST NOT block
+  the next. Invariant: INV-RUN-01.
 - **FR-002** (admission authority): A run MUST be admitted only on a thread the caller owns with
-  an assistant the caller owns or was shared, and its id, owner, status and clock MUST be
-  assigned by the server. Invariant: INV-RUN-02.
+  an assistant the caller owns or was shared (a protected one only with its owner's protected
+  key), and its id, owner, status, clock and deadline MUST be assigned by the server.
+  Invariant: INV-RUN-02.
 - **FR-003** (model): The effective model MUST be resolved once at admission (explicit override,
   else the assistant's model), trimmed, and never blank. Invariant: INV-RUN-03.
 - **FR-004** (status and timestamps): A run MUST carry exactly the timestamp of its current
-  terminal status and none while active. Invariant: INV-RUN-04 (partial: GAP-13).
-- **FR-005** (cancellation): A finished run MUST NOT be cancelled, and cancellation MUST be
-  irreversible. Invariant: INV-RUN-05.
-- **FR-006** (owner and fields): Only the owner MUST read, patch or cancel a run; only lifecycle
-  fields MUST be writable and usage MUST be read-only. Invariant: INV-RUN-06.
+  terminal status and none while active; only a status transition writes a terminal timestamp,
+  and a field patch that carries one is refused. Writing the status a run already has MUST leave
+  its timestamp as it was, and no status change moves the deadline (`expires_at`). The failure
+  text (`last_error`, `incomplete_details`) MUST survive a failure and a change between two
+  active statuses, and MUST be cleared when a run completes, is cancelled or expires, or leaves
+  a terminal status. Invariant: INV-RUN-04 (enforced since 2026-12-12; was partial: GAP-13).
+- **FR-005** (cancellation): The owner's cancellation MUST refuse a finished run, and
+  cancellation MUST be irreversible: no status write moves a cancelled run to another status. The
+  status write itself (the administrator's route, the engine) is a trusted path that moves a
+  finished run to any status, `cancelled` included. Invariant: INV-RUN-05.
+- **FR-006** (owner and fields): Only the owner MUST read (a run or a list of runs), patch or
+  cancel a run, through the service and through every route; only lifecycle fields MUST be
+  writable and usage MUST be read-only. Invariant: INV-RUN-06.
 - **FR-007** (status authority): Only an administrator MUST set a run's status through the API.
   Invariant: INV-RUN-07.
 - **FR-008** (quarantine first): Run admission MUST take the account quarantine fence before any
   other check (lock order user, receipt, thread). Invariant: PI-01.
 - **FR-009** (evidence-preserving purge): Retention purge MUST NOT delete a run that owns or roots
   an execution epoch, originates an execution event, is under an evidence retention hold or
-  parents a delegation. Invariant: PI-12.
+  parents a delegation, in any of the daemon's passes. Invariant: PI-12.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -172,19 +209,20 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 9 invariants of this context (7 aggregate, 2 process) are proved by at least
-  one test (14 test functions); checked by `test_registry.py`.
-- **SC-002**: All 18 required run mutants are killed; checked by
+  one test (20 test functions); checked by `test_registry.py`.
+- **SC-002**: All 49 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
-  failure turning into an unexpected pass.
+  failure turning into an unexpected pass. It was closed on 2026-12-12.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
+  (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
+  monorepo, the maintainer has had the gaps closed here (GAP-13 on 2026-12-12).
 - The run worker, inference providers and tool execution are infrastructure; this spec covers
   the run aggregate's rules and the purge, not model output.
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,

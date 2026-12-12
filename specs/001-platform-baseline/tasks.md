@@ -102,17 +102,17 @@ ones guard the two fixes).
 ### Medium and low
 
 - [ ] T031 [P] [US1] GAP-10: answer 404 for foreign ids in runs, threads, messages, assistants and files (`_assert_owner` helpers) [legacy: projectdavid-core, projectdavid-services] (INV-IAM-08) [context tasks: 002: T008]
-- [ ] T032 [P] [US1] GAP-05: align Core's `UserUpdate` serializer with the editable User columns or answer 422 [legacy: projectdavid-core] (INV-IAM-09) [context tasks: 002: T009]
+- [X] T032 [P] [US1] GAP-05: align Core's `UserUpdate` serializer with the editable User columns or answer 422 [done in `apps/core`, 2026-12-12: six profile columns with their widths, anything else 422, the address and its verification an administrator's (403), the service writes profile columns only and answers 409 for a taken address, M-IAM-16 to M-IAM-27] (INV-IAM-09) [context tasks: 002: T009]
 - [X] T033 [P] [US1] GAP-11: assign a new metadata dict in `ThreadService.update_thread` [done in `apps/core`, 2026-12-12: M-CNV-20] (INV-CNV-01) [context tasks: 003: T011]
 - [X] T034 [P] [US1] GAP-12: populate `owner_id` in `_create_thread_read_detailed` [done in `apps/core`, 2026-12-12: M-CNV-21] (INV-CNV-01) [context tasks: 003: T012]
-- [ ] T035 [P] [US3] GAP-13: drop terminal timestamps from `MUTABLE_RUN_FIELDS`; only status transitions write them [legacy: projectdavid-core] (INV-RUN-04) [context tasks: 005: T008]
+- [X] T035 [P] [US3] GAP-13: drop terminal timestamps from `MUTABLE_RUN_FIELDS`; only status transitions write them [done in `apps/core`, 2026-12-12: both left `MUTABLE_RUN_FIELDS` and a patch that still carries one answers 422, M-RUN-15 to M-RUN-17] (INV-RUN-04) [context tasks: 005: T008]
 - [X] T036 [P] [US1] GAP-07: bound `expires_in` in `generate_signed_url` [done in `apps/core` and `packages/services`, 2026-12-12: 1 to 86,400 seconds, 422 outside, in both signers, M-PI10-05 to M-PI10-07] (PI-10) [context tasks: 008: T010]
 - [X] T037 [P] [US1] GAP-14: remove the `default_secret_key` fallback and the incompatible signers (or share Core's) [done in `packages/services` and `apps/core`, 2026-12-12: the services signer reads `SIGNED_URL_SECRET` and `DOWNLOAD_BASE_URL` and signs Core's payload, both `SambaClient` signers deleted, M-PI10-08 to M-PI10-11] (PI-10) [context tasks: 008: T009]
 - [X] T038 [P] [US1] GAP-16: return fixed 500 messages with a correlation id in the services `FileService` [done in `packages/services`, 2026-12-12: five fixed messages, the detail stays in the log with the file id (no correlation id was added), M-ARC03-03 to M-ARC03-07] (INV-ARC-03)
 - [ ] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [legacy: projectdavid-platform] (INV-DST-02) [context tasks: 011: T006]
 - [ ] T040 GAP-15: one import root for Core modules plus a lint rule [legacy: projectdavid-core] (INV-ARC-01)
 - [ ] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [legacy: projectdavid-core] (INV-LED-05) [context tasks: 006: T008]
-- [ ] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`); the upstream provider errors of the inference routes may be a product decision (INV-ARC-03)
+- [ ] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames may be a product decision (INV-ARC-03)
 
 **Checkpoint (2026-12-12)**: the conversation context has no open gap. GAP-02, GAP-03, GAP-11 and
 GAP-12 are closed with their regression tests (INV-CNV-01, INV-CNV-03 and INV-CNV-07 are
@@ -132,6 +132,13 @@ open.
 **Checkpoint (2026-12-12, SDK)**: the client SDK context has no open gap and no high gap is open.
 GAP-09 is closed with its regression tests (PI-11 is enforced), and 176 of 176 mutants are killed
 (the 10 new ones, M-PI11-01 to M-PI11-10, guard the fix). 7 gaps remain open.
+
+**Checkpoint (2026-12-12, identity and runs)**: GAP-05 and GAP-13 are closed with their regression
+tests (INV-IAM-09 and INV-RUN-04 are enforced), and 218 of 218 mutants are killed (the 42 new ones,
+M-IAM-17 to M-IAM-27, M-RUN-15 to M-RUN-42, M-PI01-02, M-PI12-04 and M-PI12-05, and the
+rewritten M-IAM-16, guard the fixes, the proofs that the convergence passes on the run context
+found too weak and the rule that a finished run resumes only beside no active run).
+5 gaps remain open: GAP-08, GAP-10, GAP-15, GAP-17 and GAP-18.
 
 ### Suite operations (this repository)
 

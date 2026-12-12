@@ -85,11 +85,19 @@ rule, but the routes are narrow.
 
 1. **Given** a user linked to provider identity X, **When** a second user is linked to X,
    **Then** it is refused (INV-IAM-06).
-2. **Given** a non-administrator, **When** they update another user, **Then** it is refused;
-   **When** they send `is_admin` or `email_verified` for themselves, **Then** neither changes
+2. **Given** a non-administrator, **When** they update another user, **Then** it is refused
+   (403); **When** they try to change their own email address or its verification, **Then** it
+   is refused (403) and nothing is stored, while repeating the stored values is not a change;
+   **When** a body carries `is_admin`, **Then** it is refused (422), for an administrator too
    (INV-IAM-07).
-3. **Given** a permitted profile update, **When** it is accepted, **Then** it is persisted, or
-   else it is rejected (INV-IAM-09; fails today: GAP-05).
+3. **Given** a profile update that names only profile fields (full name, given name, family
+   name, picture url, and for an administrator the email address and its verification),
+   **When** it is accepted, **Then** it is persisted; **When** it names a field that is not a
+   profile column, or a value longer than its column, **Then** it is refused (422), never
+   dropped (INV-IAM-09; GAP-05 closed 2026-12-12).
+4. **Given** an administrator who changes a user's email address, **When** another account
+   holds the new address, **Then** the answer is 409; **Otherwise** the new address is
+   unverified unless the same update sets its verification (INV-IAM-09).
 
 ---
 
@@ -123,6 +131,14 @@ other gaps; it exposes no content by itself.
   hash (mutant M-IAM-03 trusts the prefix and is killed).
 - The protected-key listing guard is layered (query filter and post-check); M-IAM-07 removes
   both.
+- Two administrators who move accounts to the same new address at once: the look-up and the
+  unique constraint both answer 409; M-IAM-23 removes both layers.
+- A client that sends its whole profile back, with the address and verification it already has,
+  is not refused: only a change to either needs an administrator.
+- The sign-in flows link an external identity to the account that holds its verified email, so
+  an address that a user could claim for themselves before its owner signs in would hand that
+  owner's identity to the claimant; that is why the address and its verification are an
+  administrator's to change.
 
 ## Requirements *(mandatory)*
 
@@ -142,12 +158,14 @@ other gaps; it exposes no content by itself.
   versioned SHA-256 of the user id and MUST NOT store the user id. Invariant: INV-IAM-05.
 - **FR-006** (external identity): An external identity MUST map to at most one user.
   Invariant: INV-IAM-06.
-- **FR-007** (profile authority): Only an administrator MUST change another user, and
-  verification and privilege flags MUST NOT change through self-service. Invariant: INV-IAM-07.
+- **FR-007** (profile authority): Only an administrator MUST change another user, and the email
+  address, its verification and the privilege flag MUST NOT change through self-service (the
+  privilege flag is not a profile field at all). Invariant: INV-IAM-07.
 - **FR-008** (non-disclosure): A foreign id MUST answer exactly like a missing id (404).
   Invariant: INV-IAM-08 (violated: GAP-10).
 - **FR-009** (profile durability): A permitted profile update MUST be persisted or rejected,
-  never acknowledged and dropped. Invariant: INV-IAM-09 (violated: GAP-05).
+  never acknowledged and dropped. Invariant: INV-IAM-09 (enforced since 2026-12-12; was
+  violated: GAP-05).
 - **FR-010** (quarantine first): Erasure MUST start with one idempotent transaction that writes
   the pending receipt and revokes every key without deleting data, after which authentication,
   run admission, ledger admission and accounting all refuse the account. Invariant: PI-02.
@@ -165,19 +183,21 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 10 invariants of this context (9 aggregate, 1 process) are proved by at least
-  one test (13 test functions); checked by `test_registry.py`.
-- **SC-002**: All 18 required identity mutants are killed; checked by
+  one test (18 test functions); checked by `test_registry.py`.
+- **SC-002**: All 29 required identity mutants are killed; checked by
   `python mutation/run_kill_list.py --context identity`.
-- **SC-003**: After remediation, the 2 open gaps (GAP-05 and GAP-10, both medium) are closed, each
-  detected by its strict expected failure turning into an unexpected pass.
+- **SC-003**: After remediation, the 2 gaps of this context (GAP-05 and GAP-10, both medium) are
+  closed, each detected by its strict expected failure turning into an unexpected pass. GAP-05
+  was closed on 2026-12-12; GAP-10 is open.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid-core` and `projectdavid-services` repositories first (AGENTS.md forbids edits
-  under `apps/` and `packages/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
+  (AGENTS.md forbade edits under `apps/` and `packages/` until the cutover); since Core and the
+  services package release from this monorepo, the maintainer has had the gaps closed here
+  (GAP-05 on 2026-12-12).
 - Answering 404 for foreign ids is the intended contract: the services package's
   `FileService._assert_owner` docstring promises non-disclosure and training jobs already answer
   404 (research decision D5 in [001 research](../001-platform-baseline/research.md)).

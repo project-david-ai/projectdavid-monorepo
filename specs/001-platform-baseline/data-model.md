@@ -36,7 +36,8 @@ several contexts at once.
 - **User** (root): id, email, oauth provider and provider user id, `is_admin`,
   `email_verified`. Invariants: one external identity per user (INV-IAM-06); privilege and
   verification change only through administrators (INV-IAM-07); updates persist or fail
-  (INV-IAM-09, violated: GAP-05); a user with a receipt admits no mutation (INV-IAM-04).
+  (INV-IAM-09, enforced since GAP-05 closed on 2026-12-12); a user with a receipt admits no
+  mutation (INV-IAM-04).
 - **ApiKey** (root): prefix (8 characters, unique), bcrypt hash, owner, `is_active`,
   `is_protected`, `expires_at`. Invariants: hash-only storage (INV-IAM-01), admission rule
   (INV-IAM-02), protected keys outside self-service (INV-IAM-03).

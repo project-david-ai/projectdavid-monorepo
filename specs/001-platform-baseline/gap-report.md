@@ -2,14 +2,15 @@
 
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
-GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed) | **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 7 open, 11 closed)
+GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed) |
+**Constitution**: v1.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 5 open, 13 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 176 of 176 required mutants of those guards are killed by the suite. The
+enforced in code, and 218 of 218 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -23,19 +24,22 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   unbounded or forgeable download links, a replaceable license trust anchor, raw error text,
   duplicate module imports and an unanchored hash chain. The dropped thread metadata updates
   (GAP-11), the owner missing from the detailed thread read (GAP-12, the low one), the
-  unbounded and forgeable download links (GAP-07, GAP-14) and the raw error text of the services
-  file service (GAP-16) were closed on 2026-12-12. The same raw error text in Core's own
-  routers and services (GAP-18) was found while closing GAP-16 and is open.
+  unbounded and forgeable download links (GAP-07, GAP-14), the raw error text of the services
+  file service (GAP-16), the profile updates that were acknowledged and dropped (GAP-05) and
+  the terminal timestamps that a field patch could write (GAP-13) were closed on 2026-12-12.
+  The same raw error text in Core's own routers and services, and in the run engine (GAP-18),
+  was found while closing GAP-16 and while converging the run context, and is open.
 
-All 18 gaps are registered. Of the 7 open ones, 6 are encoded as strict expected failures
+All 18 gaps are registered. Of the 5 open ones, 4 are encoded as strict expected failures
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 11 closed ones
+catalogue is updated; GAP-17 is an absent capability and is documented only. The 13 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
 reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core, services
 and the SDK now release from this monorepo, so the maintainer had the two critical fixes made in
 `apps/core` here, then the four conversation fixes, the four files fixes (also in
-`packages/services`) and the run monitor fix (in `packages/sdk`) of 2026-12-12; the other fixes
-are the Convergence phase in [tasks.md](tasks.md).
+`packages/services`), the run monitor fix (in `packages/sdk`) and the profile update and run
+field patch fixes (in `apps/core`) of 2026-12-12; the other fixes are the Convergence phase in
+[tasks.md](tasks.md).
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
@@ -45,17 +49,17 @@ are the Convergence phase in [tasks.md](tasks.md).
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
 | GAP-09 | high | closed 2026-12-12 | VII | PI-11 | The SDK `HttpRunMonitor` never recognised `action_required` or a terminal status |
-| GAP-05 | medium | open | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
+| GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | open | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
 | GAP-10 | medium | open | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
 | GAP-11 | medium | closed 2026-12-12 | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
-| GAP-13 | medium | open | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
+| GAP-13 | medium | closed 2026-12-12 | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
 | GAP-14 | medium | closed 2026-12-12 | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
 | GAP-15 | medium | open | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
 | GAP-16 | medium | closed 2026-12-12 | V | INV-ARC-03 | HTTP 500 responses of the services file service carry raw internal exception text |
 | GAP-17 | medium | open | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
-| GAP-18 | medium | open | V | INV-ARC-03 | Core HTTP errors still carry the text of the exception that was caught |
+| GAP-18 | medium | open | V | INV-ARC-03 | Core still sends and stores the text of the exception that was caught |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
@@ -325,19 +329,79 @@ are the Convergence phase in [tasks.md](tasks.md).
   action `processing` first, as `RunsClient.poll_and_execute_action` does. The fix reaches users
   with the next release of `projectdavid`.
 
+## Identity and run gaps (closed on 2026-12-12)
+
+### GAP-05: a profile update was acknowledged and dropped (closed)
+
+- **Where it was**: `apps/core/src/api/entities_api/serializers.py::UserUpdate` had one field,
+  `name`, which is not a `User` column. FastAPI ignored every other field of the body, and
+  `UserService.update_user` found nothing to set, so every `PUT /v1/users/{id}` answered 200 and
+  changed nothing, whatever a client sent (the SDK's `update_user` sends the six profile fields
+  the published schema has).
+- **Impact**: a user's edit of their own profile was lost without a word. The obvious repair,
+  accepting the published fields, would have been worse than the gap: the sign-in flows link an
+  external identity to the account that holds its verified email, so a user who could set
+  their own address, or its verification flag, could claim an address before its owner signed in
+  and receive that owner's identity.
+- **Resolution**: Core's `UserUpdate` now has the six profile columns (full name, given name,
+  family name, picture url, email and email verified), each as wide as its column, and refuses
+  any other field (`name`, `is_admin`, `id`, ...) with 422 instead of dropping it. The address and
+  its verification are an administrator's to change: a non-administrator who sends a different
+  value for either answers 403 and nothing is stored; repeating the stored value is not a change,
+  so a client that sends its whole profile back is not refused. The service writes only the six
+  columns (a field that is not one answers 422 even if a schema grows it), answers 409 when
+  another account holds a new address (the look-up and the unique constraint both) and leaves a
+  new address unverified unless the same update sets its verification, as an address from an
+  identity provider is.
+- **Regression tests**: `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`
+  (the former strict expected failure), `test_every_profile_field_a_user_may_send_is_stored`,
+  `test_a_field_the_profile_does_not_have_is_refused_not_dropped`,
+  `test_a_value_longer_than_its_column_is_refused_not_cut`,
+  `test_the_service_refuses_a_field_that_is_not_a_profile_column` and
+  `test_an_administrator_changes_an_email_and_a_new_address_is_unverified`; the INV-IAM-07 proof
+  `test_verification_and_privilege_never_change_through_self_service` now covers the address
+  too. 27 Core unit tests send real HTTP requests (`tests/unit/test_user_profile_update.py`).
+- **Guard**: M-IAM-16 (rewritten) and M-IAM-17 to M-IAM-27: the schema ignoring unknown fields
+  again or accepting `is_admin`, the reserved pair shrinking to either field, the self-service
+  check removed or refusing repeated values, the service writing any field, both layers of the
+  address conflict removed, a new address inheriting verification, the update never committed,
+  and the widths of the full name and the address dropped; all are killed.
+- **Effect on clients**: `PUT /v1/users/{id}` now stores what it is sent. A body with a field
+  outside the six answers 422 (a client that sent `name` used to get 200 and nothing stored); a
+  non-administrator who changes their address or its verification answers 403; an administrator
+  who gives an address another account holds answers 409, and a new address is unverified unless
+  the update says otherwise.
+
+### GAP-13: a field patch could write terminal timestamps (closed)
+
+- **Where it was**: `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
+  listed `completed_at` and `failed_at` in `MUTABLE_RUN_FIELDS`, so `PATCH /v1/runs/{id}/fields`
+  could stamp them on a run whose status had not changed.
+- **Impact**: a run in progress could claim to have completed or failed, which breaks the rule that
+  status and terminal timestamps move together and that a run carries only its current terminal
+  status's timestamp (INV-RUN-04). The engine never wrote them this way.
+- **Resolution**: both left `MUTABLE_RUN_FIELDS`, so only a status transition writes them, together
+  with the status. A patch that still carries one answers 422, as one that carries `usage` does,
+  and is refused whole, because the route used to store them and a client that sent one should be
+  told, not ignored. The refusal comes before any session is opened, so it does not reveal whether
+  the run exists. The lifecycle fields the engine patches (`started_at`, `current_turn`,
+  `last_error`, `incomplete_details`, `meta_data`) are unchanged.
+- **Regression tests**: `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` (the
+  former strict expected failure, for each of the two clocks), with 7 Core unit tests
+  (`tests/unit/test_run_field_patch_terminal_clocks.py`).
+- **Guard**: M-RUN-15 to M-RUN-17 (one clock no longer refused, the other no longer refused, and the
+  original defect: both writable and the refusal removed); all are killed.
+- **Effect on clients**: a client that patched `completed_at` or `failed_at` now gets 422. Nothing
+  in this repository did.
+
 ## Medium and low gaps (open)
 
-- **GAP-05**: Core's `UserUpdate` serializer has only `name`, which is not a `User` column, so
-  `UserService.update_user` finds nothing to set and answers 200. Align the schema or answer 422.
 - **GAP-08**: `_get_public_key` prefers `PDAVID_PUBLIC_KEY_B64` from the environment, so anyone
   can self-sign a license; a grace marker dated in the future gives a negative age and an
   endless grace period. Pin the anchor in code; reject future markers.
 - **GAP-10**: runs, threads, messages, assistants and files answer 403 for foreign ids and 404
   for missing ones. The services `FileService._assert_owner` docstring promises the opposite;
   training jobs already answer 404. Answer 404 everywhere.
-- **GAP-13**: `update_run_fields` lets `completed_at` and `failed_at` (both in
-  `MUTABLE_RUN_FIELDS`) be patched while the status is unchanged. Only status transitions should
-  write them.
 - **GAP-15**: 53 Core modules import `entities_api.*`, others `src.api.entities_api.*`, and some
   (`dependencies.py`) mix both. Python loads two copies of such modules, duplicating singletons,
   caches and locks. Pick one root and lint for the other.
@@ -351,6 +415,22 @@ are the Convergence phase in [tasks.md](tasks.md).
   `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception`, a scan of
   the source. Log the exception and answer with a fixed message; the upstream provider errors of
   the inference routes may be meant for the caller, which is a product decision.
+
+  The run engine does the same through two doors that this scan does not look at (found while
+  converging the run context, 2026-12-12). `OrchestratorCore` stores `str(exception)` in
+  `Run.last_error`, which every reader of the run sees, at the stream failure and at its outer
+  exception guard (2 sites), and it puts the text in the error frames it streams to the client
+  (`Stream failure: ...` and `str(exc)` in the orchestrator, `Stream error: ...` or `str(exc)` in
+  eight of its workers and `DeepSeek SDK error: ...` in the DeepSeek inference worker, 11 sites
+  in all). One platform tool handler (`platform_tool_service.py`) returns `{"error": str(e)}` as
+  the result of the tool. Besides the leak, the column is `VARCHAR(256)` in the ORM and in the
+  baseline migration: on MySQL in strict mode (the default of the `mysql:8.0` image) a longer
+  exception text fails the `update_run_fields` write, and the `update_run_status(failed)` call
+  that follows it in the same block is never made, so the run stays `in_progress` and its
+  thread keeps answering 409. The suite's SQLite does not enforce the width, so no test sees it.
+  Store a fixed message in `last_error`, make the `failed` transition independent of that write
+  (task T011 in [005](../005-run-execution/tasks.md)), and decide with the inference routes
+  whether the error frames may carry the provider's own message.
 
 ## Other observations (not invariant violations)
 
@@ -378,6 +458,37 @@ are the Convergence phase in [tasks.md](tasks.md).
   the extra member is harmless, but it
   is one more copy of the terminal statuses that INV-ARC-02 does not compare and that can drift
   from the four it does (found while closing GAP-09, 2026-12-12).
+- `RunCreate` carries `max_completion_tokens` (default 1000), `max_prompt_tokens` (default 500)
+  and `tool_choice` (default `none`), and the `runs` table has the three columns, but
+  `RunService.create_run` copies none of them into the new run and nothing in Core reads them
+  from a run: a caller who sets a cap gets a run whose read model shows `null` (found while
+  converging the run context, 2026-12-12). Either store and enforce them or take them off the
+  request model; that is a product decision.
+- The run purge daemon makes three passes, and only the first is about expired runs: `queued`
+  runs and `pending_action` runs created more than `STUCK_RUN_MAX_AGE_HOURS` (24 hours by
+  default) ago are hard-deleted too, behind the same evidence guard (PI-12), and their actions go
+  with them. The age counts from the run's creation, not from the moment it began to wait, so a
+  run that is awaiting a tool result when it turns a day old is deleted however recently it
+  began to wait. No invariant or test covers the age rule of those two passes; whether a day
+  counted from creation is the right limit is a product decision (found while converging the run
+  context, 2026-12-12).
+- A finished run could be set back to an active status while another run of its thread was
+  active: `RunService.update_run_status` accepted any target except away from `cancelled`, so it
+  broke INV-RUN-01 on a path that does not go through admission. The engine's own turn start
+  cannot take it (`assert_execution_active` refuses a finished run before the turn begins); the
+  administrator's status route could, and so could a status write that arrives after its run has
+  finished. Found by the fourth converge pass over the run context and fixed on 2026-12-12
+  (M-RUN-39 to M-RUN-42): the write takes the thread row, as admission does, and answers 409
+  "Thread already has a non-terminal run." A refused write raises into its caller; in the engine
+  an exception inside a turn reaches the outer handler, which keeps the exception text in
+  `last_error` and marks the run `failed` (the raw text is GAP-18). Whether an administrator
+  should be able to move a finished run to `cancelled`, which the status write allows today, is
+  a product decision.
+- `RunService.update_run_fields` still drops any key that is not in `MUTABLE_RUN_FIELDS`
+  (`status`, `model`, `assistant_id`, a typo) without a word, as its docstring and INV-RUN-06's
+  proof say; only `usage` and the two terminal clocks are refused. A mistyped field of a patch is
+  acknowledged and lost, the pattern GAP-05 and GAP-13 closed for the profile and the clocks
+  (found while closing GAP-13, 2026-12-12).
 - `download_file` prints and logs `Entered /files/download route ...` at error level for every
   request; the line holds a file id and no secret, but it fills the error log.
 - Core's and the services package's signers compute the expiry with
@@ -418,10 +529,10 @@ are the Convergence phase in [tasks.md](tasks.md).
 
 ## What was verified and what was not
 
-- **Verified offline**: 246 invariant test cases against the real production code (73
-  invariants, 12 contexts), 176 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. Total suite time about 3 minutes on 4
-  cores.
+- **Verified offline**: 327 invariant test cases against the real production code (73
+  invariants, 12 contexts), 218 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. Total suite time about 4.5 minutes on 4
+  cores (the tests alone about 50 seconds).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

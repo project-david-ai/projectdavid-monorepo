@@ -14,10 +14,10 @@ Invariant ids refer to [contracts/invariants.md](contracts/invariants.md).
 | `thread_id`, `assistant_id` | where and what runs | owned thread; owned or shared assistant (INV-RUN-02) |
 | `model` | effective model | resolved once, trimmed, never blank (INV-RUN-03) |
 | `status` | lifecycle state (`StatusEnum`) | written through `_apply_status_transition`; admin-only through the API (INV-RUN-07) |
-| `started_at`, `completed_at`, `failed_at`, `cancelled_at` | lifecycle clocks | exactly the current terminal status's timestamp (INV-RUN-04, GAP-13) |
-| `expires_at` | deadline used by purge and expiry | not a terminal timestamp |
+| `started_at`, `completed_at`, `failed_at`, `cancelled_at` | lifecycle clocks | exactly the current terminal status's timestamp, written only by a status transition (INV-RUN-04; GAP-13 closed 2026-12-12); `started_at` is also a lifecycle field a patch may write |
+| `expires_at` | the deadline, stamped by the server at admission one hour after `created_at` | server-assigned (INV-RUN-02); not a terminal timestamp, and no status change moves it (INV-RUN-04); informational: the run's read model returns it and no Core code decides on it (the purge looks at the status and at `created_at`) |
 | `usage` | token usage | read model fed by the usage attempt ledger; never patched (INV-RUN-06) |
-| `current_turn`, `last_error`, `incomplete_details`, `meta_data` | lifecycle fields | the only fields a patch may write (`MUTABLE_RUN_FIELDS`), together with `started_at`, `completed_at` and `failed_at` |
+| `current_turn`, `last_error`, `incomplete_details`, `meta_data` | lifecycle fields | the only fields a patch may write (`MUTABLE_RUN_FIELDS`), together with `started_at`; a patch that carries `completed_at`, `failed_at` or `usage` is refused (422), whole. `last_error` and `incomplete_details` are the failure text: a failure keeps it, as does a change between two active statuses, and completion, cancellation, expiry and the return to an active status from a terminal one clear it (INV-RUN-04). `last_error` is a 256-character column and is meant to hold a fixed message (INV-ARC-03; GAP-18) |
 | instructions, tools, generation settings, `required_action`, `tool_resources` | execution inputs and outputs | written by admission and the worker |
 
 **Action** (entity inside Run, table `actions`): a tool call (`tool_call_id`, `tool_name`,
@@ -36,15 +36,26 @@ queued -> in_progress -> action_required <-> in_progress
 
 What the code enforces:
 
-- `update_run_status` is the one status writer (admin-only over HTTP, INV-RUN-07). It accepts any
-  target except when the run is cancelled (409: cancellation is irreversible, INV-RUN-05), so a
-  finished run may re-enter `in_progress` for a new execution attempt, which the ledger records
-  as a new epoch.
-- `cancel_run` refuses a finished run with 400 (INV-RUN-05).
+- `_apply_status_transition` is the one place where a status and its clocks are written.
+  `update_run_status` calls it (admin-only over HTTP, INV-RUN-07; the engine calls it through the
+  native execution service) and accepts any target except when the run is cancelled (409:
+  cancellation is irreversible, INV-RUN-05), so a finished run may re-enter `in_progress` for a
+  new execution attempt, which the ledger records as a new epoch. A completed, failed or expired
+  run may do so only while no other run of its thread is active (409 "Thread already has a
+  non-terminal run.", INV-RUN-01); the engine's turn start cannot reach it, because
+  `assert_execution_active` refuses a finished run first.
+- `cancel_run` (the owner's cancellation) refuses a finished run with 400 (INV-RUN-05), whereas
+  the status write moves a finished run to `cancelled` as it does to any other status (the
+  status matrix proof pins it); the native execution service cancels a delegated run tree through the
+  same transition.
 - `_apply_status_transition` moves the terminal timestamps with the status: `completed`, `failed`
-  and `cancelled` set their own timestamp and clear the other two; `expired` and every active
-  status clear all three (INV-RUN-04).
-- One non-terminal run per thread (INV-RUN-01); the terminal statuses are `completed`, `failed`,
+  and `cancelled` set their own timestamp and clear the other two, and writing the status a run
+  already has leaves its timestamp as it was; `expired` and every active status clear all three.
+  `completed`, `cancelled`, `expired` and the return to an active status from a terminal one also
+  clear `last_error` and `incomplete_details`; `failed` keeps them, and so does a change between
+  two active statuses. No transition moves `expires_at` (INV-RUN-04).
+- One non-terminal run per thread (INV-RUN-01), at admission and when a finished run resumes;
+  the terminal statuses are `completed`, `failed`,
   `cancelled` and `expired`. `cancelling` exists in the vocabulary without special handling in
   `runs_service.py`.
 - The published string of `StatusEnum.pending_action` is `action_required`; the SDK compares
@@ -52,9 +63,19 @@ What the code enforces:
 
 ## Purge (PI-12)
 
-`_batch_delete_runs` deletes an expired run only when none of these exists: an epoch whose
-`run_id` or `root_run_id` is the run, an execution event that originated from it, an evidence
-retention hold on it as root, or a delegation it parents.
+The daemon makes three passes, all through `_batch_delete_runs`: runs in the `expired` status,
+`queued` runs created more than `STUCK_RUN_MAX_AGE_HOURS` (24 hours by default) ago and
+`pending_action` runs created longer ago than that. The age counts from `created_at`, not from
+the moment the run began to wait, so a run that is awaiting a client's tool result when it turns
+a day old is deleted however recently it began to wait. No invariant or test covers the age rule
+of the last two passes (an observation in the
+[gap report](../001-platform-baseline/gap-report.md)). `_batch_delete_runs` deletes a run only
+when none of these exists: an epoch whose `run_id` or `root_run_id` is the run, an execution
+event that originated from it, an evidence retention hold on it as root, or a delegation it
+parents. Each guard is proved on its own, through the `expired` pass; the event guard and the
+delegation guard (the second and the fourth) are proved with rows the ledger service never
+writes, because the service keeps them redundant with the epoch guard; the database's
+`RESTRICT` keys would refuse the delete of such a run as a second layer.
 
 ## Relationships to other contexts
 
@@ -69,5 +90,14 @@ retention hold on it as root, or a delegation it parents.
 ## Locks (reviewed, not tested)
 
 Admission takes **User row -> erasure receipt -> Thread** (`runs_service.py`: "Canonical lock
-order"), then reads the thread's active runs. SQLite ignores `SELECT ... FOR UPDATE`, so the
-order is reviewed rather than proved (task T043 in [001 tasks](../001-platform-baseline/tasks.md)).
+order"), then reads the thread's active runs. A status write that makes a run active takes the
+same three and then the **Run** row (`update_run_status`), so a run that resumes and a run that
+is admitted cannot both pass their check; it does so for every active target, because the run's
+status, and so whether the write is a resume, is only known once the run is locked. A resume
+reads the thread's other runs in a session of its own, begun after the Thread lock: under
+REPEATABLE READ the snapshot of the locking session began with its first read of the run, before
+the lock, and would not show a run admitted in between. SQLite ignores `SELECT ... FOR UPDATE`,
+so the locks are reviewed rather than proved (task T043 in
+[001 tasks](../001-platform-baseline/tasks.md)); the Core unit test
+`test_run_resume_beside_active_run.py` pins the order of the locking statements and the session
+of the check.

@@ -12,8 +12,10 @@ ids refer to [contracts/invariants.md](contracts/invariants.md).
 |---|---|---|
 | `id` | server-assigned id | |
 | `oauth_provider`, `provider_user_id` | external identity | unique together (`uq_user_oauth_provider_id`): one user per identity (INV-IAM-06) |
-| `email`, `full_name`, `given_name`, `family_name`, `picture_url` | profile | a permitted update persists or is rejected (INV-IAM-09, violated: GAP-05) |
-| `is_admin`, `email_verified` | privilege and verification | never changed through self-service (INV-IAM-07) |
+| `full_name`, `given_name`, `family_name`, `picture_url` | profile | a permitted update persists, or is refused with 422 when the field is not a profile column or the value is longer than its column (INV-IAM-09, GAP-05 closed 2026-12-12) |
+| `email` | address | unique; only an administrator changes it (403 otherwise, 409 when another account holds the new address); a new address is unverified unless the same update sets its verification (INV-IAM-07, INV-IAM-09) |
+| `email_verified` | verification | only an administrator changes it (INV-IAM-07) |
+| `is_admin` | privilege | not a profile field: a body that carries it is refused (422), whoever sends it (INV-IAM-07) |
 | `created_at`, `updated_at` | clocks | |
 
 Mutation fence (INV-IAM-04): `require_mutable_user` answers 404 for an unknown user and 409 for

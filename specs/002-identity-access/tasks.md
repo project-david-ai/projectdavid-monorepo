@@ -38,7 +38,14 @@ Each task ends by setting the invariant's status and the gap entry in
 `mutation/kill_list.yaml`, and re-rendering the contracts.
 
 - [ ] T008 [P] [US4] GAP-10 (medium): answer 404 for foreign ids in runs, threads, messages, assistants and files (the `_assert_owner` helpers in Core and the services package) [legacy: projectdavid-core, projectdavid-services]; in the same change, move the enforced tests that pin 403 for strangers (`test_conversation.py`, `test_assistants.py`, `test_knowledge.py`, `test_runs.py`) to 404 (001: T031)
-- [ ] T009 [P] [US3] GAP-05 (medium): align Core's `UserUpdate` serializer with the editable `User` columns, or answer 422 for fields that do not exist [legacy: projectdavid-core] (001: T032)
+- [X] T009 [P] [US3] GAP-05 (medium): align Core's `UserUpdate` serializer with the editable `User` columns, or answer 422 for fields that do not exist [done in `apps/core`, 2026-12-12: `UserUpdate` has the six profile columns with their widths and refuses anything else with 422, the email address and its verification are an administrator's (403), the service writes profile columns only and answers 409 for a taken address, M-IAM-16 to M-IAM-27] (001: T032)
+
+**Checkpoint (2026-12-12)**: GAP-05 closed. INV-IAM-09 is enforced; its former strict expected
+failure is a regression test next to five more proofs (every profile field stored, a field that is
+not a column refused, a value longer than its column refused, the service refusing a field that is
+not a profile column, an administrator's address change), and M-IAM-16 (rewritten) and M-IAM-17
+to M-IAM-27 guard it and INV-IAM-07 and are killed. 29 of 29 identity mutants killed. GAP-10
+(T008) is the one gap of this context still open.
 
 ## Dependencies and execution order
 
