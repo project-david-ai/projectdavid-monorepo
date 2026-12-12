@@ -1,0 +1,46 @@
+name: Invariants nightly
+
+# The required mutation kill list of tests/invariants, once a night against dev, the branch every
+# pull request lands on. A pull request runs only the fast part of the suite (ci.yml, job
+# `invariants`); this is the rest: each mutant is a deliberate fault the suite must notice, so a
+# survivor means a test or a guard got weaker. A survivor, or a kill list that no longer matches
+# the code, fails the run: the run turns red under Actions, one annotation names each mutant, and
+# GitHub notifies whoever last changed the schedule. Nothing here writes to the repository, a
+# registry or any cloud account, and no job here needs an environment or a secret.
+#
+# GitHub starts scheduled runs only from the default branch (main), so the schedule begins once
+# this file has been promoted there. Until then, and any time after, "Run workflow" (a branch,
+# tag or commit; dev by default) does the same by hand. A pull request that edits this file or
+# the reusable workflow it calls runs the kill list too, so a broken edit shows in its pull request
+# and not the night after a promotion.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # every night at 02:17 UTC, off the hour where Actions is busiest
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to test"
+        required: false
+        default: dev
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - .github/workflows/invariants-nightly.yml
+      - .github/workflows/_invariants.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invariants-nightly-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  kill-list:
+    name: kill list
+    uses: ./.github/workflows/_invariants.yml
+    with:
+      scope: mutation
+      # A pull request tests its own merge result; a schedule or a dispatch tests dev unless told otherwise.
+      ref: ${{ github.event_name == 'pull_request' && github.ref || inputs.ref || 'dev' }}
