@@ -491,7 +491,9 @@ class MessageService:
                 run_id=None,
                 status=None,
                 thread_id=message.thread_id,
-                sender_id=message.sender_id,
+                # The author is the authenticated caller, never a field of the body:
+                # erasure deletes messages by sender_id.
+                sender_id=user_id,
                 tool_id=getattr(message, "tool_id", None),
                 tool_call_id=getattr(message, "tool_call_id", None),
             )
@@ -611,6 +613,9 @@ class MessageService:
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_thread_owner(db, thread_id, user_id)
+                # Over HTTP the author is the authenticated caller, whatever the body
+                # names; only the run engine (no user_id) records an assistant as sender.
+                sender_id = user_id
 
             if run_id is not None:
                 if user_id is not None or role != "assistant":
@@ -721,6 +726,9 @@ class MessageService:
                 meta_data=message.meta_data or {},
                 object="message",
                 role="tool",
+                # Like every message that arrives over HTTP, a tool output is attributed
+                # to the authenticated caller, never to a body field.
+                sender_id=user_id,
                 thread_id=message.thread_id,
                 tool_id=message.tool_id,
                 tool_call_id=message.tool_call_id,
