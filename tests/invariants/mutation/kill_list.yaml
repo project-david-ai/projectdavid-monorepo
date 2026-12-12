@@ -1159,6 +1159,213 @@ mutants:
     tests: [test_execution_ledger.py::test_new_execution_is_fenced_for_an_owner_under_erasure]
     rationale: New execution starts for an account under erasure.
 
+  - id: M-LED-14
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        sort_keys=True,\n        separators=(\",\", \":\"),"
+        replace: "        sort_keys=False,\n        separators=(\",\", \":\"),"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer]
+    rationale: The record digest no longer sorts the keys, so every anchor kept outside the database stops matching.
+
+  - id: M-LED-15
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        separators=(\",\", \":\"),\n        ensure_ascii=False,"
+        replace: "        separators=(\", \", \": \"),\n        ensure_ascii=False,"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer]
+    rationale: The record digest hashes a text with spaces, so the chain and its anchors no longer match the released format.
+
+  - id: M-LED-16
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        ensure_ascii=False,\n        allow_nan=False,\n    )\n    return hashlib"
+        replace: "        ensure_ascii=True,\n        allow_nan=False,\n    )\n    return hashlib"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer]
+    rationale: The record digest escapes non-ASCII characters, which changes the digest of an event that names one.
+
+  - id: M-LED-17
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "    \"evidence_sha256\",\n    \"previous_digest\",\n)"
+        replace: "    \"previous_digest\",\n)"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer, test_execution_ledger.py::test_the_verifier_accepts_every_chain_the_service_writes]
+    rationale: The verifier rebuilds a record without the evidence digest, so it rejects honest events and would miss an edit of that field.
+
+  - id: M-LED-18
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        if event.previous_digest != previous_digest:"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed]
+    rationale: The verifier stops checking that an event follows its predecessor, so a removed event goes unnoticed.
+
+  - id: M-LED-19
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        if event.record_digest != event_record_digest(_stored_record(event)):"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed]
+    rationale: The verifier stops recomputing digests, so an edited event goes unnoticed.
+
+  - id: M-LED-20
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        if anchor.event_count > len(events):"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short]
+    rationale: An epoch that lost its newest events still verifies against an anchor of the longer chain.
+
+  - id: M-LED-21
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        elif events[anchor.event_count - 1].record_digest != anchor.head_digest:"
+        replace: "        elif events[-1].record_digest != anchor.head_digest:"
+    tests: [test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short]
+    rationale: An anchor is compared with the newest event instead of the anchored one, so an honest chain that kept growing fails.
+
+  - id: M-LED-22
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    mine = [anchor for anchor in anchors if anchor.epoch_id == epoch_id]"
+        replace: "    mine = list(anchors)"
+    tests: [test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short]
+    rationale: An epoch is checked against the anchors of other epochs.
+
+  - id: M-LED-23
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        selection = selection.where(RunExecutionEpoch.last_seen_at >= since)"
+        replace: "        selection = selection.where(RunExecutionEpoch.last_seen_at > since)"
+    tests: [test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch]
+    rationale: An epoch last active at the very start of the window is left out of the anchors.
+
+  - id: M-LED-24
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "                func.max(ExecutionEvent.id),"
+        replace: "                func.min(ExecutionEvent.id),"
+    tests: [test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch]
+    rationale: The anchor holds the digest of the first event of an epoch instead of its last.
+
+  - id: M-LED-25
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    for start in range(0, len(items), size):"
+        replace: "    for start in range(0, len(items) - size + 1, size):"
+    tests: [test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch]
+    rationale: The last batch of epochs is never anchored.
+
+  - id: M-LED-26
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        db = self._session_factory()\n        try:\n            published = anchor_epoch_heads(db, self._sink, since=since, now=started)\n        finally:\n            db.close()\n        self._reached = started\n        return published"
+        replace: "        self._reached = started\n        db = self._session_factory()\n        try:\n            published = anchor_epoch_heads(db, self._sink, since=since, now=started)\n        finally:\n            db.close()\n        return published"
+    tests: [test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended]
+    rationale: A cycle that fails to publish still moves the window forward, so the epochs it should have anchored are skipped.
+
+  - id: M-LED-27
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "            since = self._reached - self._overlap"
+        replace: "            since = self._reached"
+    tests: [test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended]
+    rationale: The overlap is ignored, so an event that commits late is never anchored.
+
+  - id: M-LED-28
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
+    edits:
+      - find: "        except Exception as exc:\n            log.error(\n                \"Ledger anchoring failed"
+        replace: "        except KeyboardInterrupt as exc:\n            log.error(\n                \"Ledger anchoring failed"
+    tests: [test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it]
+    rationale: One failed cycle ends the anchor daemon.
+
+  - id: M-LED-29
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        with open(self._path, \"a\", encoding=\"utf-8\") as handle:"
+        replace: "        with open(self._path, \"w\", encoding=\"utf-8\") as handle:"
+    tests: [test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused]
+    rationale: The file sink overwrites the anchors it published before.
+
+  - id: M-LED-30
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    raise ValueError(f\"unknown ledger anchor sink {spec!r}: use 'log' or 'file:<path>'\")"
+        replace: "    return LogAnchorSink()"
+    tests: [test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused]
+    rationale: A mistyped sink silently falls back to the log.
+
+  - id: M-LED-31
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    if not isinstance(data, dict) or set(data) != _ANCHOR_KEYS:"
+        replace: "    if not isinstance(data, dict):"
+    tests: [test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused]
+    rationale: An anchor with missing or extra fields is read as if it were whole.
+
+  - id: M-LED-32
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    start = line.find(ANCHOR_MARKER + \" \")"
+        replace: "    start = 0 if line.startswith(ANCHOR_MARKER + \" \") else -1"
+    tests: [test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused]
+    rationale: Anchors are found only at the start of a line, so a log line with a timestamp in front is missed.
+
+  - id: M-LED-33
+    invariant: INV-LED-05
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=python /app/src/api/entities_api/daemons/anchor_execution_ledger.py\ndirectory=/app\nautostart=true"
+        replace: "command=python /app/src/api/entities_api/daemons/anchor_execution_ledger.py\ndirectory=/app\nautostart=false"
+    tests: [test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it]
+    rationale: The image no longer starts the anchor daemon.
+
+  - id: M-LED-34
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
+    edits:
+      - find: "    if value < minimum:"
+        replace: "    if False:"
+    tests: [test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it]
+    rationale: A zero or unreadable interval no longer stops the anchor daemon.
+
+  - id: M-LED-35
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
+    edits:
+      - find: "    print(f\"LEDGER CHAIN PROBLEMS: {len(result.failed)} epoch(s)\", file=out)\n    return 1"
+        replace: "    print(f\"LEDGER CHAIN PROBLEMS: {len(result.failed)} epoch(s)\", file=out)\n    return 0"
+    tests: [test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly]
+    rationale: The verify command exits with success although it found a problem.
+
+  - id: M-LED-36
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
+    edits:
+      - find: "epoch_ids=args.epoch or None)"
+        replace: "epoch_ids=None)"
+    tests: [test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly]
+    rationale: The verify command ignores the epochs it was asked to check.
+
   - id: M-PI05-01
     invariant: PI-05
     file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py

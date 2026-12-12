@@ -464,11 +464,18 @@ invariants:
     aggregate: ExecutionEvent
     rule: >-
       Events of an epoch form a hash chain: each record digest covers the event and its
-      predecessor's digest, so any alteration is detectable against a trusted anchor.
+      predecessor's digest, so any alteration is detectable against a trusted anchor. The
+      product publishes the head of every active chain outside the database and ships a
+      verifier that recomputes a chain and compares it with the anchors it collected.
     status: enforced
-    gaps: [GAP-17]
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::event_record_digest
+      - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::anchor_epoch_heads
+      - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain
+      - apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
+      - apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
+      - apps/core/docker/api/supervisord.conf
   - id: INV-LED-06
     kind: aggregate
     context: ledger
@@ -1192,6 +1199,7 @@ gaps:
       - test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message
   - id: GAP-17
     severity: medium
+    status: closed
     title: The execution event hash chain has no in-product verifier or external anchor
     invariants: [INV-LED-05]
     observed:
@@ -1202,9 +1210,32 @@ gaps:
       the whole chain consistently.
     remediation: Periodically anchor the latest digest per epoch outside the database and ship a verifier.
     encoded_by: []
-    doc_only: >-
-      An absent capability, not a behaviour a test can drive; the chain itself is proved by
-      test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain.
+    resolution: >-
+      Closed 2026-12-12: execution_ledger_integrity.py publishes, for every epoch that was
+      active in a window, how many events its chain holds and the digest of the last one (an
+      anchor holds an epoch id, a count, a digest and a time, nothing about the work) to a sink
+      outside the database. The anchor daemon starts with the API image and writes one
+      LEDGER_ANCHOR line per active epoch every five minutes to the process's log, or appends
+      it to a file (LEDGER_ANCHOR_SINK=file:<path>); a failed cycle leaves its window open, and
+      a mistyped sink stops the daemon. daemons/verify_execution_ledger.py recomputes every
+      chain (an edited event, an event removed from the middle) and, given the collected
+      anchors, finds a chain that was rewritten consistently, one that lost its newest events,
+      and an anchored epoch that is gone. The text that is hashed is now one function, pinned
+      by a known-answer proof, because anchors outlive releases. What the product cannot do
+      is keep the anchors out of the administrators' reach: the sink must be a log pipeline or
+      a volume they cannot rewrite, and an alteration made before the next cycle (or to an
+      event whose transaction stays open longer than the ten-minute overlap) is not covered yet.
+    regression_tests:
+      - test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer
+      - test_execution_ledger.py::test_the_verifier_accepts_every_chain_the_service_writes
+      - test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed
+      - test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short
+      - test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch
+      - test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended
+      - test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused
+      - test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused
+      - test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly
+      - test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it
   - id: GAP-18
     severity: medium
     title: Core still sends and stores the text of the exception that was caught
