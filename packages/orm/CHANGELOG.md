@@ -1,10 +1,3 @@
-# [1.22.0] (2026-12-12)
-
-### Features
-
-* **accounting:** add nullable cache-write input token evidence.
-* **accounting:** enforce nonnegative counts and cache token subset constraints.
-
 # [1.21.0](https://github.com/project-david-ai/projectdavid-orm/compare/v1.20.0...v1.21.0) (2026-12-08)
 
 
