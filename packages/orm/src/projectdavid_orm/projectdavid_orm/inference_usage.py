@@ -81,6 +81,7 @@ class InferenceUsageAttempt(Base):
     total_tokens = Column(BigInteger, nullable=True)
     cached_input_tokens = Column(BigInteger, nullable=True)
     reasoning_output_tokens = Column(BigInteger, nullable=True)
+    cache_write_input_tokens = Column(BigInteger, nullable=True)
     invalid_usage_frames = Column(
         BigInteger, nullable=False, default=0, server_default="0"
     )
@@ -101,10 +102,12 @@ class InferenceUsageAttempt(Base):
         CheckConstraint(
             "(authority = 'unavailable' AND input_tokens IS NULL "
             "AND output_tokens IS NULL AND total_tokens IS NULL "
-            "AND cached_input_tokens IS NULL AND reasoning_output_tokens IS NULL) "
+            "AND cached_input_tokens IS NULL AND reasoning_output_tokens IS NULL "
+            "AND cache_write_input_tokens IS NULL) "
             "OR (authority <> 'unavailable' AND (input_tokens IS NOT NULL "
             "OR output_tokens IS NOT NULL OR total_tokens IS NOT NULL "
-            "OR cached_input_tokens IS NOT NULL OR reasoning_output_tokens IS NOT NULL))",
+            "OR cached_input_tokens IS NOT NULL OR reasoning_output_tokens IS NOT NULL "
+            "OR cache_write_input_tokens IS NOT NULL))",
             name="ck_iua_authority_counts",
         ),
         CheckConstraint(
@@ -142,6 +145,7 @@ class InferenceUsageAttempt(Base):
                 "total_tokens",
                 "cached_input_tokens",
                 "reasoning_output_tokens",
+                "cache_write_input_tokens",
                 "invalid_usage_frames",
             )
         ),
@@ -160,6 +164,13 @@ class InferenceUsageAttempt(Base):
             "cached_input_tokens IS NULL OR input_tokens IS NULL "
             "OR cached_input_tokens <= input_tokens",
             name="ck_iua_cached_subset",
+        ),
+        CheckConstraint(
+            "cache_write_input_tokens IS NULL OR input_tokens IS NULL OR "
+            "(cache_write_input_tokens <= input_tokens AND "
+            "(cached_input_tokens IS NULL OR cached_input_tokens <= "
+            "input_tokens - cache_write_input_tokens))",
+            name="ck_iua_cache_write_subset",
         ),
         CheckConstraint(
             "reasoning_output_tokens IS NULL OR output_tokens IS NULL "
