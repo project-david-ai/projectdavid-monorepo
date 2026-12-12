@@ -155,7 +155,13 @@ def test_the_bound_is_one_day_and_the_refusal_names_it(db):
 
 
 def test_only_the_owner_mints_a_link(db):
-    assert status_of(mint, db, "file_live", auth_key=STRANGER) == 403
+    # Another tenant's file answers exactly like a missing one: 404, in the same words.
+    answers = []
+    for file_id in ("file_live", "file_missing"):
+        with pytest.raises(HTTPException) as refused:
+            mint(db, file_id, auth_key=STRANGER)
+        answers.append((refused.value.status_code, refused.value.detail))
+    assert answers == [(404, "File not found")] * 2
     assert mint(db, "file_live")["signed_url"].startswith(
         "https://files.example.test/v1/files/download?"
     )

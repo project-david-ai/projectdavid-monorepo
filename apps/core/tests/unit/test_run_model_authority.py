@@ -417,7 +417,7 @@ def test_research_budget_lookup_requires_authorization(stream, denial):
         )
     )
     access_error = (
-        HTTPException(status_code=403, detail="Assistant access denied.")
+        HTTPException(status_code=404, detail="Assistant not found.")
         if denial == "assistant-access"
         else None
     )
@@ -433,7 +433,8 @@ def test_research_budget_lookup_requires_authorization(stream, denial):
     with pytest.raises(HTTPException) as error:
         asyncio.run(invoke())
 
-    assert error.value.status_code == 403
+    # Another tenant's run, like an assistant that is not the caller's, reads as a missing one.
+    assert error.value.status_code == 404
     lookup.assert_not_awaited()
     selector.select_provider.assert_not_called()
     assert calls == []

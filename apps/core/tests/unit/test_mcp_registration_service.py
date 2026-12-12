@@ -79,6 +79,9 @@ def session_factory() -> Iterator[sessionmaker]:
             User.__table__,
             Credential.__table__,
             Assistant.__table__,
+            # Who an assistant is shared with: read for a caller who does not own it, to tell
+            # a user it is shared with (403) from a stranger (404).
+            Base.metadata.tables["user_assistants"],
             McpServerRegistration.__table__,
             AssistantMcpTool.__table__,
         ],
@@ -424,7 +427,8 @@ def test_registration_and_assistant_are_user_scoped(
             )
         )
 
-    assert getattr(exc_info.value, "status_code", None) in {403, 404}
+    # An assistant that is not the caller's reads as a missing one.
+    assert getattr(exc_info.value, "status_code", None) == 404
 
 
 def test_management_update_preserves_stable_registration_identity_and_alias(

@@ -175,7 +175,9 @@ def test_only_the_owner_changes_the_participants(engine, users, caller):
     with pytest.raises(HTTPException) as refused:
         _update(users, thread_id, user=caller, participant_ids=[users["stranger"]])
 
-    assert refused.value.status_code == 403
+    # A participant can see the thread and is told so (403); a stranger is told what a
+    # missing thread is told (404).
+    assert refused.value.status_code == {"first": 403, "stranger": 404}[caller]
     assert _stored(engine, thread_id)["participants"] == {
         users["owner"],
         users["first"],

@@ -269,7 +269,9 @@ def test_run_service_terminal_paths(database, monkeypatch, method):
     if method == "cancel_run":
         with pytest.raises(HTTPException) as exc:
             service.cancel_run("run_a", user_id="other")
-        assert exc.value.status_code == 403
+        assert (
+            exc.value.status_code == 404
+        )  # another tenant's run reads as a missing one
         assert db.query(Message).count() == 0
         assert service.cancel_run("run_a", user_id="owner") == StatusEnum.cancelled
     else:
