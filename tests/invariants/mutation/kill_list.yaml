@@ -974,8 +974,8 @@ mutants:
     invariant: INV-KNW-02
     file: apps/core/src/api/entities_api/routers/files_router.py
     edits:
-      - find: "    user_id = auth_key.user_id\n\n    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n            FileModel.deleted_at.is_(None),\n"
-        replace: "    user_id = auth_key.user_id\n\n    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n"
+      - find: "    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n            FileModel.deleted_at.is_(None),\n"
+        replace: "    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n"
     tests: [test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links]
     rationale: New download links are minted for a soft-deleted file.
 
@@ -1095,6 +1095,186 @@ mutants:
         replace: "        except IntegrityError as exc:\n            raise UsageConflict(f\"Attempt reservation conflicts with ledger: {exc}\") from None"
     tests: [test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable]
     rationale: The raw database error, with another tenant's identifiers, reaches the caller.
+
+  - id: M-KNW-08
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            .filter(File.id == file_id, File.deleted_at.is_(None))\n"
+        replace: "            .filter(File.id == file_id)\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: Every read path of the file service serves a soft-deleted file again.
+
+  - id: M-KNW-09
+    invariant: INV-KNW-02
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "        .filter(FileModel.id == file_id, FileModel.deleted_at.is_(None))\n"
+        replace: "        .filter(FileModel.id == file_id)\n"
+    tests: [test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file]
+    rationale: A download link minted before a soft deletion keeps working, whatever the file service does.
+
+  - id: M-KNW-10
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        try:\n            file_record = self._live_file(file_id)\n            if not file_record:\n                return None\n"
+        replace: "        try:\n            file_record = self.db.query(File).filter(File.id == file_id).first()\n            if not file_record:\n                return None\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: File metadata by id is served for a soft-deleted file.
+
+  - id: M-KNW-11
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self._live_file(file_id)\n"
+        replace: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self.db.query(File).filter(File.id == file_id).first()\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: The base64 content of a soft-deleted file is served.
+
+  - id: M-KNW-12
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self._live_file(file_id)\n"
+        replace: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self.db.query(File).filter(File.id == file_id).first()\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: The content stream of a soft-deleted file is served.
+
+  - id: M-KNW-13
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        try:\n            file_record = self._live_file(file_id)\n            if not file_record:\n                logging_utility.warning(\n                    \"get_file_as_base64_internal: file_id=%s not found.\", file_id\n"
+        replace: "        try:\n            file_record = self.db.query(File).filter(File.id == file_id).first()\n            if not file_record:\n                logging_utility.warning(\n                    \"get_file_as_base64_internal: file_id=%s not found.\", file_id\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: A soft-deleted file is still hydrated into messages by the trusted internal path.
+
+  - id: M-KNW-14
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        file_record = self._live_file(file_id)\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
+        replace: "        file_record = self.db.query(File).filter(File.id == file_id).first()\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: The services signer mints a new link for a soft-deleted file.
+
+  - id: M-KNW-15
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            file_record = self._live_file(file_id)\n            if not file_record:\n                return None\n\n            # \u2500\u2500 Ownership check \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            self._assert_owner(file_record, user_id)\n"
+        replace: "            file_record = self.db.query(File).filter(File.id == file_id).first()\n            if not file_record:\n                return None\n\n            # \u2500\u2500 Ownership check \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            self._assert_owner(file_record, user_id)\n            if file_record.deleted_at is not None:\n                return None\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: Ownership is checked before deletion, so a stranger asking for a soft-deleted file gets 403 and learns that it existed.
+
+  - id: M-PI10-05
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if not 1 <= expires_in <= MAX_SIGNED_URL_LIFETIME_SECONDS:\n"
+        replace: "    if False:\n"
+    tests: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    rationale: Core mints a download link for any lifetime again.
+
+  - id: M-PI10-06
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "MAX_SIGNED_URL_LIFETIME_SECONDS = 86_400\n"
+        replace: "MAX_SIGNED_URL_LIFETIME_SECONDS = 10**9\n"
+    tests: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    rationale: The lifetime bound of a download link is raised to about 31 years.
+
+  - id: M-PI10-07
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if not 1 <= expires_in <= MAX_SIGNED_URL_LIFETIME_SECONDS:\n"
+        replace: "        if False:\n"
+    tests: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    rationale: The services signer mints a download link for any lifetime.
+
+  - id: M-PI10-08
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        secret_key = os.getenv(\"SIGNED_URL_SECRET\", \"\")\n"
+        replace: "        secret_key = os.getenv(\"SIGNED_URL_SECRET\", \"default_secret_key\")\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer signs with a published fallback secret when none is configured.
+
+  - id: M-PI10-09
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if not secret_key or not base_url:\n"
+        replace: "        if not base_url:\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer signs with an empty key when no secret is configured.
+
+  - id: M-PI10-10
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if not secret_key or not base_url:\n"
+        replace: "        if not secret_key:\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer builds a link with no download origin.
+
+  - id: M-PI10-11
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        data = f\"{file_id}:{expiration_timestamp}:{str(use_real_filename).lower()}\"\n"
+        replace: "        data = f\"{file_id}:{expiration_timestamp}\"\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer leaves the filename flag out of the signed payload, so Core rejects its links.
+
+  - id: M-ARC03-03
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            logging_utility.error(f\"Error retrieving file with ID {file_id}: {str(e)}\")\n            raise HTTPException(\n                status_code=500, detail=\"Failed to retrieve file.\"\n            ) from e\n"
+        replace: "            logging_utility.error(f\"Error retrieving file with ID {file_id}: {str(e)}\")\n            raise HTTPException(\n                status_code=500, detail=f\"Failed to retrieve file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw database error reaches the client when file metadata cannot be read.
+
+  - id: M-ARC03-04
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                f\"Error retrieving file object for ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=\"Failed to retrieve file.\"\n            ) from e\n"
+        replace: "                f\"Error retrieving file object for ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=f\"Failed to retrieve file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw storage error, with its host and account names, reaches the client from the stream path.
+
+  - id: M-ARC03-05
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                f\"Error retrieving BASE64 for file ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=\"Failed to retrieve file.\"\n            ) from e\n"
+        replace: "                f\"Error retrieving BASE64 for file ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=f\"Failed to retrieve file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw storage error, with its host and account names, reaches the client from the base64 path.
+
+  - id: M-ARC03-06
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            raise HTTPException(status_code=500, detail=\"Failed to delete file.\") from e\n"
+        replace: "            raise HTTPException(\n                status_code=500, detail=f\"Failed to delete file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw error reaches the client when a file cannot be deleted.
+
+  - id: M-ARC03-07
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            raise HTTPException(\n                status_code=500, detail=\"Failed to soft-delete file.\"\n            ) from e\n"
+        replace: "            raise HTTPException(\n                status_code=500, detail=f\"Failed to soft-delete file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw error reaches the client when a file cannot be soft-deleted.
 
   # ---------------------------------------------------------------- tool integration
   - id: M-TOL-01

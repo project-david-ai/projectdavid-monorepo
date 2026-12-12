@@ -123,7 +123,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-07 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | identity, runs, ledger | enforced | none |
 | PI-08 | [Knowledge (files, vector stores, ingestion)](../../../specs/008-knowledge/spec.md) | identity, knowledge | enforced | none |
 | PI-09 | [Inference accounting and credentials](../../../specs/007-inference-accounting/spec.md) | identity, accounting | enforced | none |
-| PI-10 | [Knowledge (files, vector stores, ingestion)](../../../specs/008-knowledge/spec.md) | identity, knowledge | partial | GAP-07, GAP-14 |
+| PI-10 | [Knowledge (files, vector stores, ingestion)](../../../specs/008-knowledge/spec.md) | identity, knowledge | enforced | none |
 
 ## Gaps
 

@@ -5,6 +5,7 @@ Samba is replaced by an in-memory stand-in and the signing secret is generated a
 
 from __future__ import annotations
 
+import functools
 import importlib
 import secrets
 import time
@@ -40,9 +41,10 @@ from src.api.entities_api.services.ingestion.lifecycle import (
 from src.api.entities_api.services.ingestion.source_deletion import soft_delete_source
 from src.api.entities_api.services.ingestion.visibility import query_visible_store
 
-from invariant_support import gap, http_status, outcome, principal
+from invariant_support import http_status, outcome, principal
 
 CONTENT = b"hello world!"
+MAX_LIFETIME = 86_400  # PI-10: no download link outlives one day
 
 
 class _FakeSamba:
@@ -145,26 +147,59 @@ def test_soft_deletion_is_owner_only_and_stops_new_download_links(
     assert _mint(db, owner, stored.id)[0] == 404
 
 
+def _is_not_found(call, *args, user, **kwargs):
+    return http_status(call, *args, user_id=user.id, **kwargs) == 404
+
+
 @pytest.mark.invariant("INV-KNW-02")
-@gap(
-    "GAP-06",
-    "a soft-deleted file stays readable by id, as base64 and through earlier links",
-)
 def test_a_soft_deleted_file_is_unreadable_on_every_path(db, make, files, signing):
-    owner = make.user()
+    owner, stranger = make.user(), make.user()
     stored = _stored_file(db, make, owner)
     _, minted = _mint(db, owner, stored.id)
     soft_delete_source(db, owner.id, stored.id)
     db.commit()
 
     leaks = []
-    if files.get_file_by_id(stored.id, user_id=owner.id) is not None:
-        leaks.append("GET /v1/files/{id}")
-    if http_status(files.get_file_as_base64, stored.id, user_id=owner.id) is None:
-        leaks.append("GET /v1/files/{id}/base64")
-    if _download(db, **_params(minted["signed_url"]))[0] is None:
+    # The owner and a stranger get the same answer: a 403 for the stranger would confirm that
+    # the deleted file ever existed.
+    for role, asker in (("owner", owner), ("stranger", stranger)):
+        if outcome(files.get_file_by_id, stored.id, user_id=asker.id) != (None, None):
+            leaks.append(f"GET /v1/files/{{id}} ({role})")
+        if not _is_not_found(files.get_file_as_base64, stored.id, user=asker):
+            leaks.append(f"GET /v1/files/{{id}}/base64 ({role})")
+        if not _is_not_found(files.get_file_as_object, stored.id, user=asker):
+            leaks.append(f"file content as a stream ({role})")
+        if not _is_not_found(files.get_file_with_metadata, stored.id, user=asker):
+            leaks.append(f"content with its metadata ({role})")
+        if not _is_not_found(files.get_file_as_signed_url, stored.id, user=asker):
+            leaks.append(f"a new link from the services signer ({role})")
+        if _mint(db, asker, stored.id)[0] != 404:
+            leaks.append(f"a new link from Core's signing route ({role})")
+    if files.get_file_as_base64_internal(stored.id) is not None:
+        leaks.append("attachment hydration (trusted internal path)")
+    if _download(db, **_params(minted["signed_url"]))[0] != 404:
         leaks.append("signed download minted before the deletion")
     assert not leaks, f"soft-deleted file still served by: {', '.join(leaks)}"
+
+
+@pytest.mark.invariant("INV-KNW-02")
+def test_a_signed_download_never_opens_storage_for_a_soft_deleted_file(
+    db, make, monkeypatch, signing
+):
+    # Core checks the deletion itself, so a services release that predates the check cannot
+    # reopen it: the file service is replaced by one that fails the test when it is used.
+    owner = make.user()
+    stored = _stored_file(db, make, owner)
+    _, minted = _mint(db, owner, stored.id)
+    soft_delete_source(db, owner.id, stored.id)
+    db.commit()
+
+    def storage_is_opened(*args, **kwargs):
+        raise AssertionError("storage was opened for a soft-deleted file")
+
+    router = importlib.import_module("src.api.entities_api.routers.files_router")
+    monkeypatch.setattr(router, "FileService", storage_is_opened)
+    assert _download(db, **_params(minted["signed_url"]))[0] == 404
 
 
 # --- Process: signed download ---------------------------------------------------------------
@@ -213,41 +248,56 @@ def test_signing_fails_closed_without_a_configured_secret(
 
 
 @pytest.mark.invariant("PI-10")
-@gap("GAP-07", "the caller chooses a signed link's lifetime without an upper bound")
 def test_a_signed_link_has_a_bounded_lifetime(db, make, files, signing):
     owner = make.user()
     stored = _stored_file(db, make, owner)
-    status, minted = _mint(db, owner, stored.id, expires_in=10**9)
-    if status is None:
-        lifetime = _params(minted["signed_url"])["expires"] - time.time()
-        assert lifetime <= 86_400, f"link valid for {lifetime / 86_400 / 365:.0f} years"
+    mint_with_services = functools.partial(
+        files.get_file_as_signed_url, stored.id, user_id=owner.id
+    )
+
+    # Both signers refuse a lifetime outside 1..86,400 seconds, whatever the caller asks.
+    for lifetime in (10**9, MAX_LIFETIME + 1, 0, -5):
+        assert _mint(db, owner, stored.id, expires_in=lifetime)[0] == 422, lifetime
+        assert http_status(mint_with_services, expires_in=lifetime) == 422, lifetime
+
+    # The longest allowed lifetime is still honoured, and no link outlives it.
+    status, minted = _mint(db, owner, stored.id, expires_in=MAX_LIFETIME)
+    assert status is None
+    lifetime = _params(minted["signed_url"])["expires"] - datetime.utcnow().timestamp()
+    assert 0 < lifetime <= MAX_LIFETIME + 5, f"link valid for {lifetime:.0f} seconds"
+    assert http_status(mint_with_services, expires_in=MAX_LIFETIME) is None
 
 
 @pytest.mark.invariant("PI-10")
-@gap(
-    "GAP-14",
-    "the services package signs links with a fallback secret and a payload Core rejects",
-)
 def test_every_link_signer_fails_closed_and_speaks_cores_format(
-    db, make, monkeypatch, files
+    db, make, monkeypatch, files, signing
 ):
     owner = make.user()
     stored = _stored_file(db, make, owner)
+    mint = functools.partial(files.get_file_as_signed_url, stored.id, user_id=owner.id)
 
-    monkeypatch.delenv("SIGNED_URL_SECRET", raising=False)
-    status, _ = outcome(files.get_file_as_signed_url, stored.id, user_id=owner.id)
-    refused_without_secret = status is not None
-
+    # No secret (unset or empty) or no base URL: the services signer refuses. There is no
+    # fallback key that anyone could guess.
+    monkeypatch.delenv("SIGNED_URL_SECRET")
+    assert http_status(mint) == 500
+    monkeypatch.setenv("SIGNED_URL_SECRET", "")
+    assert http_status(mint) == 500
     monkeypatch.setenv("SIGNED_URL_SECRET", secrets.token_hex(32))
-    url = files.get_file_as_signed_url(stored.id, user_id=owner.id).strip("<>")
-    query = parse_qs(urlparse(url).query)
-    accepted_by_core = _verify_sig(
-        query["file_id"][0], int(query["expires"][0]), query["signature"][0], False
-    )
-    assert refused_without_secret and accepted_by_core, (
-        f"refuses without a secret: {refused_without_secret}; "
-        f"its links verify in Core: {accepted_by_core}"
-    )
+    monkeypatch.delenv("DOWNLOAD_BASE_URL")
+    assert http_status(mint) == 500
+    monkeypatch.setenv("DOWNLOAD_BASE_URL", "https://files.invalid")
+
+    # Configured, it speaks Core's format: Core verifies the signature, and Core's download
+    # route streams the file, with or without the filename flag in the signed payload.
+    for real_name in (False, True):
+        url = mint(use_real_filename=real_name).strip("<>")
+        assert url.startswith("https://files.invalid/v1/files/download?")
+        params = _params(url)
+        assert params["use_real_filename"] is real_name
+        assert _verify_sig(
+            params["file_id"], params["expires"], params["signature"], real_name
+        )
+        assert _download(db, **params)[0] is None
 
 
 # --- VectorStore aggregate and ingestion --------------------------------------------------------
@@ -516,15 +566,42 @@ class _BrokenSamba(_FakeSamba):
         raise ConnectionError("smb://10.20.30.40/share login svc-files@CORP failed")
 
 
+def _broken_database(*args, **kwargs):
+    raise RuntimeError("mysql+pymysql://svc:hunter2@10.20.30.40:3306/prod is down")
+
+
 @pytest.mark.invariant("INV-ARC-03")
-@gap("GAP-16", "HTTP 500 responses carry raw internal exception text")
 def test_a_storage_failure_reaches_the_client_as_a_fixed_message(db, make, monkeypatch):
     module = importlib.import_module("projectdavid_services.services.file_service")
     monkeypatch.setattr(module, "SambaClient", _BrokenSamba)
     owner = make.user()
     stored = _stored_file(db, make, owner)
+    service = module.FileService(db)
 
-    with pytest.raises(HTTPException) as failure:
-        module.FileService(db).get_file_as_base64(stored.id, user_id=owner.id)
-    assert failure.value.status_code == 500
-    assert "10.20.30.40" not in str(failure.value.detail), failure.value.detail
+    def read(call):
+        return functools.partial(call, stored.id, user_id=owner.id)
+
+    broken_storage = {
+        "file content as a stream": (read(service.get_file_as_object), "retrieve"),
+        "file content as base64": (read(service.get_file_as_base64), "retrieve"),
+    }
+    broken_database = {
+        "file metadata": (read(service.get_file_by_id), "retrieve"),
+        "hard deletion": (read(service.delete_file_by_id), "delete"),
+        "soft deletion": (read(service.soft_delete_file_by_id), "soft-delete"),
+    }
+
+    leaks = []
+    for failure_of, paths in (
+        (None, broken_storage),
+        (_broken_database, broken_database),
+    ):
+        if failure_of is not None:
+            monkeypatch.setattr(db, "query", failure_of)
+        for path, (call, verb) in paths.items():
+            with pytest.raises(HTTPException) as failure:
+                call()
+            detail = str(failure.value.detail)
+            if failure.value.status_code != 500 or detail != f"Failed to {verb} file.":
+                leaks.append(f"{path}: {detail}")
+    assert not leaks, "HTTP 500 carries internal text: " + "; ".join(leaks)

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 53 | 2 | 3 | 58 |
-| process | 10 | 1 | 1 | 12 |
+| aggregate | 54 | 1 | 3 | 58 |
+| process | 11 | 0 | 1 | 12 |
 | architecture | 1 | 2 | 0 | 3 |
-| **all** | 64 | 5 | 4 | 73 |
+| **all** | 66 | 3 | 4 | 73 |
 
-113 test functions prove them, 17 gaps are registered (11 open, 6 closed) and 146 mutants are required to be killed.
+115 test functions prove them, 18 gaps are registered (8 open, 10 closed) and 166 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -494,14 +494,14 @@ File metadata and content are readable only by the owner.
 - Tests: `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
 - Mutants: M-KNW-01
 
-### INV-KNW-02: aggregate File, partial
+### INV-KNW-02: aggregate File, enforced
 
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
-- Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`
-- Tests: `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
-- Gaps: GAP-06 (high)
-- Mutants: M-KNW-02, M-KNW-03
+- Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
+- Tests: `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Closed gaps: GAP-06 (high)
+- Mutants: M-KNW-02, M-KNW-03, M-KNW-08, M-KNW-09, M-KNW-10, M-KNW-11, M-KNW-12, M-KNW-13, M-KNW-14, M-KNW-15
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
@@ -535,14 +535,14 @@ Ingestion claims are fenced by generation and lease, a generation is published o
 - Tests: `test_knowledge.py::test_ingestion_claims_are_fenced_by_generation_and_lease`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
 - Mutants: M-PI08-01, M-PI08-02, M-PI08-03
 
-### PI-10: process across identity, knowledge, partial
+### PI-10: process across identity, knowledge, enforced
 
 A download link is minted only by the owner of a live file, is signed with a configured secret in Core's format, cannot be altered, expires within a bounded lifetime, and every signer fails closed without its secret.
 
-- Code: `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::_verify_sig`
+- Code: `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::_verify_sig`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url`
 - Tests: `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime`, `test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered`, `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format`, `test_knowledge.py::test_signing_fails_closed_without_a_configured_secret`
-- Gaps: GAP-07 (medium), GAP-14 (medium)
-- Mutants: M-PI10-01, M-PI10-02, M-PI10-03, M-PI10-04
+- Closed gaps: GAP-07 (medium), GAP-14 (medium)
+- Mutants: M-PI10-01, M-PI10-02, M-PI10-03, M-PI10-04, M-PI10-05, M-PI10-06, M-PI10-07, M-PI10-08, M-PI10-09, M-PI10-10, M-PI10-11
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -684,10 +684,11 @@ The run lifecycle is one published language: every context uses the same status 
 
 Errors that reach a client or a persisted public field are fixed messages; raw internal exception text, hosts, credentials and other tenants' identifiers never leave the server.
 
-- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`
-- Tests: `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
-- Gaps: GAP-16 (medium)
-- Mutants: M-ARC03-01, M-ARC03-02
+- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`, `packages/services/src/projectdavid_services/services/file_service.py`
+- Tests: `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`, `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception`
+- Gaps: GAP-18 (medium)
+- Closed gaps: GAP-16 (medium)
+- Mutants: M-ARC03-01, M-ARC03-02, M-ARC03-03, M-ARC03-04, M-ARC03-05, M-ARC03-06, M-ARC03-07
 
 ## Gap register
 
@@ -696,16 +697,13 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
 | GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped` |
-| GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path` |
-| GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_local_state_cannot_renew_the_grace_period` |
 | GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion` |
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
 | GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
-| GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | `test_structure.py::test_core_modules_are_imported_under_one_name_only` |
-| GAP-16 | medium | INV-ARC-03 | HTTP 500 responses carry raw internal exception text | `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message` |
 | GAP-17 | medium | INV-LED-05 | The execution event hash chain has no in-product verifier or external anchor | documentation only |
+| GAP-18 | medium | INV-ARC-03 | Core HTTP errors still carry the text of the exception that was caught | `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception` |
 
 ### Closed gaps
 
@@ -715,5 +713,9 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | Closed 2026-12-12: both listing routes list the authenticated key's own threads, and a path user id that is not the key's answers 404 whether that user exists or not. | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`, `test_conversation.py::test_a_user_lists_their_own_threads` |
 | GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | Closed 2026-12-12: create_message and the HTTP path of save_assistant_message_chunk record the authenticated caller as the sender and ignore the body's sender_id; only the run engine, which has no caller, records an assistant as the sender of its replies. | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies` |
 | GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. WebRTC sends UDP from the browser around the proxy and the routes, and no Chrome flag or CSP directive stops it, so an init script on the context removes the WebRTC and WebTransport constructors from every document and frame and refuses window.open (a popup's first document has them before any init script runs), and every request of a page other than the reader's own is aborted (a window a link opens ran its script first on Playwright 1.48.0). | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser` |
+| GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | Closed 2026-12-12: every read path of the services file service (metadata, content as a stream, base64, content with metadata, a new signed link and the trusted attachment hydration) selects only live rows through one helper, and Core's signed download route filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and to a stranger alike, including to a link minted before the deletion. Hard deletion still reaches a soft-deleted row, which is how its bytes are finally purged. | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
+| GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
+| GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| GAP-16 | medium | INV-ARC-03 | HTTP 500 responses carry raw internal exception text | Closed 2026-12-12: the five 500 responses of the services file service (metadata, stream, base64, hard delete and soft delete) carry fixed messages; the exception text stays in the server log and on the exception chain. The same pattern in Core's routers and services is the new GAP-18, which a scan of the source found while this gap was closed. | `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message` |

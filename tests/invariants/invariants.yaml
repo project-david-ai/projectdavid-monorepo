@@ -615,11 +615,12 @@ invariants:
     rule: >-
       Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and
       gets no new download links.
-    status: partial
-    gaps: [GAP-06]
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
+      - packages/services/src/projectdavid_services/services/file_service.py::_live_file
   - id: INV-KNW-03
     kind: aggregate
     context: knowledge
@@ -667,11 +668,11 @@ invariants:
       A download link is minted only by the owner of a live file, is signed with a configured
       secret in Core's format, cannot be altered, expires within a bounded lifetime, and every
       signer fails closed without its secret.
-    status: partial
-    gaps: [GAP-07, GAP-14]
+    status: enforced
     code:
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
       - apps/core/src/api/entities_api/routers/files_router.py::_verify_sig
+      - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate
@@ -821,10 +822,11 @@ invariants:
       Errors that reach a client or a persisted public field are fixed messages; raw internal
       exception text, hosts, credentials and other tenants' identifiers never leave the server.
     status: partial
-    gaps: [GAP-16]
+    gaps: [GAP-18]
     code:
       - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
       - apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+      - packages/services/src/projectdavid_services/services/file_service.py
 
 gaps:
   - id: GAP-01
@@ -927,6 +929,7 @@ gaps:
     encoded_by: [test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped]
   - id: GAP-06
     severity: high
+    status: closed
     title: A soft-deleted file stays readable by id, as base64 and through earlier links
     invariants: [INV-KNW-02]
     observed:
@@ -935,16 +938,34 @@ gaps:
       - apps/core/src/api/entities_api/routers/files_router.py::download_file
     impact: Deleting a file does not stop access to it, contrary to user expectation and erasure.
     remediation: Filter deleted_at on every read path, including the signed download route.
-    encoded_by: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: every read path of the services file service (metadata, content as a
+      stream, base64, content with metadata, a new signed link and the trusted attachment
+      hydration) selects only live rows through one helper, and Core's signed download route
+      filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and
+      to a stranger alike, including to a link minted before the deletion. Hard deletion still
+      reaches a soft-deleted row, which is how its bytes are finally purged.
+    regression_tests:
+      - test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path
+      - test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file
   - id: GAP-07
     severity: medium
+    status: closed
     title: The caller chooses a signed link's lifetime without an upper bound
     invariants: [PI-10]
     observed:
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
     impact: A leaked link can stay valid for decades (the suite mints one for 32 years).
     remediation: Bound expires_in (for example 1 to 3600 seconds) and reject larger values.
-    encoded_by: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day)
+      with 422. The gap report suggested 3,600; the bound is the constant
+      MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service
+      (the default stays 600 seconds in Core), so the maintainer can tighten it in two places.
+    regression_tests:
+      - test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime
   - id: GAP-08
     severity: medium
     title: The license trust anchor and the grace period can be replaced locally
@@ -1029,16 +1050,26 @@ gaps:
     encoded_by: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
   - id: GAP-14
     severity: medium
+    status: closed
     title: The services package signs links with a fallback secret and a payload Core rejects
     invariants: [PI-10]
     observed:
       - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url
-      - packages/services/src/projectdavid_services/utilities/samba_client.py::get_file_as_signed_url
     impact: >-
       Without SIGNED_URL_SECRET it signs with "default_secret_key" (forgeable), and its payload
       format differs from Core's verifier, so its links never work. Only dead code calls it today.
     remediation: Remove the fallback, share one signer with Core, or delete the unused signers.
-    encoded_by: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and
+      DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's
+      payload including the filename flag, and its links verify in Core and download through
+      Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a
+      storage client has no database) and are deleted. Core and services still hold one copy of
+      the signer each, because Core must not import a new symbol from a package that releases
+      separately; the regression test keeps them in step.
+    regression_tests:
+      - test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format
   - id: GAP-15
     severity: medium
     title: Core modules import each other under two package names
@@ -1052,13 +1083,21 @@ gaps:
     encoded_by: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
   - id: GAP-16
     severity: medium
+    status: closed
     title: HTTP 500 responses carry raw internal exception text
     invariants: [INV-ARC-03]
     observed:
       - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_base64
     impact: Storage failures disclose internal hosts, share names and account names to clients.
     remediation: Log the exception with a correlation id and return a fixed message.
-    encoded_by: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: the five 500 responses of the services file service (metadata, stream,
+      base64, hard delete and soft delete) carry fixed messages; the exception text stays in the
+      server log and on the exception chain. The same pattern in Core's routers and services is
+      the new GAP-18, which a scan of the source found while this gap was closed.
+    regression_tests:
+      - test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message
   - id: GAP-17
     severity: medium
     title: The execution event hash chain has no in-product verifier or external anchor
@@ -1074,3 +1113,24 @@ gaps:
     doc_only: >-
       An absent capability, not a behaviour a test can drive; the chain itself is proved by
       test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain.
+  - id: GAP-18
+    severity: medium
+    title: Core HTTP errors still carry the text of the exception that was caught
+    invariants: [INV-ARC-03]
+    observed:
+      - apps/core/src/api/entities_api/routers/api_key_router.py
+      - apps/core/src/api/entities_api/routers/tools_router.py
+      - apps/core/src/api/entities_api/routers/inference_router.py
+      - apps/core/src/api/entities_api/routers/runs_router.py
+      - apps/core/src/api/entities_api/services/actions_service.py
+      - apps/core/src/api/training/services/dataset_service.py
+    impact: >-
+      An `except Exception` that puts the exception text in an HTTPException detail sends
+      database errors, hosts and other callers' identifiers to the client. Found while closing
+      GAP-16, whose registered scope was the services file service only; the source scan counts
+      the remaining sites.
+    remediation: >-
+      Log the exception and answer with a fixed message, as the services file service now does.
+      Upstream provider errors on the inference routes may be meant for the caller, which is a
+      product decision.
+    encoded_by: [test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception]
