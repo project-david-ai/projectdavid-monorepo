@@ -1,9 +1,12 @@
 """Cache-write evidence must be distinct from cache-read and unknown usage."""
 
 import pytest
-from entities_api.clients.inference_usage import InferenceAttemptMeter, InferenceUsage
-from entities_api.clients.inference_usage_persistence import _outcome
 
+from src.api.entities_api.clients.inference_usage import (
+    InferenceAttemptMeter,
+    InferenceUsage,
+)
+from src.api.entities_api.clients.inference_usage_persistence import _outcome
 from src.api.entities_api.services.inference_usage_service import (
     AttemptOutcome,
     UsageValidationError,

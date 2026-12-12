@@ -11,7 +11,9 @@ from anyio import CancelScope
 from anyio.lowlevel import checkpoint
 
 # Use one import identity across the legacy and src.api package paths.
-from entities_api.clients.inference_accounting_context import current_accounting_scope
+from src.api.entities_api.clients.inference_accounting_context import (
+    current_accounting_scope,
+)
 
 from .bedrock_runtime_config import is_bedrock_runtime_url
 from .inference_usage import InferenceAttemptMeter

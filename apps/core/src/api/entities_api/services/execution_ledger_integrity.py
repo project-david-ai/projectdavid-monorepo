@@ -1,0 +1,473 @@
+"""Anchors and a verifier for the execution event hash chain (INV-LED-05, GAP-17).
+
+``ExecutionLedgerService.append_event`` links every event to its predecessor by digest.
+That alone proves nothing: whoever can write the table can rewrite a whole chain
+consistently. The chain becomes evidence only when somebody holds a copy of its head that
+the database cannot reach. This module provides both halves.
+
+* ``anchor_epoch_heads`` publishes, for every epoch that was active in a window, how many
+  events its chain holds and the digest of the last one. The publication goes to an
+  *anchor sink* outside the database: the log of the process (the default, collected by
+  whatever ships the container's output) or an append-only file.
+* ``verify_epoch_chain`` and ``verify_ledger`` recompute chains from the stored rows and
+  compare them with anchors that an operator collected from the sink: the Nth event of an
+  epoch must still carry the anchored digest, and the epoch must not hold fewer events than
+  it did.
+
+An anchor carries an epoch id, a count, a digest and a time. It holds no payload, no owner
+and no run, so storing it elsewhere reveals nothing about the work.
+
+The anchors protect only what had been published before the alteration. The window between
+two cycles, and any event whose transaction stays open longer than the overlap, is not yet
+covered, and an operator who keeps the anchors in the same database has gained nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import (
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Protocol,
+    Sequence,
+    Tuple,
+)
+
+from projectdavid_orm.projectdavid_orm.execution_ledger import (
+    ExecutionEvent,
+    RunExecutionEpoch,
+)
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from src.api.entities_api.services.execution_ledger_service import (
+    EVENT_RECORD_FIELDS,
+    event_record_digest,
+)
+
+ANCHOR_MARKER = "LEDGER_ANCHOR"
+ANCHOR_VERSION = 1
+
+DEFAULT_INTERVAL_SECONDS = 300
+# A cycle re-reads the epochs that were active this long before the previous cycle began, so
+# an event whose transaction commits a little after it was flushed is still published.
+DEFAULT_OVERLAP_SECONDS = 600
+# The first cycle of a process has no previous cycle; it reaches back this far.
+DEFAULT_LOOKBACK_SECONDS = 86_400
+
+_BATCH_SIZE = 500
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_ANCHOR_KEYS = frozenset({"v", "epoch_id", "event_count", "head_digest", "anchored_at"})
+
+anchor_log = logging.getLogger("execution_ledger.anchor")
+
+
+class AnchorFormatError(ValueError):
+    """A line carries the anchor marker but not a well-formed anchor."""
+
+
+@dataclass(frozen=True)
+class LedgerAnchor:
+    """The head of one epoch's chain at one moment: the count and the last digest."""
+
+    epoch_id: str
+    event_count: int
+    head_digest: str
+    anchored_at: int
+
+    def to_line(self) -> str:
+        payload = json.dumps(
+            {
+                "v": ANCHOR_VERSION,
+                "epoch_id": self.epoch_id,
+                "event_count": self.event_count,
+                "head_digest": self.head_digest,
+                "anchored_at": self.anchored_at,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return f"{ANCHOR_MARKER} {payload}"
+
+
+def _is_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def parse_anchor_line(line: str) -> Optional[LedgerAnchor]:
+    """The anchor a log or file line carries, or None when it is not an anchor line.
+
+    A line that has the marker but a damaged payload is an error, not noise: an operator
+    who loses an anchor must hear about it.
+    """
+    start = line.find(ANCHOR_MARKER + " ")
+    if start < 0:
+        return None
+    text = line[start + len(ANCHOR_MARKER) + 1 :].strip()
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise AnchorFormatError("the anchor payload is not JSON") from exc
+    if not isinstance(data, dict) or set(data) != _ANCHOR_KEYS:
+        raise AnchorFormatError("the anchor payload has the wrong fields")
+    if data["v"] != ANCHOR_VERSION or not _is_count(data["v"]):
+        raise AnchorFormatError(f"unsupported anchor version {data['v']!r}")
+    epoch_id = data["epoch_id"]
+    if not isinstance(epoch_id, str) or not 0 < len(epoch_id) <= 64:
+        raise AnchorFormatError("the anchor names no epoch")
+    if not _is_count(data["event_count"]) or data["event_count"] < 1:
+        raise AnchorFormatError("the anchor counts no events")
+    digest = data["head_digest"]
+    if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
+        raise AnchorFormatError("the anchor digest is not a lowercase SHA-256")
+    if not _is_count(data["anchored_at"]) or data["anchored_at"] < 0:
+        raise AnchorFormatError("the anchor time is not a Unix time")
+    return LedgerAnchor(
+        epoch_id=epoch_id,
+        event_count=data["event_count"],
+        head_digest=digest,
+        anchored_at=data["anchored_at"],
+    )
+
+
+def read_anchors(lines: Iterable[str]) -> List[LedgerAnchor]:
+    """Every anchor in a stream of lines; lines without the marker are skipped."""
+    anchors = []
+    for number, line in enumerate(lines, start=1):
+        try:
+            anchor = parse_anchor_line(line)
+        except AnchorFormatError as exc:
+            raise AnchorFormatError(f"line {number}: {exc}") from exc
+        if anchor is not None:
+            anchors.append(anchor)
+    return anchors
+
+
+# ---------------------------------------------------------------------------------------
+# Sinks
+# ---------------------------------------------------------------------------------------
+
+
+class AnchorSink(Protocol):
+    def publish(self, anchors: Sequence[LedgerAnchor]) -> None:
+        """Write every anchor somewhere the database cannot reach, or raise."""
+
+
+class LogAnchorSink:
+    """One INFO line per anchor on the ``execution_ledger.anchor`` logger."""
+
+    def publish(self, anchors: Sequence[LedgerAnchor]) -> None:
+        for anchor in anchors:
+            anchor_log.info("%s", anchor.to_line())
+
+
+class FileAnchorSink:
+    """Appends one line per anchor to a file and forces it to disk."""
+
+    def __init__(self, path: str) -> None:
+        self._path = path
+
+    def publish(self, anchors: Sequence[LedgerAnchor]) -> None:
+        text = "".join(anchor.to_line() + "\n" for anchor in anchors)
+        with open(self._path, "a", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+
+def build_anchor_sink(spec: Optional[str]) -> AnchorSink:
+    """The sink a configuration names: ``log`` (the default) or ``file:<path>``.
+
+    An unknown name is an error. Falling back to the log would hide a mistyped setting
+    behind a daemon that looks healthy.
+    """
+    spec = (spec or "log").strip()
+    if spec == "log":
+        return LogAnchorSink()
+    if spec.startswith("file:") and spec[len("file:") :].strip():
+        return FileAnchorSink(spec[len("file:") :].strip())
+    raise ValueError(f"unknown ledger anchor sink {spec!r}: use 'log' or 'file:<path>'")
+
+
+# ---------------------------------------------------------------------------------------
+# Publishing anchors
+# ---------------------------------------------------------------------------------------
+
+
+def _chunks(items: Sequence[str], size: int) -> Iterator[Sequence[str]]:
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+def anchor_epoch_heads(
+    db: Session,
+    sink: AnchorSink,
+    *,
+    since: Optional[int],
+    now: Optional[int] = None,
+) -> int:
+    """Publish the head of every epoch that was active at or after ``since``.
+
+    ``since`` is a Unix time compared with the epoch's ``last_seen_at``; None selects every
+    epoch that holds events. Returns how many anchors were published. Nothing is written to
+    the database.
+    """
+    stamp = int(time.time()) if now is None else now
+    selection = select(RunExecutionEpoch.id).order_by(RunExecutionEpoch.id)
+    if since is not None:
+        selection = selection.where(RunExecutionEpoch.last_seen_at >= since)
+    epoch_ids = list(db.execute(selection).scalars())
+
+    published = 0
+    for chunk in _chunks(epoch_ids, _BATCH_SIZE):
+        heads = db.execute(
+            select(
+                ExecutionEvent.epoch_id,
+                func.count(ExecutionEvent.id),
+                func.max(ExecutionEvent.id),
+            )
+            .where(ExecutionEvent.epoch_id.in_(chunk))
+            .group_by(ExecutionEvent.epoch_id)
+            .order_by(ExecutionEvent.epoch_id)
+        ).all()
+        if not heads:
+            continue
+        digests = dict(
+            db.execute(
+                select(ExecutionEvent.id, ExecutionEvent.record_digest).where(
+                    ExecutionEvent.id.in_([head[2] for head in heads])
+                )
+            ).all()
+        )
+        anchors = [
+            LedgerAnchor(
+                epoch_id=epoch_id,
+                event_count=count,
+                head_digest=digests[head_id],
+                anchored_at=stamp,
+            )
+            for epoch_id, count, head_id in heads
+            if digests.get(head_id)
+        ]
+        if anchors:
+            sink.publish(anchors)
+            published += len(anchors)
+    return published
+
+
+class LedgerAnchorer:
+    """Runs anchoring cycles and remembers how far the last successful one reached.
+
+    A cycle that fails, because the sink refused a write, leaves the window where it was, so
+    the next cycle covers the same epochs again instead of skipping them.
+    """
+
+    def __init__(
+        self,
+        sink: AnchorSink,
+        *,
+        lookback_seconds: int = DEFAULT_LOOKBACK_SECONDS,
+        overlap_seconds: int = DEFAULT_OVERLAP_SECONDS,
+        session_factory: Optional[Callable[[], Session]] = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if session_factory is None:
+            from src.api.entities_api.db.database import SessionLocal
+
+            session_factory = SessionLocal
+        self._sink = sink
+        self._lookback = lookback_seconds
+        self._overlap = overlap_seconds
+        self._session_factory = session_factory
+        self._clock = clock
+        self._reached: Optional[int] = None
+
+    def run_once(self, *, everything: bool = False) -> int:
+        started = int(self._clock())
+        if everything:
+            since: Optional[int] = None
+        elif self._reached is None:
+            since = started - self._lookback
+        else:
+            since = self._reached - self._overlap
+        db = self._session_factory()
+        try:
+            published = anchor_epoch_heads(db, self._sink, since=since, now=started)
+        finally:
+            db.close()
+        self._reached = started
+        return published
+
+
+# ---------------------------------------------------------------------------------------
+# Verifying
+# ---------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ChainProblem:
+    kind: str
+    event_id: Optional[int]
+    detail: str
+
+
+@dataclass(frozen=True)
+class ChainReport:
+    epoch_id: str
+    event_count: int
+    head_digest: Optional[str]
+    anchors_checked: int
+    problems: Tuple[ChainProblem, ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def _stored_record(event: ExecutionEvent) -> Dict[str, object]:
+    return {name: getattr(event, name) for name in EVENT_RECORD_FIELDS}
+
+
+def verify_epoch_chain(
+    db: Session,
+    epoch_id: str,
+    anchors: Iterable[LedgerAnchor] = (),
+) -> ChainReport:
+    """Recompute one epoch's chain from the stored rows and compare it with its anchors.
+
+    Without anchors this finds an event that was edited or removed from the middle of the
+    chain. It cannot see a chain that was rewritten consistently, or one that lost its
+    newest events: that is what the anchors are for.
+    """
+    mine = [anchor for anchor in anchors if anchor.epoch_id == epoch_id]
+    if db.get(RunExecutionEpoch, epoch_id) is None:
+        return ChainReport(
+            epoch_id=epoch_id,
+            event_count=0,
+            head_digest=None,
+            anchors_checked=len(mine),
+            problems=(
+                ChainProblem(
+                    "epoch_missing",
+                    None,
+                    "the epoch is not in the database (an erased account removes its "
+                    "epochs; otherwise the epoch was deleted)",
+                ),
+            ),
+        )
+
+    events = list(
+        db.execute(
+            select(ExecutionEvent)
+            .where(ExecutionEvent.epoch_id == epoch_id)
+            .order_by(ExecutionEvent.id)
+        ).scalars()
+    )
+    problems: List[ChainProblem] = []
+    previous_digest: Optional[str] = None
+    for position, event in enumerate(events, start=1):
+        if event.previous_digest != previous_digest:
+            if position == 1:
+                link = "the first event of the epoch names a predecessor"
+            else:
+                link = (
+                    f"event {position} does not follow the digest of event "
+                    f"{position - 1}"
+                )
+            problems.append(ChainProblem("bad_link", event.id, link))
+        if event.record_digest != event_record_digest(_stored_record(event)):
+            problems.append(
+                ChainProblem(
+                    "bad_digest",
+                    event.id,
+                    f"event {position} no longer matches its digest",
+                )
+            )
+        previous_digest = event.record_digest
+
+    for anchor in mine:
+        if anchor.event_count > len(events):
+            problems.append(
+                ChainProblem(
+                    "anchor_ahead",
+                    None,
+                    f"{anchor.event_count} events were anchored at {anchor.anchored_at}, "
+                    f"{len(events)} remain",
+                )
+            )
+        elif events[anchor.event_count - 1].record_digest != anchor.head_digest:
+            problems.append(
+                ChainProblem(
+                    "anchor_mismatch",
+                    events[anchor.event_count - 1].id,
+                    f"event {anchor.event_count} no longer carries the digest anchored "
+                    f"at {anchor.anchored_at}",
+                )
+            )
+
+    return ChainReport(
+        epoch_id=epoch_id,
+        event_count=len(events),
+        head_digest=events[-1].record_digest if events else None,
+        anchors_checked=len(mine),
+        problems=tuple(problems),
+    )
+
+
+@dataclass(frozen=True)
+class LedgerVerification:
+    reports: Tuple[ChainReport, ...] = field(default_factory=tuple)
+
+    @property
+    def epochs(self) -> int:
+        return len(self.reports)
+
+    @property
+    def events(self) -> int:
+        return sum(report.event_count for report in self.reports)
+
+    @property
+    def anchors(self) -> int:
+        return sum(report.anchors_checked for report in self.reports)
+
+    @property
+    def failed(self) -> Tuple[ChainReport, ...]:
+        return tuple(report for report in self.reports if not report.ok)
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed
+
+
+def verify_ledger(
+    db: Session,
+    *,
+    anchors: Iterable[LedgerAnchor] = (),
+    epoch_ids: Optional[Sequence[str]] = None,
+) -> LedgerVerification:
+    """Verify the named epochs, or every epoch of the database and every anchored one."""
+    anchors = list(anchors)
+    by_epoch: Dict[str, List[LedgerAnchor]] = defaultdict(list)
+    for anchor in anchors:
+        by_epoch[anchor.epoch_id].append(anchor)
+    if epoch_ids is None:
+        stored = set(db.execute(select(RunExecutionEpoch.id)).scalars())
+        selected = sorted(stored | set(by_epoch))
+    else:
+        selected = sorted(set(epoch_ids))
+    return LedgerVerification(
+        reports=tuple(
+            verify_epoch_chain(db, epoch_id, by_epoch.get(epoch_id, ()))
+            for epoch_id in selected
+        )
+    )

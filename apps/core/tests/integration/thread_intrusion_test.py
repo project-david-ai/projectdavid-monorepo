@@ -121,7 +121,7 @@ def run_sweep() -> dict:
         )
 
     # ── Test 4: Intruder updates owner's thread metadata ─────────────────────
-    print("\n--- Test 4: Intruder updates owner's thread metadata (expecting 403) ---")
+    print("\n--- Test 4: Intruder updates owner's thread metadata (expecting 404) ---")
     if owner_thread:
         expect_error(
             "Test 4: Intruder updates owner's thread metadata",
@@ -132,7 +132,7 @@ def run_sweep() -> dict:
         )
 
     # ── Test 5: Intruder deletes owner's thread ───────────────────────────────
-    print("\n--- Test 5: Intruder deletes owner's thread (expecting 403) ---")
+    print("\n--- Test 5: Intruder deletes owner's thread (expecting 404) ---")
     if owner_thread:
         expect_error(
             "Test 5: Intruder deletes owner's thread",

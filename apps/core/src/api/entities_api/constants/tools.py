@@ -1,18 +1,3 @@
-from entities_api.platform_tools.definitions.web_search.perform_web_search import (
-    perform_web_search,
-)
-
-# --- Web Tools Imports ---
-from entities_api.platform_tools.definitions.web_search.read_web_page import (
-    read_web_page,
-)
-from entities_api.platform_tools.definitions.web_search.scroll_web_page import (
-    scroll_web_page,
-)
-from entities_api.platform_tools.definitions.web_search.search_web_page import (
-    search_web_page,
-)
-
 from src.api.entities_api.platform_tools.definitions.code_interpreter import (
     code_interpreter,
 )
@@ -28,6 +13,20 @@ from src.api.entities_api.platform_tools.definitions.scratch_pad.read_scratchpad
 )
 from src.api.entities_api.platform_tools.definitions.scratch_pad.update_scratchpad import (
     update_scratchpad,
+)
+from src.api.entities_api.platform_tools.definitions.web_search.perform_web_search import (
+    perform_web_search,
+)
+
+# --- Web Tools Imports ---
+from src.api.entities_api.platform_tools.definitions.web_search.read_web_page import (
+    read_web_page,
+)
+from src.api.entities_api.platform_tools.definitions.web_search.scroll_web_page import (
+    scroll_web_page,
+)
+from src.api.entities_api.platform_tools.definitions.web_search.search_web_page import (
+    search_web_page,
 )
 
 # Group them in the efficient "L3 Strategy" order:

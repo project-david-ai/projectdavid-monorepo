@@ -9,13 +9,13 @@ from abc import ABC, abstractmethod
 from contextlib import aclosing
 from typing import Any, AsyncGenerator, Dict, Optional, Union
 
-from entities_api.cache.assistant_cache import AssistantCache
 from projectdavid import StreamEvent
 from projectdavid_common.constants.ai_model_map import translate_model_id
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 # --- DEPENDENCIES ---
+from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients.multimodal_utils import is_multimodal
 from src.api.entities_api.dependencies import get_redis_sync
 from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore

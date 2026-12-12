@@ -7,14 +7,15 @@ import time
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import jwt
-from entities_api.platform_tools.handlers.computer.shell_command_interface import (
-    run_shell_commands_async,
-)
 from projectdavid_common.utilities.tool_validator import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.platform_tools.handlers.computer.shell_command_interface import (
+    run_shell_commands_async,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.utilities.safe_errors import public_text
 
 LOG = LoggingUtility()
 
@@ -165,8 +166,10 @@ class ShellExecutionMixin:
                 decision=decision,
             )
         except Exception as e:
-            LOG.error("ShellExecution ▸ Action creation failed: %s", e)
-            yield self._shell_status(f"Failed to register action: {e}", "error", run_id)
+            LOG.error("ShellExecution ▸ Action creation failed: %s", e, exc_info=True)
+            yield self._shell_status(
+                public_text(e, "Failed to register action."), "error", run_id
+            )
             return
 
         commands: List[str] = arguments_dict.get("commands", [])
@@ -346,9 +349,11 @@ class ShellExecutionMixin:
                 is_error=execution_had_error,
             )
         except Exception as e:
-            LOG.error("ShellExecution ▸ Tool output submission failed: %s", e)
+            LOG.error(
+                "ShellExecution ▸ Tool output submission failed: %s", e, exc_info=True
+            )
             yield self._shell_status(
-                f"Tool output submission failed: {e}", "error", run_id
+                public_text(e, "Tool output submission failed."), "error", run_id
             )
             return
 

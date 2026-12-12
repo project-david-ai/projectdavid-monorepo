@@ -5,13 +5,15 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
-from entities_api.clients.inference_accounting_context import (
+
+from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
+from src.api.entities_api.clients.inference_accounting_context import (
     InferenceIdentity,
     inference_accounting_scope,
 )
-from entities_api.clients.unified_async_client import AsyncUnifiedInferenceClient
-
+from src.api.entities_api.clients.unified_async_client import (
+    AsyncUnifiedInferenceClient,
+)
 from src.api.entities_api.orchestration.workers.bedrock import bedrock_ergo
 
 URL = "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1"
@@ -76,7 +78,7 @@ def test_scope_requires_durability_even_if_global_setting_disabled(monkeypatch):
     writer = Mock()
     module = SimpleNamespace(DurableInferenceAccounting=lambda: writer)
     monkeypatch.setitem(
-        sys.modules, "entities_api.clients.inference_usage_persistence", module
+        sys.modules, "src.api.entities_api.clients.inference_usage_persistence", module
     )
 
     async def run():

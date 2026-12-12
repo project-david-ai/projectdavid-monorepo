@@ -159,10 +159,111 @@ mutants:
     invariant: INV-IAM-07
     file: apps/core/src/api/entities_api/serializers.py
     edits:
-      - find: "class UserUpdate(BaseModel):\n    name: Optional[str] = None\n"
-        replace: "class UserUpdate(BaseModel):\n    name: Optional[str] = None\n    email_verified: Optional[bool] = None\n    is_admin: Optional[bool] = None\n"
+      - find: "    email_verified: Optional[bool] = None\n\n\n# The sign-in flows"
+        replace: "    email_verified: Optional[bool] = None\n    is_admin: Optional[bool] = None\n\n\n# The sign-in flows"
     tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
-    rationale: The self-service schema starts accepting verification and privilege flags.
+    rationale: The profile schema starts accepting the privilege flag, so a body can carry it to the route.
+
+  - id: M-IAM-17
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "    model_config = ConfigDict(extra=\"forbid\")\n\n    full_name"
+        replace: "    model_config = ConfigDict(extra=\"ignore\")\n\n    full_name"
+    tests: [test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped]
+    rationale: The profile schema ignores a field it does not have again, so the update is acknowledged and the field dropped.
+
+  - id: M-IAM-18
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email\", \"email_verified\"})"
+        replace: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email\"})"
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A user may set the verification flag of their own address.
+
+  - id: M-IAM-19
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email\", \"email_verified\"})"
+        replace: "ADMIN_ONLY_USER_FIELDS = frozenset({\"email_verified\"})"
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A user may change the address that identifies the account to the sign-in flows.
+
+  - id: M-IAM-20
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/routers/users_router.py
+    edits:
+      - find: "        if changed:\n            raise HTTPException("
+        replace: "        if False:\n            raise HTTPException("
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A non-administrator's change to the address or its verification is let through.
+
+  - id: M-IAM-21
+    invariant: INV-IAM-07
+    file: apps/core/src/api/entities_api/routers/users_router.py
+    edits:
+      - find: "            if update_data[field] != getattr(requesting_user, field)\n"
+        replace: "            if True\n"
+    tests: [test_iam.py::test_verification_and_privilege_never_change_through_self_service]
+    rationale: A user who sends their whole profile back is refused for repeating the address that is stored.
+
+  - id: M-IAM-22
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "        if unsupported:\n            raise HTTPException("
+        replace: "        if False:\n            raise HTTPException("
+    tests: [test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column]
+    rationale: The service writes any field of the update it is given, so a schema that grows a privilege field would set it.
+
+  - id: M-IAM-23
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                    update_data[\"email\"]\n                    and db.query(User)"
+        replace: "                    False\n                    and db.query(User)"
+      - find: "                except IntegrityError:\n"
+        replace: "                except ZeroDivisionError:\n"
+    tests: [test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified]
+    rationale: A new address that another account holds is no longer refused with a conflict; both the look-up and the constraint answer are removed because either alone is enough.
+
+  - id: M-IAM-24
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                update_data.setdefault(\"email_verified\", False)\n"
+        replace: "                pass\n"
+    tests: [test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified]
+    rationale: A new address inherits the verification of the old one.
+
+  - id: M-IAM-25
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                try:\n                    db.commit()\n                except IntegrityError:"
+        replace: "                try:\n                    db.flush()\n                except IntegrityError:"
+    tests: [test_iam.py::test_every_profile_field_a_user_may_send_is_stored]
+    rationale: The update is answered from the session and never committed, so the change is acknowledged and lost.
+
+  - id: M-IAM-26
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "    full_name: Optional[str] = Field(default=None, max_length=255)\n"
+        replace: "    full_name: Optional[str] = None\n"
+    tests: [test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut]
+    rationale: A full name longer than its column is accepted and then cut or refused by the database.
+
+  - id: M-IAM-27
+    invariant: INV-IAM-09
+    file: apps/core/src/api/entities_api/serializers.py
+    edits:
+      - find: "    email: Optional[str] = Field(default=None, max_length=255)\n"
+        replace: "    email: Optional[str] = None\n"
+    tests: [test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut]
+    rationale: An email address longer than its column is accepted and then cut or refused by the database.
 
   - id: M-PI02-01
     invariant: PI-02
@@ -182,13 +283,157 @@ mutants:
     tests: [test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path]
     rationale: Quarantine revokes keys but never writes the durable receipt.
 
+  - id: M-IAM-28
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if run.user_id != user_id:\n            raise HTTPException(status_code=404, detail=\"Run not found\")\n"
+        replace: "        if run.user_id != user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this run.\",\n            )\n"
+    tests: [test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id, test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run]
+    rationale: A run that belongs to someone else is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-29
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if ThreadService._is_reader(db_thread, user_id):\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to modify this thread.\",\n            )\n        raise HTTPException(status_code=404, detail=\"Thread not found\")\n"
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=\"You do not have permission to modify this thread.\",\n        )\n"
+    tests: [test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread, test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A stranger who tries to change or run on a thread is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-30
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if ThreadService._is_reader(db_thread, user_id):\n            raise HTTPException(\n                status_code=403,\n"
+        replace: "        if False:\n            raise HTTPException(\n                status_code=403,\n"
+    tests: [test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread, test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A participant who may read a thread is told it does not exist when they try to change it.
+
+  - id: M-IAM-31
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            if not ThreadService._is_reader(db_thread, user_id):\n                raise HTTPException(status_code=404, detail=\"Thread not found\")\n"
+        replace: ""
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: A stranger who writes to or lists the messages of a thread is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-32
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if db_thread is not None and ThreadService._is_reader(db_thread, user_id):\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this message.\",\n            )\n        raise HTTPException(status_code=404, detail=\"Message not found\")\n"
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=\"You do not have permission to access this message.\",\n        )\n"
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: A stranger who reads or deletes one message is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-33
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if db_thread is not None and ThreadService._is_reader(db_thread, user_id):\n"
+        replace: "        if False:\n"
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: A participant who may read the thread is told a message does not exist.
+
+  - id: M-IAM-34
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        if is_associated:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to modify this assistant.\",\n            )\n        raise HTTPException(404, \"Assistant not found\")\n"
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=\"You do not have permission to modify this assistant.\",\n        )\n"
+    tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
+    rationale: A stranger who reads, changes or deletes an assistant is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-35
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        if is_associated:\n            raise HTTPException(\n                status_code=403,\n"
+        replace: "        if False:\n            raise HTTPException(\n                status_code=403,\n"
+    tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
+    rationale: A user an assistant is shared with is told it does not exist when they try to change it.
+
+  - id: M-IAM-36
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            self._assert_owner(db_asst, actor_user_id)\n\n            user = db.query(User).filter(User.id == user_id).first()\n            if not user:\n                raise HTTPException(\n                    status_code=404,\n                    detail=\"User not found\",\n                )\n\n            if db_asst not in user.assistants:\n"
+        replace: "            user = db.query(User).filter(User.id == user_id).first()\n            if not user:\n                raise HTTPException(\n                    status_code=404,\n                    detail=\"User not found\",\n                )\n\n            self._assert_owner(db_asst, actor_user_id)\n\n            if db_asst not in user.assistants:\n"
+    tests: [test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists]
+    rationale: The target user is looked up before the caller's right to the assistant, so a stranger can find out which user ids exist.
+
+  - id: M-IAM-37
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            # Neither owner nor shared user: the answer for an id that does not exist,\n            # so a run request never confirms that another tenant's assistant exists.\n            raise HTTPException(status_code=404, detail=\"Assistant not found\")\n"
+        replace: "            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have access to this assistant.\",\n            )\n"
+    tests: [test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A run request on an assistant that is not the caller's is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-38
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                    raise HTTPException(status_code=404, detail=\"Assistant not found.\")\n\n        await run_tracked_sync(_check)"
+        replace: "                    raise HTTPException(\n                        status_code=403,\n                        detail=\"You do not have access to this assistant.\",\n                    )\n\n        await run_tracked_sync(_check)"
+    tests: [test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else]
+    rationale: Inference against an assistant that is not the caller's is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-39
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        raise HTTPException(status_code=404, detail=\"Assistant not found\")\n\n    @staticmethod\n    def _can_access_protected_assistant("
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=(\"You do not have permission to modify this assistant.\"),\n        )\n\n    @staticmethod\n    def _can_access_protected_assistant("
+    tests: [test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else]
+    rationale: An MCP call on an assistant that is not the caller's is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-40
+    invariant: INV-IAM-08
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if file_record is None or file_record.user_id != user_id:\n            return None\n        return file_record\n"
+        replace: "        if file_record is not None and file_record.user_id != user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this file.\",\n            )\n        return file_record\n"
+    tests: [test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one]
+    rationale: A file that belongs to someone else is refused with 403 by the services, which confirms that it exists.
+
+  - id: M-IAM-41
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if not file_record or file_record.user_id != user_id:\n        raise HTTPException(\n            status.HTTP_404_NOT_FOUND,\n            \"File not found\",\n        )\n"
+        replace: "    if not file_record:\n        raise HTTPException(\n            status.HTTP_404_NOT_FOUND,\n            \"File not found\",\n        )\n\n    if file_record.user_id != user_id:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,\n            \"You do not have permission to access this file.\",\n        )\n"
+    tests: [test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one]
+    rationale: Core's signing route refuses another tenant's file with 403, which confirms that it exists.
+
+  - id: M-IAM-42
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        if not run or authenticated_user_id != run.user_id:\n            raise HTTPException(status_code=404, detail=\"Run not found\")\n"
+        replace: "        if not run:\n            raise HTTPException(status_code=404, detail=\"Run not found\")\n\n        if authenticated_user_id != run.user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"API key identity does not match the run owner.\",\n            )\n"
+    tests: [test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists]
+    rationale: The inference route refuses a run that belongs to someone else with 403, which confirms that it exists.
+
+  - id: M-IAM-43
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        native = NativeExecutionService()\n\n        # Authenticate the Project David X-API-Key and bind it to the run owner\n"
+        replace: "        native = NativeExecutionService()\n        await native.retrieve_run(stream_request.run_id)\n\n        # Authenticate the Project David X-API-Key and bind it to the run owner\n"
+    tests: [test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists]
+    rationale: The inference route looks the run up before it authenticates, so a caller without a key can tell which run ids exist.
+
   # ---------------------------------------------------------------- conversation
   - id: M-CNV-01
     invariant: INV-CNV-01
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "            if db_thread.owner_id != user_id:"
-        replace: "            if False:"
+      - find: "        if db_thread.owner_id is not None:\n            if db_thread.owner_id == user_id:\n                return\n"
+        replace: "        if db_thread.owner_id is not None:\n            return\n"
     tests: [test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread]
     rationale: Participants and strangers may change or delete a thread.
 
@@ -214,8 +459,8 @@ mutants:
     invariant: INV-CNV-04
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "        if db_thread.owner_id != user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this thread.\","
-        replace: "        if False:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this thread.\","
+      - find: "        if db_thread.owner_id != user_id:\n            if not ThreadService._is_reader(db_thread, user_id):"
+        replace: "        if False:\n            if not ThreadService._is_reader(db_thread, user_id):"
     tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
     rationale: Anyone may post to or list the messages of another user's thread.
 
@@ -223,8 +468,8 @@ mutants:
     invariant: INV-CNV-04
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "if not db_thread or db_thread.owner_id != user_id:"
-        replace: "if not db_thread:"
+      - find: "        if db_thread is not None and db_thread.owner_id == user_id:\n            return db_message\n"
+        replace: "        if db_thread is not None:\n            return db_message\n"
     tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
     rationale: Anyone may read or delete a single message of another user's thread.
 
@@ -308,18 +553,153 @@ mutants:
     invariant: INV-CNV-02
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "        if user_id and db_thread.owner_id == user_id:\n            return\n"
-        replace: "        if db_thread.owner_id in (None, user_id):\n            return\n"
+      - find: "        if db_thread.owner_id == user_id:\n            return True\n"
+        replace: "        if db_thread.owner_id in (None, user_id):\n            return True\n"
     tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
     rationale: Threads created before owner_id existed are readable by every tenant.
+
+  - id: M-CNV-15
+    invariant: INV-CNV-03
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    return ThreadService().list_threads_by_user(_own_user_id(user_id, auth_key))\n"
+        replace: "    return ThreadService().list_threads_by_user(user_id)\n"
+    tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    rationale: The id listing follows the user id in the path again (GAP-02 reopened), so any user enumerates any other user's threads.
+
+  - id: M-CNV-16
+    invariant: INV-CNV-03
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    return ThreadService().list_thread_records_by_user(_own_user_id(user_id, auth_key))\n"
+        replace: "    return ThreadService().list_thread_records_by_user(user_id)\n"
+    tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    rationale: The record listing follows the user id in the path again, so thread records leak the same way.
+
+  - id: M-CNV-17
+    invariant: INV-CNV-03
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    if path_user_id != auth_key.user_id:\n        raise HTTPException(status_code=404, detail=\"User not found\")\n"
+        replace: ""
+    tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    rationale: A client that names another user receives its own list without a refusal, so it cannot tell that it asked for the wrong user.
+
+  - id: M-CNV-18
+    invariant: INV-CNV-07
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                # The author is the authenticated caller, never a field of the body:\n                # erasure deletes messages by sender_id.\n                sender_id=user_id,\n"
+        replace: "                sender_id=message.sender_id,\n"
+    tests: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
+    rationale: create_message copies the sender from the body again (GAP-03 reopened), so a user forges messages in another tenant's name.
+
+  - id: M-CNV-19
+    invariant: INV-CNV-07
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                sender_id = user_id\n"
+        replace: "                pass\n"
+    tests: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
+    rationale: The assistant-message route keeps the sender named in the body, so a caller forges a sender through the second route that stores messages.
+
+  - id: M-CNV-20
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                db_thread.meta_data = {\n                    **self._ensure_dict(db_thread.meta_data),\n                    **update_data[\"meta_data\"],\n                }\n"
+        replace: "                current_metadata = self._ensure_dict(db_thread.meta_data)\n                current_metadata.update(update_data[\"meta_data\"])\n                db_thread.meta_data = current_metadata\n"
+    tests: [test_conversation.py::test_every_accepted_thread_update_is_persisted]
+    rationale: update_thread mutates the stored dict in place again (GAP-11 reopened), so every metadata change after the first is acknowledged and lost.
+
+  - id: M-CNV-21
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            owner_id=db_thread.owner_id,\n            participants=participants,\n"
+        replace: "            participants=participants,\n"
+    tests: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
+    rationale: The detailed thread read stops naming the owner (GAP-12 reopened), so clients cannot tell who may change a thread.
+
+  - id: M-CNV-22
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                db, list(thread.participant_ids or []), user_id\n"
+        replace: "                db, list(thread.participant_ids), user_id\n"
+    tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator]
+    rationale: A thread created without a participant list fails instead of holding its creator alone.
+
+  - id: M-CNV-23
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                meta_data=deepcopy(thread.meta_data or {}),\n"
+        replace: "                meta_data=json.dumps({}),\n"
+    tests: [test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with]
+    rationale: A thread created with metadata is stored without it, so the creation request is acknowledged and its metadata silently dropped.
+
+  - id: M-CNV-24
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                db_thread.participants = self._resolve_participants(\n"
+        replace: "                _ = self._resolve_participants(\n"
+    tests: [test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored]
+    rationale: An update that names participants is acknowledged but never stored, so an owner cannot share a thread or revoke a participant.
+
+  - id: M-CNV-25
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if len(users) != len(wanted):\n"
+        replace: "        if False:\n"
+    tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator, test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored]
+    rationale: A participant list that names a user who does not exist is accepted and the missing user is dropped without a word.
+
+  - id: M-CNV-26
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        held[creator_id] = creator  # idempotent creator inclusion\n"
+        replace: ""
+    tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator, test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored]
+    rationale: The owner is not a participant of their own thread unless the list names them, so a replaced list locks the owner out of reads and listings.
+
+  - id: M-CNV-27
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+        replace: "            for key, value in update_data.items():\n                if key not in (\"meta_data\", \"tool_resources\"):\n                    setattr(db_thread, key, value)\n\n            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+    tests: [test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema]
+    rationale: An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner.
+
+  - id: M-CNV-28
+    invariant: INV-CNV-07
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                sender_id=user_id,\n                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
+        replace: "                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
+    tests: [test_conversation.py::test_a_tool_output_is_attributed_to_the_authenticated_principal]
+    rationale: A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender.
+
+  - id: M-CNV-29
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    except HTTPException:\n        # The service's refusals (400 for an unknown participant) reach the client as they are.\n        raise\n"
+        replace: ""
+    tests: [test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal]
+    rationale: The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault.
 
   # ---------------------------------------------------------------- agent configuration
   - id: M-AGT-01
     invariant: INV-AGT-01
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "        if db_asst.owner_id is not None:\n            if db_asst.owner_id != user_id:"
-        replace: "        if db_asst.owner_id is not None:\n            if False:"
+      - find: "        if db_asst.owner_id is None and is_associated:\n"
+        replace: "        if is_associated:\n"
     tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
     rationale: Users an assistant is shared with may change or delete it.
 
@@ -373,8 +753,8 @@ mutants:
     invariant: INV-RUN-01
     file: apps/core/src/api/entities_api/services/runs_service.py
     edits:
-      - find: "                Run.status.notin_(TERMINAL_RUN_STATUSES),\n"
-        replace: ""
+      - find: "                Run.thread_id == thread_id,\n                Run.status.notin_(TERMINAL_RUN_STATUSES),\n"
+        replace: "                Run.thread_id == thread_id,\n"
     tests: [test_runs.py::test_a_finished_run_does_not_block_the_next_one]
     rationale: Finished runs count as active, so a thread can never run again.
 
@@ -486,6 +866,260 @@ mutants:
     tests: [test_runs.py::test_only_an_administrator_sets_a_run_status_through_the_api]
     rationale: Any authenticated user may set a run's status.
 
+  - id: M-RUN-15
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"completed_at\", \"failed_at\"})"
+        replace: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"failed_at\"})"
+    tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    rationale: A patch that carries completed_at is no longer refused and the field is dropped without a word.
+
+  - id: M-RUN-16
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"completed_at\", \"failed_at\"})"
+        replace: "TERMINAL_TIMESTAMP_FIELDS = frozenset({\"completed_at\"})"
+    tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    rationale: A patch that carries failed_at is no longer refused and the field is dropped without a word.
+
+  - id: M-RUN-17
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "    \"started_at\",\n    \"last_error\","
+        replace: "    \"started_at\",\n    \"completed_at\",\n    \"failed_at\",\n    \"last_error\","
+      - find: "        if TERMINAL_TIMESTAMP_FIELDS & kwargs.keys():"
+        replace: "        if False:"
+    tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    rationale: The terminal timestamps are writable through a field patch again, so a run in progress can claim completion.
+
+  - id: M-RUN-18
+    invariant: INV-RUN-02
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                expires_at=int(time.time() + 3600),\n"
+        replace: "                expires_at=run_data.expires_at,\n"
+    tests: [test_runs.py::test_run_identity_owner_status_and_clock_are_server_assigned]
+    rationale: A run takes its deadline from the request instead of the server's clock.
+
+  - id: M-RUN-19
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                run.failed_at = now\n\n            run.completed_at = None\n            run.cancelled_at = None\n            return\n"
+        replace: "                run.failed_at = now\n\n            run.cancelled_at = None\n            return\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that fails after it completed keeps its completion time.
+
+  - id: M-RUN-20
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                run.cancelled_at = now\n\n            run.completed_at = None\n            run.failed_at = None\n"
+        replace: "                run.cancelled_at = now\n\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that is cancelled after it finished keeps the completion or failure time of its earlier attempt.
+
+  - id: M-RUN-21
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            # into an observed-expiry timestamp.\n            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n"
+        replace: "            # into an observed-expiry timestamp.\n            run.cancelled_at = None\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that expires after it finished keeps the completion or failure time of its earlier attempt.
+
+  - id: M-RUN-22
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        if new_status == StatusEnum.failed:"
+        replace: "            run.failed_at = None\n            run.cancelled_at = None\n            return\n\n        if new_status == StatusEnum.failed:"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that completes after a failed attempt keeps that attempt's error text.
+
+  - id: M-RUN-23
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.completed_at = None\n            run.failed_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        if new_status == StatusEnum.expired:"
+        replace: "            run.completed_at = None\n            run.failed_at = None\n            return\n\n        if new_status == StatusEnum.expired:"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that is cancelled keeps the error text of its earlier attempt.
+
+  - id: M-RUN-24
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        # Re-entering"
+        replace: "            run.cancelled_at = None\n            return\n\n        # Re-entering"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that expires keeps the error text of its earlier attempt.
+
+  - id: M-RUN-25
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if previous_status in TERMINAL_RUN_STATUSES:\n            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n"
+        replace: "        if previous_status in TERMINAL_RUN_STATUSES:\n            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that goes back to an active status keeps the error text of its finished attempt.
+
+  - id: M-RUN-26
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.completed_at = None\n            run.cancelled_at = None\n            return\n\n        if new_status == StatusEnum.cancelled:"
+        replace: "            run.completed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        if new_status == StatusEnum.cancelled:"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that fails loses the error text the engine wrote just before.
+
+  - id: M-RUN-27
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            if previous_status != StatusEnum.completed or run.completed_at is None:\n                run.completed_at = now\n"
+        replace: "            if True:\n                run.completed_at = now\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: Writing the completed status again moves the completion time.
+
+  - id: M-RUN-28
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            if previous_status != StatusEnum.failed or run.failed_at is None:\n                run.failed_at = now\n"
+        replace: "            if True:\n                run.failed_at = now\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: Writing the failed status again moves the failure time.
+
+  - id: M-RUN-29
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            if previous_status != StatusEnum.cancelled or run.cancelled_at is None:\n                run.cancelled_at = now\n"
+        replace: "            if True:\n                run.cancelled_at = now\n"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: Writing the cancelled status again moves the cancellation time.
+
+  - id: M-RUN-30
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            return self.retrieve_run(run_id, user_id=user_id)\n"
+        replace: "            return self.retrieve_run(run_id)\n"
+    tests: [test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run]
+    rationale: A field patch with no writable key answers with another user's run, because the read skips the owner check.
+
+  - id: M-RUN-31
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            q = db.query(Run).filter(Run.user_id == user_id)\n"
+        replace: "            q = db.query(Run)\n"
+    tests: [test_runs.py::test_a_run_list_holds_only_the_callers_own_runs]
+    rationale: The run list shows every user's runs instead of the caller's own.
+
+  - id: M-RUN-32
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            query = db.query(Run).filter(\n                Run.user_id == user_id,\n                Run.assistant_id == assistant_id,\n            )\n"
+        replace: "            query = db.query(Run).filter(\n                Run.assistant_id == assistant_id,\n            )\n"
+    tests: [test_runs.py::test_a_run_list_holds_only_the_callers_own_runs]
+    rationale: The run list of an assistant shows the runs of every user of that assistant.
+
+  - id: M-RUN-33
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "run_service.retrieve_run(run_id, user_id=auth_key.user_id)"
+        replace: "run_service.retrieve_run(run_id)"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The run read route stops handing the caller's id to the service, so any user reads another user's run.
+
+  - id: M-RUN-34
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            run_id, user_id=auth_key.user_id, **payload\n"
+        replace: "            run_id, **payload\n"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The field patch route stops handing the caller's id to the service, so any user patches another user's run.
+
+  - id: M-RUN-35
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "    return svc.update_run(run_id, metadata, user_id=auth_key.user_id)\n"
+        replace: "    return svc.update_run(run_id, metadata)\n"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The metadata route stops handing the caller's id to the service, so any user rewrites another user's run metadata.
+
+  - id: M-RUN-36
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "        run_svc.retrieve_run(run_id, user_id=owner_id)\n"
+        replace: "        run_svc.retrieve_run(run_id)\n"
+    tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
+    rationale: The event stream route skips the owner check at connection time, so any user can watch another user's run.
+
+  - id: M-RUN-37
+    invariant: INV-RUN-02
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            is_protected_key=bool(auth_key.is_protected),\n"
+        replace: "            is_protected_key=True,\n"
+    tests: [test_runs.py::test_the_create_route_hands_the_key_kind_to_admission]
+    rationale: The create route always claims the protected key, so an ordinary key reaches a protected Playground assistant.
+
+  - id: M-RUN-38
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            return\n\n        # Re-entering"
+        replace: "            run.completed_at = None\n            run.failed_at = None\n            run.cancelled_at = None\n            run.last_error = None\n            run.incomplete_details = None\n            run.expires_at = now\n            return\n\n        # Re-entering"
+    tests: [test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status]
+    rationale: A run that expires gets the time of its expiry as its deadline.
+
+  - id: M-RUN-39
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                self._refuse_a_second_active_run(run)\n"
+        replace: "                pass\n"
+    tests: [test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run, test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active]
+    rationale: A finished run resumes while another run of its thread is still active.
+
+  - id: M-RUN-40
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    Run.thread_id == run.thread_id,\n"
+        replace: ""
+    tests: [test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active]
+    rationale: An active run of any thread holds back a run that resumes, not only one of its own thread.
+
+  - id: M-RUN-41
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    Run.status.notin_(TERMINAL_RUN_STATUSES),\n                )\n                .first()\n"
+        replace: "                    Run.status.notin_(\n                        (StatusEnum.completed, StatusEnum.failed, StatusEnum.expired)\n                    ),\n                )\n                .first()\n"
+    tests: [test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active]
+    rationale: A cancelled run of the thread counts as active and holds back a run that resumes.
+
+  - id: M-RUN-42
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                and run.status in TERMINAL_RUN_STATUSES\n"
+        replace: "                and run.status == StatusEnum.completed\n"
+    tests: [test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run]
+    rationale: Only a completed run is checked before it resumes; a failed or an expired one is not.
+
   - id: M-PI01-01
     invariant: PI-01
     file: apps/core/src/api/entities_api/services/runs_service.py
@@ -494,6 +1128,15 @@ mutants:
         replace: ""
     tests: [test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else]
     rationale: Run admission no longer checks account quarantine first.
+
+  - id: M-PI01-02
+    invariant: PI-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            require_mutable_user(db, user_id)\n\n            # Acquire the per-thread mutex before any consistent\n            # read in this transaction. A waiter therefore creates\n            # its read snapshot only after the previous creator\n            # commits and releases the Thread row.\n            self._lock_thread_for_run_creation(\n                db,\n                run_data.thread_id,\n                user_id,\n            )\n"
+        replace: "            # Acquire the per-thread mutex before any consistent\n            # read in this transaction. A waiter therefore creates\n            # its read snapshot only after the previous creator\n            # commits and releases the Thread row.\n            self._lock_thread_for_run_creation(\n                db,\n                run_data.thread_id,\n                user_id,\n            )\n            require_mutable_user(db, user_id)\n"
+    tests: [test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else]
+    rationale: Run admission checks the thread before the account quarantine fence.
 
   - id: M-PI12-01
     invariant: PI-12
@@ -521,6 +1164,24 @@ mutants:
         replace: ""
     tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
     rationale: Purge ignores evidence retention holds.
+
+  - id: M-PI12-04
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "        AND NOT EXISTS (\n            SELECT 1 FROM execution_events AS ev\n            WHERE ev.origin_run_id = runs.id\n        )\n"
+        replace: ""
+    tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
+    rationale: Purge deletes a run that originated an execution event of another run's epoch.
+
+  - id: M-PI12-05
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "        AND NOT EXISTS (\n            SELECT 1\n            FROM actions AS a\n            JOIN run_delegations AS d\n              ON d.parent_action_id = a.id\n            WHERE a.run_id = runs.id\n        )\n"
+        replace: ""
+    tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
+    rationale: Purge deletes a run that owns the parent action of a delegation.
 
   # ---------------------------------------------------------------- execution ledger
   - id: M-LED-01
@@ -641,6 +1302,213 @@ mutants:
         replace: "            pass\n"
     tests: [test_execution_ledger.py::test_new_execution_is_fenced_for_an_owner_under_erasure]
     rationale: New execution starts for an account under erasure.
+
+  - id: M-LED-14
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        sort_keys=True,\n        separators=(\",\", \":\"),"
+        replace: "        sort_keys=False,\n        separators=(\",\", \":\"),"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer]
+    rationale: The record digest no longer sorts the keys, so every anchor kept outside the database stops matching.
+
+  - id: M-LED-15
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        separators=(\",\", \":\"),\n        ensure_ascii=False,"
+        replace: "        separators=(\", \", \": \"),\n        ensure_ascii=False,"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer]
+    rationale: The record digest hashes a text with spaces, so the chain and its anchors no longer match the released format.
+
+  - id: M-LED-16
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        ensure_ascii=False,\n        allow_nan=False,\n    )\n    return hashlib"
+        replace: "        ensure_ascii=True,\n        allow_nan=False,\n    )\n    return hashlib"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer]
+    rationale: The record digest escapes non-ASCII characters, which changes the digest of an event that names one.
+
+  - id: M-LED-17
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "    \"evidence_sha256\",\n    \"previous_digest\",\n)"
+        replace: "    \"previous_digest\",\n)"
+    tests: [test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer, test_execution_ledger.py::test_the_verifier_accepts_every_chain_the_service_writes]
+    rationale: The verifier rebuilds a record without the evidence digest, so it rejects honest events and would miss an edit of that field.
+
+  - id: M-LED-18
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        if event.previous_digest != previous_digest:"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed]
+    rationale: The verifier stops checking that an event follows its predecessor, so a removed event goes unnoticed.
+
+  - id: M-LED-19
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        if event.record_digest != event_record_digest(_stored_record(event)):"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed]
+    rationale: The verifier stops recomputing digests, so an edited event goes unnoticed.
+
+  - id: M-LED-20
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        if anchor.event_count > len(events):"
+        replace: "        if False:"
+    tests: [test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short]
+    rationale: An epoch that lost its newest events still verifies against an anchor of the longer chain.
+
+  - id: M-LED-21
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        elif events[anchor.event_count - 1].record_digest != anchor.head_digest:"
+        replace: "        elif events[-1].record_digest != anchor.head_digest:"
+    tests: [test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short]
+    rationale: An anchor is compared with the newest event instead of the anchored one, so an honest chain that kept growing fails.
+
+  - id: M-LED-22
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    mine = [anchor for anchor in anchors if anchor.epoch_id == epoch_id]"
+        replace: "    mine = list(anchors)"
+    tests: [test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short]
+    rationale: An epoch is checked against the anchors of other epochs.
+
+  - id: M-LED-23
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        selection = selection.where(RunExecutionEpoch.last_seen_at >= since)"
+        replace: "        selection = selection.where(RunExecutionEpoch.last_seen_at > since)"
+    tests: [test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch]
+    rationale: An epoch last active at the very start of the window is left out of the anchors.
+
+  - id: M-LED-24
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "                func.max(ExecutionEvent.id),"
+        replace: "                func.min(ExecutionEvent.id),"
+    tests: [test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch]
+    rationale: The anchor holds the digest of the first event of an epoch instead of its last.
+
+  - id: M-LED-25
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    for start in range(0, len(items), size):"
+        replace: "    for start in range(0, len(items) - size + 1, size):"
+    tests: [test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch]
+    rationale: The last batch of epochs is never anchored.
+
+  - id: M-LED-26
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        db = self._session_factory()\n        try:\n            published = anchor_epoch_heads(db, self._sink, since=since, now=started)\n        finally:\n            db.close()\n        self._reached = started\n        return published"
+        replace: "        self._reached = started\n        db = self._session_factory()\n        try:\n            published = anchor_epoch_heads(db, self._sink, since=since, now=started)\n        finally:\n            db.close()\n        return published"
+    tests: [test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended]
+    rationale: A cycle that fails to publish still moves the window forward, so the epochs it should have anchored are skipped.
+
+  - id: M-LED-27
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "            since = self._reached - self._overlap"
+        replace: "            since = self._reached"
+    tests: [test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended]
+    rationale: The overlap is ignored, so an event that commits late is never anchored.
+
+  - id: M-LED-28
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
+    edits:
+      - find: "        except Exception as exc:\n            log.error(\n                \"Ledger anchoring failed"
+        replace: "        except KeyboardInterrupt as exc:\n            log.error(\n                \"Ledger anchoring failed"
+    tests: [test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it]
+    rationale: One failed cycle ends the anchor daemon.
+
+  - id: M-LED-29
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        with open(self._path, \"a\", encoding=\"utf-8\") as handle:"
+        replace: "        with open(self._path, \"w\", encoding=\"utf-8\") as handle:"
+    tests: [test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused]
+    rationale: The file sink overwrites the anchors it published before.
+
+  - id: M-LED-30
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    raise ValueError(f\"unknown ledger anchor sink {spec!r}: use 'log' or 'file:<path>'\")"
+        replace: "    return LogAnchorSink()"
+    tests: [test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused]
+    rationale: A mistyped sink silently falls back to the log.
+
+  - id: M-LED-31
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    if not isinstance(data, dict) or set(data) != _ANCHOR_KEYS:"
+        replace: "    if not isinstance(data, dict):"
+    tests: [test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused]
+    rationale: An anchor with missing or extra fields is read as if it were whole.
+
+  - id: M-LED-32
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "    start = line.find(ANCHOR_MARKER + \" \")"
+        replace: "    start = 0 if line.startswith(ANCHOR_MARKER + \" \") else -1"
+    tests: [test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused]
+    rationale: Anchors are found only at the start of a line, so a log line with a timestamp in front is missed.
+
+  - id: M-LED-33
+    invariant: INV-LED-05
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=python /app/src/api/entities_api/daemons/anchor_execution_ledger.py\ndirectory=/app\nautostart=true"
+        replace: "command=python /app/src/api/entities_api/daemons/anchor_execution_ledger.py\ndirectory=/app\nautostart=false"
+    tests: [test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it]
+    rationale: The image no longer starts the anchor daemon.
+
+  - id: M-LED-34
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
+    edits:
+      - find: "    if value < minimum:"
+        replace: "    if False:"
+    tests: [test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it]
+    rationale: A zero or unreadable interval no longer stops the anchor daemon.
+
+  - id: M-LED-35
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
+    edits:
+      - find: "    print(f\"LEDGER CHAIN PROBLEMS: {len(result.failed)} epoch(s)\", file=out)\n    return 1"
+        replace: "    print(f\"LEDGER CHAIN PROBLEMS: {len(result.failed)} epoch(s)\", file=out)\n    return 0"
+    tests: [test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly]
+    rationale: The verify command exits with success although it found a problem.
+
+  - id: M-LED-36
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
+    edits:
+      - find: "epoch_ids=args.epoch or None)"
+        replace: "epoch_ids=None)"
+    tests: [test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly]
+    rationale: The verify command ignores the epochs it was asked to check.
 
   - id: M-PI05-01
     invariant: PI-05
@@ -821,8 +1689,8 @@ mutants:
     invariant: INV-KNW-01
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "        if file_record.user_id != user_id:"
-        replace: "        if False:"
+      - find: "        if file_record is None or file_record.user_id != user_id:"
+        replace: "        if file_record is None:"
     tests: [test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner]
     rationale: Any user may read another user's file.
 
@@ -839,8 +1707,8 @@ mutants:
     invariant: INV-KNW-02
     file: apps/core/src/api/entities_api/routers/files_router.py
     edits:
-      - find: "    user_id = auth_key.user_id\n\n    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n            FileModel.deleted_at.is_(None),\n"
-        replace: "    user_id = auth_key.user_id\n\n    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n"
+      - find: "    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n            FileModel.deleted_at.is_(None),\n"
+        replace: "    file_record = (\n        db.query(FileModel)\n        .filter(\n            FileModel.id == file_id,\n"
     tests: [test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links]
     rationale: New download links are minted for a soft-deleted file.
 
@@ -848,8 +1716,8 @@ mutants:
     invariant: PI-10
     file: apps/core/src/api/entities_api/routers/files_router.py
     edits:
-      - find: "    if file_record.user_id != user_id:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,"
-        replace: "    if False:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,"
+      - find: "    if not file_record or file_record.user_id != user_id:\n"
+        replace: "    if not file_record:\n"
     tests: [test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered]
     rationale: Any user may mint a download link for another user's file.
 
@@ -960,6 +1828,546 @@ mutants:
         replace: "        except IntegrityError as exc:\n            raise UsageConflict(f\"Attempt reservation conflicts with ledger: {exc}\") from None"
     tests: [test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable]
     rationale: The raw database error, with another tenant's identifiers, reaches the caller.
+
+  - id: M-KNW-08
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            .filter(File.id == file_id, File.deleted_at.is_(None))\n"
+        replace: "            .filter(File.id == file_id)\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: Every read path of the file service serves a soft-deleted file again.
+
+  - id: M-KNW-09
+    invariant: INV-KNW-02
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "        .filter(FileModel.id == file_id, FileModel.deleted_at.is_(None))\n"
+        replace: "        .filter(FileModel.id == file_id)\n"
+    tests: [test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file]
+    rationale: A download link minted before a soft deletion keeps working, whatever the file service does.
+
+  - id: M-KNW-10
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n"
+        replace: "            file_record = self._owned_by(\n                self.db.query(File).filter(File.id == file_id).first(), user_id\n            )\n            if not file_record:\n                return None\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: File metadata by id is served for a soft-deleted file.
+
+  - id: M-KNW-11
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self._live_file(file_id), user_id)\n"
+        replace: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: The base64 content of a soft-deleted file is served.
+
+  - id: M-KNW-12
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self._live_file(file_id), user_id)\n"
+        replace: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: The content stream of a soft-deleted file is served.
+
+  - id: M-KNW-13
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        try:\n            file_record = self._live_file(file_id)\n            if not file_record:\n                logging_utility.warning(\n                    \"get_file_as_base64_internal: file_id=%s not found.\", file_id\n"
+        replace: "        try:\n            file_record = self.db.query(File).filter(File.id == file_id).first()\n            if not file_record:\n                logging_utility.warning(\n                    \"get_file_as_base64_internal: file_id=%s not found.\", file_id\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: A soft-deleted file is still hydrated into messages by the trusted internal path.
+
+  - id: M-KNW-14
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        file_record = self._owned_by(self._live_file(file_id), user_id)\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
+        replace: "        file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: The services signer mints a new link for a soft-deleted file.
+
+  - id: M-KNW-15
+    invariant: INV-KNW-02
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                logging_utility.warning(\n"
+        replace: "            file_record = self._live_file(file_id)\n            if not file_record:\n                logging_utility.warning(\n"
+    tests: [test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one]
+    rationale: The services soft delete takes effect for a stranger, so another tenant's file can be hidden from its owner.
+
+  - id: M-PI10-05
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if not 1 <= expires_in <= MAX_SIGNED_URL_LIFETIME_SECONDS:\n"
+        replace: "    if False:\n"
+    tests: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    rationale: Core mints a download link for any lifetime again.
+
+  - id: M-PI10-06
+    invariant: PI-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "MAX_SIGNED_URL_LIFETIME_SECONDS = 86_400\n"
+        replace: "MAX_SIGNED_URL_LIFETIME_SECONDS = 10**9\n"
+    tests: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    rationale: The lifetime bound of a download link is raised to about 31 years.
+
+  - id: M-PI10-07
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if not 1 <= expires_in <= MAX_SIGNED_URL_LIFETIME_SECONDS:\n"
+        replace: "        if False:\n"
+    tests: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    rationale: The services signer mints a download link for any lifetime.
+
+  - id: M-PI10-08
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        secret_key = os.getenv(\"SIGNED_URL_SECRET\", \"\")\n"
+        replace: "        secret_key = os.getenv(\"SIGNED_URL_SECRET\", \"default_secret_key\")\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer signs with a published fallback secret when none is configured.
+
+  - id: M-PI10-09
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if not secret_key or not base_url:\n"
+        replace: "        if not base_url:\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer signs with an empty key when no secret is configured.
+
+  - id: M-PI10-10
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if not secret_key or not base_url:\n"
+        replace: "        if not secret_key:\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer builds a link with no download origin.
+
+  - id: M-PI10-11
+    invariant: PI-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        data = f\"{file_id}:{expiration_timestamp}:{str(use_real_filename).lower()}\"\n"
+        replace: "        data = f\"{file_id}:{expiration_timestamp}\"\n"
+    tests: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    rationale: The services signer leaves the filename flag out of the signed payload, so Core rejects its links.
+
+  - id: M-ARC03-03
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            logging_utility.error(f\"Error retrieving file with ID {file_id}: {str(e)}\")\n            raise HTTPException(\n                status_code=500, detail=\"Failed to retrieve file.\"\n            ) from e\n"
+        replace: "            logging_utility.error(f\"Error retrieving file with ID {file_id}: {str(e)}\")\n            raise HTTPException(\n                status_code=500, detail=f\"Failed to retrieve file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw database error reaches the client when file metadata cannot be read.
+
+  - id: M-ARC03-04
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                f\"Error retrieving file object for ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=\"Failed to retrieve file.\"\n            ) from e\n"
+        replace: "                f\"Error retrieving file object for ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=f\"Failed to retrieve file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw storage error, with its host and account names, reaches the client from the stream path.
+
+  - id: M-ARC03-05
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                f\"Error retrieving BASE64 for file ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=\"Failed to retrieve file.\"\n            ) from e\n"
+        replace: "                f\"Error retrieving BASE64 for file ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=f\"Failed to retrieve file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw storage error, with its host and account names, reaches the client from the base64 path.
+
+  - id: M-ARC03-06
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            raise HTTPException(status_code=500, detail=\"Failed to delete file.\") from e\n"
+        replace: "            raise HTTPException(\n                status_code=500, detail=f\"Failed to delete file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw error reaches the client when a file cannot be deleted.
+
+  - id: M-ARC03-07
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            raise HTTPException(\n                status_code=500, detail=\"Failed to soft-delete file.\"\n            ) from e\n"
+        replace: "            raise HTTPException(\n                status_code=500, detail=f\"Failed to soft-delete file: {str(e)}\"\n            ) from e\n"
+    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    rationale: The raw error reaches the client when a file cannot be soft-deleted.
+
+  - id: M-ARC03-08
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    return HTTPException(status_code=status_code, detail=detail)\n"
+        replace: "    return HTTPException(status_code=status_code, detail=f\"{detail}: {exc}\")\n"
+    tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned, test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message]
+    rationale: The helper every route uses appends the exception text to the fixed message.
+
+  - id: M-ARC03-09
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "        return exc.detail\n    return fixed\n"
+        replace: "        return exc.detail\n    return str(exc)\n"
+    tests: [test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text, test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words]
+    rationale: The words chosen for a failure nobody planned are the exception's own text.
+
+  - id: M-ARC03-10
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    if isinstance(exc, HTTPException) and isinstance(exc.detail, str):\n        return exc.detail\n"
+        replace: ""
+    tests: [test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text, test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: A refusal that a service raised for the caller is replaced by the fixed text and the caller cannot tell why.
+
+  - id: M-ARC03-11
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "            \"Failed to write the error of run %s (non-fatal): %s\", run_id, write_exc\n        )\n"
+        replace: "            \"Failed to write the error of run %s (non-fatal): %s\", run_id, write_exc\n        )\n        return\n"
+    tests: [test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored]
+    rationale: A reason that cannot be stored stops the failure, so the run stays in progress and its thread stays blocked.
+
+  - id: M-ARC03-12
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    fields: Dict[str, Any] = {\"last_error\": last_error[:LAST_ERROR_WIDTH]}"
+        replace: "    fields: Dict[str, Any] = {\"last_error\": last_error}"
+    tests: [test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: A reason wider than its column is written whole and MySQL in strict mode refuses it.
+
+  - id: M-ARC03-13
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await fail_run(self._native_exec, run_id, authored or RUN_FAILED)\n\n                    stream_failed = True"
+        replace: "                    await fail_run(self._native_exec, run_id, str(stream_exc))\n\n                    stream_failed = True"
+    tests: [test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The raw text of a failed provider stream is stored in the last_error of the run.
+
+  - id: M-ARC03-14
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            \"content\": (\n                                f\"Stream failure: {authored}\"\n                                if authored\n                                else STREAM_FAILED\n                            ),\n"
+        replace: "                            \"content\": f\"Stream failure: {stream_exc}\",\n"
+    tests: [test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The error frame of a failed provider stream streams the raw text to the caller.
+
+  - id: M-ARC03-15
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    \"content\": authored or STREAM_FAILED,\n"
+        replace: "                    \"content\": str(exc),\n"
+    tests: [test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The error frame of an unexpected engine failure streams the raw text to the caller.
+
+  - id: M-ARC03-16
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        \"ORCHESTRATOR \u25b8 [Run: %s] Turn %s stream failed: %s\",\n                        run_id,\n                        turn_count,\n                        stream_exc,\n                        exc_info=True,\n"
+        replace: "                        \"ORCHESTRATOR \u25b8 [Run: %s] Turn %s stream failed\",\n                        run_id,\n                        turn_count,\n"
+    tests: [test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words]
+    rationale: The failure of a provider stream is no longer logged, so the details exist nowhere.
+
+  - id: M-ARC03-17
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    logging_utility.error(\"%s failed: %s\", operation, exc, exc_info=exc)\n"
+        replace: ""
+    tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned]
+    rationale: The helper every route uses no longer logs the failure it hides.
+
+  - id: M-ARC03-18
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                {\"type\": \"error\", \"content\": STREAM_FAILED, \"run_id\": run_id}"
+        replace: "                {\"type\": \"error\", \"content\": f\"Stream error: {exc}\", \"run_id\": run_id}"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A worker streams the raw text of the provider error to the caller.
+
+  - id: M-ARC03-19
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/scratchpad_mixin.py
+    edits:
+      - find: "content=f\"Error: {public_text(e, TOOL_FAILED)}\","
+        replace: "content=f\"Error: {e}\","
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The scratchpad tool hands the model the raw text of the failure.
+
+  - id: M-ARC03-20
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "                exc.public_message\n                if isinstance(exc, DelegationAbort)\n"
+        replace: "                str(exc)\n                if isinstance(exc, Exception)\n"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A failed delegation passes the text of any failure on to the parent run.
+
+  - id: M-ARC03-21
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "f\"{type(exc).__name__}. The details are in the server log.\""
+        replace: "f\"{type(exc).__name__}: {exc}\""
+    tests: [test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else]
+    rationale: An MCP tool failure tells the model the host and the credentials of the server it called.
+
+  - id: M-ARC03-22
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/api_key_router.py
+    edits:
+      - find: "            \"Create API key\", e, detail=\"Failed to create API key.\""
+        replace: "            \"Create API key\", e, detail=f\"Failed to create API key: {e}\""
+    tests: [test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The API key route answers with the raw text of the failure.
+
+  - id: M-ARC03-23
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/tools_router.py
+    edits:
+      - find: "            \"Scratchpad read\", exc, detail=\"Scratchpad read failed.\""
+        replace: "            \"Scratchpad read\", exc, detail=f\"Scratchpad read failed: {exc}\""
+    tests: [test_error_text.py::test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The scratchpad route answers with the raw text of the failure.
+
+  - id: M-ARC03-24
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            f\"Listing runs for user {user_id}\", e, detail=\"Failed to list runs.\""
+        replace: "            f\"Listing runs for user {user_id}\", e, detail=f\"Failed to list runs: {e}\""
+    tests: [test_error_text.py::test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The run list route answers with the raw text of the failure.
+
+  - id: M-ARC03-25
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                    detail=\"Server Error during action creation.\","
+        replace: "                    detail=f\"Server Error during action creation: {e}\","
+    tests: [test_error_text.py::test_an_action_that_cannot_be_created_answers_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: Creating an action answers with the raw text of the failure.
+
+  - id: M-ARC03-26
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                \"Stateless completion\", exc, detail=\"Stateless completion failed.\""
+        replace: "                \"Stateless completion\", exc, detail=f\"Stateless completion failed: {exc}\""
+    tests: [test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A stateless completion answers with the raw text of the provider error.
+
+  - id: M-ARC03-27
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            \"Provider setup\", e, detail=\"Provider setup failed.\""
+        replace: "            \"Provider setup\", e, detail=f\"Provider setup failed: {e}\""
+    tests: [test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: Provider selection answers with the raw text of the failure.
+
+  - id: M-ARC03-28
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "{\"type\": \"error\", \"run_id\": run_id, \"message\": STREAM_FAILED},"
+        replace: "{\"type\": \"error\", \"run_id\": run_id, \"message\": str(e)},"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The error frame of an inference stream carries the raw text of the failure.
+
+  - id: M-ARC03-29
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/utilities/samba_client.py
+    edits:
+      - find: "errors.append(type(e).__name__)"
+        replace: "errors.append(str(e))"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The services package returns the raw storage error, with its host and share, in a list the caller reads.
+
+  - id: M-ARC03-30
+    invariant: INV-ARC-03
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "{\"error\": \"System Error: the execution failed unexpectedly.\"}"
+        replace: "{\"error\": f\"System Error: {e}\"}"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The sandbox sends the raw text of its failure over the websocket.
+
+  - id: M-ARC03-31
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "job.last_error = _JOB_FAILED"
+        replace: "job.last_error = str(e)"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A failed training job stores the raw text of the failure, with its command line, where its owner reads it.
+
+  - id: M-ARC03-32
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/safe_errors.py
+    edits:
+      - find: "    return HTTPException(status_code=status_code, detail=detail)\n"
+        replace: "    return HTTPException(status_code=status_code, detail=f\"{detail}: {exc}\")\n"
+    tests: [test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message]
+    rationale: The training application's helper appends the exception text to the fixed message.
+
+  - id: M-ARC03-33
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                f\"Soft-deleting dataset {dataset.id}\", e, detail=\"Database error.\""
+        replace: "                f\"Soft-deleting dataset {dataset.id}\", e, detail=f\"Database error: {e}\""
+    tests: [test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: Deleting a dataset answers with the raw database error.
+
+  - id: M-ARC03-34
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "\"preparation_error\": public_text(e, JOB_FAILED),"
+        replace: "\"preparation_error\": str(e),"
+    tests: [test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A dataset that fails to prepare stores the raw storage or database error where its owner reads it.
+
+  - id: M-ARC03-35
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "\"preparation_error\": public_text(e, JOB_FAILED),"
+        replace: "\"preparation_error\": JOB_FAILED,"
+    tests: [test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them]
+    rationale: The owner of a dataset can no longer tell what is wrong with the file they uploaded.
+
+  - id: M-ARC03-36
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "job.config = {**(job.config or {}), \"queue_error\": JOB_FAILED}"
+        replace: "job.config = {**(job.config or {}), \"queue_error\": str(e)}"
+    tests: [test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A job that cannot be queued stores the raw Redis error, with its host, where its owner reads it.
+
+  - id: M-ARC03-37
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "from src.api.training.services.safe_errors import JOB_FAILED\n"
+        replace: "from src.api.entities_api.utilities.safe_errors import JOB_FAILED\n"
+    tests: [test_structure.py::test_the_training_application_imports_nothing_from_the_api_package]
+    rationale: The training application imports a module its image does not ship, so it stops at startup.
+
+  - id: M-ARC03-38
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            raise SafeError(\"Could not reach the search service\") from exc\n"
+        replace: "            raise SafeError(f\"Could not reach SearxNG at {self.base_url}: {exc}\") from exc\n"
+    tests: [test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The search tool tells its caller the internal address of the search service and the transport's own error.
+
+  - id: M-ARC03-39
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "f\"{public_text(exc, 'the search service failed.')}\""
+        replace: "f\"{exc}\""
+    tests: [test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The search tool returns the text of any RuntimeError that its search raised.
+
+  - id: M-ARC03-40
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            raise SafeError(f\"SearxNG returned {exc.response.status_code}\") from exc\n"
+        replace: "            raise SafeError(f\"SearxNG returned {exc}\") from exc\n"
+    tests: [test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The search tool returns the text of the HTTP error of the search service instead of its status.
+
+  - id: M-ARC03-41
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/disk_preflight.py
+    edits:
+      - find: "                reason=\"Could not stat path\",\n"
+        replace: "                reason=f\"Could not stat path ({e})\",\n"
+    tests: [test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The disk check reports the text of the system error, with the path and the mount, as its reason.
+
+  - id: M-ARC03-42
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            authored = public_text(exc, \"\")\n            await fail_run(self._native_exec, run_id, authored or RUN_FAILED)"
+        replace: "            authored = public_text(exc, \"\")\n            await fail_run(self._native_exec, run_id, RUN_FAILED)"
+    tests: [test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: A research failure that ends the run in the guard around the conversation no longer says why, the stored reason is the fixed text.
+
+  - id: M-ARC03-43
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "\"content\": authored or STREAM_FAILED,"
+        replace: "\"content\": STREAM_FAILED,"
+    tests: [test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: The error frame of the guard around the conversation always says the fixed text, even for a failure raised for the caller.
+
+  - id: M-ARC03-44
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            LOG.error(\n                \"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception: %s\",\n                run_id,\n                exc,\n                exc_info=True,\n            )"
+        replace: "            LOG.error(\"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception.\", run_id)"
+    tests: [test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words]
+    rationale: The guard around the conversation no longer logs the exception it hides, so the details exist nowhere.
+
+  - id: M-ARC03-45
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await fail_run(\n                        self._native_exec,\n                        run_id,\n                        \"Maximum conversation turns exceeded\",\n                        incomplete_details=details,\n                    )"
+        replace: "                    await self._native_exec.update_run_fields(\n                        run_id,\n                        last_error=\"Maximum conversation turns exceeded\",\n                        incomplete_details=details,\n                    )"
+    tests: [test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words, test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored]
+    rationale: A run that reaches its turn limit keeps its reason but is never failed, so it stays in progress and its thread stays blocked.
+
+  - id: M-ARC03-46
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    if incomplete_details is not None:\n        fields[\"incomplete_details\"] = incomplete_details"
+        replace: "    if False:\n        fields[\"incomplete_details\"] = incomplete_details"
+    tests: [test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words]
+    rationale: A run that reaches its turn limit no longer says how many turns it took and how many tool calls were left open.
+
+  - id: M-ARC03-47
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    try:\n        await native_exec.update_run_status(run_id, StatusEnum.failed.value)\n    except Exception as status_exc:\n        logging_utility.warning(\n            \"Failed to move run %s to failed (non-fatal): %s\", run_id, status_exc\n        )"
+        replace: "    await native_exec.update_run_status(run_id, StatusEnum.failed.value)"
+    tests: [test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream]
+    rationale: A transition that is refused escapes the engine, so the stream ends in an exception instead of its error frame.
 
   # ---------------------------------------------------------------- tool integration
   - id: M-TOL-01
@@ -1194,6 +2602,96 @@ mutants:
     tests: [test_distribution.py::test_without_a_license_the_grace_period_is_finite]
     rationale: The unlicensed grace period never ends.
 
+  - id: M-DST-04
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "def _get_public_key() -> str:\n    return _PDAVID_PUBLIC_KEY\n"
+        replace: "def _get_public_key() -> str:\n    return os.environ.get(\"PDAVID_PUBLIC_KEY_B64\", _PDAVID_PUBLIC_KEY)\n"
+    tests: [test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor]
+    rationale: An environment variable replaces the trust anchor again, so anyone who sets it can sign a license.
+
+  - id: M-DST-05
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        if grace_start is None or grace_start - now > GRACE_CLOCK_SKEW:"
+        replace: "        if grace_start is None:"
+    tests: [test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace]
+    rationale: A marker dated years ahead keeps the unlicensed grace period open for as long as it says.
+
+  - id: M-DST-06
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        if grace_start is None or grace_start - now > GRACE_CLOCK_SKEW:"
+        replace: "        if grace_start - now > GRACE_CLOCK_SKEW:"
+    tests: [test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace]
+    rationale: A marker that cannot be read is no longer refused and the validator fails on it instead of answering.
+
+  - id: M-DST-07
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "    except (OSError, ValueError):\n        return None\n"
+        replace: "    except (OSError, ValueError):\n        return datetime.now(timezone.utc)\n"
+    tests: [test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace, test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace]
+    rationale: A marker that cannot be read starts a fresh grace period, so damaging the file renews it.
+
+  - id: M-DST-08
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "    except (OSError, ValueError):"
+        replace: "    except ValueError:"
+    tests: [test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace]
+    rationale: A marker that the operating system refuses to read crashes the validator instead of giving no grace.
+
+  - id: M-DST-09
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "    if started.tzinfo is None:\n        return None\n    return started\n"
+        replace: "    if started.tzinfo is None:\n        return started.replace(tzinfo=timezone.utc)\n    return started\n"
+    tests: [test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace]
+    rationale: A marker written by hand without a time zone is trusted as UTC.
+
+  - id: M-DST-10
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "GRACE_CLOCK_SKEW = timedelta(days=1)"
+        replace: "GRACE_CLOCK_SKEW = timedelta(days=0)"
+    tests: [test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period]
+    rationale: A clock that was a few hours ahead and was corrected ends the grace period of an honest operator.
+
+  - id: M-DST-11
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "GRACE_CLOCK_SKEW = timedelta(days=1)"
+        replace: "GRACE_CLOCK_SKEW = timedelta(days=3650)"
+    tests: [test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace]
+    rationale: The tolerated clock error is so wide that a marker dated years ahead still gives grace.
+
+  - id: M-DST-12
+    invariant: INV-DST-02
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        days_in_grace = max(0, (now - grace_start).days)"
+        replace: "        days_in_grace = (now - grace_start).days"
+    tests: [test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period]
+    rationale: A marker ahead of the clock has a negative age and reports more than the whole grace period as remaining.
+
+  - id: M-DST-13
+    invariant: INV-DST-01
+    file: packages/platform/projectdavid_platform/license_validator.py
+    edits:
+      - find: "        if expires_at.tzinfo is None:\n            # A date without a time zone cannot be compared with the clock.\n            raise ValueError(\"expires_at has no time zone\")\n"
+        replace: "        pass\n"
+    tests: [test_distribution.py::test_a_license_whose_expiry_has_no_time_zone_is_invalid]
+    rationale: A signed license whose expiry has no time zone fails the validator with a TypeError instead of being refused.
+
   # ---------------------------------------------------------------- training
   - id: M-TRN-01
     invariant: INV-TRN-01
@@ -1213,7 +2711,172 @@ mutants:
     tests: [test_training.py::test_cancellation_never_rewrites_a_finished_job]
     rationale: Cancelling a completed job rewrites it as cancelled.
 
+  # ---------------------------------------------------------------- client SDK
+  - id: M-PI11-01
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "    ACTION_REQUIRED_STATUS = StatusEnum.pending_action.value\n"
+        replace: "    ACTION_REQUIRED_STATUS = StatusEnum.pending_action.name\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion]
+    rationale: The monitor waits for the enum member name pending_action, which the server never publishes (it publishes action_required).
+
+  - id: M-PI11-02
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "    TERMINAL_STATUSES = frozenset(\n        {\n"
+        replace: "    TERMINAL_STATUSES = (\n        {\n"
+      - find: "            StatusEnum.expired.value,\n        }\n    )\n"
+        replace: "            StatusEnum.expired.value,\n        },\n    )\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: The terminal set is wrapped in a one-element tuple, so no status string is ever a member.
+
+  - id: M-PI11-03
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.completed.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that completes never ends the monitor.
+
+  - id: M-PI11-04
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.failed.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that fails never ends the monitor.
+
+  - id: M-PI11-05
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.cancelled.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that is cancelled never ends the monitor.
+
+  - id: M-PI11-06
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.expired.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that expires never ends the monitor.
+
+  - id: M-PI11-07
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "        return str(getattr(status, \"value\", status))\n"
+        replace: "        return str(status)\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A status that arrives as an enum member is compared by its repr (RunStatus.completed) instead of its published value.
+
+  - id: M-PI11-08
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "                if published == self.ACTION_REQUIRED_STATUS and self.on_action_required:\n"
+        replace: "                if published != self.ACTION_REQUIRED_STATUS and self.on_action_required:\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion]
+    rationale: The action-required callback fires for every status except the one that asks for it.
+
+  - id: M-PI11-09
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "                if published in self.TERMINAL_STATUSES:\n"
+        replace: "                if published not in self.TERMINAL_STATUSES:\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: The monitor reports completion on the first status that is not final and misses the final one.
+
+  - id: M-PI11-10
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.expired.value,\n"
+        replace: "            StatusEnum.expired.value,\n            StatusEnum.retrying.value,\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final]
+    rationale: A status that is not final (retrying) is listed with the terminal ones, so the monitor stops before the run ends.
+
   # ---------------------------------------------------------------- architecture
+  - id: M-ARC01-01
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP\n"
+        replace: "from entities_api.constants.tools import PLATFORM_TOOL_MAP\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: A runtime module imports Core under the wheel's name again, so the process holds a second copy of what it imports.
+
+  - id: M-ARC01-02
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "from src.api.entities_api.db.database import SessionLocal, wait_for_databases\n"
+        replace: "from entities_api.db.database import SessionLocal, wait_for_databases\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: A daemon opens its database through the second spelling, so it holds its own engine and session factory.
+
+  - id: M-ARC01-03
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "import typer\nfrom cryptography.fernet import Fernet\n"
+        replace: "import entities_api.cli.generate_docker_compose  # noqa: F401\nimport typer\nfrom cryptography.fernet import Fernet\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: A command line module beside the wheel's entry points spells the wheel's name, so the exception grows to a whole directory.
+
+  - id: M-ARC01-04
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/__main__.py
+    edits:
+      - find: "from entities_api.cli.bootstrap_admin import app as bootstrap_admin_app\n"
+        replace: "from src.api.entities_api.cli.bootstrap_admin import app as bootstrap_admin_app\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: The installed wheel's entry point imports a package the wheel does not contain, so platform-api fails to start.
+
+  - id: M-ARC01-05
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "environment=PYTHONPATH=\"/app\"\n\n[program:purge_expired_runs]"
+        replace: "environment=PYTHONPATH=\"/app/src/api\"\n\n[program:purge_expired_runs]"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: A daemon is started with a path that lacks the canonical root, so it stops at its first import and purges nothing.
+
+  - id: M-ARC01-06
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "environment=PYTHONPATH=\"/app\",SHARED_PATH=\"/app/shared_data\"\n\n[program:purge_soft_deleted_files]"
+        replace: "environment=PYTHONPATH=\"/app/src/api\",SHARED_PATH=\"/app/shared_data\"\n\n[program:purge_soft_deleted_files]"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: A daemon that is not started by default is left with a path that lacks the canonical root, so starting it fails.
+
+  - id: M-ARC01-07
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=uvicorn --app-dir /app src.api.entities_api.app:app"
+        replace: "command=uvicorn --app-dir /app/src/api entities_api.app:app"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: The API process starts the application under the second spelling, so every router it loads is a second copy.
+
+  - id: M-ARC01-08
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/Dockerfile
+    edits:
+      - find: "ENV PYTHONPATH=/app:/app/src/api\n"
+        replace: "ENV PYTHONPATH=/app/src/api\n"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: The image's default path loses the canonical root, so every process that sets no path of its own cannot import Core.
+
   - id: M-ARC02-01
     invariant: INV-ARC-02
     file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py

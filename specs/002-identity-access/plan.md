@@ -8,9 +8,11 @@
 
 Specify the Identity and access bounded context as it exists on `dev` and make its rules
 executable: 9 aggregate invariants on User, ApiKey and AccountErasure and the erasure process
-invariant PI-02, proved by 13 test functions and guarded by 18 required mutants. Two invariants
-are not kept today (GAP-05, GAP-10); they become remediation tasks for the legacy
-`projectdavid-core` and `projectdavid-services` repositories. The shared method is recorded in
+invariant PI-02, proved by 28 test functions (19 in `test_iam.py`, 9 more for INV-IAM-08 on
+the routes of the other contexts) and guarded by 45 required mutants. Two invariants were not
+kept at the baseline
+(GAP-05, GAP-10); they became remediation tasks and were closed on 2026-12-12, GAP-05 in
+`apps/core` and GAP-10 in `apps/core` and `packages/services`. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -31,14 +33,15 @@ list (`python mutation/run_kill_list.py --context identity`)
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds (bcrypt dominates); its 18 mutants in
-well under a minute on 4 cores
+**Performance Goals**: the context's tests in a few seconds (bcrypt dominates); its 45 mutants in
+about a minute on 4 cores (measured 2026-12-12: 65 seconds)
 
-**Constraints**: no edit under `apps/` or `packages/`; offline; key secrets are generated at run
+**Constraints**: the baseline edited nothing under `apps/` or `packages/`, and the convergence
+tasks edit `apps/core` with the maintainer's approval; offline; key secrets are generated at run
 time, never committed
 
-**Scale/Scope**: 3 aggregates, 10 invariants (9 aggregate, 1 process), 2 gaps; upstream of
-every other context
+**Scale/Scope**: 3 aggregates, 10 invariants (9 aggregate, 1 process), 2 gaps (both closed);
+upstream of every other context
 
 ## Constitution Check
 
@@ -47,17 +50,18 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Fails partly | GAP-10 (medium): foreign ids answer 403 in runs, threads, messages, assistants and files; authentication itself is enforced (INV-IAM-02) |
+| I Tenant isolation | Passes | INV-IAM-08 enforced: GAP-10 (medium, foreign ids answered 403 in runs, threads, messages, assistants and files) closed 2026-12-12; authentication itself is enforced (INV-IAM-02) |
 | II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05 enforced; the other contexts' fences are PI-01, PI-03 and INV-LED-08 |
-| III Aggregates own their invariants | Fails partly | GAP-05 (medium): profile updates acknowledged and dropped |
+| III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 18 of 18 mutants killed |
+| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 45 of 45 mutants killed |
 
-The baseline may fail principles I and III here because it describes existing behaviour; each
-failure is a gap with a task in [tasks.md](tasks.md).
+The baseline was allowed to fail principles I and III here because it described existing
+behaviour; each failure is a gap with a task in [tasks.md](tasks.md). Principle III passes since
+GAP-05 closed and principle I since GAP-10 closed.
 
 ## Project Structure
 
@@ -83,23 +87,33 @@ Research, the gap report and the quickstart are shared:
 ```text
 apps/core/src/api/entities_api/
 ├── dependencies.py                      # get_api_key: admission (INV-IAM-02, PI-02)
-├── serializers.py                       # UserUpdate (INV-IAM-07, GAP-05)
+├── serializers.py                       # UserUpdate, ADMIN_ONLY_USER_FIELDS (INV-IAM-07, INV-IAM-09)
 ├── routers/users_router.py              # update_user, delete_user (erasure)
 ├── routers/api_key_router.py            # self-service keys
+├── routers/files_router.py              # generate_signed_url (INV-IAM-08)
+├── routers/inference_router.py          # completions: authenticate, then look the run up (INV-IAM-08)
 └── services/
     ├── api_key_service.py               # create_key, protected-key guards
     ├── erasure_state.py                 # subject_hash, require_mutable_user
     ├── account_erasure.py               # begin_erasure (quarantine), erase_user
-    ├── user_service.py                  # update_user (GAP-05)
-    └── runs_service.py                  # _assert_owner (403 today: GAP-10)
-packages/services/src/projectdavid_services/services/file_service.py   # _assert_owner (GAP-10)
+    ├── user_service.py                  # update_user, PROFILE_FIELDS (INV-IAM-09)
+    ├── runs_service.py                  # _assert_owner, the checks at run admission (INV-IAM-08)
+    ├── threads_service.py               # _assert_owner, _is_reader (INV-IAM-08)
+    ├── message_service.py               # _assert_thread_owner, _assert_message_owner (INV-IAM-08)
+    ├── assistants_service.py            # _assert_owner, sharing and unsharing (INV-IAM-08)
+    ├── mcp_registration_service.py      # _assert_assistant_owner (INV-IAM-08)
+    └── native_execution_service.py      # assert_assistant_access (INV-IAM-08)
+packages/services/src/projectdavid_services/services/file_service.py   # _owned_by (INV-IAM-08)
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py           # User, ApiKey, AccountErasure
 tests/invariants/test_iam.py             # the proofs (new)
-tests/invariants/mutation/kill_list.yaml # M-IAM-01 to M-IAM-16, M-PI02-01, M-PI02-02 (new)
+tests/invariants/mutation/kill_list.yaml # M-IAM-01 to M-IAM-43, M-PI02-01, M-PI02-02 (new)
+apps/core/tests/unit/test_user_profile_update.py   # PUT /v1/users/{id} over HTTP: stored or refused (GAP-05)
 ```
 
-**Structure Decision**: production code is read, never edited; the context's tests and mutants
-live in the shared suite under `tests/invariants/`.
+**Structure Decision**: the baseline read the production code and never edited it; the context's
+tests and mutants live in the shared suite under `tests/invariants/`. The Core unit test file
+exists because the suite calls the route as a function (parsing the body with the route's own
+model), while these tests send real HTTP requests through FastAPI.
 
 ## Complexity Tracking
 

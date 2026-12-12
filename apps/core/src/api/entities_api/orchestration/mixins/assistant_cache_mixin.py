@@ -3,8 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from entities_api.cache.assistant_cache import AssistantCache
-    from redis.asyncio import Redis
+    from src.api.entities_api.cache.assistant_cache import AssistantCache
 
 
 class AssistantCacheMixin:
@@ -44,13 +43,13 @@ class AssistantCacheMixin:
         #    not a string — import here since TYPE_CHECKING guard above
         #    makes the top-level import unavailable at runtime.
         if hasattr(self, "_get_service"):
-            from entities_api.cache.assistant_cache import AssistantCache
+            from src.api.entities_api.cache.assistant_cache import AssistantCache
 
             return self._get_service(AssistantCache)
 
         # 3. Last Resort: construct from self.redis
         if hasattr(self, "redis") and self.redis:
-            from entities_api.cache.assistant_cache import AssistantCache
+            from src.api.entities_api.cache.assistant_cache import AssistantCache
 
             self._assistant_cache = AssistantCache(redis=self.redis)
             return self._assistant_cache

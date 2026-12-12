@@ -146,7 +146,7 @@ class ShellClient:
                 logger.error(
                     "Error while receiving output for command '%s': %s", cmd, exc
                 )
-                yield f"\n[Connection Error: {exc}]\n"
+                yield "\n[Connection Error]\n"
                 return
 
         logger.info("All %d command(s) executed.", len(commands))

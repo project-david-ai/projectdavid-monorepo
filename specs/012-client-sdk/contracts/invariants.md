@@ -11,40 +11,58 @@ Aggregates: RunMonitor.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| process | 0 | 0 | 1 | 1 |
-| **all** | 0 | 0 | 1 | 1 |
+| process | 1 | 0 | 0 | 1 |
+| **all** | 1 | 0 | 0 | 1 |
 
-1 test function proves them, 1 open gap touches them and 0 mutants are required to be killed.
+3 test functions prove them, 0 open gaps touch them (1 closed) and 10 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
 python -m pytest test_sdk.py
+python mutation/run_kill_list.py --context sdk
 python -m pytest test_registry.py
 ```
 
-The first command runs the modules that hold this context's proofs and the second checks that the catalogue, the tests, the kill list and the specs agree. No mutant is required yet because nothing in the code enforces these invariants.
+The first command runs the modules that hold this context's proofs, the second applies this context's required mutants to a temporary copy of the code, and the third checks that the catalogue, the tests, the kill list and the specs agree.
 
 ## Invariants
 
-### PI-11: process across runs, sdk, violated
+### PI-11: process across runs, sdk, enforced
 
 The SDK run monitor recognises every status the server publishes, including action_required and each terminal status.
 
 - Code: `packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`
-- Tests: `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
-- Gaps: GAP-09 (high)
-- Mutants: none (nothing enforces the rule yet)
+- Tests: `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final`, `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
+- Closed gaps: GAP-09 (high)
+- Mutants: M-PI11-01, M-PI11-02, M-PI11-03, M-PI11-04, M-PI11-05, M-PI11-06, M-PI11-07, M-PI11-08, M-PI11-09, M-PI11-10
 
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion` |
+No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to its published string before it compares. The callbacks still receive the status as the run carried it. | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`, `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
 
 ## Required mutants
 
-None yet. A remediation task adds a required mutant for each new guard.
+Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-baseline/contracts/mutation-kill-list.md).
+
+| Mutant | Invariant | File | Fault | Tests that must fail |
+|---|---|---|---|---|
+| M-PI11-01 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The monitor waits for the enum member name pending_action, which the server never publishes (it publishes action_required). | `test_the_sdk_monitor_observes_action_required_and_completion` |
+| M-PI11-02 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The terminal set is wrapped in a one-element tuple, so no status string is ever a member. | `test_the_sdk_monitor_observes_action_required_and_completion`, `test_the_sdk_monitor_completes_on_every_terminal_status` |
+| M-PI11-03 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A run that completes never ends the monitor. | `test_the_sdk_monitor_observes_action_required_and_completion`, `test_the_sdk_monitor_completes_on_every_terminal_status` |
+| M-PI11-04 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A run that fails never ends the monitor. | `test_the_sdk_monitor_completes_on_every_terminal_status` |
+| M-PI11-05 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A run that is cancelled never ends the monitor. | `test_the_sdk_monitor_completes_on_every_terminal_status` |
+| M-PI11-06 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A run that expires never ends the monitor. | `test_the_sdk_monitor_completes_on_every_terminal_status` |
+| M-PI11-07 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A status that arrives as an enum member is compared by its repr (RunStatus.completed) instead of its published value. | `test_the_sdk_monitor_observes_action_required_and_completion`, `test_the_sdk_monitor_completes_on_every_terminal_status` |
+| M-PI11-08 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The action-required callback fires for every status except the one that asks for it. | `test_the_sdk_monitor_observes_action_required_and_completion` |
+| M-PI11-09 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The monitor reports completion on the first status that is not final and misses the final one. | `test_the_sdk_monitor_observes_action_required_and_completion`, `test_the_sdk_monitor_completes_on_every_terminal_status` |
+| M-PI11-10 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A status that is not final (retrying) is listed with the terminal ones, so the monitor stops before the run ends. | `test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |

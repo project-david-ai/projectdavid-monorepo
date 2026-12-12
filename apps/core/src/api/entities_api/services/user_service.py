@@ -5,6 +5,7 @@ from typing import List, Optional
 from fastapi import HTTPException, status
 from projectdavid_common import UtilsInterface, ValidationInterface
 from sqlalchemy import orm
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
@@ -29,6 +30,18 @@ from src.api.entities_api.services.vector_runtime.vector_store_manager import (
 from src.api.entities_api.utilities.samba_client import SambaClient
 
 logging_utility = LoggingUtility()
+
+# The User columns a profile update may write; any other field is refused, never skipped.
+PROFILE_FIELDS = frozenset(
+    {
+        "full_name",
+        "given_name",
+        "family_name",
+        "picture_url",
+        "email",
+        "email_verified",
+    }
+)
 
 
 class UserService:
@@ -343,17 +356,49 @@ class UserService:
     def update_user(
         self, user_id: str, user_update: ValidationInterface.UserUpdate
     ) -> ValidationInterface.UserRead:
+        """Store the profile fields the update carries, or refuse it (INV-IAM-09).
+
+        ``user_update`` is the published ``UserUpdate`` or Core's own, which has the same
+        fields. A field that is not a profile column is refused with 422, never skipped; a new
+        email address that another account holds answers 409; a new address is unverified
+        unless the same update says otherwise, as for an address that arrives from a provider.
+        """
+        update_data = user_update.model_dump(exclude_unset=True)
+        unsupported = sorted(set(update_data) - PROFILE_FIELDS)
+        if unsupported:
+            raise HTTPException(
+                status_code=422,
+                detail="These user fields cannot be updated: " + ", ".join(unsupported),
+            )
         with SessionLocal() as db:
             db_user = require_mutable_user(db, user_id)
-            update_data = user_update.model_dump(exclude_unset=True)
+            if "email" in update_data and update_data["email"] != db_user.email:
+                if (
+                    update_data["email"]
+                    and db.query(User)
+                    .filter(User.email == update_data["email"], User.id != user_id)
+                    .first()
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="A user with this email address already exists.",
+                    )
+                update_data.setdefault("email_verified", False)
             updated = False
             for key, value in update_data.items():
-                if hasattr(db_user, key) and getattr(db_user, key) != value:
+                if getattr(db_user, key) != value:
                     setattr(db_user, key, value)
                     updated = True
             if updated:
                 db_user.updated_at = datetime.utcnow()
-                db.commit()
+                try:
+                    db.commit()
+                except IntegrityError:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="A user with this email address already exists.",
+                    ) from None
                 db.refresh(db_user)
             return ValidationInterface.UserRead.model_validate(db_user)
 

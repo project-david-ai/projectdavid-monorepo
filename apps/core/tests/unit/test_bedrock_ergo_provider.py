@@ -2,12 +2,12 @@ import asyncio
 from unittest.mock import Mock
 
 import pytest
-from entities_api.orchestration.engine.inference_provider_selector import (
-    InferenceProviderSelector,
-)
-from entities_api.orchestration.handlers.bedrock_handler import BedrockHandler
 from projectdavid_common.constants.ai_model_map import translate_model_id
 
+from src.api.entities_api.orchestration.engine.inference_provider_selector import (
+    InferenceProviderSelector,
+)
+from src.api.entities_api.orchestration.handlers.bedrock_handler import BedrockHandler
 from src.api.entities_api.orchestration.workers.base_workers.ergo_base import (
     ErgoBaseWorker,
 )

@@ -130,7 +130,7 @@ def run_sweep() -> dict:
 
     # ── Test 2: Intruder creates run against owner's assistant ────────────────
     print(
-        "\n--- Test 2: Intruder creates run against owner's assistant (expecting 403) ---"
+        "\n--- Test 2: Intruder creates run against owner's assistant (expecting 404) ---"
     )
     intruder_thread = expect_success(
         "Test 2 setup: Intruder creates own thread",
@@ -162,7 +162,7 @@ def run_sweep() -> dict:
             print(f"  retrieved.user_id : {retrieved.user_id}")
 
     # ── Test 4: Intruder retrieves owner's run ────────────────────────────────
-    print("\n--- Test 4: Intruder retrieves owner's run (expecting 403) ---")
+    print("\n--- Test 4: Intruder retrieves owner's run (expecting 404) ---")
     if owner_run:
         expect_error(
             "Test 4: Intruder retrieves owner's run",
@@ -172,7 +172,7 @@ def run_sweep() -> dict:
         )
 
     # ── Test 5: Intruder cancels owner's run ──────────────────────────────────
-    print("\n--- Test 5: Intruder cancels owner's run (expecting 403) ---")
+    print("\n--- Test 5: Intruder cancels owner's run (expecting 404) ---")
     if owner_run:
         expect_error(
             "Test 5: Intruder cancels owner's run",

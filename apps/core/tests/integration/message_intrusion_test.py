@@ -137,8 +137,8 @@ def run_message_isolation_sweep() -> list[dict]:
         print(f"  retrieved.id      : {retrieved.id}")
         print(f"  retrieved.content : {retrieved.content[:40]}")
 
-    # ── Test 2: Intruder retrieves owner's message (expecting 403) ───────────
-    print("\n--- Test 2: Intruder retrieves owner's message (expecting 403) ---")
+    # ── Test 2: Intruder retrieves owner's message (expecting 404) ───────────
+    print("\n--- Test 2: Intruder retrieves owner's message (expecting 404) ---")
     expect_error(
         "Test 2: Intruder retrieves owner's message",
         intruder_client.messages.retrieve_message,
@@ -155,8 +155,8 @@ def run_message_isolation_sweep() -> list[dict]:
     if msg_list:
         print(f"  messages returned : {len(msg_list.data)}")
 
-    # ── Test 4: Intruder lists messages in owner's thread (expecting 403) ────
-    print("\n--- Test 4: Intruder lists messages in owner's thread (expecting 403) ---")
+    # ── Test 4: Intruder lists messages in owner's thread (expecting 404) ────
+    print("\n--- Test 4: Intruder lists messages in owner's thread (expecting 404) ---")
     expect_error(
         "Test 4: Intruder lists messages in owner's thread",
         intruder_client.messages.list_messages,
@@ -173,17 +173,17 @@ def run_message_isolation_sweep() -> list[dict]:
     if fmt is not None:
         print(f"  formatted messages : {len(fmt)}")
 
-    # ── Test 6: Intruder gets formatted messages for owner's thread (403) ────
-    print("\n--- Test 6: Intruder gets formatted messages (expecting 403) ---")
+    # ── Test 6: Intruder gets formatted messages for owner's thread (404) ────
+    print("\n--- Test 6: Intruder gets formatted messages (expecting 404) ---")
     expect_error(
         "Test 6: Intruder gets formatted messages for owner's thread",
         intruder_client.messages.get_messages_without_system_message,
         owner_thread.id,
     )
 
-    # ── Test 7: Intruder injects a message into owner's thread (expecting 403)
+    # ── Test 7: Intruder injects a message into owner's thread (expecting 404)
     print(
-        "\n--- Test 7: Intruder injects message into owner's thread (expecting 403) ---"
+        "\n--- Test 7: Intruder injects message into owner's thread (expecting 404) ---"
     )
     expect_error(
         "Test 7: Intruder injects message into owner's thread",
@@ -194,8 +194,8 @@ def run_message_isolation_sweep() -> list[dict]:
         role="user",
     )
 
-    # ── Test 8: Intruder deletes owner's message (expecting 403) ────────────
-    print("\n--- Test 8: Intruder deletes owner's message (expecting 403) ---")
+    # ── Test 8: Intruder deletes owner's message (expecting 404) ────────────
+    print("\n--- Test 8: Intruder deletes owner's message (expecting 404) ---")
     expect_error(
         "Test 8: Intruder deletes owner's message",
         intruder_client.messages.delete_message,

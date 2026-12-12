@@ -39,8 +39,9 @@ if not any(os.environ.get(var) for var in db_var_names):
 # =================================================================
 
 try:
-    from entities_api.routers import api_router  # Central router only
     from fastapi.routing import APIRoute
+
+    from src.api.entities_api.routers import api_router  # Central router only
 except ImportError as e:
     print(f"❌ Failed to import FastAPI components: {e}")
     sys.exit(1)

@@ -13,6 +13,7 @@ from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.utilities.safe_errors import public_text
 
 LOG = LoggingUtility()
 
@@ -136,8 +137,10 @@ class CodeInterpreterMixin:
                 decision=decision,
             )
         except Exception as e:
-            LOG.error(f"CodeInterpreter ▸ Action creation failed: {e}")
-            yield self._code_status(f"Failed to register action: {e}", "error", run_id)
+            LOG.error("CodeInterpreter ▸ Action creation failed: %s", e, exc_info=True)
+            yield self._code_status(
+                public_text(e, "Failed to register action."), "error", run_id
+            )
             return
 
         code: str = arguments_dict.get("code", "")
@@ -394,9 +397,9 @@ class CodeInterpreterMixin:
                 await self._native_exec.update_action_status(action.id, status_val)
 
         except Exception as e:
-            LOG.error(f"CodeInterpreter ▸ Submission failure: {e}")
+            LOG.error("CodeInterpreter ▸ Submission failure: %s", e, exc_info=True)
             yield self._code_status(
-                f"Tool output submission failed: {e}", "error", run_id
+                public_text(e, "Tool output submission failed."), "error", run_id
             )
 
     def process_hot_code_buffer(

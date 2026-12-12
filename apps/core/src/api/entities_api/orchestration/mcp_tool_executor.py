@@ -9,6 +9,7 @@ tool-output persistence path.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, AsyncContextManager
@@ -18,6 +19,8 @@ from mcp.types import CallToolResult, TextContent
 from .mcp_remote_client import RemoteMcpClient
 from .mcp_tool_discovery import McpDiscoveredTool
 from .tool_abi import ToolCallEnvelope, ToolResultEnvelope
+
+LOG = logging.getLogger(__name__)
 
 
 class McpToolExecutor:
@@ -148,7 +151,14 @@ class McpToolExecutor:
         self,
         exc: Exception,
     ) -> ToolResultEnvelope:
-        """Map an MCP transport/protocol failure onto the tool ABI."""
+        """Map an MCP transport/protocol failure onto the tool ABI.
+
+        The result names the failure by its class only: the text of the exception can carry
+        the host and the credentials of the server it talked to (INV-ARC-03). It goes to the
+        log.
+        """
+
+        LOG.error("MCP tool '%s' failed: %s", self.provider_name, exc, exc_info=exc)
 
         if self._is_timeout_error(exc):
             return ToolResultEnvelope(
@@ -163,7 +173,7 @@ class McpToolExecutor:
         return ToolResultEnvelope(
             content=(
                 f"ERROR: MCP tool '{self.provider_name}' failed: "
-                f"{type(exc).__name__}: {exc}"
+                f"{type(exc).__name__}. The details are in the server log."
             ),
             is_error=True,
         )

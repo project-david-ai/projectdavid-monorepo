@@ -162,7 +162,7 @@ Full model: [data-model.md](data-model.md).
 ## Assumptions
 
 - The code on `dev` at 25af2f7 is the behaviour specified. Remediation was planned for the
-  legacy `projectdavid-core` repository (AGENTS.md forbids edits under `apps/` until the
+  legacy `projectdavid-core` repository (AGENTS.md forbade edits under `apps/` until the
   cutover); at the maintainer's request the critical fix (GAP-04) landed in `apps/core` here, on
   2026-12-11, because Core fixes and releases now happen in this repository.
 - The operator allow-list is trusted configuration; tenants cannot change it.

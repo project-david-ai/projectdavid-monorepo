@@ -1,7 +1,8 @@
-from entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
-from entities_api.clients.inference_accounting_context import current_accounting_scope
-from entities_api.clients.unified_async_client import get_cached_client
-
+from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
+from src.api.entities_api.clients.inference_accounting_context import (
+    current_accounting_scope,
+)
+from src.api.entities_api.clients.unified_async_client import get_cached_client
 from src.api.entities_api.orchestration.workers.base_workers.ergo_base import (
     ErgoBaseWorker,
 )

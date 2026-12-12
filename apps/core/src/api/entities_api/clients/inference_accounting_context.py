@@ -205,7 +205,7 @@ async def inference_accounting_scope(
             identity.provider in _REQUIRED_DURABILITY
             or os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") == "1"
         ):
-            from entities_api.clients.inference_usage_persistence import (
+            from src.api.entities_api.clients.inference_usage_persistence import (
                 DurableInferenceAccounting,
             )
 

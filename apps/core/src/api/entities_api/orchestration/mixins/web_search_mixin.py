@@ -14,6 +14,12 @@ from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.utilities.safe_errors import (
+    TOOL_FAILED,
+    SafeError,
+    public_text,
+)
+
 LOG = LoggingUtility()
 
 # Hard cap on scroll_web_page calls per URL per research session.
@@ -190,11 +196,12 @@ class SearxNGClient:
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPStatusError as exc:
-            LOG.error(f"SearxNG HTTP error: {exc}")
-            raise RuntimeError(f"SearxNG returned {exc.response.status_code}")
+            LOG.error("SearxNG HTTP error: %s", exc)
+            raise SafeError(f"SearxNG returned {exc.response.status_code}") from exc
         except httpx.RequestError as exc:
-            LOG.error(f"SearxNG connection error: {exc}")
-            raise RuntimeError(f"Could not reach SearxNG at {self.base_url}: {exc}")
+            # The address of the search service and the transport's own text stay in the log.
+            LOG.error("SearxNG connection error at %s: %s", self.base_url, exc)
+            raise SafeError("Could not reach the search service") from exc
 
         raw = data.get("results", [])
         results = sorted(
@@ -274,7 +281,10 @@ class SearxNGClient:
         try:
             results = await self.search(query=query, count=count, engines=engines)
         except RuntimeError as exc:
-            return f"❌ SearxNG search failed: {exc}"
+            return (
+                "❌ SearxNG search failed: "
+                f"{public_text(exc, 'the search service failed.')}"
+            )
 
         if not results:
             return f"❌ No results found for '{query}'. Try a broader query or different keywords."
@@ -1033,11 +1043,14 @@ class WebSearchMixin:
 
         except Exception as exc:
             # --- [7] HARD FAILURE ---
-            LOG.error(f"[{run_id}] {tool_name} HARD FAILURE: {exc}")
-            yield emit(f"Critical failure: {str(exc)}", status="error")
+            LOG.error("[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True)
+            yield emit(
+                f"Critical failure: {public_text(exc, 'the tool stopped unexpectedly.')}",
+                status="error",
+            )
 
             error_hint = self._format_web_tool_error(
-                tool_name, str(exc), arguments_dict
+                tool_name, public_text(exc, TOOL_FAILED), arguments_dict
             )
 
             try:

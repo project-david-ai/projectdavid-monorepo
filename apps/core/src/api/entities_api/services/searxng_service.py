@@ -3,6 +3,8 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from src.api.entities_api.utilities.safe_errors import SafeError, public_text
+
 logger = logging.getLogger("SearxNGService")
 
 SEARXNG_URL = "http://searxng:8080"
@@ -70,11 +72,11 @@ class SearxNGService:
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPStatusError as e:
-            logger.error(f"SearxNG HTTP error: {e}")
-            raise RuntimeError(f"SearxNG returned {e.response.status_code}")
+            logger.error("SearxNG HTTP error: %s", e)
+            raise SafeError(f"SearxNG returned {e.response.status_code}") from e
         except httpx.RequestError as e:
-            logger.error(f"SearxNG connection error: {e}")
-            raise RuntimeError(f"Could not reach SearxNG: {e}")
+            logger.error("SearxNG connection error at %s: %s", self.base_url, e)
+            raise SafeError("Could not reach the search service") from e
 
         raw_results = data.get("results", [])
         results = [SearxNGResult(r) for r in raw_results]
@@ -98,7 +100,10 @@ class SearxNGService:
         try:
             results = await self.search(query=query, count=count, engines=engines)
         except RuntimeError as e:
-            return f"❌ SearxNG search failed: {e}"
+            return (
+                "❌ SearxNG search failed: "
+                f"{public_text(e, 'the search service failed.')}"
+            )
 
         if not results:
             return f"❌ No results found for '{query}'. Try a broader query."

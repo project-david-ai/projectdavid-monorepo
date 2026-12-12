@@ -16,6 +16,7 @@ from src.api.entities_api.models.models import ApiKey, Run, User
 from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from src.api.entities_api.services import account_erasure, runs_service
 from src.api.entities_api.services.erasure_state import PENDING, erasures
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 
 @pytest.fixture
@@ -167,7 +168,13 @@ def test_orchestrator_does_not_dispatch_when_admission_fails(admission_error):
     events = asyncio.run(invoke())
     orchestrator.stream.assert_not_called()
     assert events and events[-1]["type"] == "error"
-    assert str(admission_error) in events[-1]["content"]
+    # A refusal the service raised for the caller (an HTTPException) keeps its own words; the
+    # text of anything else, such as a database error, is not the caller's to read (INV-ARC-03).
+    if isinstance(admission_error, HTTPException):
+        assert events[-1]["content"] == admission_error.detail
+    else:
+        assert events[-1]["content"] == STREAM_FAILED
+        assert str(admission_error) not in json.dumps(events)
     native.assert_execution_active.assert_awaited_once_with("run_owner")
     assert native.update_run_status.await_args_list[0].args == (
         "run_owner",

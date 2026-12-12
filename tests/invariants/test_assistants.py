@@ -14,7 +14,7 @@ from src.api.entities_api.services.mcp_tool_config import (
     merge_user_tools_preserving_managed,
 )
 
-from invariant_support import http_status
+from invariant_support import answer, http_status
 
 validator = ValidationInterface()
 
@@ -29,33 +29,107 @@ def _stored(db, assistant_id):
     return db.query(Assistant).filter(Assistant.id == assistant_id).first()
 
 
-@pytest.mark.invariant("INV-AGT-01")
+@pytest.mark.invariant("INV-AGT-01", "INV-IAM-08")
 def test_only_the_owner_reads_changes_shares_or_deletes_an_assistant(db, make, service):
     owner, shared, stranger = make.user(), make.user(), make.user()
     assistant = make.assistant(owner, shared_with=[shared])
     rename = validator.AssistantUpdate(name="renamed")
 
-    for outsider in (shared, stranger):  # sharing grants use, not management
-        assert http_status(service.retrieve_assistant, assistant.id, outsider.id) == 403
+    calls = {
+        "read": lambda target, user: service.retrieve_assistant(target, user.id),
+        "update": lambda target, user: service.update_assistant(
+            target, rename, user.id
+        ),
+        "share": lambda target, user: service.associate_assistant_with_user(
+            user.id, target, actor_user_id=user.id
+        ),
+        "unshare": lambda target, user: service.disassociate_assistant_from_user(
+            user.id, target, actor_user_id=user.id
+        ),
+        "delete": lambda target, user: service.delete_assistant(target, user.id),
+    }
+    for name, call in calls.items():
+        # Sharing grants use, not management, and a user the assistant is shared with can see
+        # it: they are told the truth (403).
+        assert http_status(call, assistant.id, shared) == 403, name
+        # A stranger is told exactly what a missing assistant is told, in the same words, so
+        # nothing confirms that another tenant's assistant exists (GAP-10).
+        missing = answer(call, "asst_missing", stranger, asked=("asst_missing",))
+        assert missing == (404, "Assistant not found"), name
         assert (
-            http_status(service.update_assistant, assistant.id, rename, outsider.id)
-            == 403
-        )
-        assert (
-            http_status(
-                service.associate_assistant_with_user,
-                outsider.id,
-                assistant.id,
-                actor_user_id=outsider.id,
-            )
-            == 403
-        )
-        assert http_status(service.delete_assistant, assistant.id, outsider.id) == 403
+            answer(call, assistant.id, stranger, asked=(assistant.id,)) == missing
+        ), name
     assert _stored(db, assistant.id).name == "assistant"
     assert _stored(db, assistant.id).deleted_at is None
 
     assert service.retrieve_assistant(assistant.id, owner.id).id == assistant.id
     assert service.update_assistant(assistant.id, rename, owner.id).name == "renamed"
+
+
+@pytest.mark.invariant("INV-AGT-01", "INV-IAM-08")
+def test_only_an_owner_learns_whether_a_user_to_share_with_exists(db, make, service):
+    owner, stranger = make.user(), make.user()
+    assistant = make.assistant(owner)
+
+    # The assistant is looked up, and its owner checked, before the target user: a stranger
+    # hears about the assistant alone, whichever user id they name.
+    for target in (owner.id, stranger.id, "user_missing"):
+        for share in (
+            service.associate_assistant_with_user,
+            service.disassociate_assistant_from_user,
+        ):
+            heard = answer(share, target, assistant.id, actor_user_id=stranger.id)
+            assert heard == (404, "Assistant not found"), (share.__name__, target)
+
+    # The owner is told, because naming the user is the point of the call.
+    assert answer(
+        service.associate_assistant_with_user,
+        "user_missing",
+        assistant.id,
+        actor_user_id=owner.id,
+    ) == (404, "User not found")
+    service.associate_assistant_with_user(
+        stranger.id, assistant.id, actor_user_id=owner.id
+    )
+    assert [u.id for u in _stored(db, assistant.id).users] == [stranger.id]
+
+
+@pytest.mark.invariant("INV-AGT-01", "INV-IAM-08")
+def test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else(
+    db, make, session_factory
+):
+    from src.api.entities_api.services.mcp_registration_service import (
+        McpRegistrationService,
+    )
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    owner, shared, stranger = make.user(), make.user(), make.user()
+    assistant = make.assistant(owner, shared_with=[shared])
+    mcp = McpRegistrationService(session_factory=session_factory)
+    inference = NativeExecutionService()
+
+    uses = {
+        "inference access": lambda target, user: inference.assert_assistant_access(
+            target, user.id
+        ),
+        "mcp tool list": lambda target, user: mcp.list_assistant_tools(
+            assistant_id=target, user_id=user.id
+        ),
+    }
+    for name, call in uses.items():
+        # The owner may; a stranger is told what a missing assistant is told (GAP-10).
+        assert http_status(call, assistant.id, owner) is None, name
+        asked = ("asst_missing", assistant.id)
+        missing = answer(call, "asst_missing", stranger, asked=asked)
+        assert missing[0] == 404, name
+        assert answer(call, assistant.id, stranger, asked=asked) == missing, name
+
+    # A shared user may run it (INV-RUN-02) but is told the truth where it is not theirs to
+    # configure: the MCP attachments are the owner's.
+    assert http_status(uses["inference access"], assistant.id, shared) is None
+    assert http_status(uses["mcp tool list"], assistant.id, shared) == 403
 
 
 @pytest.mark.invariant("INV-AGT-01")
