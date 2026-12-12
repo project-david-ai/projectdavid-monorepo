@@ -36,6 +36,7 @@ from src.api.entities_api.dependencies import get_redis, get_redis_sync
 from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.inference_resolver import InferenceResolver
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -732,8 +733,10 @@ class VLLMDefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("Stream exception: %s", exc, exc_info=True)
-            yield json.dumps({"type": "error", "content": str(exc), "run_id": run_id})
+            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            yield json.dumps(
+                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
+            )
 
         finally:
             stop_event.set()

@@ -11,6 +11,7 @@ from sqlalchemy.orm import joinedload
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
+from src.api.entities_api.utilities.safe_errors import internal_error
 
 validator = ValidationInterface()
 logging_utility = LoggingUtility()
@@ -185,18 +186,11 @@ class ActionService:
                 raise HTTPException(status_code=400, detail="Invalid action data")
             except Exception as e:
                 db.rollback()
-                # Use traceback to make future debugging easier
-                import traceback
-
-                logging_utility.error(
-                    "Unexpected error in CreateAction: %s\n%s",
-                    str(e),
-                    traceback.format_exc(),
-                )
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Server Error during action creation: {str(e)}",
-                )
+                raise internal_error(
+                    "CreateAction",
+                    e,
+                    detail="Server Error during action creation.",
+                ) from e
 
     def get_action(
         self, action_id: str, *, user_id: Optional[str] = None

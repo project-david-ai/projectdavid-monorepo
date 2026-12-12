@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any, AsyncGenerator, Dict, Optional
 
 from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
 LOG = LoggingUtility()
 
@@ -282,12 +283,16 @@ class ScratchpadMixin:
             )
 
         except Exception as e:
+            LOG.error("[%s] %s failed: %s", run_id, tool_name, e, exc_info=True)
             yield _scratchpad_status(
                 run_id=run_id,
                 operation=operation_type,
                 state="error",
                 tool=tool_name,
-                activity=f"Scratchpad error: {str(e)}",
+                activity=(
+                    "Scratchpad error: "
+                    f"{public_text(e, 'the operation failed unexpectedly.')}"
+                ),
                 assistant_id=assistant_id,
             )
 
@@ -303,7 +308,7 @@ class ScratchpadMixin:
                     thread_id=conversation_thread_id,
                     assistant_id=assistant_id,
                     tool_call_id=tool_call_id,
-                    content=f"Error: {e}",
+                    content=f"Error: {public_text(e, TOOL_FAILED)}",
                     action_id=action.id if action else None,
                     is_error=True,
                 )

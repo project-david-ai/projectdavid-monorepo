@@ -14,6 +14,8 @@ from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
+
 LOG = LoggingUtility()
 
 # Hard cap on scroll_web_page calls per URL per research session.
@@ -1033,11 +1035,14 @@ class WebSearchMixin:
 
         except Exception as exc:
             # --- [7] HARD FAILURE ---
-            LOG.error(f"[{run_id}] {tool_name} HARD FAILURE: {exc}")
-            yield emit(f"Critical failure: {str(exc)}", status="error")
+            LOG.error("[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True)
+            yield emit(
+                f"Critical failure: {public_text(exc, 'the tool stopped unexpectedly.')}",
+                status="error",
+            )
 
             error_hint = self._format_web_tool_error(
-                tool_name, str(exc), arguments_dict
+                tool_name, public_text(exc, TOOL_FAILED), arguments_dict
             )
 
             try:

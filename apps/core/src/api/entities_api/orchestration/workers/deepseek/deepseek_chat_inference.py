@@ -29,6 +29,7 @@ from src.api.entities_api.orchestration.mixins import (
 from src.api.entities_api.orchestration.workers.deepseek.deepseek_async_client import (
     AsyncDeepSeekClient,
 )
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -282,7 +283,8 @@ class DeepSeekChatInference(_ProviderMixins, OrchestratorCore):
                 ):
                     yield from _flush_fc()
         except Exception as exc:
-            err = {"type": "error", "content": f"DeepSeek SDK error: {exc}"}
+            LOG.error("[%s] DeepSeek SDK error: %s", run_id, exc, exc_info=True)
+            err = {"type": "error", "content": STREAM_FAILED}
             if p := self._filter_fc(json.dumps(err)):
                 yield p
             self._shunt_to_redis_stream(redis, stream_key, err)

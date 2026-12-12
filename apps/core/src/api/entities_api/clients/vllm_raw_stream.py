@@ -495,7 +495,7 @@ class VLLMRawStream:
             yield {
                 "choices": [
                     {
-                        "delta": {"content": f"[vLLM stream error: {exc}]"},
+                        "delta": {"content": "[vLLM stream error]"},
                         "finish_reason": "error",
                     }
                 ]
@@ -589,7 +589,7 @@ class VLLMRawStream:
             yield {
                 "choices": [
                     {
-                        "delta": {"content": f"[vLLM stream error: {exc}]"},
+                        "delta": {"content": "[vLLM stream error]"},
                         "finish_reason": "error",
                     }
                 ]

@@ -29,6 +29,7 @@ from src.api.entities_api.services.request_activity import (
     run_tracked_sync,
     start_tracked_thread,
 )
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 LOG = LoggingUtility()
 
@@ -149,7 +150,7 @@ class StreamingMixin:
         if getattr(
             self, "_research_output_role", None
         ) and self._provider_finish_reason not in {"stop", "tool_calls"}:
-            raise RuntimeError("Research provider response interrupted or truncated")
+            raise SafeError("Research provider response interrupted or truncated")
 
     async def _shunt_to_redis_stream(
         self, redis, stream_key, chunk_dict, *, maxlen=1000, ttl_seconds=3600

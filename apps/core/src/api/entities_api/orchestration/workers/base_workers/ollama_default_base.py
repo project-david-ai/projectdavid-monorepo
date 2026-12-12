@@ -25,6 +25,7 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -405,10 +406,10 @@ class OllamaDefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("Stream exception: %s", exc, exc_info=True)
+            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
             err = {
                 "type": "error",
-                "content": f"Stream error: {exc}",
+                "content": STREAM_FAILED,
                 "run_id": run_id,
             }
             yield json.dumps(err)

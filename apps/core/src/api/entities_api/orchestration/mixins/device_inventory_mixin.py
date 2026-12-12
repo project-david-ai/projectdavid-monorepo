@@ -9,6 +9,8 @@ from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
+
 LOG = LoggingUtility()
 
 
@@ -202,12 +204,15 @@ class NetworkInventoryMixin:
 
         except Exception as exc:
             # --- [7] HARD FAILURE ---
-            LOG.error(f"[{run_id}] {tool_name} HARD FAILURE: {exc}", exc_info=True)
+            LOG.error("[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True)
             yield _status(
-                run_id, tool_name, f"Critical failure: {str(exc)}", status="error"
+                run_id,
+                tool_name,
+                f"Critical failure: {public_text(exc, 'the tool stopped unexpectedly.')}",
+                status="error",
             )
             error_hint = self._format_engineer_tool_error(
-                tool_name, str(exc), arguments_dict
+                tool_name, public_text(exc, TOOL_FAILED), arguments_dict
             )
             await asyncio.to_thread(
                 self.project_david_client.actions.update_action,

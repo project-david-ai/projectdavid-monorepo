@@ -30,6 +30,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import (
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -595,11 +596,11 @@ class DeepSeekBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error(f"DEBUG: Stream Exception: {exc}")
+            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
             if getattr(self, "_research_output_role", None):
                 raise
             yield json.dumps(
-                {"type": "error", "content": f"Stream error: {exc}", "run_id": run_id}
+                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
             )
 
         finally:

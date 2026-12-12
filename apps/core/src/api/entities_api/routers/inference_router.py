@@ -40,6 +40,7 @@ from src.api.entities_api.services.web_media_selection import (
     WebMediaFrame,
     is_untrusted_media_frame,
 )
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED, internal_error
 
 router = APIRouter()
 logging_utility = LoggingUtility()
@@ -309,14 +310,8 @@ async def completions(
                     top_p=stream_request.top_p,
                 )
         except Exception as exc:
-            logging_utility.error(
-                "Stateless completion failed: %s",
-                exc,
-                exc_info=True,
-            )
-            raise HTTPException(
-                status_code=500,
-                detail=f"Stateless completion failed: {exc}",
+            raise internal_error(
+                "Stateless completion", exc, detail="Stateless completion failed."
             ) from exc
 
         return JSONResponse(
@@ -465,8 +460,9 @@ async def completions(
         logging_utility.warning("Invalid inference model for provider routing: %s", e)
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
-        logging_utility.error(f"Provider setup failed: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(
+            "Provider setup", e, detail="Provider setup failed."
+        ) from e
 
     # Bind the validated inference model to the durable Run for accounting.
     # Only a queued Run may adopt a different model. A row lock prevents
@@ -564,9 +560,11 @@ async def completions(
 
             except Exception as e:
                 error_occurred = True
-                logging_utility.error(f"Stream loop error: {e}", exc_info=True)
+                logging_utility.error(
+                    "[%s] Stream loop error: %s", run_id, e, exc_info=True
+                )
                 yield _frame_chunk(
-                    {"type": "error", "run_id": run_id, "message": str(e)},
+                    {"type": "error", "run_id": run_id, "message": STREAM_FAILED},
                     run_id,
                 )
             finally:
@@ -645,8 +643,11 @@ async def completions(
                     )
 
     except Exception as e:
-        logging_utility.error(f"Buffered generator error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Buffered completion failed: {e}")
+        raise internal_error(
+            f"Buffered completion of run {run_id}",
+            e,
+            detail="Buffered completion failed.",
+        ) from e
 
     elapsed = time.time() - start_time
 

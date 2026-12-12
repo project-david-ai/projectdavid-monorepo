@@ -19,6 +19,7 @@ from src.api.entities_api.orchestration.mixins.web_search_mixin import SearxNGCl
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.scratchpad_service import ScratchpadService
 from src.api.entities_api.services.web_reader import UniversalWebReader
+from src.api.entities_api.utilities.safe_errors import internal_error
 
 # --- Router Setup ---
 router = APIRouter()
@@ -107,8 +108,9 @@ async def read_url(
         result = await reader.read(payload.url, force_refresh=payload.force_refresh)
         return {"content": result}
     except Exception as e:
-        logging_utility.error(f"Web read failed for {payload.url}: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Web browsing failed: {str(e)}")
+        raise internal_error(
+            f"Web read of {payload.url}", e, detail="Web browsing failed."
+        ) from e
 
 
 @router.post("/tools/web/scroll", summary="Scroll to a specific page")
@@ -130,8 +132,9 @@ async def scroll_url(
         result = await reader.scroll(payload.url, payload.page)
         return {"content": result}
     except Exception as e:
-        logging_utility.error(f"Web scroll failed: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Scrolling failed: {str(e)}")
+        raise internal_error(
+            f"Web scroll of {payload.url}", e, detail="Scrolling failed."
+        ) from e
 
 
 @router.post("/tools/web/search", summary="Search text inside a loaded URL")
@@ -150,7 +153,9 @@ async def search_url(
         result = await reader.search(payload.url, payload.query)
         return {"content": result}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(
+            f"Web page search of {payload.url}", e, detail="Page search failed."
+        ) from e
 
 
 @router.post("/tools/web/serp", summary="Structured SERP search via SearxNG")
@@ -177,8 +182,9 @@ async def serp_search(
         )
         return {"content": result}
     except Exception as e:
-        logging_utility.error(f"SERP search failed for '{payload.query}': {str(e)}")
-        raise HTTPException(status_code=500, detail=f"SERP search failed: {str(e)}")
+        raise internal_error(
+            f"SERP search for '{payload.query}'", e, detail="SERP search failed."
+        ) from e
 
 
 # -----------------------------------------------------------------------------
@@ -209,11 +215,8 @@ async def read_scratchpad(
         raise
 
     except Exception as exc:
-        logging_utility.error(f"Scratchpad read failed: {exc}")
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc),
+        raise internal_error(
+            "Scratchpad read", exc, detail="Scratchpad read failed."
         ) from exc
 
 
@@ -244,11 +247,8 @@ async def update_scratchpad(
         raise
 
     except Exception as exc:
-        logging_utility.error(f"Scratchpad update failed: {exc}")
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc),
+        raise internal_error(
+            "Scratchpad update", exc, detail="Scratchpad update failed."
         ) from exc
 
 
@@ -279,9 +279,6 @@ async def append_scratchpad(
         raise
 
     except Exception as exc:
-        logging_utility.error(f"Scratchpad append failed: {exc}")
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc),
+        raise internal_error(
+            "Scratchpad append", exc, detail="Scratchpad append failed."
         ) from exc

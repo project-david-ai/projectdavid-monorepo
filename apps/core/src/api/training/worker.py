@@ -121,6 +121,7 @@ def process_job(job_id: str, user_id: str):
     from src.api.training.models.models import FineTunedModel as _FineTunedModel
     from src.api.training.models.models import TrainingJob as _TrainingJob
     from src.api.training.services.file_service import SambaClient as _SambaClient
+    from src.api.training.services.safe_errors import JOB_FAILED as _JOB_FAILED
 
     _NODE_ID = _os.getenv("NODE_ID", f"node_{__import__('socket').gethostname()}")
     _LOCAL_SCRATCH = "/tmp/training"  # nosec B108
@@ -455,10 +456,10 @@ def process_job(job_id: str, user_id: str):
             raise _subprocess.CalledProcessError(process.returncode, cmd)
 
     except Exception as e:
-        logging_utility.error(f"❌ Training Failure ({job_id}): {e}")
+        logging_utility.error("❌ Training Failure (%s): %s", job_id, e, exc_info=True)
         if job:
             job.status = _StatusEnum.failed
-            job.last_error = str(e)
+            job.last_error = _JOB_FAILED
             job.failed_at = int(_time.time())
             db.commit()
         if full_output_path:

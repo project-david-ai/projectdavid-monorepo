@@ -27,6 +27,7 @@ from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
 )
 from src.api.entities_api.services.runs_service import RunService
+from src.api.entities_api.utilities.safe_errors import internal_error
 
 ent_validator = ValidationInterface()
 logging_utility = UtilsInterface.LoggingUtility()
@@ -266,14 +267,9 @@ def list_runs(
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-
-        logging_utility.error(
-            "list_runs 500 for user %s:\n%s",
-            user_id,
-            traceback.format_exc(),
-        )
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(
+            f"Listing runs for user {user_id}", e, detail="Failed to list runs."
+        ) from e
 
 
 @router.get(

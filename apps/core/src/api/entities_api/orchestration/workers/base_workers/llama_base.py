@@ -32,6 +32,7 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -536,8 +537,10 @@ class LlamaBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error(f"Stream Exception: {exc}")
-            yield json.dumps({"type": "error", "content": str(exc), "run_id": run_id})
+            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            yield json.dumps(
+                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
+            )
 
         finally:
             stop_event.set()

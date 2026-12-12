@@ -21,6 +21,7 @@ from src.api.entities_api.platform_tools.definitions.record_tool_decision import
     record_tool_decision,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 LOG = LoggingUtility()
 
@@ -65,7 +66,7 @@ class ContextMixin:
             getattr(self, "_research_turn_state_loaded", False)
             and getattr(self, "_research_turn_state_persisted", False)
         ):
-            raise RuntimeError("Research requires durable Run turn accounting")
+            raise SafeError("Research requires durable Run turn accounting")
         research_turns = (
             self._SUPERVISOR_RESEARCH_TURNS
             if deep_research
