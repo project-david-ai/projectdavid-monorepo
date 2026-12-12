@@ -238,3 +238,64 @@ def test_ddl_compiles_for_supported_dialects():
         assert "inference_usage_attempts" in ddl
         assert "ON DELETE CASCADE" in ddl
         assert "ck_iua_total_sum" in ddl
+
+
+@pytest.mark.parametrize("cache_write", [None, 0, 4])
+def test_cache_write_usage_roundtrip(db, cache_write):
+    table = InferenceUsageAttempt.__table__
+
+    with db.begin() as conn:
+        conn.execute(
+            table.insert().values(
+                **row(
+                    **terminal(
+                        cached_input_tokens=6,
+                        cache_write_input_tokens=cache_write,
+                    )
+                )
+            )
+        )
+
+        result = conn.execute(select(table)).mappings().one()
+
+        assert result["cache_write_input_tokens"] == cache_write
+        assert result["input_tokens"] == 10
+        assert result["total_tokens"] == 13
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"cache_write_input_tokens": 0},
+        terminal(cache_write_input_tokens=-1),
+        terminal(cache_write_input_tokens=11),
+        terminal(cached_input_tokens=6, cache_write_input_tokens=5),
+    ],
+)
+def test_invalid_cache_write_usage_rejected(db, values):
+    with pytest.raises(IntegrityError), db.begin() as conn:
+        conn.execute(InferenceUsageAttempt.__table__.insert().values(**row(**values)))
+
+
+def test_cache_write_only_provider_evidence(db):
+    table = InferenceUsageAttempt.__table__
+
+    with db.begin() as conn:
+        conn.execute(
+            table.insert().values(
+                **row(
+                    **terminal(
+                        input_tokens=None,
+                        output_tokens=None,
+                        total_tokens=None,
+                        cache_write_input_tokens=4,
+                    )
+                )
+            )
+        )
+
+        result = conn.execute(select(table)).mappings().one()
+
+        assert result["authority"] == "provider_reported"
+        assert result["cache_write_input_tokens"] == 4
+        assert result["input_tokens"] is None
