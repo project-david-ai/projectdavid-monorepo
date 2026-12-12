@@ -2,15 +2,17 @@ import inspect
 import threading
 from typing import Any, Dict, Generator, Union
 
-from entities_api.platform_tools.handlers.code_interpreter.code_execution_client import (
+from src.api.entities_api.platform_tools.handlers.code_interpreter.code_execution_client import (
     StreamOutput,
 )
-from entities_api.platform_tools.handlers.computer.shell_command_interface import (
+from src.api.entities_api.platform_tools.handlers.computer.shell_command_interface import (
     ShellCommandInterface,
 )
-from entities_api.platform_tools.handlers.web.web_search_handler import FirecrawlService
-
+from src.api.entities_api.platform_tools.handlers.web.web_search_handler import (
+    FirecrawlService,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.utilities.safe_errors import TOOL_FAILED
 
 logging_utility = LoggingUtility()
 
@@ -88,8 +90,8 @@ class PlatformToolService:
                     self._call_cache[cache_key] = result
             return result
         except Exception as e:
-            logging_utility.error("Execution failed: %s", str(e))
-            return {"error": str(e)}
+            logging_utility.error("Execution failed: %s", e, exc_info=True)
+            return {"error": TOOL_FAILED}
 
     def __del__(self):
         """Cleanup streaming resources"""

@@ -43,32 +43,43 @@ ranks after the tenant-facing contexts.
 3. **Given** no license, **When** the CLI first runs, **Then** it records the start of the grace
    period and runs; **Given** a grace start more than 30 days ago, **Then** it is missing and not
    runnable (INV-DST-01).
+4. **Given** a signed license whose expiry has no time zone, **When** it is validated, **Then**
+   it is invalid, not a crash (INV-DST-01).
 
 ---
 
 ### User Story 2 - Nothing local can extend trust (Priority: P3)
 
-Nothing on the operator's machine, neither an environment variable nor a file the CLI writes,
-can replace the trust anchor or renew the grace period.
+Nothing on the operator's machine, neither an environment variable nor the file the CLI writes,
+can replace the trust anchor or extend the grace period beyond its length.
 
 **Why this priority**: a replaceable anchor turns licensing into an honour system.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_distribution.py -k
-"replace_the_license or renew"`.
+"replace_the_license or grace_marker or clock_corrected"`.
 
 **Acceptance Scenarios**:
 
 1. **Given** `PDAVID_PUBLIC_KEY_B64` set to an attacker's key and a license the attacker signed,
-   **When** it is validated, **Then** it is not runnable (INV-DST-02; fails today: GAP-08).
-2. **Given** a grace marker dated in the future, **When** the CLI runs, **Then** the grace period
-   is not extended beyond 30 days (INV-DST-02; fails today: GAP-08).
+   **When** it is validated, **Then** it is invalid and not runnable, and a license signed by the
+   pinned key is still valid (INV-DST-02; GAP-08, closed).
+2. **Given** a grace marker dated more than a day in the future, **When** the CLI runs, **Then**
+   there is no grace period: the result is missing and not runnable (INV-DST-02; GAP-08, closed).
+3. **Given** a marker a few hours ahead of the clock (a clock set to the wrong time zone and
+   corrected), **When** the CLI runs, **Then** the grace period counts from the marker with an age
+   of zero, never a negative one (INV-DST-02).
+4. **Given** a marker that cannot be read (not a date, empty, not text, without a time zone, or
+   not a file), **When** the CLI runs, **Then** there is no grace period and no crash
+   (INV-DST-02).
 
 ### Edge Cases
 
-- A license signed with a naive timestamp raises `TypeError` instead of returning invalid (side
-  finding, task T007).
+- A license signed with a naive timestamp used to raise `TypeError` instead of returning invalid
+  (side finding, task T007, done): it is invalid now. The issuer script always signs a time zone.
 - The grace marker lives at `~/.pdavid/.grace_start`; the license is looked up from the explicit
   path, `PDAVID_LICENSE_PATH`, the working directory and `~/.pdavid/`.
+- Deleting the marker starts the grace period again. The check is offline and nothing outside the
+  machine remembers the first run, so only a license ends that; INV-DST-02 does not promise more.
 
 ## Requirements *(mandatory)*
 
@@ -76,8 +87,10 @@ can replace the trust anchor or renew the grace period.
 
 - **FR-001** (validity): Only a license signed by the trust anchor and unexpired MUST be valid,
   and the unlicensed grace period MUST be finite. Invariant: INV-DST-01.
-- **FR-002** (local trust): Neither runtime configuration nor local state MUST be able to replace
-  the trust anchor or renew the grace period. Invariant: INV-DST-02 (violated: GAP-08).
+- **FR-002** (local trust): Runtime configuration MUST NOT be able to replace the trust anchor,
+  and the grace marker MUST NOT extend the grace period: a marker that cannot be read, or that is
+  dated more than a day ahead of the clock, is no grace at all. Invariant: INV-DST-02 (GAP-08,
+  closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -91,18 +104,19 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: Both licensing invariants are proved by at least one test (4 test functions);
+- **SC-001**: Both licensing invariants are proved by at least one test (9 test functions);
   checked by `test_registry.py`.
-- **SC-002**: All 3 required licensing mutants are killed; checked by
+- **SC-002**: All 13 required licensing mutants are killed; checked by
   `python mutation/run_kill_list.py --context distribution`.
-- **SC-003**: After remediation, GAP-08 (medium) is closed: the anchor is pinned in code and a
-  future-dated marker gives no grace, both detected by their strict expected failures turning
-  into unexpected passes.
+- **SC-003**: GAP-08 (medium) is closed (2026-12-12): the anchor is pinned in code and a marker
+  that cannot be read or is dated ahead gives no grace, both detected by their strict expected
+  failures turning into unexpected passes and kept as regression tests.
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid-platform` repository first (AGENTS.md forbids edits under `packages/`).
+- The code on `dev` at 25af2f7 was the behaviour specified; GAP-08 was remediated in this
+  monorepo after the cutover (2026-12-12), and the fix reaches operators with the next release of
+  the platform package.
 - The license signing key never enters the repository; the suite signs test licenses with keys
   generated at test time.
 - Licensing protects distribution, not tenant data; it is out of the tenant-isolation scope of

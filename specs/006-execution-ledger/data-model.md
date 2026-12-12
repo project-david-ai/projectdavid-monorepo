@@ -36,7 +36,7 @@ refer to [contracts/invariants.md](contracts/invariants.md).
 | `details` | allow-listed scalar details | no free text, nesting, over-long or multi-line values (INV-LED-06) |
 | `evidence_class`, `evidence_expires_at` | `structured` 365 days, `tool_output` 30 days, `security` 180 days | retention by class (INV-LED-06) |
 | `evidence_ref`, `evidence_sha256` | opaque reference and lower-cased digest | no URLs or signed tokens (INV-LED-06) |
-| `previous_digest`, `record_digest` | the per-epoch chain | each digest covers the event and its predecessor's digest (INV-LED-05) |
+| `previous_digest`, `record_digest` | the per-epoch chain | each digest covers the event and its predecessor's digest; the hashed text is `event_record_digest` and is pinned by a known answer (INV-LED-05) |
 | `occurred_at_us`, `recorded_at_us`, action and tool call snapshots | clocks and links | |
 
 ### RunDelegation (root, table `run_delegations`)
@@ -58,6 +58,27 @@ times. A held root run survives purge (PI-12 in [005](../005-run-execution/spec.
 `SUSPECT_NONTERMINAL` (inactivity alone proves nothing) and `HEALTHY`. `reconcile_terminal`
 writes only ledger rows of runs whose canonical status is already terminal, and only when the
 caller selects apply over dry run.
+
+## Anchors and verification (INV-LED-05, GAP-17)
+
+`execution_ledger_integrity.py` (no new table, nothing is written to the database):
+
+- **Anchor**: `epoch_id`, `event_count`, `head_digest` (the digest of the last event) and
+  `anchored_at`, written as one line `LEDGER_ANCHOR {json}` (version 1, keys sorted). It carries no
+  owner, run, assistant or payload. `anchor_epoch_heads` publishes the head of every epoch whose
+  `last_seen_at` is at or after a start time (or of every epoch that holds events), in batches.
+- **Cycle**: `LedgerAnchorer.run_once` reads from the start of the last successful cycle less an
+  overlap (default 600 s; the first cycle of a process reaches back 86,400 s). A failed
+  publication leaves the window where it was. The daemon runs a cycle every 300 s by default
+  (`LEDGER_ANCHOR_INTERVAL_SECONDS`).
+- **Sinks**: `log` (default, the `execution_ledger.anchor` logger of the process) or
+  `file:<path>` (appended, flushed and synced); any other setting stops the daemon.
+- **Verifier**: `verify_epoch_chain` recomputes each digest from the stored columns
+  (`EVENT_RECORD_FIELDS`) and checks each link, then checks every anchor of the epoch: the event
+  at the anchored position must carry the anchored digest, and the epoch must not hold fewer
+  events. Problems are `bad_digest`, `bad_link`, `anchor_mismatch`, `anchor_ahead` and
+  `epoch_missing`. Without anchors it finds an edited event or one removed from the middle; a
+  chain rewritten consistently, or one that lost its newest events, shows only against an anchor.
 
 ## Lineage reads (PI-07)
 

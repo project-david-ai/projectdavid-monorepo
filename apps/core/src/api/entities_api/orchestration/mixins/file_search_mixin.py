@@ -19,6 +19,7 @@ from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.services.vector_runtime.vector_store_manager import (
     VectorStoreManager,
 )
+from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
 LOG = LoggingUtility()
 
@@ -289,9 +290,15 @@ class FileSearchMixin:
 
         except Exception as exc:
             LOG.error(
-                "[%s] file_search HARD FAILURE action=%s exc=%s", run_id, action.id, exc
+                "[%s] file_search HARD FAILURE action=%s exc=%s",
+                run_id,
+                action.id,
+                exc,
+                exc_info=True,
             )
-            error_hint = self._format_level2_search_error(str(exc), query_text)
+            error_hint = self._format_level2_search_error(
+                public_text(exc, TOOL_FAILED), query_text
+            )
 
             try:
                 await self._native_exec.update_action_status(

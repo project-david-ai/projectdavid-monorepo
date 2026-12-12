@@ -6,6 +6,7 @@ The caller explicitly selects dry-run or ledger-only apply.
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -21,6 +22,8 @@ from src.api.entities_api.models.models import Assistant, Run
 from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
 )
+
+LOG = logging.getLogger(__name__)
 
 TERMINAL = frozenset({"completed", "failed", "cancelled", "expired"})
 ACTIVE_EPOCH = frozenset({"reserved", "running"})
@@ -176,9 +179,20 @@ class ExecutionLifecycleReconciler:
                 with self.session_factory() as db:
                     result.append(self._finding(db, actor_id, stale_seconds))
             except Exception as exc:
+                LOG.exception("Lifecycle scan of actor %s failed", actor_id)
                 result.append(
                     Finding(
-                        actor_id, "", "", "ERROR", "", "", "", None, None, 0, repr(exc)
+                        actor_id,
+                        "",
+                        "",
+                        "ERROR",
+                        "",
+                        "",
+                        "",
+                        None,
+                        None,
+                        0,
+                        type(exc).__name__,
                     )
                 )
         return result

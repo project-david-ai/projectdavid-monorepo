@@ -27,21 +27,18 @@ from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 from urllib.parse import urldefrag
 
-from entities_api.cache.assistant_cache import AssistantCache
-from entities_api.clients.inference_accounting_context import (
-    bind_accounting_supervisor,
-    inference_accounting_turn,
-)
-from entities_api.dependencies import get_redis_sync
-from entities_api.platform_tools.delegated_model_map.delegation_model_map import (
-    get_delegated_model,
-)
 from projectdavid import StreamEvent
 from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.inference_accounting_context import (
+    bind_accounting_supervisor,
+    inference_accounting_turn,
+)
 from src.api.entities_api.constants.platform import PLATFORM_TOOLS
+from src.api.entities_api.dependencies import get_redis_sync
 from src.api.entities_api.orchestration.mixins.assistant_cache_mixin import (
     AssistantCacheMixin,
 )
@@ -66,7 +63,17 @@ from src.api.entities_api.orchestration.mixins.streaming_mixin import StreamingM
 from src.api.entities_api.orchestration.mixins.tool_routing_mixin import (
     ToolRoutingMixin,
 )
+from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
+    get_delegated_model,
+)
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
+from src.api.entities_api.utilities.safe_errors import (
+    RUN_FAILED,
+    STREAM_FAILED,
+    SafeError,
+    fail_run,
+    public_text,
+)
 
 LOG = LoggingUtility()
 
@@ -838,7 +845,7 @@ class OrchestratorCore(
                                         kind == "status"
                                         and frame.get("status") in ("failed", "error")
                                     ):
-                                        raise RuntimeError(
+                                        raise SafeError(
                                             "Research provider stream failed"
                                         )
                                     if kind == "status" and frame.get("status") in (
@@ -856,38 +863,29 @@ class OrchestratorCore(
                         self._research_force_synthesis = True
                         current_message_id = None
                         continue
-                    raise RuntimeError("Research synthesis deadline exceeded")
+                    raise SafeError("Research synthesis deadline exceeded")
                 except Exception as stream_exc:
                     LOG.error(
-                        "ORCHESTRATOR ▸ Turn %s stream failed: %s",
+                        "ORCHESTRATOR ▸ [Run: %s] Turn %s stream failed: %s",
+                        run_id,
                         turn_count,
                         stream_exc,
+                        exc_info=True,
                     )
 
-                    try:
-                        await self._native_exec.update_run_fields(
-                            run_id,
-                            last_error=str(stream_exc),
-                        )
-
-                        await self._native_exec.update_run_status(
-                            run_id,
-                            StatusEnum.failed.value,
-                        )
-
-                    except Exception as lifecycle_exc:
-                        LOG.warning(
-                            "ORCHESTRATOR ▸ Failed to write "
-                            "stream error (non-fatal): %s",
-                            lifecycle_exc,
-                        )
+                    authored = public_text(stream_exc, "")
+                    await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
 
                     stream_failed = True
 
                     yield json.dumps(
                         {
                             "type": "error",
-                            "content": (f"Stream failure: {stream_exc}"),
+                            "content": (
+                                f"Stream failure: {authored}"
+                                if authored
+                                else STREAM_FAILED
+                            ),
                             "run_id": run_id,
                         }
                     )
@@ -926,7 +924,7 @@ class OrchestratorCore(
                     ):
                         current_message_id = None
                         continue
-                    raise RuntimeError(
+                    raise SafeError(
                         "Research synthesis returned tool requests instead of a final answer"
                     )
 
@@ -952,7 +950,7 @@ class OrchestratorCore(
                                 self._research_protocol_retries,
                             )
                             if self._research_protocol_retries > 2:
-                                raise RuntimeError(
+                                raise SafeError(
                                     "Research made no usable progress after two recovery attempts"
                                 )
                         else:
@@ -968,7 +966,7 @@ class OrchestratorCore(
                         len(final_text.strip()),
                     )
                     if not final_text.strip():
-                        raise RuntimeError("Research ended without final answer text")
+                        raise SafeError("Research ended without final answer text")
                     # Do not accept literal protocol blocks as an answer.
                     if any(
                         tag in final_text.lower()
@@ -981,7 +979,7 @@ class OrchestratorCore(
                             "</plan>",
                         )
                     ):
-                        raise RuntimeError(
+                        raise SafeError(
                             "Research final answer contains protocol markup"
                         )
                     await self._native_exec.assert_execution_active(run_id)
@@ -989,7 +987,7 @@ class OrchestratorCore(
                     urls = re.findall(r"https?://[^\s<>\[\]()]+", final_text)
                     urls = [url.rstrip(".,;:") for url in urls]
                     if not evidence["evidence"]:
-                        raise RuntimeError(
+                        raise SafeError(
                             "Research synthesis has no citations to retrieved evidence"
                         )
                     if not urls:
@@ -1002,7 +1000,7 @@ class OrchestratorCore(
                             self._research_candidate_text = final_text
                             current_message_id = None
                             continue
-                        raise RuntimeError(
+                        raise SafeError(
                             "Research synthesis has no citations to retrieved evidence"
                         )
                     unsupported = [
@@ -1026,7 +1024,7 @@ class OrchestratorCore(
                             self._research_candidate_text = final_text
                             current_message_id = None
                             continue
-                        raise RuntimeError(
+                        raise SafeError(
                             "Research synthesis cites a URL that was not successfully retrieved"
                         )
                     if re.match(
@@ -1034,7 +1032,7 @@ class OrchestratorCore(
                         final_text,
                         re.I,
                     ):
-                        raise RuntimeError(
+                        raise SafeError(
                             "Research synthesis contains progress commentary instead of an answer"
                         )
                     await self.finalize_conversation(
@@ -1185,15 +1183,11 @@ class OrchestratorCore(
                         f"{len(self.get_function_call_state() or [])}."
                     )
 
-                    await self._native_exec.update_run_fields(
+                    await fail_run(
+                        self._native_exec,
                         run_id,
+                        "Maximum conversation turns exceeded",
                         incomplete_details=details,
-                        last_error=("Maximum conversation turns exceeded"),
-                    )
-
-                    await self._native_exec.update_run_status(
-                        run_id,
-                        StatusEnum.failed.value,
                     )
 
                 except Exception as lifecycle_exc:
@@ -1228,32 +1222,19 @@ class OrchestratorCore(
 
         except Exception as exc:
             LOG.error(
-                "ORCHESTRATOR ▸ Unhandled exception: %s",
+                "ORCHESTRATOR ▸ [Run: %s] Unhandled exception: %s",
+                run_id,
                 exc,
+                exc_info=True,
             )
 
-            try:
-                await self._native_exec.update_run_fields(
-                    run_id,
-                    last_error=str(exc),
-                )
-
-                await self._native_exec.update_run_status(
-                    run_id,
-                    StatusEnum.failed.value,
-                )
-
-            except Exception as lifecycle_exc:
-                LOG.warning(
-                    "ORCHESTRATOR ▸ Failed to persist outer "
-                    "exception (non-fatal): %s",
-                    lifecycle_exc,
-                )
+            authored = public_text(exc, "")
+            await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
 
             yield json.dumps(
                 {
                     "type": "error",
-                    "content": str(exc),
+                    "content": authored or STREAM_FAILED,
                     "run_id": run_id,
                 }
             )

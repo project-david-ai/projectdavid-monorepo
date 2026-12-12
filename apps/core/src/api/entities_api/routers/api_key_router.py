@@ -12,6 +12,7 @@ from src.api.entities_api.models.models import ApiKey
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.services.api_key_service import ApiKeyService
 from src.api.entities_api.utilities.check_admin_status import _is_admin
+from src.api.entities_api.utilities.safe_errors import internal_error
 
 auth_router = APIRouter(tags=["API Keys"])
 
@@ -81,10 +82,9 @@ def create_api_key(
     except HTTPException as e:
         raise e
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create API key: {str(e)}",
-        )
+        raise internal_error(
+            "Create API key", e, detail="Failed to create API key."
+        ) from e
 
 
 @router.get(
@@ -116,10 +116,9 @@ def list_api_keys(
     except HTTPException as e:
         raise e
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to list API keys: {str(e)}",
-        )
+        raise internal_error(
+            "List API keys", e, detail="Failed to list API keys."
+        ) from e
 
 
 @router.get(
@@ -154,10 +153,9 @@ def get_api_key_details(
     except HTTPException as e:
         raise e
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get API key details: {str(e)}",
-        )
+        raise internal_error(
+            "Get API key details", e, detail="Failed to get API key details."
+        ) from e
 
 
 @router.delete(
@@ -190,7 +188,6 @@ def revoke_api_key(
     except HTTPException as e:
         raise e
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to revoke API key: {str(e)}",
-        )
+        raise internal_error(
+            "Revoke API key", e, detail="Failed to revoke API key."
+        ) from e

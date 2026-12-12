@@ -2,7 +2,7 @@
 
 import asyncio
 
-from entities_api.clients import unified_async_client as transport
+from src.api.entities_api.clients import unified_async_client as transport
 
 
 def test_client_cache_isolates_credentials_and_endpoints(monkeypatch):

@@ -5,7 +5,7 @@ import io
 import os
 import shutil
 import tempfile
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Callable, Optional, Tuple
 from urllib.parse import urlencode
 
@@ -20,6 +20,11 @@ from ..utilities.samba_client import SambaClient
 
 logging_utility = LoggingUtility()
 validator = ValidationInterface()
+
+# The longest lifetime a signed download link may be given: one day. Core's signed-url route
+# applies the same bound when it mints links, so the two signers stay in step.
+MAX_SIGNED_URL_LIFETIME_SECONDS = 86_400
+_DOWNLOAD_PATH = "/v1/files/download"
 
 
 class FileService:
@@ -39,17 +44,31 @@ class FileService:
     # ──────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _assert_owner(file_record: File, user_id: str) -> None:
+    def _owned_by(file_record: Optional[File], user_id: str) -> Optional[File]:
         """
-        Raise 403 if user_id does not own this file.
-        404 is deliberately NOT used here — we never confirm the file
-        exists to a caller who doesn't own it.
+        The file record for its owner; None for a missing record and for anyone else's.
+
+        A file is never shared, and we never confirm that it exists to a caller who
+        does not own it (INV-IAM-08): every read and change treats another tenant's file
+        exactly like a missing one, through the missing-file branch of its own method, so
+        the two cannot be told apart by status, by text or by return value.
         """
-        if file_record.user_id != user_id:
-            raise HTTPException(
-                status_code=403,
-                detail="You do not have permission to access this file.",
-            )
+        if file_record is None or file_record.user_id != user_id:
+            return None
+        return file_record
+
+    def _live_file(self, file_id: str) -> Optional[File]:
+        """
+        The file row, or None when it does not exist or has been soft-deleted.
+        Every read path goes through here, so a soft-deleted file is unreadable
+        everywhere (INV-KNW-02). Hard deletion is the one operation that still
+        reaches soft-deleted rows: it is how their bytes are finally removed.
+        """
+        return (
+            self.db.query(File)
+            .filter(File.id == file_id, File.deleted_at.is_(None))
+            .first()
+        )
 
     # ──────────────────────────────────────────────────────────────────
     # Validation helpers
@@ -191,17 +210,19 @@ class FileService:
 
     def delete_file_by_id(self, file_id: str, *, user_id: str) -> bool:
         """
-        Delete a file by ID.  Raises 403 if user_id does not own the file.
-        Returns False (→ 404 at router) if the file does not exist.
+        Delete a file by ID.
+        Returns False (→ 404 at router) if the file does not exist or is not
+        the caller's: another tenant's file answers like a missing one.
         """
         try:
-            file_record = self.db.query(File).filter(File.id == file_id).first()
+            file_record = self._owned_by(
+                self.db.query(File).filter(File.id == file_id).first(), user_id
+            )
             if not file_record:
-                logging_utility.warning(f"File with ID {file_id} not found in database")
+                logging_utility.warning(
+                    f"File with ID {file_id} not found in database for this user"
+                )
                 return False
-
-            # ── Ownership check ──────────────────────────────────────
-            self._assert_owner(file_record, user_id)
 
             storage_locations = (
                 self.db.query(FileStorage).filter(FileStorage.file_id == file_id).all()
@@ -222,9 +243,7 @@ class FileService:
         except Exception as e:
             self.db.rollback()
             logging_utility.error(f"Error deleting file with ID {file_id}: {str(e)}")
-            raise HTTPException(
-                status_code=500, detail=f"Failed to delete file: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail="Failed to delete file.") from e
 
     # ──────────────────────────────────────────────────────────────────
     # Soft-delete  — ownership enforced, physical bytes preserved
@@ -235,24 +254,17 @@ class FileService:
         The DB row and Samba bytes are preserved; the file becomes invisible
         to all normal queries.
 
-        Returns False (→ 404 at router) if the file does not exist or is
-        already soft-deleted.
-        Raises 403 if user_id does not own the file.
+        Returns False (→ 404 at router) if the file does not exist, is
+        already soft-deleted, or is not the caller's.
         """
         try:
-            file_record = (
-                self.db.query(File)
-                .filter(File.id == file_id, File.deleted_at.is_(None))
-                .first()
-            )
+            file_record = self._owned_by(self._live_file(file_id), user_id)
             if not file_record:
                 logging_utility.warning(
                     "File %s not found or already deleted — soft-delete aborted.",
                     file_id,
                 )
                 return False
-
-            self._assert_owner(file_record, user_id)
 
             file_record.deleted_at = int(datetime.utcnow().timestamp())
             self.db.commit()
@@ -265,8 +277,8 @@ class FileService:
             self.db.rollback()
             logging_utility.error("Error soft-deleting file %s: %s", file_id, str(e))
             raise HTTPException(
-                status_code=500, detail=f"Failed to soft-delete file: {str(e)}"
-            )
+                status_code=500, detail="Failed to soft-delete file."
+            ) from e
 
     # ──────────────────────────────────────────────────────────────────
     # Retrieve metadata  — ownership enforced
@@ -275,16 +287,13 @@ class FileService:
     def get_file_by_id(self, file_id: str, *, user_id: str) -> dict:
         """
         Retrieve file metadata by ID.
-        Raises 403 if user_id does not own the file.
-        Returns None (→ 404 at router) if the file does not exist.
+        Returns None (→ 404 at router) if the file does not exist, was soft-deleted,
+        or is not the caller's.
         """
         try:
-            file_record = self.db.query(File).filter(File.id == file_id).first()
+            file_record = self._owned_by(self._live_file(file_id), user_id)
             if not file_record:
                 return None
-
-            # ── Ownership check ──────────────────────────────────────
-            self._assert_owner(file_record, user_id)
 
             return {
                 "id": file_record.id,
@@ -299,8 +308,8 @@ class FileService:
         except Exception as e:
             logging_utility.error(f"Error retrieving file with ID {file_id}: {str(e)}")
             raise HTTPException(
-                status_code=500, detail=f"Failed to retrieve file: {str(e)}"
-            )
+                status_code=500, detail="Failed to retrieve file."
+            ) from e
 
     # ──────────────────────────────────────────────────────────────────
     # Content retrieval  — ownership enforced on all paths
@@ -309,14 +318,11 @@ class FileService:
     def get_file_as_object(self, file_id: str, *, user_id: str) -> io.BytesIO:
         """
         Retrieve file content as a file-like object.
-        Raises 403 if user_id does not own the file.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.
         """
-        file_record = self.db.query(File).filter(File.id == file_id).first()
+        file_record = self._owned_by(self._live_file(file_id), user_id)
         if not file_record:
             raise HTTPException(status_code=404, detail="File not found")
-
-        # ── Ownership check ──────────────────────────────────────────
-        self._assert_owner(file_record, user_id)
 
         file_storage = (
             self.db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
@@ -333,20 +339,17 @@ class FileService:
                 f"Error retrieving file object for ID {file_id}: {str(e)}"
             )
             raise HTTPException(
-                status_code=500, detail=f"Failed to retrieve file: {str(e)}"
-            )
+                status_code=500, detail="Failed to retrieve file."
+            ) from e
 
     def get_file_as_base64(self, file_id: str, *, user_id: str) -> str:
         """
         Retrieve the file content as a BASE64-encoded string.
-        Raises 403 if user_id does not own the file.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.
         """
-        file_record = self.db.query(File).filter(File.id == file_id).first()
+        file_record = self._owned_by(self._live_file(file_id), user_id)
         if not file_record:
             raise HTTPException(status_code=404, detail="File not found")
-
-        # ── Ownership check ──────────────────────────────────────────
-        self._assert_owner(file_record, user_id)
 
         file_storage = (
             self.db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
@@ -363,8 +366,8 @@ class FileService:
                 f"Error retrieving BASE64 for file ID {file_id}: {str(e)}"
             )
             raise HTTPException(
-                status_code=500, detail=f"Failed to retrieve file: {str(e)}"
-            )
+                status_code=500, detail="Failed to retrieve file."
+            ) from e
 
     def get_file_as_base64_internal(self, file_id: str) -> Optional[str]:
         """
@@ -372,10 +375,10 @@ class FileService:
         Called by NativeExecutionService on behalf of the orchestrator,
         where the caller has already been authenticated upstream.
         Returns None instead of raising so callers can silently skip
-        missing / expired attachments.
+        missing, soft-deleted or expired attachments.
         """
         try:
-            file_record = self.db.query(File).filter(File.id == file_id).first()
+            file_record = self._live_file(file_id)
             if not file_record:
                 logging_utility.warning(
                     "get_file_as_base64_internal: file_id=%s not found.", file_id
@@ -412,14 +415,15 @@ class FileService:
     ) -> Tuple[io.BytesIO, str, str]:
         """
         Returns (file-like-object, filename, mime_type) for download use.
-        Raises 403 if user_id does not own the file.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's:
+        there is no way to skip the ownership check.
 
-        NOTE: called by the signed-URL download endpoint which is intentionally
-        unauthenticated — pass user_id=None to bypass the ownership check in
-        that specific path (signature verification already proves legitimacy).
+        NOTE: the signed-URL download endpoint is intentionally unauthenticated.
+        Core passes the file's own owner as ``user_id`` there, because the link's
+        signature has already proved the request legitimate.
         """
         file_obj = self.get_file_as_object(file_id, user_id=user_id)
-        file_record = self.db.query(File).filter(File.id == file_id).first()
+        file_record = self._live_file(file_id)
         if not file_record:
             raise HTTPException(status_code=404, detail="File metadata not found")
         filename = file_record.filename or f"{file_id}"
@@ -427,37 +431,65 @@ class FileService:
         return (file_obj, filename, mime_type)
 
     def get_file_as_signed_url(
-        self, file_id: str, *, user_id: str, expires_in: int = 3600, label: str = None
+        self,
+        file_id: str,
+        *,
+        user_id: str,
+        expires_in: int = 3600,
+        label: str = None,
+        use_real_filename: bool = False,
     ) -> str:
         """
-        Generate a signed Markdown-safe URL.
-        Raises 403 if user_id does not own the file.
+        Generate a signed Markdown-safe URL in the format Core's download route verifies:
+        HMAC-SHA256 over ``{file_id}:{expires}:{use_real_filename}`` under SIGNED_URL_SECRET,
+        served from DOWNLOAD_BASE_URL.
+
+        Raises 422 if expires_in is not between 1 and MAX_SIGNED_URL_LIFETIME_SECONDS.
+        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.
+        Raises 500 if SIGNED_URL_SECRET or DOWNLOAD_BASE_URL is not configured: there is
+        no fallback secret, so a link is never signed with a key anyone can guess.
         """
-        file_record = self.db.query(File).filter(File.id == file_id).first()
+        if not 1 <= expires_in <= MAX_SIGNED_URL_LIFETIME_SECONDS:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "expires_in must be between 1 and "
+                    f"{MAX_SIGNED_URL_LIFETIME_SECONDS} seconds"
+                ),
+            )
+
+        file_record = self._owned_by(self._live_file(file_id), user_id)
         if not file_record:
             raise HTTPException(
                 status_code=404, detail=f"File with ID {file_id} not found"
             )
 
-        # ── Ownership check ──────────────────────────────────────────
-        self._assert_owner(file_record, user_id)
+        secret_key = os.getenv("SIGNED_URL_SECRET", "")
+        base_url = os.getenv("DOWNLOAD_BASE_URL", "").rstrip("/")
+        if not secret_key or not base_url:
+            raise HTTPException(
+                status_code=500,
+                detail="SIGNED_URL_SECRET or DOWNLOAD_BASE_URL not configured",
+            )
 
-        secret_key = os.getenv("SIGNED_URL_SECRET", "default_secret_key")
-        expiration_time = datetime.utcnow() + timedelta(seconds=expires_in)
-        expiration_timestamp = int(expiration_time.timestamp())
-        data = f"{file_id}:{expiration_timestamp}"
+        expiration_timestamp = int(datetime.utcnow().timestamp() + expires_in)
+        data = f"{file_id}:{expiration_timestamp}:{str(use_real_filename).lower()}"
         signature = hmac.new(
             key=secret_key.encode(), msg=data.encode(), digestmod=hashlib.sha256
         ).hexdigest()
-        query_params = {
-            "file_id": file_id,
-            "expires": expiration_timestamp,
-            "signature": signature,
-        }
-        base_url = os.getenv(
-            "DOWNLOAD_BASE_URL", "http://localhost:9000/v1/files/download"
+        query = urlencode(
+            {
+                "file_id": file_id,
+                "expires": expiration_timestamp,
+                "signature": signature,
+                "use_real_filename": use_real_filename,
+            }
         )
-        signed_url = f"{base_url}?{urlencode(query_params)}"
+        signed_url = (
+            f"{base_url}?{query}"
+            if base_url.endswith(_DOWNLOAD_PATH)
+            else f"{base_url}{_DOWNLOAD_PATH}?{query}"
+        )
 
         if label:
             return f"[{label}](<{signed_url}>)"

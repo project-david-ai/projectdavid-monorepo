@@ -17,9 +17,26 @@ from src.api.entities_api.services.execution_ledger_service import (
 )
 from src.api.entities_api.services.runs_service import TERMINAL_RUN_STATUSES
 
-from invariant_support import gap
-
 WIRE_TERMINAL = {"completed", "failed", "cancelled", "expired"}
+
+# The published run statuses that end nothing and ask for nothing; a new status joins them.
+NOT_FINAL = sorted(
+    {status.value for status in RunStatus} - WIRE_TERMINAL - {"action_required"}
+)
+assert NOT_FINAL, "the proof of the statuses that are not final would be empty"
+
+# One pending action as Core's GET /v1/actions/pending/{run_id} returns it.
+PENDING_ACTIONS = [
+    {
+        "action_id": "act_1",
+        "tool_call_id": "call_1",
+        "action_status": "pending",
+        "function_arguments": {"city": "Accra"},
+        "tool_name": "get_weather",
+        "run_id": "run_1",
+        "run_status": "action_required",
+    }
+]
 
 
 @pytest.mark.invariant("INV-ARC-02")
@@ -57,40 +74,80 @@ class _RunsClient:
         )
 
 
-@pytest.mark.invariant("PI-11")
-@gap(
-    "GAP-09",
-    "the SDK run monitor never recognises action_required or a terminal status",
-)
-@pytest.mark.parametrize("as_enum", [False, True], ids=["wire-strings", "enum-values"])
-def test_the_sdk_monitor_observes_action_required_and_completion(monkeypatch, as_enum):
+def _published(status):
+    """The string a status is published as, whether it is a string or an enum member."""
+    return getattr(status, "value", status)
+
+
+def _watch(monkeypatch, statuses, *, as_enum):
+    """Run the SDK monitor over a scripted run and return what its callbacks saw."""
     module = importlib.import_module("projectdavid.utils.run_monitor")
     monkeypatch.setattr(module.time, "sleep", lambda seconds: None)
-    script = ["queued", "in_progress", "action_required", "completed"]
     if as_enum:
-        script = [RunStatus(value) for value in script]
+        statuses = [RunStatus(value) for value in statuses]
 
-    events = {"complete": [], "action": [], "error": []}
+    seen = {"change": [], "complete": [], "action": [], "error": []}
     monitor = module.HttpRunMonitor(
         run_id="run_1",
         runs_client=None,
         actions_client=SimpleNamespace(
-            get_pending_actions=lambda run_id: [{"id": "act_1"}]
+            get_pending_actions=lambda run_id: PENDING_ACTIONS
         ),
-        on_status_change=lambda *args: None,
-        on_complete=lambda run_id, status, data: events["complete"].append(str(status)),
-        on_error=lambda run_id, message: events["error"].append(message),
-        on_action_required=lambda run_id, data, actions: events["action"].append(
-            actions
+        on_status_change=lambda run_id, new, old, data: seen["change"].append(
+            (_published(old), _published(new))
         ),
+        on_complete=lambda run_id, status, data: seen["complete"].append(
+            _published(status)
+        ),
+        on_error=lambda run_id, message: seen["error"].append(message),
+        on_action_required=lambda run_id, data, actions: seen["action"].append(actions),
         check_interval=0,
         initial_delay=0,
     )
-    monitor.runs_client = _RunsClient(script, monitor._stop_event.set)
+    monitor.runs_client = _RunsClient(statuses, monitor._stop_event.set)
     monitor._monitor_loop()
+    return seen
 
-    assert events["action"] == [[{"id": "act_1"}]], events
-    assert len(events["complete"]) == 1 and events["complete"][0].endswith(
-        "completed"
-    ), events
-    assert events["error"] == [], events
+
+AS_STRING_OR_ENUM = pytest.mark.parametrize(
+    "as_enum", [False, True], ids=["wire-strings", "enum-values"]
+)
+
+
+@pytest.mark.invariant("PI-11")
+@AS_STRING_OR_ENUM
+def test_the_sdk_monitor_observes_action_required_and_completion(monkeypatch, as_enum):
+    script = ["queued", "in_progress", "action_required", "completed"]
+    seen = _watch(monkeypatch, script, as_enum=as_enum)
+
+    assert seen["action"] == [PENDING_ACTIONS], seen
+    assert seen["complete"] == ["completed"], seen
+    assert seen["error"] == [], seen
+    # Every published status is reported once, in order, and only the last one ends it.
+    assert [new for old, new in seen["change"]] == script, seen
+
+
+@pytest.mark.invariant("PI-11")
+@AS_STRING_OR_ENUM
+@pytest.mark.parametrize("final", sorted(WIRE_TERMINAL))
+def test_the_sdk_monitor_completes_on_every_terminal_status(
+    monkeypatch, final, as_enum
+):
+    seen = _watch(monkeypatch, ["queued", "in_progress", final], as_enum=as_enum)
+
+    assert seen["complete"] == [final], seen
+    assert seen["action"] == [], seen
+    assert seen["error"] == [], seen
+
+
+@pytest.mark.invariant("PI-11")
+@AS_STRING_OR_ENUM
+@pytest.mark.parametrize("status", NOT_FINAL)
+def test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final(
+    monkeypatch, status, as_enum
+):
+    seen = _watch(monkeypatch, [status, "completed"], as_enum=as_enum)
+
+    assert seen["complete"] == ["completed"], seen
+    assert seen["action"] == [], seen
+    assert seen["error"] == [], seen

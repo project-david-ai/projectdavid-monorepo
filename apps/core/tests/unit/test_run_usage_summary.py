@@ -317,7 +317,7 @@ def test_foreign_run_rejected_before_accounting_query(run_service, monkeypatch):
     )
     with pytest.raises(HTTPException) as error:
         run_service.retrieve_run("root", user_id="b")
-    assert error.value.status_code == 403
+    assert error.value.status_code == 404  # another tenant's run reads as a missing one
 
 
 def test_retrieve_run_ledger_failure_is_not_hidden(run_service, monkeypatch):

@@ -2,15 +2,30 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from projectdavid_common.validation import StatusEnum
+
 
 class HttpRunMonitor:
     """
     Monitors the lifecycle of a run using the HTTP-based SDK clients (RunsClient + ActionsClient).
     Triggers callbacks on lifecycle transitions.
+
+    Statuses are compared as the strings the server publishes, which are the *values*
+    of ``StatusEnum`` (the member ``pending_action`` is published as
+    ``"action_required"``). A run read carries its status as an enum member and a
+    stand-in may carry a plain string; both reduce to the same published string
+    before they are compared.
     """
 
-    TERMINAL_STATUSES = ({"completed", "failed", "cancelled", "expired"},)
-    ACTION_REQUIRED_STATUS = ("pending_action",)
+    TERMINAL_STATUSES = frozenset(
+        {
+            StatusEnum.completed.value,
+            StatusEnum.failed.value,
+            StatusEnum.cancelled.value,
+            StatusEnum.expired.value,
+        }
+    )
+    ACTION_REQUIRED_STATUS = StatusEnum.pending_action.value
     PLATFORM_TOOLS = [
         "code_interpreter",
         "web_search",
@@ -69,6 +84,11 @@ class HttpRunMonitor:
             and not self._stop_event.is_set()
         )
 
+    @staticmethod
+    def _published(status: Any) -> str:
+        """The published string of a status given as a string or as an enum member."""
+        return str(getattr(status, "value", status))
+
     def _monitor_loop(self):
         time.sleep(self.initial_delay)
 
@@ -76,17 +96,15 @@ class HttpRunMonitor:
             try:
                 run = self.runs_client.retrieve_run(self.run_id)
                 current_status = run.status
+                published = self._published(current_status)
 
-                if self._last_status != current_status:
+                if self._published(self._last_status) != published:
                     self.on_status_change(
                         self.run_id, current_status, self._last_status, run.dict()
                     )
                     self._last_status = current_status
 
-                if (
-                    current_status == self.ACTION_REQUIRED_STATUS
-                    and self.on_action_required
-                ):
+                if published == self.ACTION_REQUIRED_STATUS and self.on_action_required:
                     try:
                         pending_actions = self.actions_client.get_pending_actions(
                             self.run_id
@@ -99,7 +117,7 @@ class HttpRunMonitor:
                             self.run_id, f"Error fetching actions: {action_err}"
                         )
 
-                if current_status in self.TERMINAL_STATUSES:
+                if published in self.TERMINAL_STATUSES:
                     self.on_complete(self.run_id, current_status, run.dict())
                     break
 

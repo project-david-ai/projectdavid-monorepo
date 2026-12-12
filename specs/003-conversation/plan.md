@@ -7,13 +7,21 @@
 ## Summary
 
 Specify the Conversation bounded context as it exists on `dev` and make its rules executable:
-9 aggregate invariants on Thread and Scratchpad, proved by 14 test functions and guarded by 11
+9 aggregate invariants on Thread and Scratchpad, proved by 20 test functions and guarded by 29
 required mutants. At baseline four invariants were only partly kept or not kept at all; their 5
-gaps became remediation tasks for the legacy `projectdavid-core` repository. Convergence, 2026-12-11: the
-critical gap (GAP-01) was fixed in `apps/core` here at the maintainer's request, which makes INV-CNV-02
-enforced and adds 3 required mutants (14 in all); 4 gaps remain open. The method (read-only import
-of production code, strict expected failures for gaps, the fragment-based kill list) is shared
-with every context and recorded in [001 research](../001-platform-baseline/research.md).
+gaps became remediation tasks for the legacy `projectdavid-core` repository. Convergence,
+2026-12-11: the critical gap (GAP-01) was fixed in `apps/core` here at the maintainer's request,
+which made INV-CNV-02 enforced and added 3 required mutants. Convergence, 2026-12-12: the other
+four gaps (GAP-02, GAP-03, GAP-11, GAP-12) were fixed the same way, which makes INV-CNV-01,
+INV-CNV-03 and INV-CNV-07 enforced and adds 8 required mutants; no conversation gap remains
+open. Two more converge passes the same day found five defects the baseline had not catalogued
+and fixed them (the metadata sent at creation was dropped, a participant list sent with an
+update was dropped, an update wrote any field it carried onto the row, a tool output submitted
+over HTTP had no author, and the create route answered a refused participant list with a 500),
+which adds 7 required mutants (M-CNV-23 to M-CNV-29). The
+method (read-only import of production code, strict expected failures for gaps, the
+fragment-based kill list) is shared with every context and recorded in
+[001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
 
@@ -33,13 +41,13 @@ required kill list (`python mutation/run_kill_list.py --context conversation`)
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 14 mutants in well under a
-minute on 4 cores (measured 2026-12-11: 23 seconds)
+**Performance Goals**: the context's tests in a few seconds; its 29 mutants in about a minute
+on 4 cores
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` only where the maintainer approves (T008, 2026-12-11); offline; no secrets in tests
 
-**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 9 invariants, 5 gaps
+**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 9 invariants, 5 gaps (all closed), 5 side findings fixed
 
 ## Constitution Check
 
@@ -48,14 +56,14 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Fails | GAP-02 and GAP-03 (high); thread and message routes also answer 403 for foreign ids (GAP-10, owned by [002](../002-identity-access/spec.md)). GAP-01 (critical) closed 2026-12-11: a stranger's thread read answers the missing-thread 404 |
-| II Erasure fenced and durable | Fails partly | GAP-03: erasure deletes messages by a sender id the client chose |
-| III Aggregates own their invariants | Fails partly | GAP-11 (medium), GAP-12 (low) |
+| I Tenant isolation | Passes | foreign thread and message ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12: a participant, who can see the thread, is told 403 on a change; M-IAM-29 to M-IAM-33 guard it). Closed: GAP-01 (critical, 2026-12-11) a stranger's thread read answers the missing-thread 404; GAP-02 (high, 2026-12-12) a listing is the key's own and any other user id answers 404 |
+| II Erasure fenced and durable | Passes | GAP-03 (high) closed 2026-12-12: every message that arrives over HTTP carries its caller's id, so erasure deletes exactly the erased user's messages |
+| III Aggregates own their invariants | Passes | GAP-11 (medium) and GAP-12 (low) closed 2026-12-12: metadata updates persist and every detailed read reports the owner. The second pass closed the rest of "every accepted change is persisted": creation metadata and participant lists are stored, and an update writes only its three schema fields |
 | IV Evidence append-only and verifiable | Not applicable | the context keeps no evidence records |
 | V Secrets never leave, errors say nothing | Passes | no secret is handled; no finding |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | no finding; schemas come from `projectdavid_common` |
-| VIII Invariants are executable | Passes | 9 of 9 invariants proved, 14 of 14 mutants killed; INV-CNV-02 lost its mutation exemption when GAP-01's read check was added (M-CNV-12 to M-CNV-14) |
+| VIII Invariants are executable | Passes | 9 of 9 invariants proved, 29 of 29 mutants killed; INV-CNV-02 lost its mutation exemption when GAP-01's read check was added (M-CNV-12 to M-CNV-14); M-CNV-15 to M-CNV-22 guard the other four gaps and M-CNV-23 to M-CNV-29 the side findings |
 
 The baseline may fail principles I to III here because it describes existing behaviour; each
 failure is a gap with a task in [tasks.md](tasks.md).
@@ -83,20 +91,24 @@ Research, the gap report and the quickstart are shared:
 
 ```text
 apps/core/src/api/entities_api/
-├── routers/threads_router.py              # GET /v1/threads/{id} (GAP-01, closed), /user/{user_id} (GAP-02)
+├── routers/threads_router.py              # GET /v1/threads/{id} (GAP-01), /user/{user_id}, _own_user_id (GAP-02), both closed; the create route lets the service's refusals through (T024)
 ├── routers/messages_router.py
 ├── routers/scratchpads_router.py
 └── services/
-    ├── threads_service.py                 # _assert_owner, _assert_reader, get_thread, update_thread (GAP-11)
-    ├── message_service.py                 # _assert_thread_owner, attachments, create_message (GAP-03)
+    ├── threads_service.py                 # _assert_owner, _assert_reader, get_thread, create_thread and update_thread (GAP-11, T018 to T020), _resolve_participants, owner on reads (GAP-12)
+    ├── message_service.py                 # _assert_thread_owner, attachments, create_message, the HTTP assistant route (GAP-03) and submit_tool_output (T021)
     └── scratchpad_resource_service.py     # _owned_thread
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # Thread, Message, Scratchpad
 tests/invariants/test_conversation.py      # the proofs (new)
-tests/invariants/mutation/kill_list.yaml   # M-CNV-01 to M-CNV-11 (new), M-CNV-12 to M-CNV-14 (T008)
+tests/invariants/mutation/kill_list.yaml   # M-CNV-01 to M-CNV-11 (new), M-CNV-12 to M-CNV-14 (T008), M-CNV-15 to M-CNV-22 (T009 to T013), M-CNV-23 to M-CNV-29 (T018 to T021, T024)
 apps/core/tests/unit/test_thread_read_authorisation.py   # Core's own unit tests for the read check (T008)
+apps/core/tests/unit/test_thread_listing_authorisation.py   # ... for the listing check (T009)
+apps/core/tests/unit/test_message_sender_attribution.py     # ... for the sender, tool outputs included (T010, T021)
+apps/core/tests/unit/test_thread_metadata_and_owner_reads.py   # ... for metadata updates, owner reads and creation (T011 to T013)
+apps/core/tests/unit/test_thread_participants_and_creation_metadata.py   # ... on a real SQLite session, for creation metadata, participant lists, the schema-only update and the create route (T018 to T020, T024)
 ```
 
-The Core unit tests run in Core's CI with the rest of `apps/core/tests`, so the read check is
+The Core unit tests run in Core's CI with the rest of `apps/core/tests`, so these fixes are
 also guarded where Core is built and released, not only by the invariant suite, which CI does
 not run yet (001 task T042).
 

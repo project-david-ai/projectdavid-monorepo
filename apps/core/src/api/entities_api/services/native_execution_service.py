@@ -82,7 +82,9 @@ class NativeExecutionService:
 
         Protected assistants require their exact owner and an authenticated
         protected service key. Ordinary assistants retain existing owner/
-        shared-user access rules. Missing or protected access denial is 404.
+        shared-user access rules. Missing, protected and foreign assistants all
+        answer 404, so inference never confirms that another tenant's assistant
+        exists (INV-IAM-08).
         """
         from fastapi import HTTPException
 
@@ -121,10 +123,7 @@ class NativeExecutionService:
                         assistant_id,
                         assistant.owner_id,
                     )
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You do not have access to this assistant.",
-                    )
+                    raise HTTPException(status_code=404, detail="Assistant not found.")
 
         await run_tracked_sync(_check)
 

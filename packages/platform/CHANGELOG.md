@@ -5,6 +5,18 @@
 
 * **platform:** release Core 1.70 runtime distribution ([5c6c89b](https://github.com/project-david-ai/projectdavid-platform/commit/5c6c89b5f2ed13955a84306d48dd6e26f36192ca))
 
+## [1.49.3](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.49.2...platform-v1.49.3) (2026-12-12)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.71 (Core 1.71.0)
+
+
+### Bug Fixes
+
+* close the remaining Spec Kit gaps (GAP-02, 03 and 05 to 18) ([f7f5062](https://github.com/project-david-ai/projectdavid-monorepo/commit/f7f50620e5ad3839d67ae7e75442531efb36dd1b))
+* **platform:** pin the license trust anchor and give no grace to an untrusted marker ([439b069](https://github.com/project-david-ai/projectdavid-monorepo/commit/439b0693f01c455b4ea5dcc2bac0a70690329148))
+
 ## [1.49.1](https://github.com/project-david-ai/projectdavid-platform/compare/v1.49.0...v1.49.1) (2026-12-03)
 
 

@@ -12,7 +12,7 @@ License file (.pdavid.lic) is placed in the project root by the customer.
 import base64
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -21,17 +21,23 @@ import typer
 # ─── PUBLIC KEY ─────────────────────────────────────────────────────────────
 # Generated once with scripts/generate_keypair.py
 # Private key stays with the author. This public key is safe to distribute.
-# Override at runtime via PDAVID_PUBLIC_KEY_B64 env var (preferred for deployments).
-_PDAVID_PUBLIC_KEY_DEFAULT = "yw8e90FT7HvtBT9cPH9cS1xTX7I3gR3dlGCvU6h4ZJg="
+# The key is part of the release. Nothing at run time (an environment variable, a
+# file in the home directory) replaces it: whoever can set it can also sign a
+# license. A key rotation ships as a new release.
+_PDAVID_PUBLIC_KEY = "yw8e90FT7HvtBT9cPH9cS1xTX7I3gR3dlGCvU6h4ZJg="
 
 
 def _get_public_key() -> str:
-    return os.environ.get("PDAVID_PUBLIC_KEY_B64", _PDAVID_PUBLIC_KEY_DEFAULT)
+    return _PDAVID_PUBLIC_KEY
 
 
 # ─── CONSTANTS ───────────────────────────────────────────────────────────────
 LICENSE_FILENAME = ".pdavid.lic"
 GRACE_PERIOD_DAYS = 30
+# A marker may be ahead of the clock by this much, which is what a clock set to the
+# wrong time zone and corrected later leaves behind (the widest offset is 14 hours).
+# A marker further ahead is no grace period at all.
+GRACE_CLOCK_SKEW = timedelta(days=1)
 REMINDER_THRESHOLD = 60  # days before expiry to start warning
 CONTACT_EMAIL = "licensing@projectdavid.co.uk"
 CONTACT_URL = "https://projectdavid.co.uk"
@@ -72,6 +78,22 @@ class LicenseResult:
 
 
 # ─── VALIDATOR ───────────────────────────────────────────────────────────────
+
+
+def _read_grace_start(grace_file: Path) -> Optional[datetime]:
+    """
+    When the grace period began, or None when the marker cannot be relied on.
+
+    The marker is written by this module as an ISO time with a time zone. A file
+    that cannot be read, or that holds anything else, gives no grace period.
+    """
+    try:
+        started = datetime.fromisoformat(grace_file.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if started.tzinfo is None:
+        return None
+    return started
 
 
 def validate_license(license_path: Optional[str] = None) -> LicenseResult:
@@ -118,8 +140,15 @@ def validate_license(license_path: Optional[str] = None) -> LicenseResult:
             grace_file.parent.mkdir(mode=0o700, exist_ok=True)
             grace_file.write_text(now.isoformat())
 
-        grace_start = datetime.fromisoformat(grace_file.read_text().strip())
-        days_in_grace = (now - grace_start).days
+        grace_start = _read_grace_start(grace_file)
+        if grace_start is None or grace_start - now > GRACE_CLOCK_SKEW:
+            # A record that is unreadable, or dated ahead of the clock, would
+            # otherwise keep the grace period open for as long as it says.
+            return LicenseResult(
+                status=LicenseStatus.MISSING,
+                message="The grace period record is unreadable or dated in the future. A commercial license is required.",
+            )
+        days_in_grace = max(0, (now - grace_start).days)
 
         if days_in_grace <= GRACE_PERIOD_DAYS:
             return LicenseResult(
@@ -164,6 +193,9 @@ def validate_license(license_path: Optional[str] = None) -> LicenseResult:
     # ── Check expiry ─────────────────────────────────────────────────────────
     try:
         expires_at = datetime.fromisoformat(payload["expires_at"])
+        if expires_at.tzinfo is None:
+            # A date without a time zone cannot be compared with the clock.
+            raise ValueError("expires_at has no time zone")
     except Exception:
         return LicenseResult(
             status=LicenseStatus.INVALID, message="License expiry date is malformed."

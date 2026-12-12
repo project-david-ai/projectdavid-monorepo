@@ -30,6 +30,32 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.71.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.70.4...core-v1.71.0) (2026-12-12)
+
+
+### Features
+
+* **core:** anchor the execution ledger chain outside the database and ship a verifier ([fffde6a](https://github.com/project-david-ai/projectdavid-monorepo/commit/fffde6af6fb0eae7770abfd797b6933747fdead1))
+
+
+### Bug Fixes
+
+* close the remaining Spec Kit gaps (GAP-02, 03 and 05 to 18) ([f7f5062](https://github.com/project-david-ai/projectdavid-monorepo/commit/f7f50620e5ad3839d67ae7e75442531efb36dd1b))
+* **core:** answer 404 for another tenant's runs, threads, messages, assistants and files ([7f5d429](https://github.com/project-david-ai/projectdavid-monorepo/commit/7f5d429cd0d1ebed7df2b130b97f1e1a96a9eea6))
+* **core:** answer unexpected failures with fixed words and log the exception ([205fc31](https://github.com/project-david-ai/projectdavid-monorepo/commit/205fc3120e68b3adca2df4f38997ba0b9f477543))
+* **core:** attribute every message that arrives over HTTP to its caller ([b54a3a0](https://github.com/project-david-ai/projectdavid-monorepo/commit/b54a3a00bae90468130cce6ae46571bf7142443e))
+* **core:** import Core under one package name and give every daemon the canonical root ([be97c92](https://github.com/project-david-ai/projectdavid-monorepo/commit/be97c92f8048f356971107e757cb9e5ef61bbf8e))
+* **core:** keep terminal clocks out of run patches and one active run per thread ([c4f2822](https://github.com/project-david-ai/projectdavid-monorepo/commit/c4f2822f1626b98954c98181c1dde071ef5a6dd3))
+* **core:** keep the search service's address and the system error out of tool answers ([2e98971](https://github.com/project-david-ai/projectdavid-monorepo/commit/2e9897137557945e62ad616651f3492daa91efe5))
+* **core:** keep what a thread's owner sends and list only the caller's threads ([314c688](https://github.com/project-david-ai/projectdavid-monorepo/commit/314c6886ed16800f2f1e99ae9ee0bbeba722da9a))
+* **core:** refuse soft-deleted files and unbounded link lifetimes on the files routes ([2cf046e](https://github.com/project-david-ai/projectdavid-monorepo/commit/2cf046e742e0c7714ee032e309c6e162efb53a8e))
+* **core:** store the profile updates that PUT /v1/users answered 200 for ([1776f20](https://github.com/project-david-ai/projectdavid-monorepo/commit/1776f20f3c8e55cacc8be515bf5d6b2018be8163))
+
+
+### Documentation
+
+* record the ledger anchors in the specs, the gap report and an operator guide ([c97a4d7](https://github.com/project-david-ai/projectdavid-monorepo/commit/c97a4d797d6ac16a0a042dbe1a64e5ac1aa428e8))
+
 ## [1.70.4](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.70.3...core-v1.70.4) (2026-12-11)
 
 
