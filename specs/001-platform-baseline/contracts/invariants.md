@@ -15,10 +15,10 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 |---|---|---|---|---|
 | aggregate | 57 | 0 | 1 | 58 |
 | process | 12 | 0 | 0 | 12 |
-| architecture | 1 | 2 | 0 | 3 |
-| **all** | 70 | 2 | 1 | 73 |
+| architecture | 2 | 1 | 0 | 3 |
+| **all** | 71 | 1 | 1 | 73 |
 
-133 test functions prove them, 18 gaps are registered (4 open, 14 closed) and 228 mutants are required to be killed.
+134 test functions prove them, 18 gaps are registered (3 open, 15 closed) and 236 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -663,14 +663,14 @@ The SDK run monitor recognises every status the server publishes, including acti
 
 Spec: [`001-platform-baseline`](../../../specs/001-platform-baseline/spec.md).
 
-### INV-ARC-01: architecture, partial
+### INV-ARC-01: architecture, enforced
 
-Core modules are imported under one canonical package name, so every module (and every singleton in it) exists once per process.
+Core modules are imported under one canonical package name (src.api.entities_api), so every module (and every singleton in it) exists once per process. The two entry points of the installed wheel, which names the package entities_api, are the only exception, and every process Core starts has the directory of the canonical name on its import path.
 
-- Code: `apps/core/src/api/entities_api`
-- Tests: `test_structure.py::test_core_has_a_canonical_import_root`, `test_structure.py::test_core_modules_are_imported_under_one_name_only`
-- Gaps: GAP-15 (medium)
-- Mutants: exempt. A static property of the source tree, proved by parsing it; there is no runtime behaviour to mutate.
+- Code: `apps/core/src/api/entities_api`, `apps/core/docker/api/supervisord.conf`, `apps/core/docker/api/Dockerfile`
+- Tests: `test_structure.py::test_core_has_a_canonical_import_root`, `test_structure.py::test_core_modules_are_imported_under_one_name_only`, `test_structure.py::test_every_process_core_starts_can_import_the_canonical_root`
+- Closed gaps: GAP-15 (medium)
+- Mutants: M-ARC01-01, M-ARC01-02, M-ARC01-03, M-ARC01-04, M-ARC01-05, M-ARC01-06, M-ARC01-07, M-ARC01-08
 
 ### INV-ARC-02: architecture, enforced
 
@@ -697,7 +697,6 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
-| GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | `test_structure.py::test_core_modules_are_imported_under_one_name_only` |
 | GAP-17 | medium | INV-LED-05 | The execution event hash chain has no in-product verifier or external anchor | documentation only |
 | GAP-18 | medium | INV-ARC-03 | Core still sends and stores the text of the exception that was caught | `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception` |
 
@@ -718,4 +717,5 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
 | GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only a status transition writes them, together with the status. Because an earlier version of the route stored them, a patch that still carries one answers 422 (as one that carries usage does) and is refused whole, instead of being dropped without a word; the lifecycle fields the engine patches (started_at, current_turn, last_error, incomplete_details, meta_data) are unchanged. | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | Closed 2026-12-12: the 51 runtime modules that spelled the package `entities_api` (104 imports) now spell it `src.api.entities_api`, the name the API image runs (`uvicorn --app-dir /app src.api.entities_api.app:app`), so a process holds one copy of each module (before, the application, the engine and two purge daemons loaded 64 modules under the second name, 26 of them also under the first). Two modules keep the other name on purpose: `__main__.py` and `cli/bootstrap_admin.py`, the entry points of the installed `entities_api` wheel (`platform-api`, `python -m entities_api`), which has no `src` package. The lint accepts exactly those two and forbids them the canonical name. The supervisord programs that run daemon scripts have `/app` on PYTHONPATH (the two converted daemons, and the file purge daemon, which already imported the canonical name with a path that lacked `/app`), and the dev compose example starts the production module. Core's unit tests and integration scripts were converted to match. | `test_structure.py::test_core_modules_are_imported_under_one_name_only`, `test_structure.py::test_every_process_core_starts_can_import_the_canonical_root` |
 | GAP-16 | medium | INV-ARC-03 | HTTP 500 responses carry raw internal exception text | Closed 2026-12-12: the five 500 responses of the services file service (metadata, stream, base64, hard delete and soft delete) carry fixed messages; the exception text stays in the server log and on the exception chain. The same pattern in Core's routers and services is the new GAP-18, which a scan of the source found while this gap was closed. | `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message` |

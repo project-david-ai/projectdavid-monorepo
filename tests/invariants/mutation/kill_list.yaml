@@ -2094,6 +2094,78 @@ mutants:
     rationale: A status that is not final (retrying) is listed with the terminal ones, so the monitor stops before the run ends.
 
   # ---------------------------------------------------------------- architecture
+  - id: M-ARC01-01
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP\n"
+        replace: "from entities_api.constants.tools import PLATFORM_TOOL_MAP\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: A runtime module imports Core under the wheel's name again, so the process holds a second copy of what it imports.
+
+  - id: M-ARC01-02
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/daemons/purge_expired_runs.py
+    edits:
+      - find: "from src.api.entities_api.db.database import SessionLocal, wait_for_databases\n"
+        replace: "from entities_api.db.database import SessionLocal, wait_for_databases\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: A daemon opens its database through the second spelling, so it holds its own engine and session factory.
+
+  - id: M-ARC01-03
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "import typer\nfrom cryptography.fernet import Fernet\n"
+        replace: "import entities_api.cli.generate_docker_compose  # noqa: F401\nimport typer\nfrom cryptography.fernet import Fernet\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: A command line module beside the wheel's entry points spells the wheel's name, so the exception grows to a whole directory.
+
+  - id: M-ARC01-04
+    invariant: INV-ARC-01
+    file: apps/core/src/api/entities_api/__main__.py
+    edits:
+      - find: "from entities_api.cli.bootstrap_admin import app as bootstrap_admin_app\n"
+        replace: "from src.api.entities_api.cli.bootstrap_admin import app as bootstrap_admin_app\n"
+    tests: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    rationale: The installed wheel's entry point imports a package the wheel does not contain, so platform-api fails to start.
+
+  - id: M-ARC01-05
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "environment=PYTHONPATH=\"/app\"\n\n[program:purge_expired_runs]"
+        replace: "environment=PYTHONPATH=\"/app/src/api\"\n\n[program:purge_expired_runs]"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: A daemon is started with a path that lacks the canonical root, so it stops at its first import and purges nothing.
+
+  - id: M-ARC01-06
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "environment=PYTHONPATH=\"/app\",SHARED_PATH=\"/app/shared_data\"\n\n[program:purge_soft_deleted_files]"
+        replace: "environment=PYTHONPATH=\"/app/src/api\",SHARED_PATH=\"/app/shared_data\"\n\n[program:purge_soft_deleted_files]"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: A daemon that is not started by default is left with a path that lacks the canonical root, so starting it fails.
+
+  - id: M-ARC01-07
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=uvicorn --app-dir /app src.api.entities_api.app:app"
+        replace: "command=uvicorn --app-dir /app/src/api entities_api.app:app"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: The API process starts the application under the second spelling, so every router it loads is a second copy.
+
+  - id: M-ARC01-08
+    invariant: INV-ARC-01
+    file: apps/core/docker/api/Dockerfile
+    edits:
+      - find: "ENV PYTHONPATH=/app:/app/src/api\n"
+        replace: "ENV PYTHONPATH=/app/src/api\n"
+    tests: [test_structure.py::test_every_process_core_starts_can_import_the_canonical_root]
+    rationale: The image's default path loses the canonical root, so every process that sets no path of its own cannot import Core.
+
   - id: M-ARC02-01
     invariant: INV-ARC-02
     file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py

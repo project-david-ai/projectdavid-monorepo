@@ -609,7 +609,7 @@ def test_admission_is_fenced_by_account_quarantine_before_anything_else(db, make
 
 
 def _purge_module():
-    return importlib.import_module("entities_api.daemons.purge_expired_runs")
+    return importlib.import_module("src.api.entities_api.daemons.purge_expired_runs")
 
 
 @pytest.mark.invariant("PI-12")
