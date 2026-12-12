@@ -14,11 +14,11 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
 | aggregate | 54 | 1 | 3 | 58 |
-| process | 11 | 0 | 1 | 12 |
+| process | 12 | 0 | 0 | 12 |
 | architecture | 1 | 2 | 0 | 3 |
-| **all** | 66 | 3 | 4 | 73 |
+| **all** | 67 | 3 | 3 | 73 |
 
-115 test functions prove them, 18 gaps are registered (8 open, 10 closed) and 166 mutants are required to be killed.
+117 test functions prove them, 18 gaps are registered (7 open, 11 closed) and 176 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -650,14 +650,14 @@ Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
 
 Aggregates: RunMonitor.
 
-### PI-11: process across runs, sdk, violated
+### PI-11: process across runs, sdk, enforced
 
 The SDK run monitor recognises every status the server publishes, including action_required and each terminal status.
 
 - Code: `packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`
-- Tests: `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
-- Gaps: GAP-09 (high)
-- Mutants: none (nothing enforces the rule yet)
+- Tests: `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final`, `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
+- Closed gaps: GAP-09 (high)
+- Mutants: M-PI11-01, M-PI11-02, M-PI11-03, M-PI11-04, M-PI11-05, M-PI11-06, M-PI11-07, M-PI11-08, M-PI11-09, M-PI11-10
 
 ## Platform architecture (cross-cutting) (`platform`)
 
@@ -698,7 +698,6 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 |---|---|---|---|---|
 | GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped` |
 | GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_local_state_cannot_renew_the_grace_period` |
-| GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion` |
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
 | GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
 | GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | `test_structure.py::test_core_modules_are_imported_under_one_name_only` |
@@ -715,6 +714,7 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. WebRTC sends UDP from the browser around the proxy and the routes, and no Chrome flag or CSP directive stops it, so an init script on the context removes the WebRTC and WebTransport constructors from every document and frame and refuses window.open (a popup's first document has them before any init script runs), and every request of a page other than the reader's own is aborted (a window a link opens ran its script first on Playwright 1.48.0). | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser` |
 | GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | Closed 2026-12-12: every read path of the services file service (metadata, content as a stream, base64, content with metadata, a new signed link and the trusted attachment hydration) selects only live rows through one helper, and Core's signed download route filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and to a stranger alike, including to a link minted before the deletion. Hard deletion still reaches a soft-deleted row, which is how its bytes are finally purged. | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
+| GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to its published string before it compares. The callbacks still receive the status as the run carried it. | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`, `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |

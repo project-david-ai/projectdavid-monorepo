@@ -787,8 +787,7 @@ invariants:
     rule: >-
       The SDK run monitor recognises every status the server publishes, including
       action_required and each terminal status.
-    status: violated
-    gaps: [GAP-09]
+    status: enforced
     code:
       - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
   # ------------------------------------------------------------------ architecture
@@ -984,6 +983,7 @@ gaps:
       - test_distribution.py::test_local_state_cannot_renew_the_grace_period
   - id: GAP-09
     severity: high
+    status: closed
     title: The SDK run monitor never recognises action_required or a terminal status
     invariants: [PI-11]
     observed:
@@ -994,7 +994,17 @@ gaps:
       against status strings never match; clients polling with it never see tool calls or
       completion.
     remediation: Compare against the published status strings (or the shared enum values).
-    encoded_by: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and
+      ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of
+      StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to
+      its published string before it compares. The callbacks still receive the status as the run
+      carried it.
+    regression_tests:
+      - test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion
+      - test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status
+      - test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final
   - id: GAP-10
     severity: medium
     title: Cross-tenant ids answer 403, which confirms they exist

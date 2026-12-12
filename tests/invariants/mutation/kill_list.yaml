@@ -1528,6 +1528,99 @@ mutants:
     tests: [test_training.py::test_cancellation_never_rewrites_a_finished_job]
     rationale: Cancelling a completed job rewrites it as cancelled.
 
+  # ---------------------------------------------------------------- client SDK
+  - id: M-PI11-01
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "    ACTION_REQUIRED_STATUS = StatusEnum.pending_action.value\n"
+        replace: "    ACTION_REQUIRED_STATUS = StatusEnum.pending_action.name\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion]
+    rationale: The monitor waits for the enum member name pending_action, which the server never publishes (it publishes action_required).
+
+  - id: M-PI11-02
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "    TERMINAL_STATUSES = frozenset(\n        {\n"
+        replace: "    TERMINAL_STATUSES = (\n        {\n"
+      - find: "            StatusEnum.expired.value,\n        }\n    )\n"
+        replace: "            StatusEnum.expired.value,\n        },\n    )\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: The terminal set is wrapped in a one-element tuple, so no status string is ever a member.
+
+  - id: M-PI11-03
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.completed.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that completes never ends the monitor.
+
+  - id: M-PI11-04
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.failed.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that fails never ends the monitor.
+
+  - id: M-PI11-05
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.cancelled.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that is cancelled never ends the monitor.
+
+  - id: M-PI11-06
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.expired.value,\n"
+        replace: ""
+    tests: [test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A run that expires never ends the monitor.
+
+  - id: M-PI11-07
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "        return str(getattr(status, \"value\", status))\n"
+        replace: "        return str(status)\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: A status that arrives as an enum member is compared by its repr (RunStatus.completed) instead of its published value.
+
+  - id: M-PI11-08
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "                if published == self.ACTION_REQUIRED_STATUS and self.on_action_required:\n"
+        replace: "                if published != self.ACTION_REQUIRED_STATUS and self.on_action_required:\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion]
+    rationale: The action-required callback fires for every status except the one that asks for it.
+
+  - id: M-PI11-09
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "                if published in self.TERMINAL_STATUSES:\n"
+        replace: "                if published not in self.TERMINAL_STATUSES:\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion, test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status]
+    rationale: The monitor reports completion on the first status that is not final and misses the final one.
+
+  - id: M-PI11-10
+    invariant: PI-11
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "            StatusEnum.expired.value,\n"
+        replace: "            StatusEnum.expired.value,\n            StatusEnum.retrying.value,\n"
+    tests: [test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final]
+    rationale: A status that is not final (retrying) is listed with the terminal ones, so the monitor stops before the run ends.
+
   # ---------------------------------------------------------------- architecture
   - id: M-ARC02-01
     invariant: INV-ARC-02
