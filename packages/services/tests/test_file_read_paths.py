@@ -110,9 +110,9 @@ def test_a_soft_deleted_file_has_no_metadata_and_no_trusted_content(service):
 
 
 def test_soft_deleting_stays_owner_only_and_happens_once(service):
-    with pytest.raises(HTTPException) as error:
-        service.soft_delete_file_by_id("file_live", user_id="stranger")
-    assert error.value.status_code == 403
+    # A stranger is told what is told for a file that does not exist, and nothing changes.
+    assert service.soft_delete_file_by_id("file_live", user_id="stranger") is False
+    assert service.soft_delete_file_by_id("file_missing", user_id="stranger") is False
     assert service.soft_delete_file_by_id("file_gone", user_id="owner") is False
     assert service.soft_delete_file_by_id("file_live", user_id="owner") is True
     assert service.get_file_by_id("file_live", user_id="owner") is None
@@ -274,4 +274,8 @@ def test_a_link_is_minted_only_by_the_owner_of_a_live_file(service):
         mint(service, user="stranger")
     with pytest.raises(HTTPException) as missing:
         mint(service, file_id="file_missing")
-    assert (stranger.value.status_code, missing.value.status_code) == (403, 404)
+    # Another tenant's file reads as a missing one: the same status, in the same words.
+    assert stranger.value.status_code == missing.value.status_code == 404
+    assert stranger.value.detail.replace(
+        "file_live", "<id>"
+    ) == missing.value.detail.replace("file_missing", "<id>")
