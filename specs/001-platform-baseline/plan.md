@@ -50,14 +50,14 @@ services, SDK) and a CLI (platform)
 
 **Performance Goals**: the whole suite, kill list included, in under 5 minutes on 4 cores
 (measured 2026-12-12: about 50 seconds for the tests, and about 4.5 minutes for the whole suite
-with the 228 mutants; every fix adds mutants, so little of the 5 minutes is left)
+with the 236 mutants; every fix adds mutants, so little of the 5 minutes is left)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
 `packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no change to CI workflows
 (they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 336 invariant test cases (711 with the registry, harness and kill-list cases), 228 mutants, 18 gaps (4 open, 14 closed)
+**Scale/Scope**: 12 contexts, 73 invariants, 337 invariant test cases (722 with the registry, harness and kill-list cases), 236 mutants, 18 gaps (3 open, 15 closed)
 
 ## Constitution Check
 
@@ -72,14 +72,14 @@ v1.0.0.*
 | IV Evidence append-only and verifiable | Passes with a gap | GAP-17 (no anchor or verifier for the hash chain) |
 | V Secrets never leave, errors say nothing | Fails partly | GAP-18 (medium); GAP-07, GAP-08, GAP-14 and GAP-16 (medium) closed 2026-12-12 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
-| VII One published language | Fails partly | GAP-15 (medium); GAP-09 (high) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 228 of 228 mutants killed; registry checks green |
+| VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
+| VIII Invariants are executable | Passes | every invariant has a test; 236 of 236 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
 (Convergence phase). New work must not add gaps. Principle VI passes since GAP-04 closed and
-principle III since GAP-05 and GAP-13 closed; principle I still fails on its remaining open gap,
-and principle VII only on GAP-15 since GAP-09 closed.
+principle III since GAP-05 and GAP-13 closed, and principle VII since GAP-09 and GAP-15 closed;
+principle I still fails on its remaining open gap.
 
 ## Project Structure
 

@@ -110,7 +110,7 @@ ones guard the two fixes).
 - [X] T037 [P] [US1] GAP-14: remove the `default_secret_key` fallback and the incompatible signers (or share Core's) [done in `packages/services` and `apps/core`, 2026-12-12: the services signer reads `SIGNED_URL_SECRET` and `DOWNLOAD_BASE_URL` and signs Core's payload, both `SambaClient` signers deleted, M-PI10-08 to M-PI10-11] (PI-10) [context tasks: 008: T009]
 - [X] T038 [P] [US1] GAP-16: return fixed 500 messages with a correlation id in the services `FileService` [done in `packages/services`, 2026-12-12: five fixed messages, the detail stays in the log with the file id (no correlation id was added), M-ARC03-03 to M-ARC03-07] (INV-ARC-03)
 - [X] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [done in `packages/platform`, 2026-12-12: the key is a constant that nothing at run time replaces, and a marker that cannot be read, has no time zone or is dated more than a day ahead is no grace, M-DST-04 to M-DST-12] (INV-DST-02) [context tasks: 011: T006]
-- [ ] T040 GAP-15: one import root for Core modules plus a lint rule [legacy: projectdavid-core] (INV-ARC-01)
+- [X] T040 GAP-15: one import root for Core modules plus a lint rule [done in `apps/core`, 2026-12-12: 51 modules (104 imports) import `src.api.entities_api`, the wheel's two entry points keep `entities_api`, supervisord gives every daemon `/app`, M-ARC01-01 to M-ARC01-08] (INV-ARC-01)
 - [ ] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [legacy: projectdavid-core] (INV-LED-05) [context tasks: 006: T008]
 - [ ] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames may be a product decision (INV-ARC-03)
 
@@ -144,6 +144,11 @@ found too weak and the rule that a finished run resumes only beside no active ru
 with its regression tests (INV-DST-02 is enforced), and 228 of 228 mutants are killed (the 10 new
 ones, M-DST-04 to M-DST-13, guard the fix and the naive-expiry side finding). 4 gaps remain open:
 GAP-10, GAP-15, GAP-17 and GAP-18.
+
+**Checkpoint (2026-12-12, import root)**: GAP-15 is closed with its regression tests (INV-ARC-01 is
+enforced and no longer exempt from mutation), and 236 of 236 mutants are killed (the 8 new ones,
+M-ARC01-01 to M-ARC01-08, guard the spelling of the imports, the wheel's entry points and the
+supervisord and image paths). 3 gaps remain open: GAP-10, GAP-17 and GAP-18.
 
 ### Suite operations (this repository)
 

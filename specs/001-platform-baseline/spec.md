@@ -38,7 +38,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01, INV-TRN-02 | none |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
-| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | GAP-15, GAP-18 (GAP-16 closed) |
+| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | GAP-18 (GAP-15 and GAP-16 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -223,7 +223,7 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-013** (outbound): Every tenant- or model-influenced outbound access passes the outbound
   policy and is pinned. Invariants: INV-TOL-01 to 05, PI-06.
 - **FR-014** (published language): One run vocabulary across contexts and the SDK; one import
-  root in Core; fixed public error messages. Invariants: INV-ARC-01, INV-ARC-02, INV-ARC-03,
+  root in Core (the wheel's two entry points aside); fixed public error messages. Invariants: INV-ARC-01, INV-ARC-02, INV-ARC-03,
   PI-11.
 - **FR-015** (licensing): Only trust-anchor-signed, unexpired licenses are valid; the grace
   period is finite and a local marker cannot extend it. Invariants: INV-DST-01, INV-DST-02.
@@ -256,7 +256,7 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (73) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (228) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (236) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (18) is either open, and then encoded as a strict expected
   failure (4) or documented with a reason (1), or closed (13), and then guarded by its

@@ -26,7 +26,7 @@ published request and response language), `apps/core` (the services that enforce
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
 validation language used by Core, the services package and the SDK. That kernel is why a
-vocabulary split (GAP-09, closed on 2026-12-12) or a second import spelling (GAP-15) can break
+vocabulary split (GAP-09, closed on 2026-12-12) or a second import spelling (GAP-15, closed on 2026-12-12) can break
 several contexts at once.
 
 ## Aggregates

@@ -3,15 +3,15 @@
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
-GAP-08 closed) |
+GAP-08 closed; GAP-15 closed) |
 **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 4 open, 14 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 3 open, 15 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 228 of 228 required mutants of those guards are killed by the suite. The
+enforced in code, and 236 of 236 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -26,22 +26,24 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   duplicate module imports and an unanchored hash chain. The dropped thread metadata updates
   (GAP-11), the owner missing from the detailed thread read (GAP-12, the low one), the
   unbounded and forgeable download links (GAP-07, GAP-14), the raw error text of the services
-  file service (GAP-16), the profile updates that were acknowledged and dropped (GAP-05) and
-  the terminal timestamps that a field patch could write (GAP-13) and the replaceable license
-  trust anchor and grace marker (GAP-08) were closed on 2026-12-12.
+  file service (GAP-16), the profile updates that were acknowledged and dropped (GAP-05), the
+  terminal timestamps that a field patch could write (GAP-13), the replaceable license trust
+  anchor and grace marker (GAP-08) and the second import spelling of Core (GAP-15) were closed
+  on 2026-12-12.
   The same raw error text in Core's own routers and services, and in the run engine (GAP-18),
   was found while closing GAP-16 and while converging the run context, and is open.
 
-All 18 gaps are registered. Of the 4 open ones, 3 are encoded as strict expected failures
+All 18 gaps are registered. Of the 3 open ones, 2 are encoded as strict expected failures
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 14 closed ones
+catalogue is updated; GAP-17 is an absent capability and is documented only. The 15 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
 reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core, services
 and the SDK now release from this monorepo, so the maintainer had the two critical fixes made in
 `apps/core` here, then the four conversation fixes, the four files fixes (also in
 `packages/services`), the run monitor fix (in `packages/sdk`), the profile update and run
-field patch fixes (in `apps/core`) and the license fixes (in `packages/platform`) of 2026-12-12;
-the other fixes are the Convergence phase in [tasks.md](tasks.md).
+field patch and import root fixes (in `apps/core`) and the license fixes (in
+`packages/platform`) of 2026-12-12; the other fixes are the Convergence phase in
+[tasks.md](tasks.md).
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
@@ -58,7 +60,7 @@ the other fixes are the Convergence phase in [tasks.md](tasks.md).
 | GAP-11 | medium | closed 2026-12-12 | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
 | GAP-13 | medium | closed 2026-12-12 | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
 | GAP-14 | medium | closed 2026-12-12 | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
-| GAP-15 | medium | open | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
+| GAP-15 | medium | closed 2026-12-12 | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
 | GAP-16 | medium | closed 2026-12-12 | V | INV-ARC-03 | HTTP 500 responses of the services file service carry raw internal exception text |
 | GAP-17 | medium | open | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
 | GAP-18 | medium | open | V | INV-ARC-03 | Core still sends and stores the text of the exception that was caught |
@@ -439,14 +441,53 @@ the other fixes are the Convergence phase in [tasks.md](tasks.md).
   longer read, until a platform release carries that key. A grace marker that cannot be trusted
   ends the grace period at once; the message of the result says why.
 
+## Architecture gap (closed on 2026-12-12)
+
+### GAP-15: Core imported itself under two package names (closed)
+
+- **Where it was**: 53 modules of `apps/core/src/api/entities_api` (107 imports: the engine and
+  its workers, the inference clients, the platform tools, the assistant utilities,
+  `dependencies.py`, two routers, two purge daemons and the wheel's entry points) imported
+  `entities_api.*`, while 127 modules, the application and most routers among them, imported
+  `src.api.entities_api.*`, the name the API image runs
+  (`uvicorn --app-dir /app src.api.entities_api.app:app`). Some of the 53 did both.
+- **Impact**: Python keys a module by the name it was imported under, so each spelling loaded its
+  own copy, with its own singletons, caches, locks and engines. One process that held the
+  application, the engine and the daemons' modules loaded 64 modules under the second name, 26 of
+  them also under the first. A fix to a rule in one copy did not reach the other, and a test that
+  patched one copy proved nothing about the other. A Core unit test
+  (`test_legacy_and_src_import_paths_share_accounting_context`) existed because the inference
+  client, imported under the canonical name, had to import its accounting scope under the second
+  name, so that both copies of the client saw one scope.
+- **Resolution**: 51 modules (104 imports) now spell the package `src.api.entities_api`. Two keep
+  the other name on purpose, `__main__.py` and `cli/bootstrap_admin.py`: they are the entry points
+  of the installed `entities_api` wheel (`platform-api`, `python -m entities_api`), which contains
+  no `src` package, and each runs in a process of its own. The supervisord programs that run daemon
+  scripts have `/app` on their `PYTHONPATH` (two daemons were converted and needed it; the file
+  purge daemon already imported the canonical name with a path that lacked `/app`, so it could not
+  start: `ModuleNotFoundError: No module named 'src'`, unnoticed because it is not started by
+  default), and the dev compose example starts the production module. Core's unit tests, its
+  integration scripts and the route extractor were converted to match; the suite's harness no
+  longer binds a second database session factory.
+- **Regression tests**: `test_structure.py::test_core_modules_are_imported_under_one_name_only`
+  (the former strict expected failure; it accepts exactly the two entry points and forbids them
+  the canonical name) and `test_every_process_core_starts_can_import_the_canonical_root`
+  (supervisord and the image's path), with one Core unit test that starts a process, imports the
+  application, the engine and three daemons, and finds no module under the second name
+  (`tests/unit/test_core_import_root.py`).
+- **Guard**: M-ARC01-01 to M-ARC01-08: a runtime module and a daemon importing the second name
+  again, a command line module beside the entry points doing it, an entry point importing a
+  package the wheel does not have, three supervisord settings (a daemon, the daemon that is not
+  started by default, the API process) and the image's path losing `/app`; all are killed. The
+  runner now copies `apps/core/docker/api` and mutates files that are not Python.
+- **Effect on operators**: none for the images (the same modules run under one name). A daemon
+  that ran with `PYTHONPATH=/app/src/api` now runs with `/app`, as its siblings already did.
+
 ## Medium and low gaps (open)
 
 - **GAP-10**: runs, threads, messages, assistants and files answer 403 for foreign ids and 404
   for missing ones. The services `FileService._assert_owner` docstring promises the opposite;
   training jobs already answer 404. Answer 404 everywhere.
-- **GAP-15**: 53 Core modules import `entities_api.*`, others `src.api.entities_api.*`, and some
-  (`dependencies.py`) mix both. Python loads two copies of such modules, duplicating singletons,
-  caches and locks. Pick one root and lint for the other.
 - **GAP-17**: `ExecutionLedgerService.append_event` builds a per-epoch hash chain but, as its
   docstring says, the chain only detects alteration against a trusted anchor, which the product
   does not keep. Anchor the latest digest externally and ship a verifier.
@@ -552,6 +593,10 @@ the other fixes are the Convergence phase in [tasks.md](tasks.md).
   the service's 400 for an unknown participant into a 500 "Failed to create thread" (now the 400
   reaches the client, and any other failure still answers the fixed 500). A repeated participant
   id now counts once at creation instead of answering 400.
+- The `entities_api` wheel (`pip install entities_api`) can run only its command line: the server
+  modules import `src.api.entities_api`, a package the wheel does not contain (the application
+  module and most routers already did before GAP-15). Core releases as images; whether the wheel should keep shipping the
+  server modules, or the package should be renamed, is the maintainer's call.
 - Users are added to threads as participants without their consent; participants can read the
   thread but cannot change it or its messages (INV-CNV-04 confines messages to the owner).
 - `validate_license` subtracted a timezone-aware `now` from the license's `expires_at`, so a
@@ -572,8 +617,8 @@ the other fixes are the Convergence phase in [tasks.md](tasks.md).
 
 ## What was verified and what was not
 
-- **Verified offline**: 336 invariant test cases against the real production code (73
-  invariants, 12 contexts), 228 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 337 invariant test cases against the real production code (73
+  invariants, 12 contexts), 236 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 4.5 minutes on 4
   cores (the tests alone about 50 seconds).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
