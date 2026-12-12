@@ -71,7 +71,9 @@ def answer(
             result = asyncio.run(result)
     except HTTPException as exc:
         text = str(exc.detail)
-        for identifier in asked:
+        # The longest id first, so an id that contains another id leaves no fragment of itself;
+        # an empty id would rewrite the whole text, so it is skipped.
+        for identifier in sorted(filter(None, asked), key=len, reverse=True):
             text = text.replace(identifier, "<asked>")
         return exc.status_code, text
     return None, result

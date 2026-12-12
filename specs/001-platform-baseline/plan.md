@@ -57,7 +57,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 `packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no change to CI workflows
 (they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 355 invariant test cases (791 with the registry, harness and kill-list cases), 275 mutants, 18 gaps (1 open, 17 closed)
+**Scale/Scope**: 12 contexts, 73 invariants, 355 invariant test cases (792 with the registry, harness and kill-list cases), 275 mutants, 18 gaps (1 open, 17 closed)
 
 ## Constitution Check
 
