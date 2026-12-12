@@ -105,6 +105,11 @@ class InferenceAttemptMeter:
     def authority(self):
         return "provider_reported" if self.usage is not None else "unavailable"
 
+    @property
+    def usage_is_final(self) -> Optional[bool]:
+        """Generic observations do not establish provider-specific finality."""
+        return None
+
     def begin(self, model):
         if self.status != "pending":
             raise RuntimeError("Inference attempt meter cannot be reused")
@@ -134,3 +139,55 @@ class InferenceAttemptMeter:
     def finish(self, status):
         if self.status == "streaming":
             self.status = status
+
+
+class ChatCompletionFinalUsageMeter(InferenceAttemptMeter):
+    """Opt-in OpenAI terminal-usage contract; staged for Bedrock validation.
+
+    Only use for a provider whose include_usage contract is verified. A final
+    observation is not proof that optional pricing breakdowns are available.
+    The Bedrock transport remains blocked and does not select this meter yet.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self._terminal_usage_candidate = False
+        self._invalid_frame_shape = False
+
+    def observe(self, frame):
+        if self.status != "streaming":
+            raise RuntimeError("Inference attempt is not streaming")
+        self._terminal_usage_candidate = False
+        if not isinstance(frame, dict) or frame.get("error"):
+            self._invalid_frame_shape = True
+        invalid_before = self.invalid_usage_frames
+        super().observe(frame)
+        if not isinstance(frame, dict):
+            return
+        raw = frame.get("usage")
+        response_id = frame.get("id")
+        self._terminal_usage_candidate = (
+            isinstance(raw, dict)
+            and frame.get("object") == "chat.completion.chunk"
+            and frame.get("choices") == []
+            and isinstance(response_id, str)
+            and bool(response_id)
+            and response_id == self.provider_response_id
+            and all(
+                raw.get(key) is not None
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+            )
+            and self.invalid_usage_frames == invalid_before
+        )
+
+    @property
+    def usage_is_final(self) -> Optional[bool]:
+        if self.usage is None:
+            return None
+        return (
+            self.status == "completed"
+            and self._terminal_usage_candidate
+            and not self._invalid_frame_shape
+            and not self.invalid_usage_frames
+            and not self.conflicting_response_ids
+        )
