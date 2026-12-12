@@ -1,0 +1,119 @@
+name: Invariants (reusable)
+
+# Runs the domain invariant suite in tests/invariants (its README says what it proves). Two callers:
+#
+#   ci.yml                 scope "fast", on every change: every invariant, gap and registry test,
+#                          that is `pytest -m "not mutation"`, about a minute of tests
+#   invariants-nightly.yml scope "mutation", once a night: the required kill list, the deliberate
+#                          faults the suite must catch (a few minutes)
+#
+# Together they run the whole suite. The suite imports production code read-only and needs no
+# network, database or secret, and this workflow writes nothing to the repository or any registry.
+# Dependencies are installed as Core's own test job installs them: the locked, hash-checked
+# requirement files, then the sibling packages from this checkout (tools/ci/deps.py).
+
+on:
+  workflow_call:
+    inputs:
+      scope:
+        description: "'fast' runs pytest -m 'not mutation'; 'mutation' runs the required kill list"
+        type: string
+        default: fast
+      ref:
+        description: "Branch, tag or commit to test; empty tests the commit that started the calling workflow"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: ${{ inputs.scope == 'mutation' && 'kill list' || 'fast suite' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.scope == 'mutation' && 45 || 15 }}
+    steps:
+      # Fail closed: an unknown scope would otherwise skip both test steps and report success.
+      - name: Check the scope
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          case "$SCOPE" in
+            fast | mutation) ;;
+            *) echo "::error::unknown scope '$SCOPE' (expected fast or mutation)"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      # Python 3.11 is what the Core API image runs and what its hash-locked requirements were
+      # compiled with; the suite passes on 3.12 as well.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+          cache-suffix: invariants
+          cache-dependency-glob: apps/core/api_*reqs*.txt
+
+      # What the suite imports: Core's API requirements as the API image installs them, the sibling
+      # packages from this checkout (so a pull request that changes a library is proved together
+      # with Core), and the platform package. pytest and PyYAML come with the locked requirements.
+      - name: Install requirements
+        run: |
+          set -euo pipefail
+          tools="$GITHUB_WORKSPACE/tools/ci"
+          mkdir -p "$RUNNER_TEMP/req"
+          for file in api_unhashed_reqs.txt api_reqs_hashed.txt; do
+            python "$tools/deps.py" strip "apps/core/$file" > "$RUNNER_TEMP/req/$file"
+          done
+          uv pip install --system -r "$RUNNER_TEMP/req/api_unhashed_reqs.txt"
+          uv pip install --system --require-hashes -r "$RUNNER_TEMP/req/api_reqs_hashed.txt"
+          # What the siblings themselves need (the SDK's sseclient-py, for example): installing them
+          # from source with --no-deps does not bring it along.
+          python "$tools/deps.py" requirements core --exclude-self > "$RUNNER_TEMP/req/siblings.txt"
+          uv pip install --system -r "$RUNNER_TEMP/req/siblings.txt"
+          # shellcheck disable=SC2046  # the editable arguments must be split into words
+          uv pip install --system --no-deps $(python "$tools/deps.py" internal core --editable --exclude-self) -e packages/platform
+
+      - name: Fast suite (everything except the kill list)
+        if: inputs.scope == 'fast'
+        working-directory: tests/invariants
+        run: python -m pytest -m "not mutation"
+
+      - name: Required mutation kill list
+        if: inputs.scope == 'mutation'
+        working-directory: tests/invariants
+        run: python mutation/run_kill_list.py --json "$RUNNER_TEMP/kill-report.json"
+
+      # The run page shows what failed without opening the log: one annotation and one line of the
+      # summary per mutant that survived or errored.
+      - name: Report the kill list
+        if: always() && inputs.scope == 'mutation'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "kill-report.json"
+          lines = ["## Required mutation kill list", ""]
+          if not report.is_file():
+              text = "The run ended without a report: the pre-flight failed, a mutant no longer matches the code, or the job was cancelled. The log of the previous step says which."
+              print(f"::error title=Kill list did not complete::{text}")
+              lines.append(text)
+          else:
+              results = json.loads(report.read_text(encoding="utf-8"))
+              bad = [r for r in results if r["outcome"] != "killed"]
+              lines.append(f"{len(results) - len(bad)} of {len(results)} mutants killed.")
+              for r in bad:
+                  first = (r["detail"].splitlines() or [""])[0]
+                  print(f"::error title=Mutant {r['id']} {r['outcome']}::{r['invariant']}: {first}")
+                  lines.append(f"- **{r['id']}** ({r['invariant']}) {r['outcome']}: {first}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n".join(lines) + "\n")
+          PY

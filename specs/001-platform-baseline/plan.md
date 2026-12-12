@@ -130,7 +130,9 @@ apps/core/, packages/*           # production code: unchanged by the baseline; c
 
 **Structure Decision**: the suite lives outside `packages/` and `apps/` so it neither edits the
 mirrored legacy code nor joins any package's CI matrix (`tools/ci/changes.py` maps only package
-paths and CI tooling). Wiring it into CI is a separate, maintainer-approved change (task T042).
+paths and CI tooling). It runs in CI through its own jobs instead (task T042): the fast part on every
+change (`ci.yml`, job `invariants`, required by `ci-gate`) and the kill list every night
+(`invariants-nightly.yml`).
 
 ## Complexity Tracking
 
