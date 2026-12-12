@@ -189,12 +189,15 @@ invariants:
     rule: >-
       Ownership of a thread is fixed at creation (the creator, who is also a participant) and
       cannot be reassigned. Only the owner changes or deletes the thread, every accepted change
-      is persisted, and reads report the owner.
-    status: partial
-    gaps: [GAP-11, GAP-12]
+      is persisted (the metadata sent at creation, and later the metadata, tool resources and
+      participant list the owner sends), and reads report the owner.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/threads_service.py::create_thread
+      - apps/core/src/api/entities_api/services/threads_service.py::update_thread
+      - apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants
+      - apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed
   - id: INV-CNV-02
     kind: aggregate
     context: conversation
@@ -211,12 +214,15 @@ invariants:
     kind: aggregate
     context: conversation
     aggregate: Thread
-    rule: A user lists only the threads they own or participate in.
-    status: partial
-    gaps: [GAP-02]
+    rule: >-
+      A user lists only the threads they own or participate in: the authenticated key decides
+      whose threads are listed, and any other user id answers like a user that does not exist.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user
+      - apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id
       - apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads
+      - apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records
   - id: INV-CNV-04
     kind: aggregate
     context: conversation
@@ -247,11 +253,15 @@ invariants:
     kind: aggregate
     context: conversation
     aggregate: Thread
-    rule: A user message is attributed to the authenticated principal, never to a body field.
-    status: violated
-    gaps: [GAP-03]
+    rule: >-
+      A message that arrives over HTTP is attributed to the authenticated principal, never to a
+      body field; only the run engine, which has no principal, records an assistant as the
+      sender of its replies.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/message_service.py::create_message
+      - apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk
+      - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output
   - id: INV-CNV-08
     kind: aggregate
     context: conversation
@@ -837,6 +847,7 @@ gaps:
     regression_tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
   - id: GAP-02
     severity: high
+    status: closed
     title: GET /v1/threads/user/{user_id}[/records] lists any user's threads
     invariants: [INV-CNV-03]
     observed:
@@ -844,9 +855,16 @@ gaps:
       - apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records
     impact: Any user enumerates the thread ids and records of any other user.
     remediation: Derive the user from the authenticated key; refuse (404) a different user id.
-    encoded_by: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: both listing routes list the authenticated key's own threads, and a
+      path user id that is not the key's answers 404 whether that user exists or not.
+    regression_tests:
+      - test_conversation.py::test_a_user_cannot_enumerate_another_users_threads
+      - test_conversation.py::test_a_user_lists_their_own_threads
   - id: GAP-03
     severity: high
+    status: closed
     title: A message's sender_id is taken from the request body
     invariants: [INV-CNV-07]
     observed:
@@ -857,7 +875,14 @@ gaps:
       sender_id, so a forged sender makes erasing one user delete messages in another tenant's
       thread, and leaves the erased author's forged messages behind.
     remediation: Set sender_id from the authenticated principal for user messages.
-    encoded_by: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: create_message and the HTTP path of save_assistant_message_chunk
+      record the authenticated caller as the sender and ignore the body's sender_id; only the
+      run engine, which has no caller, records an assistant as the sender of its replies.
+    regression_tests:
+      - test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal
+      - test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies
   - id: GAP-04
     severity: critical
     status: closed
@@ -966,6 +991,7 @@ gaps:
     encoded_by: [test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id]
   - id: GAP-11
     severity: medium
+    status: closed
     title: PUT /v1/threads/{id} drops every metadata change after the first
     invariants: [INV-CNV-01]
     observed:
@@ -974,16 +1000,23 @@ gaps:
       The merged metadata dict is mutated in place, so the ORM sees no change and later
       updates are acknowledged but not stored.
     remediation: Assign a new dict (or flag the attribute modified) before commit.
-    encoded_by: [test_conversation.py::test_every_accepted_thread_update_is_persisted]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change.
+    regression_tests: [test_conversation.py::test_every_accepted_thread_update_is_persisted]
   - id: GAP-12
     severity: low
+    status: closed
     title: The detailed thread read never reports the thread's owner
     invariants: [INV-CNV-01]
     observed:
       - apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed
     impact: Clients cannot tell who may change a thread.
     remediation: Populate owner_id in ThreadReadDetailed.
-    encoded_by: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner.
+    regression_tests: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
   - id: GAP-13
     severity: medium
     title: PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change

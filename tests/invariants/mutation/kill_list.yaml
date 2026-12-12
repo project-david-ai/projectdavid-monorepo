@@ -313,6 +313,141 @@ mutants:
     tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
     rationale: Threads created before owner_id existed are readable by every tenant.
 
+  - id: M-CNV-15
+    invariant: INV-CNV-03
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    return ThreadService().list_threads_by_user(_own_user_id(user_id, auth_key))\n"
+        replace: "    return ThreadService().list_threads_by_user(user_id)\n"
+    tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    rationale: The id listing follows the user id in the path again (GAP-02 reopened), so any user enumerates any other user's threads.
+
+  - id: M-CNV-16
+    invariant: INV-CNV-03
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    return ThreadService().list_thread_records_by_user(_own_user_id(user_id, auth_key))\n"
+        replace: "    return ThreadService().list_thread_records_by_user(user_id)\n"
+    tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    rationale: The record listing follows the user id in the path again, so thread records leak the same way.
+
+  - id: M-CNV-17
+    invariant: INV-CNV-03
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    if path_user_id != auth_key.user_id:\n        raise HTTPException(status_code=404, detail=\"User not found\")\n"
+        replace: ""
+    tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    rationale: A client that names another user receives its own list without a refusal, so it cannot tell that it asked for the wrong user.
+
+  - id: M-CNV-18
+    invariant: INV-CNV-07
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                # The author is the authenticated caller, never a field of the body:\n                # erasure deletes messages by sender_id.\n                sender_id=user_id,\n"
+        replace: "                sender_id=message.sender_id,\n"
+    tests: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
+    rationale: create_message copies the sender from the body again (GAP-03 reopened), so a user forges messages in another tenant's name.
+
+  - id: M-CNV-19
+    invariant: INV-CNV-07
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                sender_id = user_id\n"
+        replace: "                pass\n"
+    tests: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
+    rationale: The assistant-message route keeps the sender named in the body, so a caller forges a sender through the second route that stores messages.
+
+  - id: M-CNV-20
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                db_thread.meta_data = {\n                    **self._ensure_dict(db_thread.meta_data),\n                    **update_data[\"meta_data\"],\n                }\n"
+        replace: "                current_metadata = self._ensure_dict(db_thread.meta_data)\n                current_metadata.update(update_data[\"meta_data\"])\n                db_thread.meta_data = current_metadata\n"
+    tests: [test_conversation.py::test_every_accepted_thread_update_is_persisted]
+    rationale: update_thread mutates the stored dict in place again (GAP-11 reopened), so every metadata change after the first is acknowledged and lost.
+
+  - id: M-CNV-21
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            owner_id=db_thread.owner_id,\n            participants=participants,\n"
+        replace: "            participants=participants,\n"
+    tests: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
+    rationale: The detailed thread read stops naming the owner (GAP-12 reopened), so clients cannot tell who may change a thread.
+
+  - id: M-CNV-22
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                db, list(thread.participant_ids or []), user_id\n"
+        replace: "                db, list(thread.participant_ids), user_id\n"
+    tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator]
+    rationale: A thread created without a participant list fails instead of holding its creator alone.
+
+  - id: M-CNV-23
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                meta_data=deepcopy(thread.meta_data or {}),\n"
+        replace: "                meta_data=json.dumps({}),\n"
+    tests: [test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with]
+    rationale: A thread created with metadata is stored without it, so the creation request is acknowledged and its metadata silently dropped.
+
+  - id: M-CNV-24
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                db_thread.participants = self._resolve_participants(\n"
+        replace: "                _ = self._resolve_participants(\n"
+    tests: [test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored]
+    rationale: An update that names participants is acknowledged but never stored, so an owner cannot share a thread or revoke a participant.
+
+  - id: M-CNV-25
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if len(users) != len(wanted):\n"
+        replace: "        if False:\n"
+    tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator, test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored]
+    rationale: A participant list that names a user who does not exist is accepted and the missing user is dropped without a word.
+
+  - id: M-CNV-26
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        held[creator_id] = creator  # idempotent creator inclusion\n"
+        replace: ""
+    tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator, test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored]
+    rationale: The owner is not a participant of their own thread unless the list names them, so a replaced list locks the owner out of reads and listings.
+
+  - id: M-CNV-27
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+        replace: "            for key, value in update_data.items():\n                if key not in (\"meta_data\", \"tool_resources\"):\n                    setattr(db_thread, key, value)\n\n            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+    tests: [test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema]
+    rationale: An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner.
+
+  - id: M-CNV-28
+    invariant: INV-CNV-07
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                sender_id=user_id,\n                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
+        replace: "                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
+    tests: [test_conversation.py::test_a_tool_output_is_attributed_to_the_authenticated_principal]
+    rationale: A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender.
+
+  - id: M-CNV-29
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    except HTTPException:\n        # The service's refusals (400 for an unknown participant) reach the client as they are.\n        raise\n"
+        replace: ""
+    tests: [test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal]
+    rationale: The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault.
+
   # ---------------------------------------------------------------- agent configuration
   - id: M-AGT-01
     invariant: INV-AGT-01

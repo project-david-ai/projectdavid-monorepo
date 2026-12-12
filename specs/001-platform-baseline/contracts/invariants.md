@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 50 | 4 | 4 | 58 |
+| aggregate | 53 | 2 | 3 | 58 |
 | process | 10 | 1 | 1 | 12 |
 | architecture | 1 | 2 | 0 | 3 |
-| **all** | 61 | 7 | 5 | 73 |
+| **all** | 64 | 5 | 4 | 73 |
 
-107 test functions prove them, 17 gaps are registered (15 open, 2 closed) and 131 mutants are required to be killed.
+113 test functions prove them, 17 gaps are registered (11 open, 6 closed) and 146 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -114,14 +114,14 @@ Spec: [`003-conversation`](../../../specs/003-conversation/spec.md).
 
 Aggregates: Thread, Scratchpad.
 
-### INV-CNV-01: aggregate Thread, partial
+### INV-CNV-01: aggregate Thread, enforced
 
-Ownership of a thread is fixed at creation (the creator, who is also a participant) and cannot be reassigned. Only the owner changes or deletes the thread, every accepted change is persisted, and reads report the owner.
+Ownership of a thread is fixed at creation (the creator, who is also a participant) and cannot be reassigned. Only the owner changes or deletes the thread, every accepted change is persisted (the metadata sent at creation, and later the metadata, tool resources and participant list the owner sends), and reads report the owner.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`
-- Tests: `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`
-- Gaps: GAP-11 (medium), GAP-12 (low)
-- Mutants: M-CNV-01, M-CNV-02
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`, `apps/core/src/api/entities_api/services/threads_service.py::update_thread`, `apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants`, `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
+- Tests: `test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored`, `test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with`, `test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema`, `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`
+- Closed gaps: GAP-11 (medium), GAP-12 (low)
+- Mutants: M-CNV-01, M-CNV-02, M-CNV-20, M-CNV-21, M-CNV-22, M-CNV-23, M-CNV-24, M-CNV-25, M-CNV-26, M-CNV-27, M-CNV-29
 
 ### INV-CNV-02: aggregate Thread, enforced
 
@@ -132,14 +132,14 @@ Only the owner and the participants of a thread can read it; anyone else gets th
 - Closed gaps: GAP-01 (critical)
 - Mutants: M-CNV-12, M-CNV-13, M-CNV-14
 
-### INV-CNV-03: aggregate Thread, partial
+### INV-CNV-03: aggregate Thread, enforced
 
-A user lists only the threads they own or participate in.
+A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
 - Tests: `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`, `test_conversation.py::test_a_user_lists_their_own_threads`
-- Gaps: GAP-02 (high)
-- Mutants: M-CNV-03
+- Closed gaps: GAP-02 (high)
+- Mutants: M-CNV-03, M-CNV-15, M-CNV-16, M-CNV-17
 
 ### INV-CNV-04: aggregate Thread, enforced
 
@@ -165,14 +165,14 @@ Server-owned message metadata (web media) cannot be written by clients.
 - Tests: `test_conversation.py::test_reserved_web_media_metadata_cannot_be_written_by_clients`
 - Mutants: M-CNV-08
 
-### INV-CNV-07: aggregate Thread, violated
+### INV-CNV-07: aggregate Thread, enforced
 
-A user message is attributed to the authenticated principal, never to a body field.
+A message that arrives over HTTP is attributed to the authenticated principal, never to a body field; only the run engine, which has no principal, records an assistant as the sender of its replies.
 
-- Code: `apps/core/src/api/entities_api/services/message_service.py::create_message`
-- Tests: `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`
-- Gaps: GAP-03 (high)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/services/message_service.py::create_message`, `apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`
+- Tests: `test_conversation.py::test_a_tool_output_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies`
+- Closed gaps: GAP-03 (high)
+- Mutants: M-CNV-18, M-CNV-19, M-CNV-28
 
 ### INV-CNV-08: aggregate Thread, enforced
 
@@ -695,16 +695,12 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads` |
-| GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal` |
 | GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped` |
 | GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_local_state_cannot_renew_the_grace_period` |
 | GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion` |
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
-| GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
-| GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
 | GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | GAP-15 | medium | INV-ARC-01 | Core modules import each other under two package names | `test_structure.py::test_core_modules_are_imported_under_one_name_only` |
@@ -716,4 +712,8 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-01 | critical | INV-CNV-02 | GET /v1/threads/{id} returns any tenant's thread, including participant details | Closed 2026-12-11: ThreadService.get_thread requires the caller and lets only the owner and the participants read; anyone else gets the same 404 as for a missing thread. | `test_conversation.py::test_a_stranger_cannot_read_a_thread` |
+| GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | Closed 2026-12-12: both listing routes list the authenticated key's own threads, and a path user id that is not the key's answers 404 whether that user exists or not. | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`, `test_conversation.py::test_a_user_lists_their_own_threads` |
+| GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | Closed 2026-12-12: create_message and the HTTP path of save_assistant_message_chunk record the authenticated caller as the sender and ignore the body's sender_id; only the run engine, which has no caller, records an assistant as the sender of its replies. | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies` |
 | GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. WebRTC sends UDP from the browser around the proxy and the routes, and no Chrome flag or CSP directive stops it, so an init script on the context removes the WebRTC and WebTransport constructors from every document and frame and refuses window.open (a popup's first document has them before any init script runs), and every request of a page other than the reader's own is aborted (a window a link opens ran its script first on Playwright 1.48.0). | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser` |
+| GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
+| GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
