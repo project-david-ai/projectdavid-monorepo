@@ -81,9 +81,8 @@ class SambaClient:
                     print(f"{error_msg} with params: {params}")
                     errors.append(error_msg)
             except Exception as e:
-                error_msg = str(e)
-                print(f"Connection attempt failed with params {params}: {error_msg}")
-                errors.append(error_msg)
+                print(f"Connection attempt failed with params {params}: {e}")
+                errors.append(type(e).__name__)
         raise Exception(f"Failed to connect to SMB server. Errors: {', '.join(errors)}")
 
     def list_files(self, remote_dir: str = ""):
