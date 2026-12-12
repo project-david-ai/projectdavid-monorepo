@@ -122,10 +122,11 @@ def update_run_fields(
     Targeted mid-run lifecycle field update.
 
     Accepts any subset of the MUTABLE_RUN_FIELDS whitelist:
-        started_at, completed_at, failed_at, last_error,
-        incomplete_details, current_turn, usage, meta_data
+        started_at, last_error, incomplete_details, current_turn, meta_data
 
-    All other keys in the payload are silently ignored by the service layer.
+    ``usage``, ``completed_at`` and ``failed_at`` answer 422: usage is read-only and
+    only a status transition writes a terminal timestamp. All other keys in the
+    payload are silently ignored by the service layer.
     No admin privileges required — the orchestrator calls this internally
     on behalf of the run owner.
     """

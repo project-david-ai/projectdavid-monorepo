@@ -23,13 +23,16 @@ validator = ValidationInterface()
 # corruption of structural fields like assistant_id, thread_id, object, etc.
 MUTABLE_RUN_FIELDS = {
     "started_at",
-    "completed_at",
-    "failed_at",
     "last_error",
     "incomplete_details",
     "current_turn",
     "meta_data",
 }
+
+# The terminal clocks move with the status, so only a status transition writes them
+# (INV-RUN-04). An earlier version of this route stored them, so a patch that still carries
+# one is refused (422) instead of being ignored like a structural field.
+TERMINAL_TIMESTAMP_FIELDS = frozenset({"completed_at", "failed_at"})
 
 # Sentinel for valid truncation_strategy values.
 # Old dev runs may have '{}' or other non-enum strings written before the
@@ -459,12 +462,55 @@ class RunService:
 
             recover_terminal_generated_artifacts(db, run)
 
+    @staticmethod
+    def _lock_thread_for_status_write(db: Session, thread_id: Optional[str]) -> None:
+        """Take the Thread row that admission uses as its per-thread mutex (INV-RUN-01).
+
+        A write that makes a Run active takes it before the Run's own row, in the order
+        admission uses (User -> erasure receipt -> Thread), so that a Run that resumes and a
+        Run that is admitted cannot both pass their checks. Only the key is read; the lock is
+        what the write needs from the row.
+        """
+        if thread_id is None:
+            return
+        db.query(Thread.id).filter(Thread.id == thread_id).with_for_update().first()
+
+    @staticmethod
+    def _refuse_a_second_active_run(run: Run) -> None:
+        """A finished Run resumes only when no Run of its Thread is active (INV-RUN-01).
+
+        The caller holds the Thread lock. The Thread's Runs are read in a transaction of their
+        own, begun after that lock: under REPEATABLE READ the snapshot of the caller's
+        transaction began with its first read, before the lock, and would not show a Run that
+        was admitted in between.
+        """
+        if run.thread_id is None:
+            return
+        with SessionLocal() as fresh:
+            active = (
+                fresh.query(Run.id)
+                .filter(
+                    Run.thread_id == run.thread_id,
+                    Run.status.notin_(TERMINAL_RUN_STATUSES),
+                )
+                .first()
+            )
+        if active is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Thread already has a non-terminal run.",
+            )
+
     def update_run_status(self, run_id: str, new_status: str) -> validator.Run:
         """Canonical Run execution-epoch status transition writer.
 
         User-facing access control is enforced by the router. Internal
         orchestration callers use the same transition primitive so status
         and terminal timestamps cannot drift independently.
+
+        A finished Run may resume for a new execution attempt, but not while
+        another Run of its Thread is active: admission refuses a second active
+        Run with 409 and so does a resume.
         """
         with SessionLocal() as db:
             run = self._get_run_or_404(run_id, db)
@@ -479,11 +525,15 @@ class RunService:
 
             if status not in TERMINAL_RUN_STATUSES:
                 # A Run may resume after an SDK handoff or a terminal epoch.
-                # Resolve its owner first, then lock User -> receipt -> Run.
+                # Resolve its owner first, then lock User -> receipt -> Thread
+                # -> Run. The Thread comes before the Run because the Run's
+                # status, and so whether this is a resume, is only known once
+                # the Run is locked.
                 owner_id = run.user_id
                 if not owner_id:
                     raise HTTPException(409, "Run has no owner.")
                 require_mutable_user(db, owner_id)
+                self._lock_thread_for_status_write(db, run.thread_id)
                 run = (
                     db.query(Run)
                     .filter(Run.id == run_id)
@@ -513,6 +563,13 @@ class RunService:
             ):
                 raise HTTPException(409, "Cancelled Run cannot transition")
 
+            # A finished Run that resumes must not sit beside an active one (INV-RUN-01).
+            if (
+                status not in TERMINAL_RUN_STATUSES
+                and run.status in TERMINAL_RUN_STATUSES
+            ):
+                self._refuse_a_second_active_run(run)
+
             # Terminal reconciliation remains available during quarantine.
             self._transition_with_artifact_recovery(db, run, status)
 
@@ -532,8 +589,10 @@ class RunService:
 
         Accepts any subset of MUTABLE_RUN_FIELDS. All other kwargs are silently
         ignored so callers cannot accidentally corrupt structural columns.
-        Usage is an explicit exception: it is read-only and must come from
-        the inference attempt ledger.
+        Usage and the terminal timestamps (TERMINAL_TIMESTAMP_FIELDS) are explicit
+        exceptions that answer 422: usage is read-only and must come from the
+        inference attempt ledger, and only a status transition writes a terminal
+        timestamp.
 
         user_id is optional:
           - Pass it from the user-facing PATCH router to enforce ownership.
@@ -542,10 +601,15 @@ class RunService:
 
         Usage:
             svc.update_run_fields(run_id, user_id=uid, started_at=int(time.time()))
-            svc.update_run_fields(run_id, completed_at=int(time.time()))
+            svc.update_run_fields(run_id, current_turn=2)
         """
         if "usage" in kwargs:
             raise HTTPException(422, "Run usage is read-only.")
+
+        if TERMINAL_TIMESTAMP_FIELDS & kwargs.keys():
+            raise HTTPException(
+                422, "Run completion and failure times are set by status transitions."
+            )
 
         safe = {k: v for k, v in kwargs.items() if k in MUTABLE_RUN_FIELDS}
 
