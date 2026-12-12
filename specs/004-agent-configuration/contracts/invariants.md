@@ -14,7 +14,7 @@ Aggregates: Assistant.
 | aggregate | 4 | 0 | 0 | 4 |
 | **all** | 4 | 0 | 0 | 4 |
 
-6 test functions prove them, 0 open gaps touch them and 5 mutants are required to be killed.
+8 test functions prove them, 0 open gaps touch them and 5 mutants are required to be killed.
 
 ## Verify
 
@@ -34,7 +34,7 @@ The first command runs the modules that hold this context's proofs, the second a
 Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`
-- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`
+- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`
 - Mutants: M-AGT-01
 
 ### INV-AGT-02: aggregate Assistant, enforced

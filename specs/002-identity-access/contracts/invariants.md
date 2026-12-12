@@ -11,17 +11,17 @@ Aggregates: User, ApiKey, AccountErasure.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 8 | 0 | 1 | 9 |
+| aggregate | 9 | 0 | 0 | 9 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 9 | 0 | 1 | 10 |
+| **all** | 10 | 0 | 0 | 10 |
 
-18 test functions prove them, 1 open gap touches them (1 closed) and 29 mutants are required to be killed.
+28 test functions prove them, 0 open gaps touch them (2 closed) and 45 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_iam.py
+python -m pytest test_assistants.py test_conversation.py test_iam.py test_knowledge.py test_runs.py
 python mutation/run_kill_list.py --context identity
 python -m pytest test_registry.py
 ```
@@ -86,14 +86,14 @@ Only an administrator changes another user, and verification and privilege flags
 - Tests: `test_iam.py::test_a_non_admin_cannot_update_another_user`, `test_iam.py::test_verification_and_privilege_never_change_through_self_service`
 - Mutants: M-IAM-15, M-IAM-16, M-IAM-18, M-IAM-19, M-IAM-20, M-IAM-21
 
-### INV-IAM-08: aggregate User, violated
+### INV-IAM-08: aggregate User, enforced
 
-A tenant cannot learn whether another tenant's resource exists: a foreign id answers exactly like a missing id (404).
+A tenant cannot learn whether another tenant's resource exists: a foreign id answers exactly like a missing id (404, in the same words), on every read, change and use of it. Only someone who can already see the resource (a participant of a thread, a user an assistant is shared with) is told 403 when it is not theirs to change, and nobody who has not authenticated is told whether an id exists.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `packages/services/src/projectdavid_services/services/file_service.py::_assert_owner`
-- Tests: `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`
-- Gaps: GAP-10 (medium)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access`, `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::_is_reader`, `apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner`, `apps/core/src/api/entities_api/services/message_service.py::_assert_message_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/native_execution_service.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
+- Tests: `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`
+- Closed gaps: GAP-10 (medium)
+- Mutants: M-IAM-28, M-IAM-29, M-IAM-30, M-IAM-31, M-IAM-32, M-IAM-33, M-IAM-34, M-IAM-35, M-IAM-36, M-IAM-37, M-IAM-38, M-IAM-39, M-IAM-40, M-IAM-41, M-IAM-42, M-IAM-43
 
 ### INV-IAM-09: aggregate User, enforced
 
@@ -129,15 +129,14 @@ This context takes part in these cross-context rules; each is specified, proved 
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
+No open gap: the code upholds every invariant of this context.
 
 ### Closed gaps
 
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | Closed 2026-12-12: Core's UserUpdate has the six profile columns (full name, given name, family name, picture url, email and email verified) with the width of each column, and refuses any other field with 422 instead of dropping it, so the update is stored or refused. The address and its verification identify the account to the sign-in flows, which link a provider identity to the account that holds its verified email, so a non-administrator who changes either answers 403 (repeating the stored value is not a change). The service writes only profile columns, answers 409 when another account holds a new address (the look-up and the unique constraint both) and leaves a new address unverified unless the same update says otherwise. | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified` |
+| GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | Closed 2026-12-12: a run, thread, message, assistant or file that is not the caller's answers exactly as a missing one does, in the same status and the same words, on every read, change and use of it: the services, the Core routes, run admission (thread and assistant), the inference route, MCP attachments and both signed-link signers. Only someone who can already see the resource, a participant of a thread or a user an assistant is shared with, is told 403 when it is not theirs to change. Two neighbouring leaks closed with it: the inference route authenticates before it looks the run up, and the assistant sharing calls check the assistant before the target user, so neither tells a stranger whether an id exists. | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one` |
 
 ## Required mutants
 
@@ -174,3 +173,19 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM-27 | INV-IAM-09 | `apps/core/src/api/entities_api/serializers.py` | An email address longer than its column is accepted and then cut or refused by the database. | `test_a_value_longer_than_its_column_is_refused_not_cut` |
 | M-PI02-01 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Quarantine revokes ordinary keys but leaves protected service keys active. | `test_erasure_first_quarantines_the_account_and_fences_every_admission_path` |
 | M-PI02-02 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Quarantine revokes keys but never writes the durable receipt. | `test_erasure_first_quarantines_the_account_and_fences_every_admission_path` |
+| M-IAM-28 | INV-IAM-08 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that belongs to someone else is refused with 403, which confirms that it exists. | `test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_only_the_owner_reads_patches_or_cancels_a_run` |
+| M-IAM-29 | INV-IAM-08 | `apps/core/src/api/entities_api/services/threads_service.py` | A stranger who tries to change or run on a thread is refused with 403, which confirms that it exists. | `test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_run_admission_requires_thread_ownership_and_assistant_access` |
+| M-IAM-30 | INV-IAM-08 | `apps/core/src/api/entities_api/services/threads_service.py` | A participant who may read a thread is told it does not exist when they try to change it. | `test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_run_admission_requires_thread_ownership_and_assistant_access` |
+| M-IAM-31 | INV-IAM-08 | `apps/core/src/api/entities_api/services/message_service.py` | A stranger who writes to or lists the messages of a thread is refused with 403, which confirms that it exists. | `test_messages_are_read_and_written_only_by_the_thread_owner` |
+| M-IAM-32 | INV-IAM-08 | `apps/core/src/api/entities_api/services/message_service.py` | A stranger who reads or deletes one message is refused with 403, which confirms that it exists. | `test_messages_are_read_and_written_only_by_the_thread_owner` |
+| M-IAM-33 | INV-IAM-08 | `apps/core/src/api/entities_api/services/message_service.py` | A participant who may read the thread is told a message does not exist. | `test_messages_are_read_and_written_only_by_the_thread_owner` |
+| M-IAM-34 | INV-IAM-08 | `apps/core/src/api/entities_api/services/assistants_service.py` | A stranger who reads, changes or deletes an assistant is refused with 403, which confirms that it exists. | `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant` |
+| M-IAM-35 | INV-IAM-08 | `apps/core/src/api/entities_api/services/assistants_service.py` | A user an assistant is shared with is told it does not exist when they try to change it. | `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant` |
+| M-IAM-36 | INV-IAM-08 | `apps/core/src/api/entities_api/services/assistants_service.py` | The target user is looked up before the caller's right to the assistant, so a stranger can find out which user ids exist. | `test_only_an_owner_learns_whether_a_user_to_share_with_exists` |
+| M-IAM-37 | INV-IAM-08 | `apps/core/src/api/entities_api/services/runs_service.py` | A run request on an assistant that is not the caller's is refused with 403, which confirms that it exists. | `test_run_admission_requires_thread_ownership_and_assistant_access` |
+| M-IAM-38 | INV-IAM-08 | `apps/core/src/api/entities_api/services/native_execution_service.py` | Inference against an assistant that is not the caller's is refused with 403, which confirms that it exists. | `test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else` |
+| M-IAM-39 | INV-IAM-08 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | An MCP call on an assistant that is not the caller's is refused with 403, which confirms that it exists. | `test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else` |
+| M-IAM-40 | INV-IAM-08 | `packages/services/src/projectdavid_services/services/file_service.py` | A file that belongs to someone else is refused with 403 by the services, which confirms that it exists. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
+| M-IAM-41 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/files_router.py` | Core's signing route refuses another tenant's file with 403, which confirms that it exists. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
+| M-IAM-42 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/inference_router.py` | The inference route refuses a run that belongs to someone else with 403, which confirms that it exists. | `test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists` |
+| M-IAM-43 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/inference_router.py` | The inference route looks the run up before it authenticates, so a caller without a key can tell which run ids exist. | `test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists` |

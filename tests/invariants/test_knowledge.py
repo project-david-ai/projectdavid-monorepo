@@ -41,7 +41,7 @@ from src.api.entities_api.services.ingestion.lifecycle import (
 from src.api.entities_api.services.ingestion.source_deletion import soft_delete_source
 from src.api.entities_api.services.ingestion.visibility import query_visible_store
 
-from invariant_support import http_status, outcome, principal
+from invariant_support import answer, http_status, outcome, principal
 
 CONTENT = b"hello world!"
 MAX_LIFETIME = 86_400  # PI-10: no download link outlives one day
@@ -120,9 +120,10 @@ def test_file_metadata_and_content_are_readable_only_by_the_owner(db, make, file
     owner, stranger = make.user(), make.user()
     stored = _stored_file(db, make, owner)
 
-    assert http_status(files.get_file_by_id, stored.id, user_id=stranger.id) == 403
-    assert http_status(files.get_file_as_base64, stored.id, user_id=stranger.id) == 403
-    assert http_status(files.get_file_as_object, stored.id, user_id=stranger.id) == 403
+    # Another tenant's file answers as a missing one does (GAP-10).
+    assert files.get_file_by_id(stored.id, user_id=stranger.id) is None
+    assert http_status(files.get_file_as_base64, stored.id, user_id=stranger.id) == 404
+    assert http_status(files.get_file_as_object, stored.id, user_id=stranger.id) == 404
     assert files.get_file_by_id("file_missing", user_id=owner.id) is None
     assert (
         http_status(files.get_file_as_base64, "file_missing", user_id=owner.id) == 404
@@ -130,6 +131,54 @@ def test_file_metadata_and_content_are_readable_only_by_the_owner(db, make, file
 
     assert files.get_file_by_id(stored.id, user_id=owner.id)["id"] == stored.id
     assert files.get_file_as_object(stored.id, user_id=owner.id).read() == CONTENT
+
+
+@pytest.mark.invariant("INV-KNW-01", "INV-KNW-02", "INV-IAM-08")
+def test_a_foreign_file_answers_exactly_like_a_missing_one(db, make, files, signing):
+    owner, stranger = make.user(), make.user()
+    stored = _stored_file(db, make, owner)
+
+    calls = {
+        "metadata": lambda target, user: files.get_file_by_id(target, user_id=user.id),
+        "base64": lambda target, user: files.get_file_as_base64(
+            target, user_id=user.id
+        ),
+        "content stream": lambda target, user: files.get_file_as_object(
+            target, user_id=user.id
+        ),
+        "content with its metadata": lambda target, user: files.get_file_with_metadata(
+            target, user_id=user.id
+        ),
+        "link from the services signer": lambda target, user: (
+            files.get_file_as_signed_url(target, user_id=user.id)
+        ),
+        "link from Core's signing route": lambda target, user: generate_signed_url(
+            target,
+            expires_in=600,
+            use_real_filename=False,
+            db=db,
+            auth_key=principal(user.id),
+        ),
+        "soft deletion": lambda target, user: files.soft_delete_file_by_id(
+            target, user_id=user.id
+        ),
+        "hard deletion": lambda target, user: files.delete_file_by_id(
+            target, user_id=user.id
+        ),
+    }
+    for name, call in calls.items():
+        # A stranger is told exactly what a missing file is told: the same refusal in the same
+        # words, or the same "not found" return the route turns into a 404 (GAP-10).
+        asked = ("file_missing", stored.id)
+        missing = answer(call, "file_missing", stranger, asked=asked)
+        assert missing[0] == 404 or missing[1] in (None, False), name
+        assert answer(call, stored.id, stranger, asked=asked) == missing, name
+
+    # Nothing the stranger asked for changed or exposed anything: the owner still has the file.
+    db.expire_all()
+    assert files.get_file_by_id(stored.id, user_id=owner.id)["id"] == stored.id
+    assert files.get_file_as_object(stored.id, user_id=owner.id).read() == CONTENT
+    assert _mint(db, owner, stored.id)[0] is None
 
 
 @pytest.mark.invariant("INV-KNW-02")
@@ -213,7 +262,9 @@ def test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered(
     stored = _stored_file(db, make, owner)
     other = _stored_file(db, make, owner)
 
-    assert _mint(db, stranger, stored.id)[0] == 403
+    assert (
+        _mint(db, stranger, stored.id)[0] == 404
+    )  # another tenant's file, as a missing one
     assert _mint(db, owner, "file_missing")[0] == 404
     status, minted = _mint(db, owner, stored.id)
     params = _params(minted["signed_url"])

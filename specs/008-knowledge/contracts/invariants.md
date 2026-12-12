@@ -15,7 +15,7 @@ Aggregates: File, VectorStore.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 7 | 0 | 0 | 7 |
 
-13 test functions prove them, 0 open gaps touch them (3 closed) and 29 mutants are required to be killed.
+14 test functions prove them, 0 open gaps touch them (3 closed) and 29 mutants are required to be killed.
 
 ## Verify
 
@@ -34,8 +34,8 @@ The first command runs the modules that hold this context's proofs, the second a
 
 File metadata and content are readable only by the owner.
 
-- Code: `packages/services/src/projectdavid_services/services/file_service.py::_assert_owner`
-- Tests: `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
 - Mutants: M-KNW-01
 
 ### INV-KNW-02: aggregate File, enforced
@@ -43,7 +43,7 @@ File metadata and content are readable only by the owner.
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
-- Tests: `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
 - Mutants: M-KNW-02, M-KNW-03, M-KNW-08, M-KNW-09, M-KNW-10, M-KNW-11, M-KNW-12, M-KNW-13, M-KNW-14, M-KNW-15
 
@@ -129,7 +129,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW-12 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The content stream of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-13 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | A soft-deleted file is still hydrated into messages by the trusted internal path. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-14 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer mints a new link for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
-| M-KNW-15 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | Ownership is checked before deletion, so a stranger asking for a soft-deleted file gets 403 and learns that it existed. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-15 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services soft delete takes effect for a stranger, so another tenant's file can be hidden from its owner. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
 | M-PI10-05 | PI-10 | `apps/core/src/api/entities_api/routers/files_router.py` | Core mints a download link for any lifetime again. | `test_a_signed_link_has_a_bounded_lifetime` |
 | M-PI10-06 | PI-10 | `apps/core/src/api/entities_api/routers/files_router.py` | The lifetime bound of a download link is raised to about 31 years. | `test_a_signed_link_has_a_bounded_lifetime` |
 | M-PI10-07 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer mints a download link for any lifetime. | `test_a_signed_link_has_a_bounded_lifetime` |

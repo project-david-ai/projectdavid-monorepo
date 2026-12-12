@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -20,7 +21,7 @@ from src.api.entities_api.services.scratchpad_resource_service import (
 )
 from src.api.entities_api.services.threads_service import ThreadService
 
-from invariant_support import http_status, outcome, principal
+from invariant_support import answer, http_status, outcome, principal
 
 validator = ValidationInterface()
 
@@ -48,7 +49,7 @@ def _metadata(row):
     return json.loads(value) if isinstance(value, str) else value
 
 
-@pytest.mark.invariant("INV-CNV-01")
+@pytest.mark.invariant("INV-CNV-01", "INV-IAM-08")
 @pytest.mark.parametrize("operation", ["delete", "update", "update_metadata"])
 def test_only_the_thread_owner_changes_or_deletes_a_thread(db, make, operation):
     owner, participant, stranger = make.user(), make.user(), make.user()
@@ -64,9 +65,14 @@ def test_only_the_thread_owner_changes_or_deletes_a_thread(db, make, operation):
             )
         return service.update_thread_metadata(target, {"k": "v"}, user_id=user_id)
 
-    # A participant is not the owner, and neither is a stranger.
+    # A participant can see the thread, so they are told the truth: it is not theirs to change.
     assert http_status(act, participant.id) == 403
-    assert http_status(act, stranger.id) == 403
+    # A stranger is told exactly what a missing thread is told, in the same words (GAP-10).
+    missing = answer(
+        act, stranger.id, target="thread_missing", asked=("thread_missing",)
+    )
+    assert missing == (404, "Thread not found")
+    assert answer(act, stranger.id, asked=(thread_id,)) == missing
     assert http_status(act, owner.id, target="thread_missing") == 404
     assert _metadata(_stored_thread(db, thread_id)) == {}
 
@@ -182,9 +188,10 @@ def test_a_participant_list_sent_with_an_update_is_stored(db, make):
     assert stored_participants() == {owner.id, second.id}
     assert _metadata(_stored_thread(db, thread_id)) == {"k": 1}
 
-    # Only the owner changes the participants: a participant and a stranger are refused.
-    for user in (second, stranger):
-        assert http_status(update, user.id, participant_ids=[stranger.id]) == 403
+    # Only the owner changes the participants: a participant is told so (403), and a stranger
+    # is told what a missing thread is told (404).
+    assert http_status(update, second.id, participant_ids=[stranger.id]) == 403
+    assert http_status(update, stranger.id, participant_ids=[stranger.id]) == 404
     assert stored_participants() == {owner.id, second.id}
 
     # An empty list leaves the owner alone.
@@ -339,22 +346,51 @@ def test_a_user_cannot_enumerate_another_users_threads(db, make, route):
 # --- Message entity (inside the Thread aggregate) -------------------------------------------
 
 
-@pytest.mark.invariant("INV-CNV-04")
+@pytest.mark.invariant("INV-CNV-04", "INV-IAM-08")
 def test_messages_are_read_and_written_only_by_the_thread_owner(db, make):
     owner, participant, stranger = make.user(), make.user(), make.user()
     thread = make.thread(owner, participants=[participant])
     service = MessageService()
     created = service.create_message(_message(thread), user_id=owner.id)
 
-    for outsider in (participant, stranger):
-        assert http_status(service.create_message, _message(thread), outsider.id) == 403
-        assert http_status(service.list_messages, thread.id, outsider.id) == 403
-        assert http_status(service.retrieve_message, created.id, outsider.id) == 403
-        assert http_status(service.delete_message, created.id, outsider.id) == 403
-        assert (
-            http_status(service.get_formatted_messages, thread.id, user_id=outsider.id)
-            == 403
+    # A participant can read the thread, so they are told the truth: its messages are not theirs.
+    assert http_status(service.create_message, _message(thread), participant.id) == 403
+    assert http_status(service.list_messages, thread.id, participant.id) == 403
+    assert http_status(service.retrieve_message, created.id, participant.id) == 403
+    assert http_status(service.delete_message, created.id, participant.id) == 403
+    assert (
+        http_status(service.get_formatted_messages, thread.id, user_id=participant.id)
+        == 403
+    )
+
+    # A stranger is told exactly what a missing thread, or a missing message, is told: the same
+    # status in the same words, so no call confirms that another tenant's thread exists (GAP-10).
+    def write(thread_id, user_id):
+        return service.create_message(_message(SimpleNamespace(id=thread_id)), user_id)
+
+    by_thread = {
+        "write": write,
+        "list": service.list_messages,
+        "format": lambda thread_id, user_id: service.get_formatted_messages(
+            thread_id, user_id=user_id
+        ),
+    }
+    for name, call in by_thread.items():
+        missing = answer(call, "thread_missing", stranger.id, asked=("thread_missing",))
+        assert missing == (404, "Thread not found"), name
+        assert answer(call, thread.id, stranger.id, asked=(thread.id,)) == missing, name
+    by_message = {
+        "read": service.retrieve_message,
+        "delete": service.delete_message,
+    }
+    for name, call in by_message.items():
+        missing = answer(
+            call, "message_missing", stranger.id, asked=("message_missing",)
         )
+        assert missing == (404, "Message not found"), name
+        assert (
+            answer(call, created.id, stranger.id, asked=(created.id,)) == missing
+        ), name
 
     missing = _message(thread)
     missing.thread_id = "thread_missing"

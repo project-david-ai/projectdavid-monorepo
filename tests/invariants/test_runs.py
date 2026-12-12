@@ -12,7 +12,7 @@ from projectdavid_orm import Run
 from projectdavid_orm.enums import StatusEnum
 from src.api.entities_api.services.runs_service import MUTABLE_RUN_FIELDS, RunService
 
-from invariant_support import http_status, outcome, principal
+from invariant_support import answer, http_status, outcome, principal
 
 validator = ValidationInterface()
 
@@ -32,6 +32,12 @@ def _request(thread, assistant, **overrides):
     )
     body.update(overrides)
     return validator.RunCreate(**body)
+
+
+def _admit_ids(thread_id, assistant_id, user):
+    """Ask to start a run on the thread and assistant ids as the user."""
+    request = _request(SimpleNamespace(id=thread_id), SimpleNamespace(id=assistant_id))
+    return RunService().create_run(request, user_id=user.id)
 
 
 def _runs(db, thread):
@@ -118,10 +124,10 @@ def test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active(
     assert _stored(db, later.id).status == StatusEnum.failed
 
 
-@pytest.mark.invariant("INV-RUN-02")
+@pytest.mark.invariant("INV-RUN-02", "INV-IAM-08")
 def test_run_admission_requires_thread_ownership_and_assistant_access(db, make):
-    owner, sharer, stranger = make.user(), make.user(), make.user()
-    thread = make.thread(owner)
+    owner, sharer, stranger, reader = make.user(), make.user(), make.user(), make.user()
+    thread = make.thread(owner, participants=[reader])
     own = make.assistant(owner)
     shared = make.assistant(sharer, shared_with=[owner])
     foreign = make.assistant(stranger)
@@ -139,10 +145,14 @@ def test_run_admission_requires_thread_ownership_and_assistant_access(db, make):
             is_protected_key=protected_key,
         )
 
-    assert admit(own, user=stranger) == 403  # not the thread owner
+    assert (
+        admit(own, user=stranger) == 404
+    )  # not the thread owner, and not told it exists
     # The stranger's own assistant on someone else's thread: only the thread check decides.
-    assert admit(foreign, user=stranger) == 403
-    assert admit(foreign) == 403  # neither owner nor shared
+    assert admit(foreign, user=stranger) == 404
+    assert admit(foreign) == 404  # neither owner nor shared: no such assistant for them
+    # A participant can see the thread, so they are told the truth: it is not theirs to run on.
+    assert admit(own, user=reader) == 403
     assert admit(deleted) == 404
     assert admit(playground) == 404  # protected without the protected key
     stranger_thread = make.thread(stranger)
@@ -151,6 +161,28 @@ def test_run_admission_requires_thread_ownership_and_assistant_access(db, make):
         == 404
     )
     assert _runs(db, thread) == []
+
+    # What a stranger is told about another tenant's thread, or assistant, is what a missing one
+    # is told, word for word (GAP-10).
+    no_thread = answer(
+        _admit_ids, "thread_missing", own.id, stranger, asked=("thread_missing",)
+    )
+    assert no_thread == (404, "Thread not found")
+    assert (
+        answer(_admit_ids, thread.id, own.id, stranger, asked=(thread.id,)) == no_thread
+    )
+    no_assistant = answer(
+        _admit_ids,
+        stranger_thread.id,
+        "asst_missing",
+        stranger,
+        asked=("asst_missing",),
+    )
+    assert no_assistant == (404, "Assistant not found")
+    assert (
+        answer(_admit_ids, stranger_thread.id, own.id, stranger, asked=(own.id,))
+        == no_assistant
+    )
 
     assert admit(shared) is None  # a shared assistant may be used
     db.query(Run).delete()
@@ -201,7 +233,7 @@ def test_the_create_route_hands_the_key_kind_to_admission(db, make):
         http_status(
             create_run, _request(thread, make.assistant(owner)), auth_key=stranger_key
         )
-        == 403
+        == 404
     )
     assert _runs(db, thread) == []
 
@@ -401,30 +433,35 @@ def test_cancellation_is_irreversible(db, make, target):
     assert _transition(run.id, "cancelled").status == "cancelled"  # idempotent
 
 
-@pytest.mark.invariant("INV-RUN-06")
+@pytest.mark.invariant("INV-RUN-06", "INV-IAM-08")
 def test_only_the_owner_reads_patches_or_cancels_a_run(db, make):
-    owner, stranger = make.user(), make.user()
-    run = make.run(
-        owner, make.thread(owner), make.assistant(owner), status="in_progress"
-    )
+    owner, reader, stranger = make.user(), make.user(), make.user()
+    thread = make.thread(owner, participants=[reader])
+    run = make.run(owner, thread, make.assistant(owner), status="in_progress")
     service = RunService()
 
-    assert http_status(service.retrieve_run, run.id, user_id=stranger.id) == 403
-    assert http_status(service.cancel_run, run.id, user_id=stranger.id) == 403
-    assert (
-        http_status(
-            service.update_run_fields, run.id, user_id=stranger.id, last_error="x"
-        )
-        == 403
-    )
-    assert (
-        http_status(service.update_run, run.id, {"k": "v"}, user_id=stranger.id) == 403
-    )
-    # A patch without a writable key still answers with the run, so it is a read too.
-    assert (
-        http_status(service.update_run_fields, run.id, user_id=stranger.id, model="x")
-        == 403
-    )
+    calls = {
+        "read": lambda target, user: service.retrieve_run(target, user_id=user.id),
+        "cancel": lambda target, user: service.cancel_run(target, user_id=user.id),
+        "patch": lambda target, user: service.update_run_fields(
+            target, user_id=user.id, last_error="x"
+        ),
+        # A patch without a writable key still answers with the run, so it is a read too.
+        "patch without a writable key": lambda target, user: service.update_run_fields(
+            target, user_id=user.id, model="x"
+        ),
+        "metadata": lambda target, user: service.update_run(
+            target, {"k": "v"}, user_id=user.id
+        ),
+    }
+    for name, call in calls.items():
+        # A run is never shared, so a participant of its thread is as foreign to it as a
+        # stranger: both are told exactly what a missing run is told, in the same words, so no
+        # call confirms that another tenant's run exists (GAP-10).
+        missing = answer(call, "run_missing", stranger, asked=("run_missing",))
+        assert missing == (404, "Run not found"), name
+        for outsider in (stranger, reader):
+            assert answer(call, run.id, outsider, asked=(run.id,)) == missing, name
     assert http_status(service.retrieve_run, "run_missing", user_id=owner.id) == 404
     stored = _stored(db, run.id)
     assert stored.status == StatusEnum.in_progress and stored.last_error is None
@@ -432,7 +469,7 @@ def test_only_the_owner_reads_patches_or_cancels_a_run(db, make):
     assert service.retrieve_run(run.id, user_id=owner.id).id == run.id
 
 
-@pytest.mark.invariant("INV-RUN-06")
+@pytest.mark.invariant("INV-RUN-06", "INV-IAM-08")
 def test_every_run_route_acts_for_the_caller_it_authenticated(db, make):
     # The service refuses a stranger only when the route hands it the caller's id (the engine's
     # own calls leave it out), so each route is proved, not only the service behind it.
@@ -445,32 +482,42 @@ def test_every_run_route_acts_for_the_caller_it_authenticated(db, make):
     )
     mine, theirs = principal(owner.id), principal(stranger.id)
 
-    def calls(key):
+    def calls(key, run_id):
         # Cancelling comes last: it ends the run the other calls read and patch.
         return {
-            "read": lambda: routes.retrieve_run(run.id, auth_key=key),
+            "read": lambda: routes.retrieve_run(run_id, auth_key=key),
             "patch": lambda: routes.update_run_fields(
-                run.id, {"last_error": "x"}, auth_key=key
+                run_id, {"last_error": "x"}, auth_key=key
             ),
             "patch without a writable key": lambda: routes.update_run_fields(
-                run.id, {"model": "x"}, auth_key=key
+                run_id, {"model": "x"}, auth_key=key
             ),
             "metadata": lambda: routes.update_run_metadata(
-                run.id, {"k": "v"}, auth_key=key
+                run_id, {"k": "v"}, auth_key=key
             ),
             "event stream": lambda: routes.stream_run_events(
-                None, run.id, auth_key=key
+                None, run_id, auth_key=key
             ),
-            "cancel": lambda: routes.cancel_run(run.id, auth_key=key),
+            "cancel": lambda: routes.cancel_run(run_id, auth_key=key),
         }
 
-    refused = {name: http_status(call) for name, call in calls(theirs).items()}
-    assert refused == {name: 403 for name in refused}
+    # Another tenant's run is refused exactly as a missing one is: the same status, and the
+    # same words, on every route (GAP-10).
+    refused = {
+        name: answer(call, asked=(run.id,))
+        for name, call in calls(theirs, run.id).items()
+    }
+    unknown = {
+        name: answer(call, asked=("run_missing",))
+        for name, call in calls(theirs, "run_missing").items()
+    }
+    assert refused == unknown
+    assert {status for status, _ in refused.values()} == {404}
     stored = _stored(db, run.id)
     assert stored.status == StatusEnum.in_progress and stored.last_error is None
     assert (stored.meta_data or {}) == {}
 
-    served = {name: http_status(call) for name, call in calls(mine).items()}
+    served = {name: http_status(call) for name, call in calls(mine, run.id).items()}
     assert served == {name: None for name in served}
     assert _stored(db, run.id).status == StatusEnum.cancelled
 
@@ -588,8 +635,8 @@ def test_admission_is_fenced_by_account_quarantine_before_anything_else(db, make
         == 409
     )
     assert _runs(db, other_thread) == []
-    # The fence also answers before the thread checks do: another user's thread would answer 403
-    # and a missing one 404, so only the order of the checks decides which of them is heard.
+    # The fence also answers before the thread checks do: another user's thread would answer 404
+    # like a missing one, so only the order of the checks decides which of them is heard.
     foreign = make.thread(make.user())
     missing = SimpleNamespace(id="thread_missing")
     for target in (foreign, missing):

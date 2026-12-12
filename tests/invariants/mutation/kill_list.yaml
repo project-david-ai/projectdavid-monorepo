@@ -283,13 +283,157 @@ mutants:
     tests: [test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path]
     rationale: Quarantine revokes keys but never writes the durable receipt.
 
+  - id: M-IAM-28
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if run.user_id != user_id:\n            raise HTTPException(status_code=404, detail=\"Run not found\")\n"
+        replace: "        if run.user_id != user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this run.\",\n            )\n"
+    tests: [test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id, test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run]
+    rationale: A run that belongs to someone else is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-29
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if ThreadService._is_reader(db_thread, user_id):\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to modify this thread.\",\n            )\n        raise HTTPException(status_code=404, detail=\"Thread not found\")\n"
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=\"You do not have permission to modify this thread.\",\n        )\n"
+    tests: [test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread, test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A stranger who tries to change or run on a thread is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-30
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if ThreadService._is_reader(db_thread, user_id):\n            raise HTTPException(\n                status_code=403,\n"
+        replace: "        if False:\n            raise HTTPException(\n                status_code=403,\n"
+    tests: [test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread, test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A participant who may read a thread is told it does not exist when they try to change it.
+
+  - id: M-IAM-31
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            if not ThreadService._is_reader(db_thread, user_id):\n                raise HTTPException(status_code=404, detail=\"Thread not found\")\n"
+        replace: ""
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: A stranger who writes to or lists the messages of a thread is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-32
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if db_thread is not None and ThreadService._is_reader(db_thread, user_id):\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this message.\",\n            )\n        raise HTTPException(status_code=404, detail=\"Message not found\")\n"
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=\"You do not have permission to access this message.\",\n        )\n"
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: A stranger who reads or deletes one message is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-33
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if db_thread is not None and ThreadService._is_reader(db_thread, user_id):\n"
+        replace: "        if False:\n"
+    tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
+    rationale: A participant who may read the thread is told a message does not exist.
+
+  - id: M-IAM-34
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        if is_associated:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to modify this assistant.\",\n            )\n        raise HTTPException(404, \"Assistant not found\")\n"
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=\"You do not have permission to modify this assistant.\",\n        )\n"
+    tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
+    rationale: A stranger who reads, changes or deletes an assistant is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-35
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        if is_associated:\n            raise HTTPException(\n                status_code=403,\n"
+        replace: "        if False:\n            raise HTTPException(\n                status_code=403,\n"
+    tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
+    rationale: A user an assistant is shared with is told it does not exist when they try to change it.
+
+  - id: M-IAM-36
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            self._assert_owner(db_asst, actor_user_id)\n\n            user = db.query(User).filter(User.id == user_id).first()\n            if not user:\n                raise HTTPException(\n                    status_code=404,\n                    detail=\"User not found\",\n                )\n\n            if db_asst not in user.assistants:\n"
+        replace: "            user = db.query(User).filter(User.id == user_id).first()\n            if not user:\n                raise HTTPException(\n                    status_code=404,\n                    detail=\"User not found\",\n                )\n\n            self._assert_owner(db_asst, actor_user_id)\n\n            if db_asst not in user.assistants:\n"
+    tests: [test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists]
+    rationale: The target user is looked up before the caller's right to the assistant, so a stranger can find out which user ids exist.
+
+  - id: M-IAM-37
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            # Neither owner nor shared user: the answer for an id that does not exist,\n            # so a run request never confirms that another tenant's assistant exists.\n            raise HTTPException(status_code=404, detail=\"Assistant not found\")\n"
+        replace: "            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have access to this assistant.\",\n            )\n"
+    tests: [test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
+    rationale: A run request on an assistant that is not the caller's is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-38
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                    raise HTTPException(status_code=404, detail=\"Assistant not found.\")\n\n        await run_tracked_sync(_check)"
+        replace: "                    raise HTTPException(\n                        status_code=403,\n                        detail=\"You do not have access to this assistant.\",\n                    )\n\n        await run_tracked_sync(_check)"
+    tests: [test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else]
+    rationale: Inference against an assistant that is not the caller's is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-39
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        raise HTTPException(status_code=404, detail=\"Assistant not found\")\n\n    @staticmethod\n    def _can_access_protected_assistant("
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=(\"You do not have permission to modify this assistant.\"),\n        )\n\n    @staticmethod\n    def _can_access_protected_assistant("
+    tests: [test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else]
+    rationale: An MCP call on an assistant that is not the caller's is refused with 403, which confirms that it exists.
+
+  - id: M-IAM-40
+    invariant: INV-IAM-08
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        if file_record is None or file_record.user_id != user_id:\n            return None\n        return file_record\n"
+        replace: "        if file_record is not None and file_record.user_id != user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this file.\",\n            )\n        return file_record\n"
+    tests: [test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one]
+    rationale: A file that belongs to someone else is refused with 403 by the services, which confirms that it exists.
+
+  - id: M-IAM-41
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if not file_record or file_record.user_id != user_id:\n        raise HTTPException(\n            status.HTTP_404_NOT_FOUND,\n            \"File not found\",\n        )\n"
+        replace: "    if not file_record:\n        raise HTTPException(\n            status.HTTP_404_NOT_FOUND,\n            \"File not found\",\n        )\n\n    if file_record.user_id != user_id:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,\n            \"You do not have permission to access this file.\",\n        )\n"
+    tests: [test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one]
+    rationale: Core's signing route refuses another tenant's file with 403, which confirms that it exists.
+
+  - id: M-IAM-42
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        if not run or authenticated_user_id != run.user_id:\n            raise HTTPException(status_code=404, detail=\"Run not found\")\n"
+        replace: "        if not run:\n            raise HTTPException(status_code=404, detail=\"Run not found\")\n\n        if authenticated_user_id != run.user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"API key identity does not match the run owner.\",\n            )\n"
+    tests: [test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists]
+    rationale: The inference route refuses a run that belongs to someone else with 403, which confirms that it exists.
+
+  - id: M-IAM-43
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        native = NativeExecutionService()\n\n        # Authenticate the Project David X-API-Key and bind it to the run owner\n"
+        replace: "        native = NativeExecutionService()\n        await native.retrieve_run(stream_request.run_id)\n\n        # Authenticate the Project David X-API-Key and bind it to the run owner\n"
+    tests: [test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists]
+    rationale: The inference route looks the run up before it authenticates, so a caller without a key can tell which run ids exist.
+
   # ---------------------------------------------------------------- conversation
   - id: M-CNV-01
     invariant: INV-CNV-01
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "            if db_thread.owner_id != user_id:"
-        replace: "            if False:"
+      - find: "        if db_thread.owner_id is not None:\n            if db_thread.owner_id == user_id:\n                return\n"
+        replace: "        if db_thread.owner_id is not None:\n            return\n"
     tests: [test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread]
     rationale: Participants and strangers may change or delete a thread.
 
@@ -315,8 +459,8 @@ mutants:
     invariant: INV-CNV-04
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "        if db_thread.owner_id != user_id:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this thread.\","
-        replace: "        if False:\n            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have permission to access this thread.\","
+      - find: "        if db_thread.owner_id != user_id:\n            if not ThreadService._is_reader(db_thread, user_id):"
+        replace: "        if False:\n            if not ThreadService._is_reader(db_thread, user_id):"
     tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
     rationale: Anyone may post to or list the messages of another user's thread.
 
@@ -324,8 +468,8 @@ mutants:
     invariant: INV-CNV-04
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "if not db_thread or db_thread.owner_id != user_id:"
-        replace: "if not db_thread:"
+      - find: "        if db_thread is not None and db_thread.owner_id == user_id:\n            return db_message\n"
+        replace: "        if db_thread is not None:\n            return db_message\n"
     tests: [test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner]
     rationale: Anyone may read or delete a single message of another user's thread.
 
@@ -409,8 +553,8 @@ mutants:
     invariant: INV-CNV-02
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "        if user_id and db_thread.owner_id == user_id:\n            return\n"
-        replace: "        if db_thread.owner_id in (None, user_id):\n            return\n"
+      - find: "        if db_thread.owner_id == user_id:\n            return True\n"
+        replace: "        if db_thread.owner_id in (None, user_id):\n            return True\n"
     tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
     rationale: Threads created before owner_id existed are readable by every tenant.
 
@@ -554,8 +698,8 @@ mutants:
     invariant: INV-AGT-01
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "        if db_asst.owner_id is not None:\n            if db_asst.owner_id != user_id:"
-        replace: "        if db_asst.owner_id is not None:\n            if False:"
+      - find: "        if db_asst.owner_id is None and is_associated:\n"
+        replace: "        if is_associated:\n"
     tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
     rationale: Users an assistant is shared with may change or delete it.
 
@@ -1545,8 +1689,8 @@ mutants:
     invariant: INV-KNW-01
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "        if file_record.user_id != user_id:"
-        replace: "        if False:"
+      - find: "        if file_record is None or file_record.user_id != user_id:"
+        replace: "        if file_record is None:"
     tests: [test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner]
     rationale: Any user may read another user's file.
 
@@ -1572,8 +1716,8 @@ mutants:
     invariant: PI-10
     file: apps/core/src/api/entities_api/routers/files_router.py
     edits:
-      - find: "    if file_record.user_id != user_id:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,"
-        replace: "    if False:\n        raise HTTPException(\n            status.HTTP_403_FORBIDDEN,"
+      - find: "    if not file_record or file_record.user_id != user_id:\n"
+        replace: "    if not file_record:\n"
     tests: [test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered]
     rationale: Any user may mint a download link for another user's file.
 
@@ -1707,8 +1851,8 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "        try:\n            file_record = self._live_file(file_id)\n            if not file_record:\n                return None\n"
-        replace: "        try:\n            file_record = self.db.query(File).filter(File.id == file_id).first()\n            if not file_record:\n                return None\n"
+      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n"
+        replace: "            file_record = self._owned_by(\n                self.db.query(File).filter(File.id == file_id).first(), user_id\n            )\n            if not file_record:\n                return None\n"
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: File metadata by id is served for a soft-deleted file.
 
@@ -1716,8 +1860,8 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self._live_file(file_id)\n"
-        replace: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self.db.query(File).filter(File.id == file_id).first()\n"
+      - find: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self._live_file(file_id), user_id)\n"
+        replace: "        Retrieve the file content as a BASE64-encoded string.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n"
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: The base64 content of a soft-deleted file is served.
 
@@ -1725,8 +1869,8 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self._live_file(file_id)\n"
-        replace: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist or was soft-deleted.\n        Raises 403 if user_id does not own the file.\n        \"\"\"\n        file_record = self.db.query(File).filter(File.id == file_id).first()\n"
+      - find: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self._live_file(file_id), user_id)\n"
+        replace: "        Retrieve file content as a file-like object.\n        Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.\n        \"\"\"\n        file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n"
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: The content stream of a soft-deleted file is served.
 
@@ -1743,8 +1887,8 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "        file_record = self._live_file(file_id)\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
-        replace: "        file_record = self.db.query(File).filter(File.id == file_id).first()\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
+      - find: "        file_record = self._owned_by(self._live_file(file_id), user_id)\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
+        replace: "        file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n        if not file_record:\n            raise HTTPException(\n                status_code=404, detail=f\"File with ID {file_id} not found\"\n            )\n"
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: The services signer mints a new link for a soft-deleted file.
 
@@ -1752,10 +1896,10 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "            file_record = self._live_file(file_id)\n            if not file_record:\n                return None\n\n            # \u2500\u2500 Ownership check \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            self._assert_owner(file_record, user_id)\n"
-        replace: "            file_record = self.db.query(File).filter(File.id == file_id).first()\n            if not file_record:\n                return None\n\n            # \u2500\u2500 Ownership check \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            self._assert_owner(file_record, user_id)\n            if file_record.deleted_at is not None:\n                return None\n"
-    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
-    rationale: Ownership is checked before deletion, so a stranger asking for a soft-deleted file gets 403 and learns that it existed.
+      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                logging_utility.warning(\n"
+        replace: "            file_record = self._live_file(file_id)\n            if not file_record:\n                logging_utility.warning(\n"
+    tests: [test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one]
+    rationale: The services soft delete takes effect for a stranger, so another tenant's file can be hidden from its owner.
 
   - id: M-PI10-05
     invariant: PI-10

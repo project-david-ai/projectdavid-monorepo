@@ -152,12 +152,24 @@ invariants:
     aggregate: User
     rule: >-
       A tenant cannot learn whether another tenant's resource exists: a foreign id answers
-      exactly like a missing id (404).
-    status: violated
-    gaps: [GAP-10]
+      exactly like a missing id (404, in the same words), on every read, change and use of it.
+      Only someone who can already see the resource (a participant of a thread, a user an
+      assistant is shared with) is told 403 when it is not theirs to change, and nobody who has
+      not authenticated is told whether an id exists.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
-      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access
+      - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/threads_service.py::_is_reader
+      - apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner
+      - apps/core/src/api/entities_api/services/message_service.py::_assert_message_owner
+      - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/native_execution_service.py::assert_assistant_access
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner
+      - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+      - packages/services/src/projectdavid_services/services/file_service.py::_owned_by
   - id: INV-IAM-09
     kind: aggregate
     context: identity
@@ -631,7 +643,7 @@ invariants:
     rule: File metadata and content are readable only by the owner.
     status: enforced
     code:
-      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+      - packages/services/src/projectdavid_services/services/file_service.py::_owned_by
   - id: INV-KNW-02
     kind: aggregate
     context: knowledge
@@ -1070,6 +1082,7 @@ gaps:
       - test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final
   - id: GAP-10
     severity: medium
+    status: closed
     title: Cross-tenant ids answer 403, which confirms they exist
     invariants: [INV-IAM-08]
     observed:
@@ -1077,12 +1090,34 @@ gaps:
       - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner
       - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
-      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+      - packages/services/src/projectdavid_services/services/file_service.py::FileService
     impact: >-
       Runs, threads, messages, assistants and files form an existence oracle. The services
       FileService docstring itself promises non-disclosure; training jobs already answer 404.
     remediation: Answer 404 for foreign ids everywhere, as the training context does.
-    encoded_by: [test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: a run, thread, message, assistant or file that is not the caller's
+      answers exactly as a missing one does, in the same status and the same words, on every
+      read, change and use of it: the services, the Core routes, run admission (thread and
+      assistant), the inference route, MCP attachments and both signed-link signers. Only
+      someone who can already see the resource, a participant of a thread or a user an
+      assistant is shared with, is told 403 when it is not theirs to change. Two neighbouring
+      leaks closed with it: the inference route authenticates before it looks the run up, and
+      the assistant sharing calls check the assistant before the target user, so neither tells a
+      stranger whether an id exists.
+    regression_tests:
+      - test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id
+      - test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists
+      - test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run
+      - test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated
+      - test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access
+      - test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread
+      - test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner
+      - test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant
+      - test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists
+      - test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else
+      - test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one
   - id: GAP-11
     severity: medium
     status: closed

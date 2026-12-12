@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 57 | 0 | 1 | 58 |
+| aggregate | 58 | 0 | 0 | 58 |
 | process | 12 | 0 | 0 | 12 |
 | architecture | 2 | 1 | 0 | 3 |
-| **all** | 71 | 1 | 1 | 73 |
+| **all** | 72 | 1 | 0 | 73 |
 
-144 test functions prove them, 18 gaps are registered (2 open, 16 closed) and 259 mutants are required to be killed.
+148 test functions prove them, 18 gaps are registered (1 open, 17 closed) and 275 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -82,14 +82,14 @@ Only an administrator changes another user, and verification and privilege flags
 - Tests: `test_iam.py::test_a_non_admin_cannot_update_another_user`, `test_iam.py::test_verification_and_privilege_never_change_through_self_service`
 - Mutants: M-IAM-15, M-IAM-16, M-IAM-18, M-IAM-19, M-IAM-20, M-IAM-21
 
-### INV-IAM-08: aggregate User, violated
+### INV-IAM-08: aggregate User, enforced
 
-A tenant cannot learn whether another tenant's resource exists: a foreign id answers exactly like a missing id (404).
+A tenant cannot learn whether another tenant's resource exists: a foreign id answers exactly like a missing id (404, in the same words), on every read, change and use of it. Only someone who can already see the resource (a participant of a thread, a user an assistant is shared with) is told 403 when it is not theirs to change, and nobody who has not authenticated is told whether an id exists.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `packages/services/src/projectdavid_services/services/file_service.py::_assert_owner`
-- Tests: `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`
-- Gaps: GAP-10 (medium)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access`, `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::_is_reader`, `apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner`, `apps/core/src/api/entities_api/services/message_service.py::_assert_message_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/native_execution_service.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
+- Tests: `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`
+- Closed gaps: GAP-10 (medium)
+- Mutants: M-IAM-28, M-IAM-29, M-IAM-30, M-IAM-31, M-IAM-32, M-IAM-33, M-IAM-34, M-IAM-35, M-IAM-36, M-IAM-37, M-IAM-38, M-IAM-39, M-IAM-40, M-IAM-41, M-IAM-42, M-IAM-43
 
 ### INV-IAM-09: aggregate User, enforced
 
@@ -201,7 +201,7 @@ Aggregates: Assistant.
 Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`
-- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`
+- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`
 - Mutants: M-AGT-01
 
 ### INV-AGT-02: aggregate Assistant, enforced
@@ -490,8 +490,8 @@ Aggregates: File, VectorStore.
 
 File metadata and content are readable only by the owner.
 
-- Code: `packages/services/src/projectdavid_services/services/file_service.py::_assert_owner`
-- Tests: `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
 - Mutants: M-KNW-01
 
 ### INV-KNW-02: aggregate File, enforced
@@ -499,7 +499,7 @@ File metadata and content are readable only by the owner.
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
-- Tests: `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
 - Mutants: M-KNW-02, M-KNW-03, M-KNW-08, M-KNW-09, M-KNW-10, M-KNW-11, M-KNW-12, M-KNW-13, M-KNW-14, M-KNW-15
 
@@ -696,7 +696,6 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id` |
 | GAP-18 | medium | INV-ARC-03 | Core still sends and stores the text of the exception that was caught | `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception` |
 
 ### Closed gaps
@@ -712,6 +711,7 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | Closed 2026-12-12: the trust anchor is the constant in license_validator.py and nothing at run time replaces it (the environment variable is no longer read), so a key rotation ships as a release. The grace marker is read by one helper and gives no grace when it cannot be read, holds a time without a time zone, or is dated more than a day ahead of the clock (the tolerance, GRACE_CLOCK_SKEW, covers a clock set to the wrong time zone and corrected later; inside it the age is never negative). The result is then missing, not a crash. The same change refuses a signed license whose expiry has no time zone (side finding, 011 T007). Not closed, and not closable offline, is the third route the remediation text hints at: deleting the marker starts the period again, because nothing outside the machine remembers it ("tie the grace period to signed state" would need the license issuer to take part). | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace` |
 | GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to its published string before it compares. The callbacks still receive the status as the run carried it. | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`, `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
+| GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | Closed 2026-12-12: a run, thread, message, assistant or file that is not the caller's answers exactly as a missing one does, in the same status and the same words, on every read, change and use of it: the services, the Core routes, run admission (thread and assistant), the inference route, MCP attachments and both signed-link signers. Only someone who can already see the resource, a participant of a thread or a user an assistant is shared with, is told 403 when it is not theirs to change. Two neighbouring leaks closed with it: the inference route authenticates before it looks the run up, and the assistant sharing calls check the assistant before the target user, so neither tells a stranger whether an id exists. | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one` |
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
 | GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only a status transition writes them, together with the status. Because an earlier version of the route stored them, a patch that still carries one answers 422 (as one that carries usage does) and is refused whole, instead of being dropped without a word; the lifecycle fields the engine patches (started_at, current_turn, last_error, incomplete_details, meta_data) are unchanged. | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |

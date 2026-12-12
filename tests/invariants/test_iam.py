@@ -6,10 +6,12 @@ import asyncio
 import hashlib
 import re
 from datetime import datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
 from projectdavid_orm import ApiKey, User
+from redis import Redis
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from src.api.entities_api.dependencies import get_api_key
@@ -19,7 +21,7 @@ from src.api.entities_api.services.erasure_state import (
     subject_hash,
 )
 
-from invariant_support import gap, http_status, principal
+from invariant_support import answer, http_status, principal
 
 
 @pytest.mark.invariant("INV-IAM-01")
@@ -385,20 +387,75 @@ def test_an_administrator_changes_an_email_and_a_new_address_is_unverified(db, m
 
 
 @pytest.mark.invariant("INV-IAM-08")
-@gap("GAP-10", "cross-tenant IDs answer 403, which confirms they exist")
 def test_cross_tenant_access_is_indistinguishable_from_a_missing_id(db, make):
+    """GAP-10, closed: another tenant's run answers exactly as a missing one does.
+
+    The same proof for threads, messages, assistants and files sits with each of them
+    (test_conversation, test_assistants, test_runs, test_knowledge): the status is 404 and
+    the words are the same, so no call confirms that a foreign id exists.
+    """
     from src.api.entities_api.services.runs_service import RunService
 
     owner, stranger = make.user(), make.user()
     run = make.run(owner, make.thread(owner), make.assistant(owner))
     service = RunService()
 
-    missing = http_status(service.retrieve_run, "run_missing", user_id=stranger.id)
-    foreign = http_status(service.retrieve_run, run.id, user_id=stranger.id)
-    assert missing == 404
+    missing = answer(
+        service.retrieve_run, "run_missing", user_id=stranger.id, asked=("run_missing",)
+    )
+    foreign = answer(service.retrieve_run, run.id, user_id=stranger.id, asked=(run.id,))
+    assert missing == (404, "Run not found")
     assert (
         foreign == missing
     ), f"foreign run answered {foreign}, a missing one {missing}"
+
+
+@pytest.mark.invariant("INV-IAM-08")
+def test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists(
+    db, make
+):
+    from src.api.entities_api.routers.inference_router import (
+        StatefulCompletionRequest,
+        completions,
+    )
+
+    owner, stranger = make.user(), make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    keys = ApiKeyService(db)
+    owner_key, stranger_key = (
+        keys.create_key(owner.id)[0],
+        keys.create_key(stranger.id)[0],
+    )
+    asked = (run.id, "run_missing")
+
+    def ask(run_id, key):
+        # The model names no provider, so a request that passes every guard stops at the
+        # model check: nothing here ever reaches an inference backend.
+        request = StatefulCompletionRequest(
+            model="invariant/unroutable-model",
+            thread_id=thread.id,
+            message_id="message_any",
+            run_id=run_id,
+            assistant_id=assistant.id,
+            stream=False,
+        )
+        return completions(request, redis=MagicMock(spec=Redis), project_api_key=key)
+
+    # A caller with a key of their own is told what a missing run is told, in the same words.
+    missing = answer(ask, "run_missing", stranger_key, asked=asked)
+    assert missing == (404, "Run not found")
+    assert answer(ask, run.id, stranger_key, asked=asked) == missing
+
+    # A caller who has not proved who they are is told nothing about the run either: the
+    # credential is checked before the run is looked up.
+    for credential in (None, "ea_malformed"):
+        unknown = answer(ask, "run_missing", credential, asked=asked)
+        assert unknown[0] == 401
+        assert answer(ask, run.id, credential, asked=asked) == unknown
+
+    # The run's owner passes the guard and meets the model check.
+    assert answer(ask, run.id, owner_key, asked=asked)[0] == 422
 
 
 @pytest.mark.invariant("PI-02")
