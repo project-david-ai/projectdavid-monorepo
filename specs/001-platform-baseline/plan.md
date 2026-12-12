@@ -54,8 +54,9 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in under 2 minutes and the whole suite, kill list included, in
-under 15 minutes on 4 cores (measured 2026-12-12: about 70 seconds for the 609 tests that run on
-every change, and about 11 minutes for the kill list of 315 mutants; the 5 minutes that the
+under 15 minutes on 4 cores (measured 2026-12-12: about 60 seconds for the 609 tests that run on
+every change, and 5 to 11 minutes for the kill list of 315 mutants depending on the load of the
+machine, 7 minutes 15 seconds for the whole suite in the last run; the 5 minutes that the
 baseline fitted into ended with the mutants that the fixes added, and the kill list runs every
 night, not on every change)
 

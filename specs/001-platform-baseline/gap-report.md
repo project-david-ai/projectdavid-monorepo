@@ -802,10 +802,11 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 
 - **Verified offline**: 374 invariant test cases against the real production code (73
   invariants, 12 contexts), 315 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. The tests take about 70 seconds on 4
-  cores and the kill list about 11 minutes, so the whole suite takes about 12 minutes (the
-  baseline's 5 minutes ended with the mutants that the fixes added; the kill list runs every
-  night, the tests on every change).
+  markers, kill list, closed gaps and rendered contracts. The tests take about a minute on 4
+  cores and the kill list 5 to 11 minutes depending on the load of the machine, so the whole
+  suite takes 7 to 12 minutes (7 minutes 15 seconds in the last run; the baseline's 5 minutes
+  ended with the mutants that the fixes added; the kill list runs every night, the tests on every
+  change).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

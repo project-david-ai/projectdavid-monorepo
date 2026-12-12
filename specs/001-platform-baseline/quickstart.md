@@ -11,8 +11,8 @@ grep -hv '^projectdavid' apps/core/api_unhashed_reqs.txt apps/core/api_requireme
 pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
-python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 70 s)
-python -m pytest                       # everything, including the 315 required mutants (about 12 min)
+python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 1 min)
+python -m pytest                       # everything, including the 315 required mutants (7 to 12 min)
 ```
 
 Expected: every test passes and every mutant is killed. No gap is open, so no test reports
