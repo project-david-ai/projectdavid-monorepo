@@ -99,9 +99,10 @@ turn_limit or planned_for_the_caller"`.
    `last_error` and the error frame of its stream hold fixed words (or the words of a failure
    that the product raised for the caller) and nothing of the exception, the exception is in the
    server log with the run id, and the run is `failed` even if the reason cannot be stored.
-   The same holds when the run is out of turns (`Maximum conversation turns exceeded`, with the
-   turn count in `incomplete_details`), and the stream still ends with its error frame when the
-   `failed` transition itself is refused (INV-ARC-03; GAP-18 closed 2026-12-12, proved in
+   A run that is out of turns fails in the same way, with its own fixed words (`Maximum
+   conversation turns exceeded`, and the limit and the size of the last tool batch in
+   `incomplete_details`), and the stream still ends with its error frame when the `failed`
+   transition itself is refused (INV-ARC-03; GAP-18 closed 2026-12-12, proved in
    `test_error_text.py` for each of the three places where the engine fails a run: a failed
    provider stream, the guard around the conversation and the turn limit).
 

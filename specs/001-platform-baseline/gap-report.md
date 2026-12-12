@@ -634,7 +634,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   reason: after `Stream failure: ` when the provider's stream failed, alone from the guard
   around the conversation). It fails a run in three places, the handler of a failed provider
   stream, that guard (where most research failures arrive) and the turn limit (which writes
-  `Maximum conversation turns exceeded` and, in `incomplete_details`, the turn count), and always
+  `Maximum conversation turns exceeded` and, in `incomplete_details`, the limit), and always
   through `fail_run`, which writes the reason and then moves the run to `failed` in a second,
   independent step and never raises, so a reason that cannot be stored no longer leaves a run
   `in_progress` and a transition that is refused still lets the stream tell that the run stopped. An MCP tool that fails
