@@ -112,7 +112,7 @@ ones guard the two fixes).
 - [X] T039 [P] [US6] GAP-08: pin the license trust anchor in code and reject future-dated grace markers [done in `packages/platform`, 2026-12-12: the key is a constant that nothing at run time replaces, and a marker that cannot be read, has no time zone or is dated more than a day ahead is no grace, M-DST-04 to M-DST-12] (INV-DST-02) [context tasks: 011: T006]
 - [X] T040 GAP-15: one import root for Core modules plus a lint rule [done in `apps/core`, 2026-12-12: 51 modules (104 imports) import `src.api.entities_api`, the wheel's two entry points keep `entities_api`, supervisord gives every daemon `/app`, M-ARC01-01 to M-ARC01-08] (INV-ARC-01)
 - [X] T041 [US3] GAP-17: anchor the latest digest per epoch outside the database and ship a chain verifier [done in `apps/core`, 2026-12-12: `execution_ledger_integrity.py`, an anchor daemon started by supervisord and the verify command, M-LED-14 to M-LED-36] (INV-LED-05) [context tasks: 006: T008]
-- [ ] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames may be a product decision (INV-ARC-03)
+- [X] T046 [P] GAP-18: answer with a fixed message and log the exception at the 20 sites that put the text of a caught exception into an `HTTPException` detail (`api_key_router`, `inference_router`, `runs_router`, `tools_router`, `actions_service` and the training `dataset_service`) and at the run engine's sites that the source scan does not see (`Run.last_error` in `orchestrator_core.py`, the error frames of the orchestrator and its workers, the platform tool handler's `{"error": str(e)}`), so that `last_error` is a fixed message and the `failed` transition no longer depends on writing it [done in `apps/core` and `packages/services`, 2026-12-12: the scan was extended to every handler that catches everything and found 60 statements in 34 files, all say fixed words and log the exception (`utilities/safe_errors.py`; the training application has its own copy), words written for the caller are kept through `SafeError` and `public_text`, the engine stores `RUN_FAILED` and `fail_run` fails the run whether or not that write works, an MCP failure names its class only, M-ARC03-08 to M-ARC03-37] [context task: 005: T011]; the upstream provider errors of the inference routes and of the error frames no longer reach the caller, which the maintainer may overrule (INV-ARC-03)
 
 **Checkpoint (2026-12-12)**: the conversation context has no open gap. GAP-02, GAP-03, GAP-11 and
 GAP-12 are closed with their regression tests (INV-CNV-01, INV-CNV-03 and INV-CNV-07 are
@@ -162,6 +162,13 @@ services package, and on the signing and inference routes), and 275 of 275 mutan
 (the 16 new ones, M-IAM-28 to M-IAM-43, guard the fix; 12 older ones whose lines moved were
 rewritten). 1 gap remains open: GAP-18.
 
+**Checkpoint (2026-12-12, error text)**: GAP-18 is closed with its regression tests (INV-ARC-03 is
+enforced on Core's routers, run engine, workers and tools, on the training application and on the
+services package), and 305 of 305 mutants are killed (the 30 new ones, M-ARC03-08 to M-ARC03-37,
+guard the fixed texts and the log on each path, the `failed` transition that no longer depends on
+the reason's write, the cut to the width of `last_error`, `public_text` and the training image's
+import boundary). No gap remains open.
+
 ### Suite operations (this repository)
 
 - [X] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI [done 2026-12-12: job `invariants` in `ci.yml` runs `pytest -m "not mutation"` on every change and `ci-gate` requires it; `invariants-nightly.yml` runs the kill list every night against `dev`; both call `_invariants.yml`]
@@ -176,7 +183,7 @@ rewritten). 1 gap remains open: GAP-18.
   own bound). A fix made in a legacy repository needs the
   MIGRATION.md catch-up import before its catalogue flip lands here; a fix made here (T025,
   T026) flips the catalogue in the same change.
-- T025 and T026 are done (2026-12-11); T027 to T041 are done (2026-12-12). T046 (GAP-18) is the
-  one remaining gap.
+- T025 and T026 are done (2026-12-11); T027 to T041 and T046 are done (2026-12-12). No gap
+  remains open.
 - T042 should land before the cutover so that every later change to `packages/` and `apps/`
   runs the suite.

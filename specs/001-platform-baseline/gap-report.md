@@ -3,15 +3,15 @@
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
-GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed) |
+GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed) |
 **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 1 open, 17 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 0 open, 18 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 275 of 275 required mutants of those guards are killed by the suite. The
+enforced in code, and 305 of 305 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -21,30 +21,29 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   message senders that also corrupt erasure (GAP-03), soft-deleted files that stayed readable
   (GAP-06) and an SDK run monitor that never saw tool calls or completion (GAP-09). No high gap
   is open.
-- **11 medium** and **1 low**: an existence oracle (403 instead of 404), dropped updates,
-  unbounded or forgeable download links, a replaceable license trust anchor, raw error text,
-  duplicate module imports and an unanchored hash chain. The dropped thread metadata updates
-  (GAP-11), the owner missing from the detailed thread read (GAP-12, the low one), the
-  unbounded and forgeable download links (GAP-07, GAP-14), the raw error text of the services
-  file service (GAP-16), the profile updates that were acknowledged and dropped (GAP-05), the
-  terminal timestamps that a field patch could write (GAP-13), the replaceable license trust
-  anchor and grace marker (GAP-08), the second import spelling of Core (GAP-15), the
-  unanchored hash chain (GAP-17) and the existence oracle (GAP-10) were closed on 2026-12-12.
-  The same raw error text in Core's own routers and services, and in the run engine (GAP-18),
-  was found while closing GAP-16 and while converging the run context, and is open.
+- **11 medium** and **1 low**, all closed on 2026-12-12: an existence oracle (403 instead of
+  404), dropped updates, unbounded or forgeable download links, a replaceable license trust
+  anchor, raw error text, duplicate module imports and an unanchored hash chain. The dropped
+  thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
+  the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
+  of the services file service (GAP-16), the profile updates that were acknowledged and dropped
+  (GAP-05), the terminal timestamps that a field patch could write (GAP-13), the replaceable
+  license trust anchor and grace marker (GAP-08), the second import spelling of Core (GAP-15),
+  the unanchored hash chain (GAP-17), the existence oracle (GAP-10) and the same raw error text
+  in Core's own routers, tools, workers and run engine (GAP-18, found while closing GAP-16 and
+  while converging the run context) were closed on 2026-12-12. No gap is open.
 
-All 18 gaps are registered. The 1 open one is encoded as a strict expected failure
-(`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 17 closed ones
-keep their entries (`status: closed`, resolution, regression tests), and required mutants that
-reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core, services
-and the SDK now release from this monorepo, so the maintainer had the two critical fixes made in
-`apps/core` here, then the four conversation fixes, the four files fixes (also in
-`packages/services`), the run monitor fix (in `packages/sdk`), the profile update and run
-field patch, import root, ledger anchor and non-disclosure fixes (in `apps/core`, the last also
-in `packages/services`) and the license fixes (in
-`packages/platform`) of 2026-12-12; the remaining one is the Convergence phase in
-[tasks.md](tasks.md).
+All 18 gaps are registered and closed. A gap that is registered and not yet fixed is encoded as
+a strict expected failure (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and
+the suite fails until the catalogue is updated. The 18 closed ones keep their entries
+(`status: closed`, resolution, regression tests), and required mutants that reopen them are
+killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
+release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
+here, then the four conversation fixes, the four files fixes (also in `packages/services`), the
+run monitor fix (in `packages/sdk`), the profile update and run field patch, import root, ledger
+anchor, non-disclosure and error text fixes (in `apps/core`, the last two also in
+`packages/services`) and the license fixes (in `packages/platform`) of 2026-12-12;
+[tasks.md](tasks.md) records each of them.
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
@@ -64,7 +63,7 @@ in `packages/services`) and the license fixes (in
 | GAP-15 | medium | closed 2026-12-12 | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
 | GAP-16 | medium | closed 2026-12-12 | V | INV-ARC-03 | HTTP 500 responses of the services file service carry raw internal exception text |
 | GAP-17 | medium | closed 2026-12-12 | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
-| GAP-18 | medium | open | V | INV-ARC-03 | Core still sends and stores the text of the exception that was caught |
+| GAP-18 | medium | closed 2026-12-12 | V | INV-ARC-03 | Core sent and stored the text of the exception that was caught |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
@@ -297,7 +296,7 @@ in `packages/services`) and the license fixes (in
 - **Regression test**: `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`
   (storage failures and database failures on every path).
 - **Guard**: M-ARC03-03 to M-ARC03-07 (one per site); all are killed.
-- **What remains**: the same pattern in Core is GAP-18, below.
+- **What remains**: the same pattern in Core was GAP-18, below (closed).
 
 ## Client SDK gap (closed on 2026-12-12)
 
@@ -587,31 +586,89 @@ in `packages/services`) and the license fixes (in
   with the next release of `projectdavid-services`; until then their file routes keep answering
   403 for another tenant's file, except the signing route, which Core decides itself.
 
-## Medium gap (open)
+## Error text gap (closed on 2026-12-12)
 
-- **GAP-18**: 20 sites in Core put the text of the exception they caught into an
+### GAP-18: Core sent and stored the text of the exceptions it caught (closed)
+
+- **Where it was**: a scan of the source (`tests/invariants/error_text_scan.py`, which reads every
+  handler that catches everything) found 60 statements in 34 files that put the text of the
+  exception they caught where a caller reads it. The 20 sites first registered built an
   `HTTPException` detail: `api_key_router` (4), `inference_router` (3), `runs_router` (1),
-  `tools_router` (7), `actions_service` (1) and the training `dataset_service` (4). Database
-  errors, hosts and other callers' identifiers can reach the client. Proof:
-  `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception`, a scan of
-  the source. Log the exception and answer with a fixed message; the upstream provider errors of
-  the inference routes may be meant for the caller, which is a product decision.
-
-  The run engine does the same through two doors that this scan does not look at (found while
-  converging the run context, 2026-12-12). `OrchestratorCore` stores `str(exception)` in
-  `Run.last_error`, which every reader of the run sees, at the stream failure and at its outer
-  exception guard (2 sites), and it puts the text in the error frames it streams to the client
-  (`Stream failure: ...` and `str(exc)` in the orchestrator, `Stream error: ...` or `str(exc)` in
-  eight of its workers and `DeepSeek SDK error: ...` in the DeepSeek inference worker, 11 sites
-  in all). One platform tool handler (`platform_tool_service.py`) returns `{"error": str(e)}` as
-  the result of the tool. Besides the leak, the column is `VARCHAR(256)` in the ORM and in the
-  baseline migration: on MySQL in strict mode (the default of the `mysql:8.0` image) a longer
-  exception text fails the `update_run_fields` write, and the `update_run_status(failed)` call
-  that follows it in the same block is never made, so the run stays `in_progress` and its
-  thread keeps answering 409. The suite's SQLite does not enforce the width, so no test sees it.
-  Store a fixed message in `last_error`, make the `failed` transition independent of that write
-  (task T011 in [005](../005-run-execution/tasks.md)), and decide with the inference routes
-  whether the error frames may carry the provider's own message.
+  `tools_router` (7), `actions_service` (1) and the training `dataset_service` (4). The run
+  engine stored `str(exception)` in `Run.last_error`, which every reader of the run sees, at the
+  stream failure and at its outer exception guard (2 sites), and streamed the text in error
+  frames (`Stream failure: ...` in the orchestrator, `Stream error: ...` in eight of its
+  workers, `DeepSeek SDK error: ...` in the DeepSeek inference worker and `[vLLM stream error:
+  ...]` in the vLLM raw stream client). The mixins of the engine (code interpreter, shell, web
+  search, scratchpad, device inventory, file search, platform and consumer tool handlers,
+  delegation: 15 statements), the shell command client, the unreferenced `PlatformToolService`,
+  the sandbox's code execution service, the lifecycle reconciler, both Samba clients and the
+  training worker and job service returned the text as the result of a tool, a frame, a finding
+  or a stored field. `McpToolExecutor.failure_result` did the same in a helper that the scan
+  does not follow; it was found by reading.
+- **Impact**: database errors, hosts, credentials and other callers' identifiers reached the
+  client, its stream, the run record and the model that read a tool's result. Besides the leak,
+  `Run.last_error` is `VARCHAR(256)` in the ORM and in the baseline migration: on MySQL in strict
+  mode (the default of the `mysql:8.0` image) a longer exception text failed the
+  `update_run_fields` write, and the `update_run_status(failed)` call that followed it in the
+  same block was never made, so the run stayed `in_progress` and its thread kept answering 409.
+  The suite's SQLite does not enforce the width, so no test saw it.
+- **Resolution**: each of the 60 statements says fixed words, and the exception goes to the
+  server log with its traceback and the id of the run or the name of the operation. The words
+  and the helpers are in `utilities/safe_errors.py`: `internal_error` logs and returns the
+  `HTTPException`, and `RUN_FAILED`, `STREAM_FAILED`, `TOOL_FAILED` and `JOB_FAILED` are the
+  texts of the engine, the streams, the tools and the training jobs; every route also says what
+  failed (`Failed to create API key.`, `Web browsing failed.`, `Provider setup failed.`).
+  Words that the product wrote for the caller are kept: a `SafeError`, or an `HTTPException`
+  with a text, passes through `public_text`, which returns its words and replaces the text of
+  every other exception, so a research failure (no citations, a missed synthesis deadline), a
+  delegation abort, a refused tool request and a dataset validation message still tell the
+  caller what to change. The engine stores `RUN_FAILED` (or the authored reason, cut to the 256
+  characters of the column) in `last_error` and streams `STREAM_FAILED`; `fail_run` writes the
+  reason and then moves the run to `failed` in a second, independent step and never raises, so
+  a reason that cannot be stored no longer leaves a run `in_progress`. An MCP tool that fails
+  tells the model its exception class and nothing else, and both Samba clients list the class of
+  a failed connection attempt. The training application ships alone in its image
+  (`apps/core/docker/training` copies `src/api/training` only), so it has its own copy of the
+  helper, and a proof pins that it imports nothing from the API package. Training jobs and
+  datasets store `JOB_FAILED` or a validation message written for the owner (a dataset file that
+  is not UTF-8 now says so).
+- **Regression tests**: `test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught`
+  (the scan: 60 statements before, none now; `test_harness.py` pins what it finds, 19 shapes,
+  and what it leaves alone, 14), `test_the_training_application_imports_nothing_from_the_api_package`,
+  and fourteen functions in `test_error_text.py` that drive the real code with an exception
+  whose text holds a database URL, a host and a credential, and compare the answers to two
+  different exceptions so a fixed answer is told from a leaked one: the engine's failed provider
+  stream, an unexpected failure of the engine and a reason that cannot be stored (the run still
+  fails), the words planned for a caller (kept, and cut to the column) and what `public_text`
+  lets through, the log (text, traceback and run id), the API key routes (4), the tool routes
+  (7), the run list, the action creation, the inference route (stateless and provider setup),
+  the training services (dataset delete, job enqueue), dataset preparation (its owner reads only
+  words written for them) and the MCP failure result. The scan and the fourteen proofs fail on
+  the code before the fix; the image boundary test passes on both, because it guards the design
+  of the fix.
+- **Guard**: M-ARC03-08 to M-ARC03-37 (30 mutants: a fixed text turned back into the text of
+  the exception on each path above, the log dropped, the `failed` transition made to depend on
+  the reason's write, the cut to 256 characters removed, `public_text` returning every text or
+  dropping the authored ones, and the training image importing from the API package); all are
+  killed.
+- **What it does not do**: the scan accepts a handler that catches one specific class (an
+  `except ValueError as e` is read as a planned refusal) and does not follow an exception that is
+  handed to a helper other than `public_text`, `internal_error` and `fail_run`; the MCP failure
+  result is such a helper and has its own proof, and a new one would need one. An exception that
+  a handler wraps in an error of a class that is not public (`raise RuntimeError(f"...{e}")`)
+  passes the scan, because whichever handler finally answers is scanned in turn. Error text that
+  is not an exception's, such as a string a provider returns in its reply, is out of its reach.
+- **Effect on clients**: the text of a provider or SDK error (a rejected key, an unknown model,
+  a quota) no longer reaches the caller of an inference stream. The frame says `Stream error:
+  the run was stopped by an internal error. The details are in the server log.`, the run's
+  `last_error` says `The run failed because of an internal error. The details are in the server
+  log.`, and an operator finds the cause in the log by the run id. A caller who brought their
+  own provider key sees only that frame when the provider refuses the key; letting such messages
+  through is the maintainer's choice (the texts are `STREAM_FAILED` and `RUN_FAILED`, and the
+  workers' frames use them). A tool that fails unexpectedly tells the model and the user `The
+  tool failed because of an internal error.` The Samba client part of the fix (the services
+  package) reaches Core's images with the next release of `projectdavid-services`.
 
 ## Other observations (not invariant violations)
 
@@ -661,8 +718,8 @@ in `packages/services`) and the license fixes (in
   finished. Found by the fourth converge pass over the run context and fixed on 2026-12-12
   (M-RUN-39 to M-RUN-42): the write takes the thread row, as admission does, and answers 409
   "Thread already has a non-terminal run." A refused write raises into its caller; in the engine
-  an exception inside a turn reaches the outer handler, which keeps the exception text in
-  `last_error` and marks the run `failed` (the raw text is GAP-18). Whether an administrator
+  an exception inside a turn reaches the outer handler, which stores a fixed reason in
+  `last_error` and marks the run `failed` (GAP-18). Whether an administrator
   should be able to move a finished run to `cancelled`, which the status write allows today, is
   a product decision.
 - `RunService.update_run_fields` still drops any key that is not in `MUTABLE_RUN_FIELDS`
@@ -708,17 +765,23 @@ in `packages/services`) and the license fixes (in
   a crawler without the outbound network policy. Nothing constructs them today
   (`PlatformToolService` is never instantiated and `search_service` is never imported), so they
   are not a path; remove them, or route their URLs through the policy before anything uses
-  them (found by the 009 convergence check, 2026-12-11).
+  them (found by the 009 convergence check, 2026-12-11). `PlatformToolService` could not be
+  imported either: `web_search_handler.py` and `search_service.py` take `WEB_SEARCH_BASE_URL`
+  from Core's `constants/platform.py`, which does not define it (the common package does), and
+  nothing sets `platform_tool_service` on the engine, which the platform tool mixin expects
+  (found while closing GAP-18, 2026-12-12).
 - Several guards are layered (query filter plus post-check, service check plus unique
   constraint, owner check before and after root resolution). Good practice; the kill list
   removes both layers where removing one is invisible.
 
 ## What was verified and what was not
 
-- **Verified offline**: 355 invariant test cases against the real production code (73
-  invariants, 12 contexts), 275 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. Total suite time about 4.5 minutes on 4
-  cores (the tests alone about 50 seconds).
+- **Verified offline**: 370 invariant test cases against the real production code (73
+  invariants, 12 contexts), 305 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. The tests take about 70 seconds on 4
+  cores and the kill list about 11 minutes, so the whole suite takes about 12 minutes (the
+  baseline's 5 minutes ended with the mutants that the fixes added; the kill list runs every
+  night, the tests on every change).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

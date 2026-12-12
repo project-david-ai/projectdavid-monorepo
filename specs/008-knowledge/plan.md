@@ -59,7 +59,7 @@ v1.0.0.*
 | II Erasure fenced and durable | Passes | store use and ingestion take the erasure fence; erasure waits for ingestion to drain |
 | III Aggregates own their invariants | Passes | admission, visibility and publication are decided inside the store's ingestion services |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | GAP-07 (link lifetime bounded to a day), GAP-14 (no fallback signing secret) and GAP-16 (fixed storage-error messages in the services file service) closed 2026-12-12; the same pattern in Core's other routers is GAP-18 in [001](../001-platform-baseline/spec.md) |
+| V Secrets never leave, errors say nothing | Passes | GAP-07 (link lifetime bounded to a day), GAP-14 (no fallback signing secret) and GAP-16 (fixed storage-error messages in the services file service) closed 2026-12-12; the same pattern in Core's other routers (GAP-18 in [001](../001-platform-baseline/spec.md)) closed 2026-12-12 |
 | VI Outbound access policy-gated | Not applicable | storage and vector database are internal infrastructure |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
 | VIII Invariants are executable | Passes | 7 of 7 invariants proved, 29 of 29 mutants killed (M-KNW-08 to M-KNW-14 guard GAP-06, M-KNW-15 guards the owner check of the services soft delete, M-PI10-05 to M-PI10-11 guard GAP-07 and GAP-14) |

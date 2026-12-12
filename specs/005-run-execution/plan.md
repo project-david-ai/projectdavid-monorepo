@@ -13,7 +13,7 @@ mutants. One invariant was only partly kept (GAP-13); it became a remediation ta
 in `apps/core` on 2026-12-12. The first convergence pass over the context then found proofs that
 let 20 plausible faults live (the other clocks and the failure text after a status change, the
 run lists, the deadline, two purge guards), closed by T012 to T015, and the run engine's raw
-exception text, which belongs to GAP-18. The second pass found seven more (run routes that did
+exception text, which belongs to GAP-18 and was closed with it by T011. The second pass found seven more (run routes that did
 not hand the caller's id to the service, the create route's key kind, the order of the
 quarantine fence and the thread checks, the deadline on expiry), closed by T019 to T022. The
 third pass corrected wording (T027 to T029). The fourth found a rule the code did not keep: the
@@ -41,15 +41,15 @@ left), the required kill list (`python mutation/run_kill_list.py --context runs`
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in about fifteen seconds; its 49 mutants in about a
-minute on 4 cores
+**Performance Goals**: the context's tests in about twenty-five seconds; its 49 mutants in about
+a minute on 4 cores
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
-change `apps/core` on the maintainer's request to close every gap (T008, 2026-12-12; T011 will);
+change `apps/core` on the maintainer's request to close every gap (T008 and T011, 2026-12-12);
 offline; no real inference provider
 
 **Scale/Scope**: 1 aggregate (Run with Action), 9 invariants (7 aggregate, 2 process), 1 gap
-(closed) and the run engine's share of GAP-18 (open); the publisher of the run status language
+(closed) and the run engine's share of GAP-18 (closed); the publisher of the run status language
 
 ## Constitution Check
 
@@ -62,7 +62,7 @@ v1.0.0.*
 | II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first |
 | III Aggregates own their invariants | Passes | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |
-| V Secrets never leave, errors say nothing | Partial | the run engine stores `str(exception)` in `Run.last_error`, which every reader of the run sees, and streams it in its error frames: GAP-18 (INV-ARC-03), task T011 |
+| V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text in `Run.last_error` and streams a fixed error frame, the exception goes to the server log, and the `failed` transition does not depend on writing the reason: GAP-18 (INV-ARC-03) closed 2026-12-12, task T011 |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
 | VIII Invariants are executable | Passes | 9 of 9 invariants proved, 49 of 49 mutants killed |

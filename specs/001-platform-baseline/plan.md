@@ -20,7 +20,9 @@ context task 009: T007). Their invariants are enforced, the gaps are recorded as
 catalogue with their regression tests, and nine new required mutants guard the fixes. On
 2026-12-12 the conversation gaps (spec 003) and the files gaps (spec 008, with GAP-16 of this
 spec) followed, 20 more mutants guard the files fixes, and the scan that closed GAP-16 registered
-GAP-18.
+GAP-18. The remaining gaps were closed the same day, GAP-18 last (a scan of every handler that
+catches everything, 60 statements, fixed words and a log line instead of the text of the
+exception): no gap is open.
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/012-client-sdk`, that narrows this baseline to one context with its own plan and tasks.
@@ -48,16 +50,18 @@ on operator machines, the SDK on client machines
 **Project Type**: multi-package monorepo: a web service (Core) plus libraries (ORM, common,
 services, SDK) and a CLI (platform)
 
-**Performance Goals**: the whole suite, kill list included, in under 5 minutes on 4 cores
-(measured 2026-12-12: about 50 seconds for the tests, and about 4.5 minutes for the whole suite
-with the 275 mutants; every fix adds mutants, so little of the 5 minutes is left)
+**Performance Goals**: the tests in under 2 minutes and the whole suite, kill list included, in
+under 15 minutes on 4 cores (measured 2026-12-12: about 70 seconds for the 586 tests that run on
+every change, and about 11 minutes for the kill list of 305 mutants; the 5 minutes that the
+baseline fitted into ended with the mutants that the fixes added, and the kill list runs every
+night, not on every change)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
 `packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no change to CI workflows
 (they would run every package's CI)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 355 invariant test cases (792 with the registry, harness and kill-list cases), 275 mutants, 18 gaps (1 open, 17 closed)
+**Scale/Scope**: 12 contexts, 73 invariants, 370 invariant test cases (891 with the registry, harness and kill-list cases), 305 mutants, 18 gaps (0 open, 18 closed)
 
 ## Constitution Check
 
@@ -70,17 +74,17 @@ v1.0.0.*
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12 |
 | III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12 |
-| V Secrets never leave, errors say nothing | Fails partly | GAP-18 (medium); GAP-07, GAP-08, GAP-14 and GAP-16 (medium) closed 2026-12-12 |
+| V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 275 of 275 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 305 of 305 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
 (Convergence phase). New work must not add gaps. Principle VI passes since GAP-04 closed and
 principle III since GAP-05 and GAP-13 closed, principle VII since GAP-09 and GAP-15 closed,
-principle IV since GAP-17 closed and principle I since GAP-10 closed; principle V still fails
-partly on its remaining open gap (GAP-18).
+principle IV since GAP-17 closed, principle I since GAP-10 closed and principle V since GAP-18
+closed: every principle passes today.
 
 ## Project Structure
 
@@ -119,12 +123,13 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── invariants.yaml              # the catalogue (single source of truth)
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
-├── test_<context>.py            # 12 modules proving the invariants
+├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
+├── test_<context>.py            # 14 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour)
 ├── test_registry.py             # traceability checks
-├── test_harness.py              # the suite imports the configured code root
+├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 218 required mutants
+    ├── kill_list.yaml           # 305 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core
 ```

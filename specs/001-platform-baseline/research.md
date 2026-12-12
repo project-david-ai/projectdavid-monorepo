@@ -136,6 +136,32 @@ killed through the error type).
   the pinned browserless image over CDP on 2026-12-11 showed the old code returning internal
   content and the new code reaching only public addresses, over TCP, HTTP and UDP.
 
+### D10. Unplanned failures say fixed words, planned ones keep theirs (GAP-18)
+
+- **Decision**: a failure that nobody planned (a database error, a provider error, a bug)
+  reaches a client, a stream frame, a tool result or a stored public field as a fixed text
+  (`utilities/safe_errors.py`), and the exception goes to the server log with its traceback and
+  the id of the run or the name of the operation. A failure that the code raises on purpose, with
+  words written for the person who reads them, is a `SafeError` (or an `HTTPException` with a
+  text) and passes through `public_text` with its own words. The run engine stores a fixed text
+  in `Run.last_error` and moves the run to `failed` in a second write that does not depend on the
+  first. The training application ships alone in its image, so it keeps its own copy of the
+  helper, and a proof pins that it imports nothing from the API package.
+- **Rationale**: Principle V forbids raw exception text, hosts, credentials and other tenants'
+  identifiers in anything that leaves the server. A fixed text everywhere would also throw away
+  the words that tell a caller what to change (which line of a dataset is invalid, why a
+  research run could not finish, which tool request was refused), and those are the product's
+  own. Splitting by who wrote the words keeps them, and a scan of every handler that catches
+  everything finds the places where the split is missing.
+- **Alternatives**: one fixed text for every failure (the owner of a dataset could not learn
+  what is wrong with it); masking hosts and credentials in the exception text (cannot be proved
+  complete); a correlation id in every message (the log already finds the exception by the run
+  id or the operation, and the id would need a new field in every response).
+- **Evidence**: the scan of the source found 60 statements in 34 files before the fix and none
+  after it; fourteen proofs drive the engine, the routes, the training services and the MCP
+  executor with an exception whose text holds a database URL, a host and a credential; 30
+  mutants put the text back on each path.
+
 ## Coverage limits
 
 | Area | Status | Why |
@@ -143,6 +169,7 @@ killed through the error type).
 | Row locks and lock order (MySQL `FOR UPDATE`) | Reviewed, not tested | SQLite ignores row locks; a concurrency harness on MySQL is follow-up work |
 | Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
 | Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine. The web reader's egress was also checked once against a real Chromium over CDP (not the browserless image) |
+| Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
 

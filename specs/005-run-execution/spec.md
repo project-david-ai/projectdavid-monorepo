@@ -72,7 +72,8 @@ cancelled, and a cancelled run stays cancelled.
 **Why this priority**: reconciliation, billing and clients all decide from this state.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_runs.py -k "timestamps or
-status_change or contradict or cannot_be_cancelled or irreversible"`.
+status_change or contradict or cannot_be_cancelled or irreversible"`, and for scenario 5
+`python -m pytest test_error_text.py -k "provider_stream or engine or cannot_be_stored"`.
 
 **Acceptance Scenarios**:
 
@@ -92,6 +93,12 @@ status_change or contradict or cannot_be_cancelled or irreversible"`.
 4. **Given** a cancelled run, **When** anything moves it to another status, **Then** the call
    answers 409; writing the `cancelled` status again is idempotent, whereas the cancel route
    answers 400 for it, as the previous scenario says (INV-RUN-05).
+5. **Given** a run whose provider stream or engine fails with an exception that carries a
+   database address and a credential, **When** the engine fails the run, **Then** its
+   `last_error` and the error frame of its stream hold fixed words (or the words of a failure
+   that the product raised for the caller) and nothing of the exception, the exception is in the
+   server log with the run id, and the run is `failed` even if the reason cannot be stored
+   (INV-ARC-03; GAP-18 closed 2026-12-12, proved in `test_error_text.py`).
 
 ---
 
@@ -183,7 +190,10 @@ audit trail that billing disputes and incident reviews rely on.
   its timestamp as it was, and no status change moves the deadline (`expires_at`). The failure
   text (`last_error`, `incomplete_details`) MUST survive a failure and a change between two
   active statuses, and MUST be cleared when a run completes, is cancelled or expires, or leaves
-  a terminal status. Invariant: INV-RUN-04 (enforced since 2026-12-12; was partial: GAP-13).
+  a terminal status. The text that the engine stores in `last_error` is a fixed message or
+  words written for the caller (cut to the 256 characters of the column), never the text of an
+  exception, and the `failed` transition MUST NOT depend on writing it (INV-ARC-03, GAP-18).
+  Invariant: INV-RUN-04 (enforced since 2026-12-12; was partial: GAP-13).
 - **FR-005** (cancellation): The owner's cancellation MUST refuse a finished run, and
   cancellation MUST be irreversible: no status write moves a cancelled run to another status. The
   status write itself (the administrator's route, the engine) is a trusted path that moves a

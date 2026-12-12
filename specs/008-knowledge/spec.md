@@ -142,7 +142,9 @@ or outdated documents.
   where one alone is invisible.
 - Storage failures must reach the client as fixed messages (INV-ARC-03 in
   [001](../001-platform-baseline/spec.md)): GAP-16 is closed for the services file service,
-  and GAP-18 records the same pattern in Core's own routers and services.
+  and GAP-18, the same pattern in Core's own routers, services and engine, was closed on
+  2026-12-12 (the Samba clients of Core and of the services package list the class of a failed
+  connection attempt and no longer its text).
 
 ## Requirements *(mandatory)*
 
