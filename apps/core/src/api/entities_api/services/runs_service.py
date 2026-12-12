@@ -139,15 +139,16 @@ class RunService:
     @staticmethod
     def _assert_owner(run: Run, user_id: str) -> None:
         """
-        Raise 403 if user_id is not the owner of this run.
-        Used by all user-facing mutating endpoints.
+        Raise the missing-run 404 unless user_id owns this run.
+
+        A run is never shared, so anyone else gets exactly the answer for an id
+        that does not exist: a read or a change never confirms that another
+        tenant's run exists (INV-IAM-08).
+        Used by all user-facing endpoints.
         Internal orchestration callers use separate trusted paths.
         """
         if run.user_id != user_id:
-            raise HTTPException(
-                status_code=403,
-                detail="You do not have permission to access this run.",
-            )
+            raise HTTPException(status_code=404, detail="Run not found")
 
     # ──────────────────────────────────────────────────────────────────
     # Cross-resource guard (creation time)
@@ -187,10 +188,9 @@ class RunService:
         is_shared = any(u.id == user_id for u in assistant.users)
 
         if not is_owner and not is_shared:
-            raise HTTPException(
-                status_code=403,
-                detail="You do not have access to this assistant.",
-            )
+            # Neither owner nor shared user: the answer for an id that does not exist,
+            # so a run request never confirms that another tenant's assistant exists.
+            raise HTTPException(status_code=404, detail="Assistant not found")
 
     # ──────────────────────────────────────────────────────────────────
     # CRUD
@@ -353,7 +353,8 @@ class RunService:
         Fetch a run by ID.
 
         user_id is optional:
-          - Pass it from user-facing router endpoints to enforce ownership (403).
+          - Pass it from user-facing router endpoints to enforce ownership (a run
+            that is not the caller's answers 404, like a missing one).
           - Omit it from internal orchestration callers (NativeExecutionService,
             OrchestratorCore) that need to poll any run regardless of ownership.
         """
@@ -759,8 +760,8 @@ class RunService:
         with SessionLocal() as db:
             run = self._get_run_or_404(run_id, db)
 
-            # ── Ownership check — 403 not 404 ────────────────────────────────
-            # Previous version returned 404 on mismatch, which leaks existence.
+            # ── Ownership check ──────────────────────────────────────────────
+            # A run that is not the caller's answers like a missing one (404).
             if user_id is not None:
                 self._assert_owner(run, user_id)
 

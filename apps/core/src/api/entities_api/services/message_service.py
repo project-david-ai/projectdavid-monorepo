@@ -10,6 +10,7 @@ from projectdavid_orm import File
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Message, Run, Thread
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.web_media_selection import (
     resolve_media_records,
     selected_media_ids,
@@ -66,10 +67,20 @@ class MessageService:
         return reads
 
     def _assert_thread_owner(self, db: Any, thread_id: str, user_id: str) -> "Thread":
+        """
+        The thread, for its owner. Messages are the owner's alone.
+
+        A caller who is neither the owner nor a participant gets exactly the answer
+        for a thread that does not exist (404), so a message call never confirms that
+        another tenant's thread exists (INV-IAM-08). A participant can read the thread,
+        knows it exists, and is told the truth (403).
+        """
         db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
         if not db_thread:
             raise HTTPException(status_code=404, detail="Thread not found")
         if db_thread.owner_id != user_id:
+            if not ThreadService._is_reader(db_thread, user_id):
+                raise HTTPException(status_code=404, detail="Thread not found")
             raise HTTPException(
                 status_code=403,
                 detail="You do not have permission to access this thread.",
@@ -119,16 +130,26 @@ class MessageService:
     def _assert_message_owner(
         self, db: Any, message_id: str, user_id: str
     ) -> "Message":
+        """
+        The message, for the owner of its thread.
+
+        Anyone who is neither that owner nor a participant of the thread gets exactly
+        the answer for a message that does not exist (404), so a message id never
+        confirms that another tenant's message exists (INV-IAM-08). A participant can
+        read the thread, knows the message may exist, and is told the truth (403).
+        """
         db_message = db.query(Message).filter(Message.id == message_id).first()
         if not db_message:
             raise HTTPException(status_code=404, detail="Message not found")
         db_thread = db.query(Thread).filter(Thread.id == db_message.thread_id).first()
-        if not db_thread or db_thread.owner_id != user_id:
+        if db_thread is not None and db_thread.owner_id == user_id:
+            return db_message
+        if db_thread is not None and ThreadService._is_reader(db_thread, user_id):
             raise HTTPException(
                 status_code=403,
                 detail="You do not have permission to access this message.",
             )
-        return db_message
+        raise HTTPException(status_code=404, detail="Message not found")
 
     def _hydrate_attachments(
         self,

@@ -488,16 +488,12 @@ def generate_signed_url(
         .first()
     )
 
-    if not file_record:
+    # Another tenant's file answers exactly like a missing one, so minting a
+    # link never confirms that the file exists (INV-IAM-08).
+    if not file_record or file_record.user_id != user_id:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             "File not found",
-        )
-
-    if file_record.user_id != user_id:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "You do not have permission to access this file.",
         )
 
     url = _build_signed_url(file_id, expires_in, use_real_filename)

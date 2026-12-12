@@ -352,17 +352,17 @@ async def completions(
     #   - project_api_key        → Project David key (X-API-Key header)
     #
     # Chain of trust:
-    #   1. Run exists and was created under auth (run.user_id is trusted)
-    #   2. run.thread_id matches the request (no thread grafting)
-    #   3. run.assistant_id matches the request (no assistant grafting)
-    #   4. Caller has owner/shared access to the assistant
+    #   1. The caller authenticates first: nobody who has not proved who
+    #      they are learns whether a run exists
+    #   2. Run exists and was created under auth (run.user_id is trusted)
+    #   3. The caller is the run owner; any other run answers like a
+    #      missing one (INV-IAM-08)
+    #   4. run.thread_id matches the request (no thread grafting)
+    #   5. run.assistant_id matches the request (no assistant grafting)
+    #   6. Caller has owner/shared access to the assistant
     # ------------------------------------------------------------------
     try:
         native = NativeExecutionService()
-
-        run = await native.retrieve_run(stream_request.run_id)
-        if not run:
-            raise HTTPException(status_code=404, detail="Run not found.")
 
         # Authenticate the Project David X-API-Key and bind it to the run owner
         # before allowing the credential into delegated execution.
@@ -374,11 +374,12 @@ async def completions(
             authenticated_user_id = authenticated_key.user_id
             authenticated_is_protected = bool(authenticated_key.is_protected)
 
-        if authenticated_user_id != run.user_id:
-            raise HTTPException(
-                status_code=403,
-                detail="API key identity does not match the run owner.",
-            )
+        run = await native.retrieve_run(stream_request.run_id)
+
+        # Another tenant's run answers exactly like a missing one: the text is the
+        # run service's own, so the two cannot be told apart.
+        if not run or authenticated_user_id != run.user_id:
+            raise HTTPException(status_code=404, detail="Run not found")
 
         if run.thread_id != stream_request.thread_id:
             raise HTTPException(

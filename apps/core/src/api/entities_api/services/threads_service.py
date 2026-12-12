@@ -28,28 +28,47 @@ class ThreadService:
     # ──────────────────────────────────────────────────────────
 
     @staticmethod
+    def _is_reader(db_thread: Thread, user_id: str) -> bool:
+        """
+        True when *user_id* is the owner or a participant of *db_thread*.
+
+        These are the only callers to whom the thread's existence is no secret,
+        so they are the only ones a refusal may say "forbidden" to (INV-IAM-08).
+        """
+        if not user_id:
+            return False
+        if db_thread.owner_id == user_id:
+            return True
+        return any(user.id == user_id for user in db_thread.participants)
+
+    @staticmethod
     def _assert_owner(db_thread: Thread, user_id: str) -> None:
         """
-        Raise 403 if *user_id* is not the canonical owner of *db_thread*.
+        Raise unless *user_id* is the canonical owner of *db_thread*.
+
+        A caller who is neither the owner nor a participant gets exactly the
+        answer for an id that does not exist (404 "Thread not found"), so a
+        change never confirms that another tenant's thread exists (INV-IAM-08).
+        A participant already knows the thread exists and may read it, so a
+        participant who is not the owner is told the truth (403).
 
         Fast path: owner_id column (add via migration to unlock this).
         Fallback:  thread_participants association table (works today,
                    remove once owner_id is NOT NULL and back-filled).
         """
         if db_thread.owner_id is not None:
-            if db_thread.owner_id != user_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You do not have permission to modify this thread.",
-                )
-        else:
+            if db_thread.owner_id == user_id:
+                return
+        elif user_id in {u.id for u in db_thread.participants}:
             # Fallback during back-fill window.
-            participant_ids = {u.id for u in db_thread.participants}
-            if user_id not in participant_ids:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You do not have permission to modify this thread.",
-                )
+            return
+
+        if ThreadService._is_reader(db_thread, user_id):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to modify this thread.",
+            )
+        raise HTTPException(status_code=404, detail="Thread not found")
 
     @staticmethod
     def _assert_reader(db_thread: Thread, user_id: str) -> None:
@@ -60,9 +79,7 @@ class ThreadService:
         answer as for an id that does not exist, so a read never confirms that
         another tenant's thread exists.
         """
-        if user_id and db_thread.owner_id == user_id:
-            return
-        if user_id and any(user.id == user_id for user in db_thread.participants):
+        if ThreadService._is_reader(db_thread, user_id):
             return
         raise HTTPException(status_code=404, detail="Thread not found")
 
