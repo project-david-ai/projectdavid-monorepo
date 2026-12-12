@@ -151,16 +151,17 @@ killed through the error type).
   identifiers in anything that leaves the server. A fixed text everywhere would also throw away
   the words that tell a caller what to change (which line of a dataset is invalid, why a
   research run could not finish, which tool request was refused), and those are the product's
-  own. Splitting by who wrote the words keeps them, and a scan of every handler that catches
-  everything finds the places where the split is missing.
+  own. Splitting by who wrote the words keeps them, and a scan of every handler that does not
+  know what failed (`except Exception`, or one for a class like `RuntimeError` or `OSError` that
+  carries whatever was wrapped in it) finds the places where the split is missing.
 - **Alternatives**: one fixed text for every failure (the owner of a dataset could not learn
   what is wrong with it); masking hosts and credentials in the exception text (cannot be proved
   complete); a correlation id in every message (the log already finds the exception by the run
   id or the operation, and the id would need a new field in every response).
-- **Evidence**: the scan of the source found 60 statements in 34 files before the fix and none
-  after it; fourteen proofs drive the engine, the routes, the training services and the MCP
-  executor with an exception whose text holds a database URL, a host and a credential; 30
-  mutants put the text back on each path.
+- **Evidence**: the scan of the source found 63 statements in 36 files before the fix and none
+  after it; sixteen proofs drive the engine, the routes, the training services, the search tool
+  and the MCP executor with an exception whose text holds a database URL, a host and a
+  credential; 34 mutants put the text back on each path.
 
 ## Coverage limits
 

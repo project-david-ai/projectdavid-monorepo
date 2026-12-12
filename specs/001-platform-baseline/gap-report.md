@@ -11,7 +11,7 @@ GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 305 of 305 required mutants of those guards are killed by the suite. The
+enforced in code, and 309 of 309 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -591,8 +591,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 ### GAP-18: Core sent and stored the text of the exceptions it caught (closed)
 
 - **Where it was**: a scan of the source (`tests/invariants/error_text_scan.py`, which reads every
-  handler that catches everything) found 60 statements in 34 files that put the text of the
-  exception they caught where a caller reads it. The 20 sites first registered built an
+  handler that does not know what failed) found 63 statements in 36 files that put the text of
+  the exception they caught where a caller reads it. The 20 sites first registered built an
   `HTTPException` detail: `api_key_router` (4), `inference_router` (3), `runs_router` (1),
   `tools_router` (7), `actions_service` (1) and the training `dataset_service` (4). The run
   engine stored `str(exception)` in `Run.last_error`, which every reader of the run sees, at the
@@ -605,7 +605,13 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   the sandbox's code execution service, the lifecycle reconciler, both Samba clients and the
   training worker and job service returned the text as the result of a tool, a frame, a finding
   or a stored field. `McpToolExecutor.failure_result` did the same in a helper that the scan
-  does not follow; it was found by reading.
+  does not follow; it was found by reading. The scan first read only the handlers of
+  `Exception`; the convergence pass over the fix showed that a handler of `RuntimeError` or
+  `OSError` is as blind, because those classes carry whatever was wrapped in them, and widened it
+  to every handler that is not one of the validation classes. That found three more statements:
+  the search tool (and the unreferenced `SearxNGService`) told its caller the internal address of
+  the search service and the transport's own error, and the training disk check reported the
+  system error as its reason.
 - **Impact**: database errors, hosts, credentials and other callers' identifiers reached the
   client, its stream, the run record and the model that read a tool's result. Besides the leak,
   `Run.last_error` is `VARCHAR(256)` in the ORM and in the baseline migration: on MySQL in strict
@@ -613,7 +619,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   `update_run_fields` write, and the `update_run_status(failed)` call that followed it in the
   same block was never made, so the run stayed `in_progress` and its thread kept answering 409.
   The suite's SQLite does not enforce the width, so no test saw it.
-- **Resolution**: each of the 60 statements says fixed words, and the exception goes to the
+- **Resolution**: each of the 63 statements says fixed words, and the exception goes to the
   server log with its traceback and the id of the run or the name of the operation. The words
   and the helpers are in `utilities/safe_errors.py`: `internal_error` logs and returns the
   `HTTPException`, and `RUN_FAILED`, `STREAM_FAILED`, `TOOL_FAILED` and `JOB_FAILED` are the
@@ -627,16 +633,17 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   characters of the column) in `last_error` and streams `STREAM_FAILED`; `fail_run` writes the
   reason and then moves the run to `failed` in a second, independent step and never raises, so
   a reason that cannot be stored no longer leaves a run `in_progress`. An MCP tool that fails
-  tells the model its exception class and nothing else, and both Samba clients list the class of
-  a failed connection attempt. The training application ships alone in its image
+  tells the model its exception class and nothing else, both Samba clients list the class of a
+  failed connection attempt, and the search tool says `Could not reach the search service`. The training application ships alone in its image
   (`apps/core/docker/training` copies `src/api/training` only), so it has its own copy of the
   helper, and a proof pins that it imports nothing from the API package. Training jobs and
   datasets store `JOB_FAILED` or a validation message written for the owner (a dataset file that
   is not UTF-8 now says so).
 - **Regression tests**: `test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught`
-  (the scan: 60 statements before, none now; `test_harness.py` pins what it finds, 19 shapes,
-  and what it leaves alone, 14), `test_the_training_application_imports_nothing_from_the_api_package`,
-  and fourteen functions in `test_error_text.py` that drive the real code with an exception
+  (the scan: 63 statements before, none now; `test_harness.py` pins what it finds, 19 shapes of
+  statement and 6 classes of handler, and what it leaves alone, 15 shapes and 10 classes),
+  `test_the_training_application_imports_nothing_from_the_api_package`, and sixteen functions in
+  `test_error_text.py` that drive the real code with an exception
   whose text holds a database URL, a host and a credential, and compare the answers to two
   different exceptions so a fixed answer is told from a leaked one: the engine's failed provider
   stream, an unexpected failure of the engine and a reason that cannot be stored (the run still
@@ -644,21 +651,25 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   lets through, the log (text, traceback and run id), the API key routes (4), the tool routes
   (7), the run list, the action creation, the inference route (stateless and provider setup),
   the training services (dataset delete, job enqueue), dataset preparation (its owner reads only
-  words written for them) and the MCP failure result. The scan and the fourteen proofs fail on
-  the code before the fix; the image boundary test passes on both, because it guards the design
-  of the fix.
-- **Guard**: M-ARC03-08 to M-ARC03-37 (30 mutants: a fixed text turned back into the text of
+  words written for them), the MCP failure result, the search tool and the disk check. The scan
+  and the sixteen proofs fail on the code before the fix; the image boundary test passes on both,
+  because it guards the design of the fix.
+- **Guard**: M-ARC03-08 to M-ARC03-41 (34 mutants: a fixed text turned back into the text of
   the exception on each path above, the log dropped, the `failed` transition made to depend on
   the reason's write, the cut to 256 characters removed, `public_text` returning every text or
   dropping the authored ones, and the training image importing from the API package); all are
   killed.
-- **What it does not do**: the scan accepts a handler that catches one specific class (an
-  `except ValueError as e` is read as a planned refusal) and does not follow an exception that is
-  handed to a helper other than `public_text`, `internal_error` and `fail_run`; the MCP failure
-  result is such a helper and has its own proof, and a new one would need one. An exception that
-  a handler wraps in an error of a class that is not public (`raise RuntimeError(f"...{e}")`)
-  passes the scan, because whichever handler finally answers is scanned in turn. Error text that
-  is not an exception's, such as a string a provider returns in its reply, is out of its reach.
+- **What it does not do**: the scan accepts a handler that catches only classes whose text the
+  code writes for the caller, or that describes the caller's own input (`ValueError`,
+  `KeyError`, `SyntaxError`, `JSONDecodeError`, `ValidationError`, `UsageValidationError`,
+  `SafeError`, `HTTPException`; every other class is scanned, a new one needs a review of what
+  raises it before it joins the list), and does not follow an exception that is handed to a
+  helper other than `public_text`, `internal_error` and `fail_run`; the MCP failure result is
+  such a helper and has its own proof, and a new one would need one. An exception that a handler
+  wraps in an error of a class that is not public (`raise RuntimeError(f"...{e}")`) passes the
+  scan, because whichever handler finally answers is scanned in turn, unless that handler is one
+  of the accepted classes. Error text that is not an exception's, such as a string a provider
+  returns in its reply, is out of its reach.
 - **Effect on clients**: the text of a provider or SDK error (a rejected key, an unknown model,
   a quota) no longer reaches the caller of an inference stream. The frame says `Stream error:
   the run was stopped by an internal error. The details are in the server log.`, the run's
@@ -776,8 +787,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 
 ## What was verified and what was not
 
-- **Verified offline**: 370 invariant test cases against the real production code (73
-  invariants, 12 contexts), 305 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 372 invariant test cases against the real production code (73
+  invariants, 12 contexts), 309 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. The tests take about 70 seconds on 4
   cores and the kill list about 11 minutes, so the whole suite takes about 12 minutes (the
   baseline's 5 minutes ended with the mutants that the fixes added; the kill list runs every

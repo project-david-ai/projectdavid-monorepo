@@ -132,6 +132,6 @@ required mutants. T009 and T011 stay open on purpose.
 (the two `last_error` stores, the stream failure and outer guard frames, the nine workers'
 frames, the turn limit and the research failures) say fixed words or the words of a `SafeError`,
 the reason is cut to the width of the column, and the `failed` transition no longer waits for
-it. The proofs and mutants are INV-ARC-03's (`test_error_text.py`, M-ARC03-08 to M-ARC03-37), so
+it. The proofs and mutants are INV-ARC-03's (`test_error_text.py`, M-ARC03-08 to M-ARC03-41), so
 the counts of this context are unchanged: 9 invariants proved by 20 test functions and 49
 required mutants, all killed. T009 (the MySQL admission race) stays open on purpose.
