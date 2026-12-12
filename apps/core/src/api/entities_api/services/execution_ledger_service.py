@@ -48,6 +48,45 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.services.erasure_state import require_mutable_user
 
+# The fields a record digest covers, in the order ``append_event`` builds them. The digest
+# is computed over a canonical JSON text, so the order here is documentation; the set is the
+# contract. ``execution_ledger_integrity`` rebuilds a record from a stored event with this
+# tuple, so a field added to one place and not the other fails the chain proofs.
+EVENT_RECORD_FIELDS = (
+    "epoch_id",
+    "actor_id",
+    "origin_run_id",
+    "event_type",
+    "schema_version",
+    "evidence_class",
+    "occurred_at_us",
+    "recorded_at_us",
+    "evidence_expires_at",
+    "action_id_snapshot",
+    "tool_call_id_snapshot",
+    "details",
+    "evidence_ref",
+    "evidence_sha256",
+    "previous_digest",
+)
+
+
+def event_record_digest(record: Mapping[str, Any]) -> str:
+    """SHA-256 of the canonical JSON text of one event record (the chain's persistent format).
+
+    Anchors published outside the database outlive any release, so this text must not
+    change: keys sorted, no whitespace, characters kept as they are, no NaN. A known-answer
+    proof in the invariant suite pins it.
+    """
+    canonical = json.dumps(
+        record,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
 
 class ExecutionLedgerError(RuntimeError):
     """Base class for execution-ledger contract violations."""
@@ -709,6 +748,11 @@ class ExecutionLedgerService:
         This hash chain detects unintended record alterations when
         compared with a trusted anchor. It is NOT a substitute for
         externally anchored, tamper-resistant evidence storage.
+        ``execution_ledger_integrity`` publishes the head of every active
+        chain outside the database (the anchors) and verifies a chain
+        against them; the product's own protection stops there, so the
+        anchors must be kept where the database's administrators cannot
+        rewrite them.
         """
         self._validate_identifier(epoch_id, "epoch_id")
         self._validate_code(
@@ -823,15 +867,7 @@ class ExecutionLedgerService:
             "previous_digest": previous_digest,
         }
 
-        canonical = json.dumps(
-            record,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-
-        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        digest = event_record_digest(record)
 
         event = ExecutionEvent(
             **record,
