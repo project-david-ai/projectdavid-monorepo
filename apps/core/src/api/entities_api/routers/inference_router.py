@@ -191,6 +191,10 @@ async def _resolve_provider_api_key(
     Local providers do not accept externally registered credentials.
     """
     provider = model.strip().lower().split("/", 1)[0]
+    # The native adapter is staged independently of credential and accounting
+    # admission. Reject before either stateless or stateful dispatch.
+    if provider in {"bedrock", "projectdavid"}:
+        raise HTTPException(status_code=503, detail="Inference provider unavailable.")
     registered_providers = {"hyperbolic", "together-ai", "deepseek-ai"}
     if provider not in registered_providers:
         if provider_key_id is not None:

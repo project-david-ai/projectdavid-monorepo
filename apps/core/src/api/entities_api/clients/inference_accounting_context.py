@@ -18,7 +18,8 @@ from uuid import uuid4
 from anyio import CancelScope
 
 _LOG = logging.getLogger("projectdavid.inference_usage")
-_SUPPORTED = frozenset({"hyperbolic", "together-ai"})
+_SUPPORTED = frozenset({"hyperbolic", "together-ai", "bedrock"})
+_REQUIRED_DURABILITY = frozenset({"bedrock"})
 
 
 @dataclass(frozen=True)
@@ -200,7 +201,10 @@ async def inference_accounting_scope(
     # Setting None also prevents accidental inheritance of an enclosing scope.
     scope = None
     if identity.provider in _SUPPORTED:
-        if writer is None and os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") == "1":
+        if writer is None and (
+            identity.provider in _REQUIRED_DURABILITY
+            or os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") == "1"
+        ):
             from entities_api.clients.inference_usage_persistence import (
                 DurableInferenceAccounting,
             )

@@ -36,6 +36,7 @@ class InferenceUsage:
     total_tokens: Optional[int] = None
     cached_input_tokens: Optional[int] = None
     reasoning_output_tokens: Optional[int] = None
+    cache_write_input_tokens: Optional[int] = None
 
     @classmethod
     def from_provider(cls, usage):
@@ -52,6 +53,18 @@ class InferenceUsage:
             raise ValueError("Conflicting cached token counts")
         if cached is None:
             cached = flat_cached
+        cache_write = _optional_count(
+            _details(usage, "prompt_tokens_details"), "cache_write_tokens"
+        )
+        flat_write = _optional_count(usage, "cache_write_tokens")
+        if (
+            cache_write is not None
+            and flat_write is not None
+            and cache_write != flat_write
+        ):
+            raise ValueError("Conflicting cache-write token counts")
+        if cache_write is None:
+            cache_write = flat_write
         reasoning = _optional_count(
             _details(usage, "completion_tokens_details"), "reasoning_tokens"
         )
@@ -65,7 +78,10 @@ class InferenceUsage:
             raise ValueError("Cached tokens exceed input tokens")
         if reasoning is not None and out is not None and reasoning > out:
             raise ValueError("Reasoning tokens exceed output tokens")
-        return cls(inp, out, total, cached, reasoning)
+        if inp is not None and cache_write is not None:
+            if cache_write > inp or (cached is not None and cached + cache_write > inp):
+                raise ValueError("Cache token components exceed input tokens")
+        return cls(inp, out, total, cached, reasoning, cache_write)
 
 
 class InferenceAttemptMeter:

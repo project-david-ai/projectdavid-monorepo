@@ -3,6 +3,7 @@ import threading
 from typing import Any, Type
 
 from entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
+from entities_api.orchestration.handlers.bedrock_handler import BedrockHandler
 from entities_api.orchestration.handlers.deep_seek_handler import DeepseekHandler
 from entities_api.orchestration.handlers.hb_handler import HyperbolicHandler
 from entities_api.orchestration.handlers.ollama_handler import OllamaHandler
@@ -30,6 +31,7 @@ TOP_LEVEL_ROUTING_MAP: dict[str, Type[Any]] = {
     "ollama/": OllamaHandler,
     "vllm/": VllmHandler,
     "deepseek-ai/": DeepseekHandler,
+    "bedrock/": BedrockHandler,
     # "azure/": AzureHandler,
     # "groq": GroqHandler,
     # "local": LocalHandler,
@@ -99,6 +101,8 @@ class InferenceProviderSelector:
             if model_id_lookup == "deepseek-ai/deepseek-flash"
             else self.MODEL_MAP.get(model_id, model_id)
         )
+        if model_id_lookup.startswith("bedrock/"):
+            api_model_name = translate_model_id(model_id)
         selected_general_class: Type[Any] | None = None
         for prefix in self._sorted_routing_keys:
             if model_id_lookup.startswith(prefix):

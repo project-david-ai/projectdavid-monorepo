@@ -1,0 +1,92 @@
+from contextlib import aclosing
+from typing import Any, AsyncGenerator, Optional
+
+from projectdavid_common.constants.ai_model_map import translate_model_id
+
+from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
+from src.api.entities_api.orchestration.workers.bedrock.bedrock_ergo import (
+    BedrockErgoWorker,
+)
+
+
+class BedrockHandler:
+    """Dispatch supported Bedrock model families to isolated workers."""
+
+    def __init__(self, arbiter: InferenceArbiter):
+        self.arbiter = arbiter
+
+    def _get_specific_handler_instance(self, unified_model_id: str) -> Any:
+        model = unified_model_id.strip()
+        if not model.startswith("bedrock/"):
+            raise ValueError("Invalid Bedrock model identifier")
+        upstream_model = translate_model_id(model)
+        if upstream_model not in {"global.amazon.ergo-1.0", "us.amazon.ergo-1.0"}:
+            raise ValueError("Unsupported Bedrock model family")
+        return self.arbiter.get_provider_instance(BedrockErgoWorker)
+
+    async def process_conversation(
+        self,
+        thread_id: str,
+        message_id: Optional[str],
+        run_id: str,
+        assistant_id: str,
+        model: Any,
+        stream_reasoning: bool = False,
+        api_key: Optional[str] = None,
+        **kwargs,
+    ) -> AsyncGenerator[str, None]:
+        worker = self._get_specific_handler_instance(model)
+        async with aclosing(
+            worker.process_conversation(
+                thread_id=thread_id,
+                message_id=message_id,
+                run_id=run_id,
+                assistant_id=assistant_id,
+                model=model,
+                stream_reasoning=stream_reasoning,
+                api_key=api_key,
+                **kwargs,
+            )
+        ) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def stream(
+        self,
+        thread_id: str,
+        message_id: Optional[str],
+        run_id: str,
+        assistant_id: str,
+        model: Any,
+        stream_reasoning: bool = False,
+        api_key: Optional[str] = None,
+        **kwargs,
+    ) -> AsyncGenerator[str, None]:
+        worker = self._get_specific_handler_instance(model)
+        async with aclosing(
+            worker.stream(
+                thread_id=thread_id,
+                message_id=message_id,
+                run_id=run_id,
+                assistant_id=assistant_id,
+                model=model,
+                stream_reasoning=stream_reasoning,
+                api_key=api_key,
+                **kwargs,
+            )
+        ) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def process_function_calls(
+        self,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        model: Any = None,
+        api_key: Optional[str] = None,
+        **kwargs,
+    ) -> AsyncGenerator[str, None]:
+        # No direct tool execution while this provider is uncommissioned.
+        raise RuntimeError("Inference provider unavailable.")
+        yield  # Preserve the async generator interface.

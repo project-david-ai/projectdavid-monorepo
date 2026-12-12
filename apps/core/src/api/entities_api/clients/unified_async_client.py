@@ -13,6 +13,7 @@ from anyio.lowlevel import checkpoint
 # Use one import identity across the legacy and src.api package paths.
 from entities_api.clients.inference_accounting_context import current_accounting_scope
 
+from .bedrock_runtime_config import is_bedrock_runtime_url
 from .inference_usage import InferenceAttemptMeter
 
 # ------------------------------------------------------------------
@@ -124,6 +125,20 @@ class AsyncUnifiedInferenceClient:
         accounting_scope,
         **kwargs,
     ) -> AsyncGenerator[Dict[str, Any], None]:
+        # Native Bedrock is not commissioned. No caller (including a direct
+        # client call or a different routing namespace) may dispatch to this
+        # endpoint until the durable ledger and financial admission are wired.
+        if is_bedrock_runtime_url(self.base_url):
+            if (
+                accounting_scope is None
+                or accounting_scope.closed
+                or accounting_scope.identity.provider != "bedrock"
+                or accounting_scope.durability is None
+                or accounting_scope.durability.failed
+            ):
+                raise RuntimeError("Inference accounting unavailable.")
+            raise RuntimeError("Inference provider unavailable.")
+
         url = f"{self.base_url}/chat/completions"
 
         payload = {
