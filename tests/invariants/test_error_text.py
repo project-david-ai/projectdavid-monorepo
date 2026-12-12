@@ -1,0 +1,663 @@
+"""Platform context, INV-ARC-03: what a caller reads about an unplanned failure is a fixed message.
+
+An ``except Exception`` handler does not know what failed, and the text of what it caught can carry
+a database error, a host, a credential or another tenant's identifier. ``test_structure.py`` scans
+the source for every statement that sends that text. The proofs here drive what a scan cannot
+follow: the run engine (the reason stored on a failed run and the error frames of its stream), the
+helpers that take the exception whole (``internal_error``, ``public_text``, ``fail_run``) and the
+routes, services and tool results that use them.
+
+Every proof raises an exception whose text is a credential-bearing database URL and asserts two
+things: none of it reaches what the caller reads or what is stored, and what is read is the same
+whatever was raised, which is what makes a message "fixed".
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import json
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi import HTTPException
+from projectdavid_orm import Run
+from redis import Redis
+
+from invariant_support import answer, principal
+
+SECRET = "mysql+pymysql://svc:hunter2@10.20.30.40:3306/prod is down"
+OTHER = 'psycopg://root:s3cr3t@db.internal/tenant_4711: relation "runs" does not exist'
+FRAGMENTS = ("hunter2", "10.20.30.40", "mysql+pymysql", "s3cr3t", "db.internal", "4711")
+# Two failures that have nothing in common but their secrecy: a message is fixed when it is the
+# same for both.
+RAISED = (RuntimeError(SECRET), ValueError(OTHER))
+
+
+def _leaks(*values) -> list[str]:
+    text = json.dumps(values, default=str)
+    return [fragment for fragment in FRAGMENTS if fragment in text]
+
+
+def _same_for_every_failure(read, raised=RAISED):
+    """Run ``read(exc)`` for each raised exception; return the one answer all of them gave.
+
+    ``read`` returns what the caller can read or what is stored. It must hold none of the secrets
+    and be equal for both failures.
+    """
+    answers = [read(exc) for exc in raised]
+    for given in answers:
+        assert _leaks(given) == [], given
+    assert answers[0] == answers[1], answers
+    return answers[0]
+
+
+# ----------------------------------------------------------------------------------------------
+# the run engine
+# ----------------------------------------------------------------------------------------------
+
+
+class _Cache:
+    async def retrieve(self, assistant_id):
+        return {"agent_mode": False}
+
+
+def _drive(db, make, provider_stream, **attributes):
+    """Run one turn of the real engine over ``provider_stream``; return its frames and the run."""
+    from src.api.entities_api.orchestration.engine.orchestrator_core import (
+        OrchestratorCore,
+    )
+    from src.api.entities_api.orchestration.mixins.native_exec_mixin import (
+        NativeExecMixin,
+    )
+
+    class Engine(NativeExecMixin, OrchestratorCore):
+        assistant_id = None
+        stream = (
+            provider_stream  # the abstract method is satisfied when the class is made
+        )
+
+        def _get_client_instance(self, api_key):
+            return object()
+
+        def _execute_stream_request(self, client, payload):
+            return iter(())
+
+    for name, value in attributes.items():
+        setattr(Engine, name, value)
+
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant, status="queued")
+    engine = Engine(
+        assistant_id=assistant.id,
+        thread_id=thread.id,
+        assistant_cache_service=_Cache(),
+    )
+    engine.assistant_id = assistant.id
+
+    async def go():
+        return [
+            json.loads(frame)
+            async for frame in engine.process_conversation(
+                thread.id, None, run.id, assistant.id, "model-x"
+            )
+        ]
+
+    frames = asyncio.run(go())
+    db.expire_all()
+    return frames, db.get(Run, run.id)
+
+
+def _breaking_stream(exc):
+    async def stream(self, thread_id, message_id, run_id, assistant_id, model, **kw):
+        raise exc
+        yield  # makes this an async generator
+
+    return stream
+
+
+async def _quiet_stream(self, thread_id, message_id, run_id, assistant_id, model, **kw):
+    return
+    yield
+
+
+def _what_a_run_tells(frames, run):
+    return {
+        "frames": [
+            frame["content"] for frame in frames if frame.get("type") == "error"
+        ],
+        "status": str(run.status),
+        "last_error": run.last_error,
+        "incomplete_details": run.incomplete_details,
+    }
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words(
+    db, make, caplog
+):
+    run_ids = []
+
+    def read(exc):
+        frames, run = _drive(db, make, _breaking_stream(exc))
+        run_ids.append(run.id)
+        return _what_a_run_tells(frames, run)
+
+    told = _same_for_every_failure(read)
+    assert told["status"].endswith("failed")
+    assert len(told["frames"]) == 1 and told["last_error"]
+
+    # The text goes where an operator reads it, with the run it belongs to.
+    logged = [record.getMessage() for record in caplog.records]
+    for exc, run_id in zip(RAISED, run_ids):
+        assert any(str(exc) in line and run_id in line for line in logged), run_id
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words(
+    db, make
+):
+    def read(exc):
+        def broken(self):
+            raise exc
+
+        frames, run = _drive(db, make, _quiet_stream, get_function_call_state=broken)
+        return _what_a_run_tells(frames, run)
+
+    told = _same_for_every_failure(read)
+    assert told["status"].endswith("failed")
+    assert len(told["frames"]) == 1 and told["last_error"]
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored(
+    db, make, monkeypatch
+):
+    from src.api.entities_api.services.runs_service import RunService
+
+    real = RunService.update_run_fields
+
+    def refuse_the_reason(self, run_id, *args, **fields):
+        if "last_error" in fields:
+            # what MySQL in strict mode does when a text is wider than the VARCHAR(256) column
+            raise RuntimeError("Data too long for column 'last_error' at row 1")
+        return real(self, run_id, *args, **fields)
+
+    monkeypatch.setattr(RunService, "update_run_fields", refuse_the_reason)
+
+    def read(exc):
+        frames, run = _drive(db, make, _breaking_stream(exc))
+        return _what_a_run_tells(frames, run)
+
+    told = _same_for_every_failure(read)
+    # the thread is not left blocked behind an in_progress run
+    assert told["status"].endswith("failed") and told["last_error"] is None
+    assert len(told["frames"]) == 1
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_failure_planned_for_the_caller_keeps_its_own_words(db, make):
+    from src.api.entities_api.utilities.safe_errors import SafeError
+
+    planned = [
+        (SafeError("Research ended without final answer text"), None),
+        (
+            HTTPException(409, "Account deletion is pending or complete."),
+            "Account deletion is pending or complete.",
+        ),
+    ]
+    for exc, words in planned:
+        words = words or exc.public_message
+        frames, run = _drive(db, make, _breaking_stream(exc))
+        told = _what_a_run_tells(frames, run)
+        assert told["status"].endswith("failed") and told["last_error"] == words
+        assert told["frames"] == [f"Stream failure: {words}"]
+
+    # words longer than the column that stores them are cut to fit, so the reason is still kept
+    frames, run = _drive(db, make, _breaking_stream(HTTPException(400, "w" * 300)))
+    assert run.status.value == "failed" and run.last_error == "w" * 256
+    assert _what_a_run_tells(frames, run)["frames"] == ["Stream failure: " + "w" * 300]
+
+    # an HTTPException that carries more than words is not words: it is told as any other failure
+    odd = HTTPException(500, {"connection": SECRET})
+    frames, run = _drive(db, make, _breaking_stream(odd))
+    assert _leaks(_what_a_run_tells(frames, run)) == []
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_only_words_raised_for_the_caller_pass_through_public_text():
+    from src.api.entities_api.utilities.safe_errors import SafeError, public_text
+
+    class Planned(SafeError):
+        pass
+
+    assert public_text(SafeError("planned words"), "fixed") == "planned words"
+    assert public_text(Planned("a subclass says the same"), "fixed") == (
+        "a subclass says the same"
+    )
+    assert public_text(HTTPException(404, "Run not found"), "fixed") == "Run not found"
+    assert public_text(HTTPException(500, {"k": SECRET}), "fixed") == "fixed"
+    for foreign in (
+        RuntimeError(SECRET),
+        ValueError(OTHER),
+        KeyError(SECRET),
+        OSError(SECRET),
+        Exception(SECRET),
+        asyncio.TimeoutError(SECRET),
+    ):
+        assert public_text(foreign, "fixed") == "fixed", foreign
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_failure_that_is_logged_is_not_returned(caplog):
+    """``internal_error`` puts the text where operators read it and out of what the caller gets."""
+    from src.api.entities_api.utilities.safe_errors import internal_error
+
+    def read(exc):
+        error = internal_error("Doing the thing", exc, detail="The thing failed.")
+        return {"status": error.status_code, "detail": error.detail}
+
+    told = _same_for_every_failure(read)
+    assert told == {"status": 500, "detail": "The thing failed."}
+    assert internal_error("x", RAISED[0]).detail == "Internal server error"
+    assert internal_error("x", RAISED[0], status_code=502).status_code == 502
+
+    # the operator gets what the caller does not: the operation, the text and the traceback
+    for exc in RAISED:
+        assert any(
+            "Doing the thing" in record.getMessage()
+            and str(exc) in record.getMessage()
+            and record.exc_info
+            and record.exc_info[1] is exc
+            for record in caplog.records
+        ), exc
+
+
+# ----------------------------------------------------------------------------------------------
+# routes and services
+# ----------------------------------------------------------------------------------------------
+
+
+def _raises(exc):
+    def refuse(*args, **kwargs):
+        raise exc
+
+    return refuse
+
+
+def _raises_later(exc):
+    async def refuse(*args, **kwargs):
+        raise exc
+
+    return refuse
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message(
+    db, make, monkeypatch
+):
+    from projectdavid_common.schemas.api_key_schemas import ApiKeyCreateRequest
+
+    routes = importlib.import_module("src.api.entities_api.routers.api_key_router")
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    owner = make.user()
+    key = principal(owner.id)
+    calls = {
+        "create_key": lambda: routes.create_api_key(
+            owner.id, ApiKeyCreateRequest(key_name="k"), db=db, auth_key=key
+        ),
+        "list_keys_for_user": lambda: routes.list_api_keys(
+            owner.id, db=db, auth_key=key
+        ),
+        "get_key_details_by_prefix": lambda: routes.get_api_key_details(
+            owner.id, "ea_prefix", db=db, auth_key=key
+        ),
+        "revoke_key": lambda: routes.revoke_api_key(
+            owner.id, "ea_prefix", db=db, auth_key=key
+        ),
+    }
+
+    def read(exc):
+        told = {}
+        for method, call in calls.items():
+            monkeypatch.setattr(ApiKeyService, method, _raises(exc))
+            told[method] = answer(call)
+        return told
+
+    told = _same_for_every_failure(read)
+    assert {status for status, _ in told.values()} == {500}
+    assert (
+        len({text for _, text in told.values()}) == 4
+    )  # each says which request failed
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message(
+    db, make, monkeypatch
+):
+    routes = importlib.import_module("src.api.entities_api.routers.tools_router")
+
+    admin = make.user(is_admin=True)
+    key = principal(admin.id)
+
+    def read(exc):
+        refuse = _raises_later(exc)
+        reader = SimpleNamespace(read=refuse, scroll=refuse, search=refuse)
+        pad = SimpleNamespace(
+            get_formatted_view_for_thread=refuse,
+            update_content=refuse,
+            append_note=refuse,
+        )
+        monkeypatch.setattr(routes.SearxNGClient, "format_for_agent", refuse)
+        calls = {
+            "read": lambda: routes.read_url(
+                routes.WebReadRequest(url="https://example.org/"),
+                reader=reader,
+                db=db,
+                auth_key=key,
+            ),
+            "scroll": lambda: routes.scroll_url(
+                routes.WebScrollRequest(url="https://example.org/", page=2),
+                reader=reader,
+                db=db,
+                auth_key=key,
+            ),
+            "search": lambda: routes.search_url(
+                routes.WebSearchRequest(url="https://example.org/", query="q"),
+                reader=reader,
+                db=db,
+                auth_key=key,
+            ),
+            "serp": lambda: routes.serp_search(
+                routes.SerpSearchRequest(query="q"), db=db, auth_key=key
+            ),
+            "scratchpad_read": lambda: routes.read_scratchpad(
+                routes.ScratchpadReadRequest(thread_id="thread_1"),
+                service=pad,
+                auth_key=key,
+            ),
+            "scratchpad_update": lambda: routes.update_scratchpad(
+                routes.ScratchpadUpdateRequest(thread_id="thread_1", content="c"),
+                service=pad,
+                auth_key=key,
+            ),
+            "scratchpad_append": lambda: routes.append_scratchpad(
+                routes.ScratchpadAppendRequest(thread_id="thread_1", note="n"),
+                service=pad,
+                auth_key=key,
+            ),
+        }
+        return {name: answer(call) for name, call in calls.items()}
+
+    told = _same_for_every_failure(read)
+    assert {status for status, _ in told.values()} == {500}
+    assert len({text for _, text in told.values()}) == 7
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message(
+    db, make, monkeypatch
+):
+    routes = importlib.import_module("src.api.entities_api.routers.runs_router")
+    from src.api.entities_api.services.runs_service import RunService
+
+    key = principal(make.user().id)
+
+    def read(exc):
+        monkeypatch.setattr(RunService, "list_runs", _raises(exc))
+        return answer(
+            routes.list_runs,
+            limit=20,
+            order="asc",
+            thread_id=None,
+            auth_key=key,
+            status_filter=None,
+        )
+
+    assert _same_for_every_failure(read)[0] == 500
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_an_action_that_cannot_be_created_answers_with_a_fixed_message(
+    db, make, monkeypatch
+):
+    from projectdavid_common import ValidationInterface
+    from src.api.entities_api.services.actions_service import ActionService
+
+    owner = make.user()
+    run = make.run(owner, make.thread(owner), make.assistant(owner))
+    request = ValidationInterface.ActionCreate(
+        run_id=run.id, tool_name="a_tool", function_args={}
+    )
+
+    def read(exc):
+        monkeypatch.setattr(ActionService, "_normalize_confidence", _raises(exc))
+        return answer(ActionService().create_action, request, user_id=owner.id)
+
+    assert _same_for_every_failure(read)[0] == 500
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message(
+    db, make, monkeypatch
+):
+    from src.api.entities_api.orchestration.engine.inference_provider_selector import (
+        InferenceProviderSelector,
+    )
+    from src.api.entities_api.routers.inference_router import (
+        StatefulCompletionRequest,
+        StatelessCompletionRequest,
+        completions,
+    )
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+    from src.api.entities_api.services.stateless_inference_service import (
+        StatelessInferenceService,
+    )
+
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    key = ApiKeyService(db).create_key(owner.id)[0]
+    redis = MagicMock(spec=Redis)
+
+    stateless = StatelessCompletionRequest(
+        model="invariant/unroutable-model", prompt="hello", stateless=True
+    )
+    stateful = StatefulCompletionRequest(
+        model="invariant/unroutable-model",
+        thread_id=thread.id,
+        message_id="message_any",
+        run_id=run.id,
+        assistant_id=assistant.id,
+        stream=False,
+    )
+
+    def read(exc):
+        monkeypatch.setattr(
+            StatelessInferenceService, "create_completion", _raises_later(exc)
+        )
+        monkeypatch.setattr(InferenceProviderSelector, "select_provider", _raises(exc))
+        return {
+            "stateless": answer(
+                completions, stateless, redis=redis, project_api_key=key
+            ),
+            "provider setup": answer(
+                completions, stateful, redis=redis, project_api_key=key
+            ),
+        }
+
+    # (A ValueError from the provider selector is a refusal it wrote itself, a 422 with its words.)
+    told = _same_for_every_failure(read, raised=(RuntimeError(SECRET), KeyError(OTHER)))
+    assert {status for status, _ in told.values()} == {500}
+    assert told["stateless"] != told["provider setup"]
+
+
+# ----------------------------------------------------------------------------------------------
+# the training application
+# ----------------------------------------------------------------------------------------------
+
+
+def _dataset(db, make, owner, status):
+    import time
+
+    from projectdavid_orm.projectdavid_orm.models import Dataset
+
+    return make._add(
+        Dataset(
+            id=f"ds_{time.time_ns()}",
+            user_id=owner.id,
+            name="data",
+            format="chatml",
+            file_id=make.file(owner).id,
+            status=status,
+        )
+    )
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message(
+    db, make, monkeypatch
+):
+    from projectdavid_common.schemas.enums import StatusEnum
+    from projectdavid_orm.projectdavid_orm.models import TrainingJob
+    from src.api.training.services.dataset_service import DatasetService
+    from src.api.training.services.training_service import TrainingService
+
+    owner = make.user()
+    dataset = _dataset(db, make, owner, StatusEnum.active)
+    job = make._add(
+        TrainingJob(
+            id="job_error_text",
+            user_id=owner.id,
+            dataset_id=_dataset(db, make, owner, StatusEnum.active).id,
+            base_model="base-model",
+            framework="axolotl",
+            status=StatusEnum.queued,
+        )
+    )
+
+    def delete_the_dataset(exc):
+        def refuse_to_commit():
+            raise exc
+
+        monkeypatch.setattr(db, "commit", refuse_to_commit)
+        try:
+            return answer(DatasetService(db).delete, dataset.id, owner.id)
+        finally:
+            monkeypatch.undo()
+            db.rollback()
+
+    def queue_the_job(exc):
+        service = TrainingService(db)
+        service.r = SimpleNamespace(lpush=_raises(exc))
+        refused = answer(service._enqueue, job)
+        db.refresh(job)
+        stored = {"status": str(job.status), "queue_error": job.config["queue_error"]}
+        job.status, job.config = StatusEnum.queued, None
+        db.commit()
+        return refused, stored
+
+    assert _same_for_every_failure(delete_the_dataset)[0] == 500
+    refused, stored = _same_for_every_failure(queue_the_job)
+    assert refused[0] == 500 and stored["status"].endswith("failed")
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them(
+    db, make, monkeypatch
+):
+    from projectdavid_common.schemas.enums import StatusEnum
+    from projectdavid_orm.projectdavid_orm.models import Dataset, FileStorage
+    from sqlalchemy.orm import sessionmaker
+    from src.api.training.db import database
+    from src.api.training.services import dataset_service
+
+    owner = make.user()
+    bound = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    monkeypatch.setattr(database, "SessionLocal", bound)
+
+    def prepare(download):
+        dataset = _dataset(db, make, owner, StatusEnum.processing)
+        make._add(FileStorage(file_id=dataset.file_id, storage_path="datasets/x.jsonl"))
+        monkeypatch.setattr(
+            dataset_service,
+            "_get_samba_client",
+            lambda: SimpleNamespace(download_file_to_bytes=download),
+        )
+        asyncio.run(
+            dataset_service._run_preparation(dataset.id, dataset.file_id, "chatml")
+        )
+        db.expire_all()
+        stored = db.get(Dataset, dataset.id)
+        return {
+            "status": str(stored.status),
+            "error": stored.config["preparation_error"],
+        }
+
+    # A file the owner can fix is described to them, in words the validator wrote.
+    for content, words in (
+        (b"", "Dataset file is empty."),
+        (b"\xff\xfe", "Dataset file is not valid UTF-8 text."),
+        (b"not json", "Line 1 is not valid JSON"),
+        (b'{"text": "x"}', "chatml record 1 missing 'messages' field."),
+    ):
+        told = prepare(lambda path, content=content: content)
+        assert told["status"].endswith("failed") and told["error"].startswith(words)
+
+    # What the storage or the database said about itself is not theirs to read.
+    def read(exc):
+        told = prepare(_raises(exc))
+        assert told["status"].endswith("failed")
+        return told["error"]
+
+    _same_for_every_failure(read)
+
+
+# ----------------------------------------------------------------------------------------------
+# tool results
+# ----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else():
+    from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
+    from src.api.entities_api.orchestration.tool_abi import ToolCallEnvelope
+
+    call = ToolCallEnvelope(
+        name="server__tool",
+        arguments={},
+        run_id="run_1",
+        thread_id="thread_1",
+        assistant_id="assistant_1",
+    )
+
+    def read(exc):
+        class Client:
+            async def call_tool(self, *args, **kwargs):
+                raise exc
+
+        @asynccontextmanager
+        async def session():
+            yield Client()
+
+        executor = McpToolExecutor(
+            SimpleNamespace(
+                provider_name="server__tool",
+                remote_name="tool",
+                server_id="server_1",
+            ),
+            session,
+        )
+        result = asyncio.run(executor.execute(call))
+        return {"content": result.content, "is_error": result.is_error}
+
+    # The class of the failure is named; its text is not. Two failures of one class read alike.
+    told = _same_for_every_failure(
+        read, raised=(RuntimeError(SECRET), RuntimeError(OTHER))
+    )
+    assert told["is_error"] is True
+    assert "server__tool" in told["content"] and "RuntimeError" in told["content"]

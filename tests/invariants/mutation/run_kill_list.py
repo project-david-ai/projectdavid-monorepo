@@ -56,6 +56,8 @@ CODE_TREES = (
     "packages/platform/projectdavid_platform",
     # process configuration that the suite reads statically (supervisord, the image's path)
     "apps/core/docker/api",
+    # what the training image ships: it holds only src/api/training (INV-ARC-03)
+    "apps/core/docker/training",
 )
 # The pre-flight also proves that the copy, not the checkout, is what the suite imports.
 PREFLIGHT_TESTS = (

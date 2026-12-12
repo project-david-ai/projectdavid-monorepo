@@ -2009,6 +2009,276 @@ mutants:
     tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
     rationale: The raw error reaches the client when a file cannot be soft-deleted.
 
+  - id: M-ARC03-08
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    return HTTPException(status_code=status_code, detail=detail)\n"
+        replace: "    return HTTPException(status_code=status_code, detail=f\"{detail}: {exc}\")\n"
+    tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned, test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message]
+    rationale: The helper every route uses appends the exception text to the fixed message.
+
+  - id: M-ARC03-09
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "        return exc.detail\n    return fixed\n"
+        replace: "        return exc.detail\n    return str(exc)\n"
+    tests: [test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text, test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words]
+    rationale: The words chosen for a failure nobody planned are the exception's own text.
+
+  - id: M-ARC03-10
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    if isinstance(exc, HTTPException) and isinstance(exc.detail, str):\n        return exc.detail\n"
+        replace: ""
+    tests: [test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text, test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: A refusal that a service raised for the caller is replaced by the fixed text and the caller cannot tell why.
+
+  - id: M-ARC03-11
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "            \"Failed to write the error of run %s (non-fatal): %s\", run_id, write_exc\n        )\n"
+        replace: "            \"Failed to write the error of run %s (non-fatal): %s\", run_id, write_exc\n        )\n        return\n"
+    tests: [test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored]
+    rationale: A reason that cannot be stored stops the failure, so the run stays in progress and its thread stays blocked.
+
+  - id: M-ARC03-12
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    fields: Dict[str, Any] = {\"last_error\": last_error[:LAST_ERROR_WIDTH]}"
+        replace: "    fields: Dict[str, Any] = {\"last_error\": last_error}"
+    tests: [test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: A reason wider than its column is written whole and MySQL in strict mode refuses it.
+
+  - id: M-ARC03-13
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await fail_run(self._native_exec, run_id, authored or RUN_FAILED)\n\n                    stream_failed = True"
+        replace: "                    await fail_run(self._native_exec, run_id, str(stream_exc))\n\n                    stream_failed = True"
+    tests: [test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The raw text of a failed provider stream is stored in the last_error of the run.
+
+  - id: M-ARC03-14
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            \"content\": (\n                                f\"Stream failure: {authored}\"\n                                if authored\n                                else STREAM_FAILED\n                            ),\n"
+        replace: "                            \"content\": f\"Stream failure: {stream_exc}\",\n"
+    tests: [test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The error frame of a failed provider stream streams the raw text to the caller.
+
+  - id: M-ARC03-15
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    \"content\": authored or STREAM_FAILED,\n"
+        replace: "                    \"content\": str(exc),\n"
+    tests: [test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The error frame of an unexpected engine failure streams the raw text to the caller.
+
+  - id: M-ARC03-16
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        \"ORCHESTRATOR \u25b8 [Run: %s] Turn %s stream failed: %s\",\n                        run_id,\n                        turn_count,\n                        stream_exc,\n                        exc_info=True,\n"
+        replace: "                        \"ORCHESTRATOR \u25b8 [Run: %s] Turn %s stream failed\",\n                        run_id,\n                        turn_count,\n"
+    tests: [test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words]
+    rationale: The failure of a provider stream is no longer logged, so the details exist nowhere.
+
+  - id: M-ARC03-17
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    logging_utility.error(\"%s failed: %s\", operation, exc, exc_info=exc)\n"
+        replace: ""
+    tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned]
+    rationale: The helper every route uses no longer logs the failure it hides.
+
+  - id: M-ARC03-18
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                {\"type\": \"error\", \"content\": STREAM_FAILED, \"run_id\": run_id}"
+        replace: "                {\"type\": \"error\", \"content\": f\"Stream error: {exc}\", \"run_id\": run_id}"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A worker streams the raw text of the provider error to the caller.
+
+  - id: M-ARC03-19
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/scratchpad_mixin.py
+    edits:
+      - find: "content=f\"Error: {public_text(e, TOOL_FAILED)}\","
+        replace: "content=f\"Error: {e}\","
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The scratchpad tool hands the model the raw text of the failure.
+
+  - id: M-ARC03-20
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "                exc.public_message\n                if isinstance(exc, DelegationAbort)\n"
+        replace: "                str(exc)\n                if isinstance(exc, Exception)\n"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A failed delegation passes the text of any failure on to the parent run.
+
+  - id: M-ARC03-21
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "f\"{type(exc).__name__}. The details are in the server log.\""
+        replace: "f\"{type(exc).__name__}: {exc}\""
+    tests: [test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else]
+    rationale: An MCP tool failure tells the model the host and the credentials of the server it called.
+
+  - id: M-ARC03-22
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/api_key_router.py
+    edits:
+      - find: "            \"Create API key\", e, detail=\"Failed to create API key.\""
+        replace: "            \"Create API key\", e, detail=f\"Failed to create API key: {e}\""
+    tests: [test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The API key route answers with the raw text of the failure.
+
+  - id: M-ARC03-23
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/tools_router.py
+    edits:
+      - find: "            \"Scratchpad read\", exc, detail=\"Scratchpad read failed.\""
+        replace: "            \"Scratchpad read\", exc, detail=f\"Scratchpad read failed: {exc}\""
+    tests: [test_error_text.py::test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The scratchpad route answers with the raw text of the failure.
+
+  - id: M-ARC03-24
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            f\"Listing runs for user {user_id}\", e, detail=\"Failed to list runs.\""
+        replace: "            f\"Listing runs for user {user_id}\", e, detail=f\"Failed to list runs: {e}\""
+    tests: [test_error_text.py::test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The run list route answers with the raw text of the failure.
+
+  - id: M-ARC03-25
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                    detail=\"Server Error during action creation.\","
+        replace: "                    detail=f\"Server Error during action creation: {e}\","
+    tests: [test_error_text.py::test_an_action_that_cannot_be_created_answers_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: Creating an action answers with the raw text of the failure.
+
+  - id: M-ARC03-26
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                \"Stateless completion\", exc, detail=\"Stateless completion failed.\""
+        replace: "                \"Stateless completion\", exc, detail=f\"Stateless completion failed: {exc}\""
+    tests: [test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A stateless completion answers with the raw text of the provider error.
+
+  - id: M-ARC03-27
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            \"Provider setup\", e, detail=\"Provider setup failed.\""
+        replace: "            \"Provider setup\", e, detail=f\"Provider setup failed: {e}\""
+    tests: [test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: Provider selection answers with the raw text of the failure.
+
+  - id: M-ARC03-28
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "{\"type\": \"error\", \"run_id\": run_id, \"message\": STREAM_FAILED},"
+        replace: "{\"type\": \"error\", \"run_id\": run_id, \"message\": str(e)},"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The error frame of an inference stream carries the raw text of the failure.
+
+  - id: M-ARC03-29
+    invariant: INV-ARC-03
+    file: packages/services/src/projectdavid_services/utilities/samba_client.py
+    edits:
+      - find: "errors.append(type(e).__name__)"
+        replace: "errors.append(str(e))"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The services package returns the raw storage error, with its host and share, in a list the caller reads.
+
+  - id: M-ARC03-30
+    invariant: INV-ARC-03
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "{\"error\": \"System Error: the execution failed unexpectedly.\"}"
+        replace: "{\"error\": f\"System Error: {e}\"}"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: The sandbox sends the raw text of its failure over the websocket.
+
+  - id: M-ARC03-31
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "job.last_error = _JOB_FAILED"
+        replace: "job.last_error = str(e)"
+    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A failed training job stores the raw text of the failure, with its command line, where its owner reads it.
+
+  - id: M-ARC03-32
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/safe_errors.py
+    edits:
+      - find: "    return HTTPException(status_code=status_code, detail=detail)\n"
+        replace: "    return HTTPException(status_code=status_code, detail=f\"{detail}: {exc}\")\n"
+    tests: [test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message]
+    rationale: The training application's helper appends the exception text to the fixed message.
+
+  - id: M-ARC03-33
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                f\"Soft-deleting dataset {dataset.id}\", e, detail=\"Database error.\""
+        replace: "                f\"Soft-deleting dataset {dataset.id}\", e, detail=f\"Database error: {e}\""
+    tests: [test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: Deleting a dataset answers with the raw database error.
+
+  - id: M-ARC03-34
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "\"preparation_error\": public_text(e, JOB_FAILED),"
+        replace: "\"preparation_error\": str(e),"
+    tests: [test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A dataset that fails to prepare stores the raw storage or database error where its owner reads it.
+
+  - id: M-ARC03-35
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "\"preparation_error\": public_text(e, JOB_FAILED),"
+        replace: "\"preparation_error\": JOB_FAILED,"
+    tests: [test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them]
+    rationale: The owner of a dataset can no longer tell what is wrong with the file they uploaded.
+
+  - id: M-ARC03-36
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "job.config = {**(job.config or {}), \"queue_error\": JOB_FAILED}"
+        replace: "job.config = {**(job.config or {}), \"queue_error\": str(e)}"
+    tests: [test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
+    rationale: A job that cannot be queued stores the raw Redis error, with its host, where its owner reads it.
+
+  - id: M-ARC03-37
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "from src.api.training.services.safe_errors import JOB_FAILED\n"
+        replace: "from src.api.entities_api.utilities.safe_errors import JOB_FAILED\n"
+    tests: [test_structure.py::test_the_training_application_imports_nothing_from_the_api_package]
+    rationale: The training application imports a module its image does not ship, so it stops at startup.
+
   # ---------------------------------------------------------------- tool integration
   - id: M-TOL-01
     invariant: INV-TOL-01

@@ -7,8 +7,7 @@ import configparser
 import re
 
 import pytest
-
-from invariant_support import gap
+from error_text_scan import error_text_sites
 
 CANONICAL = "src.api.entities_api"
 ALIAS = "entities_api"
@@ -112,64 +111,32 @@ def test_every_process_core_starts_can_import_the_canonical_root(code_root):
     assert len(programs) >= 6 and scripts >= 5, "the supervisord programs were not read"
 
 
-SOURCE_ROOTS = ("apps/core/src", "packages/services/src")
-BROAD_EXCEPTIONS = {"Exception", "BaseException"}
-
-
-def _catches_everything(handler):
-    if handler.type is None:
-        return True
-    caught = (
-        handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
-    )
-    return any(getattr(node, "id", None) in BROAD_EXCEPTIONS for node in caught)
-
-
-def _mentions(node, name):
-    if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "type":
-        return False  # type(exc).__name__ is a class name, not the exception's text
-    if isinstance(node, ast.Name):
-        return node.id == name
-    return any(_mentions(child, name) for child in ast.iter_child_nodes(node))
-
-
-def _error_text_sites(code_root):
-    """Every HTTPException raised in a catch-all handler whose detail uses the caught exception."""
-    sites = set()
-    for root in SOURCE_ROOTS:
-        for path in sorted((code_root / root).rglob("*.py")):
-            if "__pycache__" in path.parts:
-                continue
-            tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-            for handler in ast.walk(tree):
-                if not (
-                    isinstance(handler, ast.ExceptHandler)
-                    and handler.name
-                    and _catches_everything(handler)
-                ):
-                    continue
-                for call in ast.walk(handler):
-                    if (
-                        isinstance(call, ast.Call)
-                        and getattr(call.func, "id", getattr(call.func, "attr", None))
-                        == "HTTPException"
-                    ):
-                        details = [
-                            kw.value for kw in call.keywords if kw.arg == "detail"
-                        ]
-                        details += call.args[1:2]
-                        if any(_mentions(detail, handler.name) for detail in details):
-                            sites.add(f"{path.relative_to(code_root)}:{call.lineno}")
-    return sorted(sites)
+TRAINING = "apps/core/src/api/training"
+TRAINING_IMAGE = "apps/core/docker/training/Dockerfile"
 
 
 @pytest.mark.invariant("INV-ARC-03")
-@gap(
-    "GAP-18",
-    "Core HTTP errors still carry the text of the exception that was caught",
-)
-def test_no_error_response_carries_the_text_of_a_caught_exception(code_root):
-    sites = _error_text_sites(code_root)
-    assert (
-        not sites
-    ), f"{len(sites)} HTTP errors embed a caught exception, e.g. {sites[:3]}"
+def test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught(code_root):
+    sites = error_text_sites(code_root)
+    assert not sites, (
+        f"{len(sites)} statements send the text of a caught exception to a caller, a stream or a "
+        f"stored field, e.g. {sites[:3]}"
+    )
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_the_training_application_imports_nothing_from_the_api_package(code_root):
+    """The fixed messages the training application says are its own copy, because its image has
+    no API package: a module that imported one from there would stop at startup in the image.
+    """
+    dockerfile = (code_root / TRAINING_IMAGE).read_text(encoding="utf-8")
+    shipped = re.findall(r"^COPY\s+(src/\S+)\s", dockerfile, flags=re.MULTILINE)
+    assert shipped == ["src/api/training"], shipped
+
+    modules = sorted((code_root / TRAINING).rglob("*.py"))
+    assert len(modules) >= 10, "the training modules were not found"
+    for path in modules:
+        for name in _imported_names(path):
+            assert not re.match(
+                r"(src\.api\.)?entities_api(\.|$)", name
+            ), f"{path.relative_to(code_root)} imports {name}, which the training image does not ship"

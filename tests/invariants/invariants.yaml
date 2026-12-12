@@ -858,11 +858,13 @@ invariants:
     rule: >-
       Errors that reach a client or a persisted public field are fixed messages; raw internal
       exception text, hosts, credentials and other tenants' identifiers never leave the server.
-    status: partial
-    gaps: [GAP-18]
+    status: enforced
     code:
+      - apps/core/src/api/entities_api/utilities/safe_errors.py
+      - apps/core/src/api/training/services/safe_errors.py
       - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result
       - apps/core/src/api/entities_api/services/ingestion/lifecycle.py
       - packages/services/src/projectdavid_services/services/file_service.py
 
@@ -1273,6 +1275,7 @@ gaps:
       - test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it
   - id: GAP-18
     severity: medium
+    status: closed
     title: Core still sends and stores the text of the exception that was caught
     invariants: [INV-ARC-03]
     observed:
@@ -1281,8 +1284,21 @@ gaps:
       - apps/core/src/api/entities_api/routers/inference_router.py
       - apps/core/src/api/entities_api/routers/runs_router.py
       - apps/core/src/api/entities_api/services/actions_service.py
-      - apps/core/src/api/training/services/dataset_service.py
+      - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+      - apps/core/src/api/entities_api/utilities/samba_client.py
+      - packages/services/src/projectdavid_services/utilities/samba_client.py
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result
+      - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/device_inventory_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/platform_tool_handlers_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/scratchpad_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
@@ -1292,7 +1308,12 @@ gaps:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
       - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
+      - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
       - apps/core/src/api/entities_api/platform_tools/handlers/platform_tool_service.py
+      - apps/core/src/api/sandbox/services/code_execution_service.py
+      - apps/core/src/api/training/services/dataset_service.py
+      - apps/core/src/api/training/services/training_service.py
+      - apps/core/src/api/training/worker.py
     impact: >-
       An `except Exception` that puts the exception text in an HTTPException detail sends
       database errors, hosts and other callers' identifiers to the client. Found while closing
@@ -1309,4 +1330,43 @@ gaps:
       Upstream provider errors on the inference routes and in the error frames may be meant for
       the caller, which is a product decision. The run engine stores a fixed message in
       `last_error` and makes the `failed` transition independent of that write.
-    encoded_by: [test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: the 60 statements that a scan of the source found (a handler that
+      catches everything and puts the text of the exception into an HTTP error, a stream frame,
+      a tool result, the `last_error` of a run or a field of a job; 34 files of Core, its
+      sandbox and training applications, and the services package) now say fixed words, and the
+      exception goes to the server log with its traceback and the id of the run or the name of
+      the operation. Words that the product wrote for the caller are kept. An error raised as
+      `SafeError` (or as an `HTTPException` with a text detail) passes through `public_text`, so
+      a research failure, a refused tool request, a delegation abort and a dataset validation
+      message still tell the caller what to change, and anything else becomes the fixed text of
+      its place (`RUN_FAILED`, `STREAM_FAILED`, `TOOL_FAILED`, `JOB_FAILED`). The run engine
+      stores one of those words in `last_error` (cut to 256 characters, the width of the column)
+      and `fail_run` moves the run to `failed` in a second, independent step, so a reason that
+      cannot be stored no longer leaves the run `in_progress` and its thread blocked. The
+      training application ships alone in its image, so it has its own copy of the helper, and
+      a proof pins that it imports nothing from the API package. An MCP tool that fails names
+      its exception class and nothing else. Text of a provider or SDK error no longer reaches
+      the caller of an inference stream, which the log still holds; whether a caller who brought
+      their own key should see it is the maintainer's choice. The scan has limits: a handler
+      that catches one specific class is accepted as written, and an exception handed to a
+      helper other than `public_text`, `internal_error` and `fail_run` is not followed (the MCP
+      executor's `failure_result` is one, and has its own proof).
+    regression_tests:
+      - test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught
+      - test_structure.py::test_the_training_application_imports_nothing_from_the_api_package
+      - test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words
+      - test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words
+      - test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored
+      - test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words
+      - test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text
+      - test_error_text.py::test_a_failure_that_is_logged_is_not_returned
+      - test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_an_action_that_cannot_be_created_answers_with_a_fixed_message
+      - test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them
+      - test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else

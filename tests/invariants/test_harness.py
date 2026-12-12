@@ -7,9 +7,11 @@ runs this module against that copy first, so a kill can never come from testing 
 from __future__ import annotations
 
 import importlib
+import textwrap
 from pathlib import Path
 
 import pytest
+from error_text_scan import error_text_sites, sites_in
 from invariant_support import answer
 
 
@@ -65,3 +67,112 @@ def test_answer_blanks_the_longest_asked_id_first_and_ignores_empty_ones():
     assert answer(lambda: 7) == (None, 7)
     with pytest.raises(KeyError):
         answer(lambda: {}["missing"])
+
+
+# What the scan of INV-ARC-03 must find, and must leave alone. The handler is the unit: each
+# snippet is one ``except Exception as exc`` block and ``SENT`` ones put the text of ``exc`` where
+# a client, a stream, a tool result or a stored field can read it.
+SENT = {
+    "an f-string in an HTTP detail": 'raise HTTPException(500, detail=f"Failed: {exc}")',
+    "str() in a returned result": 'return {"error": str(exc)}',
+    "repr() in a stored field": "run.last_error = repr(exc)",
+    "an f-string in a streamed frame": 'yield json.dumps({"content": f"Stream error: {exc}"})',
+    "a % format": 'message = "failed %s" % exc',
+    "a .format call": 'message = "failed {}".format(exc)',
+    "the args of the exception": "errors.append(exc.args[0])",
+    "the detail of the exception": 'await socket.send_json({"detail": exc.detail})',
+    "the response of a provider error": "body = exc.response.text",
+    "a text attribute read with getattr": 'detail = getattr(exc, "detail", "x")',
+    "a traceback text": "report = traceback.format_exc()",
+    "a plain HTTP detail that is the exception": "raise HTTPException(500, detail=exc)",
+    "a function of ours that is not one of the helpers": 'return f"Error: {describe(exc)}"',
+    "a SafeError built from the text": 'raise SafeError(f"bad: {exc}")',
+    "a subclass of SafeError built from the text": "raise Planned(str(exc))",
+    "text inside an if block": 'if retry:\n        pass\n    else:\n        return {"e": str(exc)}',
+    "text inside a for block": 'for item in items:\n        out.append(f"{item}: {exc}")',
+    "text inside a with block": "with lock:\n        state.error = str(exc)",
+    "text inside a nested try": "try:\n        pass\n    finally:\n        state.error = str(exc)",
+}
+KEPT = {
+    "a log call with the exception": 'logger.error("failed: %s", exc, exc_info=True)',
+    "a log call with an f-string": 'LOG.error(f"failed {exc}")',
+    "print and echo": "print(exc)\n    click.echo(str(exc))",
+    "a fixed HTTP detail": 'raise HTTPException(500, detail="Internal server error") from exc',
+    "the class of the exception": 'return f"{type(exc).__name__}"',
+    "a specific handler's text": None,  # built below: it is another kind of handler
+    "a wrapping re-raise of a private class": 'raise RuntimeError(f"wrapped {exc}") from exc',
+    "reading the text to decide": 'if "timeout" in str(exc):\n        retry = True',
+    "numeric attributes": 'raise HTTPException(exc.status_code, detail=f"exit {exc.returncode}")',
+    "the exception handed whole to a helper": 'raise internal_error("op", exc)',
+    "a helper that chooses the words": 'words = public_text(exc, "fixed")',
+    "the words of a helper inside an f-string": "return f\"Error: {public_text(exc, 'x')}\"",
+    "a nested function": "def later():\n        return str(exc)",
+    "a handler without a name": None,  # built below
+}
+
+
+def _handler(body, caught="Exception", name="exc"):
+    clause = f"except {caught} as {name}:" if name else f"except {caught}:"
+    return (
+        "class Planned(SafeError):\n    pass\n\n\n"
+        f"def f():\n  try:\n    pass\n  {clause}\n    {body}\n"
+    )
+
+
+@pytest.mark.parametrize("name", sorted(SENT))
+def test_the_scan_finds_every_way_a_catch_all_sends_the_text_of_its_exception(name):
+    found = sites_in(_handler(SENT[name]))
+    assert found, f"not found: {name}"
+
+
+@pytest.mark.parametrize("name", sorted(KEPT))
+def test_the_scan_leaves_alone_what_does_not_send_the_text_of_its_exception(name):
+    if name == "a specific handler's text":
+        source = _handler("return str(exc)", caught="ValueError")
+    elif name == "a handler without a name":
+        source = _handler("return 'x'", name=None)
+    else:
+        source = _handler(KEPT[name])
+    assert sites_in(source) == [], name
+
+
+def test_the_scan_reads_a_tree_and_skips_the_command_line_tools(tmp_path):
+    def write(relative, text):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text), encoding="utf-8")
+
+    leak = """
+        def go():
+            try:
+                pass
+            except Exception as exc:
+                return str(exc)
+    """
+    write("apps/core/src/api/entities_api/routers/a.py", leak)
+    write("apps/core/src/api/entities_api/cli/tool.py", leak)
+    write("packages/services/src/projectdavid_services/b.py", leak)
+    write("packages/sdk/src/projectdavid/c.py", leak)  # not a server: out of scope
+    # a class derived from SafeError in one file is a public exception in every file
+    write(
+        "apps/core/src/api/entities_api/errors.py",
+        """
+        class Abort(SafeError):
+            pass
+        """,
+    )
+    write(
+        "apps/core/src/api/entities_api/services/d.py",
+        """
+        def go():
+            try:
+                pass
+            except Exception as exc:
+                raise Abort(str(exc))
+        """,
+    )
+    assert error_text_sites(tmp_path) == [
+        "apps/core/src/api/entities_api/routers/a.py:6",
+        "apps/core/src/api/entities_api/services/d.py:6",
+        "packages/services/src/projectdavid_services/b.py:6",
+    ]
