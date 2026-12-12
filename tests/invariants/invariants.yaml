@@ -152,21 +152,33 @@ invariants:
     aggregate: User
     rule: >-
       A tenant cannot learn whether another tenant's resource exists: a foreign id answers
-      exactly like a missing id (404).
-    status: violated
-    gaps: [GAP-10]
+      exactly like a missing id (404, in the same words), on every read, change and use of it.
+      Only someone who can already see the resource (a participant of a thread, a user an
+      assistant is shared with) is told 403 when it is not theirs to change, and nobody who has
+      not authenticated is told whether an id exists.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
-      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access
+      - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/threads_service.py::_is_reader
+      - apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner
+      - apps/core/src/api/entities_api/services/message_service.py::_assert_message_owner
+      - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/native_execution_service.py::assert_assistant_access
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner
+      - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+      - packages/services/src/projectdavid_services/services/file_service.py::_owned_by
   - id: INV-IAM-09
     kind: aggregate
     context: identity
     aggregate: User
     rule: A permitted profile update is persisted or rejected, never acknowledged and dropped.
-    status: violated
-    gaps: [GAP-05]
+    status: enforced
     code:
       - apps/core/src/api/entities_api/routers/users_router.py::update_user
+      - apps/core/src/api/entities_api/serializers.py::UserUpdate
       - apps/core/src/api/entities_api/services/user_service.py::update_user
   - id: PI-02
     kind: process
@@ -189,12 +201,15 @@ invariants:
     rule: >-
       Ownership of a thread is fixed at creation (the creator, who is also a participant) and
       cannot be reassigned. Only the owner changes or deletes the thread, every accepted change
-      is persisted, and reads report the owner.
-    status: partial
-    gaps: [GAP-11, GAP-12]
+      is persisted (the metadata sent at creation, and later the metadata, tool resources and
+      participant list the owner sends), and reads report the owner.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/threads_service.py::create_thread
+      - apps/core/src/api/entities_api/services/threads_service.py::update_thread
+      - apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants
+      - apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed
   - id: INV-CNV-02
     kind: aggregate
     context: conversation
@@ -211,12 +226,15 @@ invariants:
     kind: aggregate
     context: conversation
     aggregate: Thread
-    rule: A user lists only the threads they own or participate in.
-    status: partial
-    gaps: [GAP-02]
+    rule: >-
+      A user lists only the threads they own or participate in: the authenticated key decides
+      whose threads are listed, and any other user id answers like a user that does not exist.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user
+      - apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id
       - apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads
+      - apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records
   - id: INV-CNV-04
     kind: aggregate
     context: conversation
@@ -247,11 +265,15 @@ invariants:
     kind: aggregate
     context: conversation
     aggregate: Thread
-    rule: A user message is attributed to the authenticated principal, never to a body field.
-    status: violated
-    gaps: [GAP-03]
+    rule: >-
+      A message that arrives over HTTP is attributed to the authenticated principal, never to a
+      body field; only the run engine, which has no principal, records an assistant as the
+      sender of its replies.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/message_service.py::create_message
+      - apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk
+      - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output
   - id: INV-CNV-08
     kind: aggregate
     context: conversation
@@ -313,20 +335,26 @@ invariants:
     kind: aggregate
     context: runs
     aggregate: Run
-    rule: A thread has at most one non-terminal run; a finished run never blocks the next.
+    rule: >-
+      A thread has at most one non-terminal run, whether a run is admitted or a finished run is
+      set back to an active status; a finished run never blocks the next.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_status
   - id: INV-RUN-02
     kind: aggregate
     context: runs
     aggregate: Run
     rule: >-
       A run is admitted only on a thread the caller owns with an assistant the caller owns or
-      was shared; its id, owner, status and clock are assigned by the server.
+      was shared (a protected assistant only with its owner's protected key, which the create
+      route reads from the authenticated key); its id, owner, status, clock and deadline are
+      assigned by the server.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::create_run
+      - apps/core/src/api/entities_api/routers/runs_router.py::create_run
   - id: INV-RUN-03
     kind: aggregate
     context: runs
@@ -343,16 +371,22 @@ invariants:
     aggregate: Run
     rule: >-
       Status and terminal timestamps move together: a run carries exactly the timestamp of its
-      current terminal status and none while active.
-    status: partial
-    gaps: [GAP-13]
+      current terminal status and none while active, and writing the status it already has leaves
+      that timestamp as it was; no status change moves the deadline (expires_at). The failure
+      text (last_error, incomplete_details) survives a failure and a change between two active
+      statuses, and is cleared when a run completes, is cancelled or expires, or leaves a
+      terminal status.
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
   - id: INV-RUN-05
     kind: aggregate
     context: runs
     aggregate: Run
-    rule: A finished run cannot be cancelled, and cancellation is irreversible.
+    rule: >-
+      The owner's cancellation refuses a finished run, and cancellation is irreversible: no
+      status write moves a cancelled run to another status.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::cancel_run
@@ -362,12 +396,17 @@ invariants:
     context: runs
     aggregate: Run
     rule: >-
-      Only the owner reads, patches or cancels a run; only lifecycle fields are writable and
-      usage is read-only (it comes from the attempt ledger).
+      Only the owner reads (a run or a list of runs), patches or cancels a run, through the
+      service and through every route (each route hands the caller's id to the service, which
+      checks it only when it gets one); only lifecycle fields are writable and usage is
+      read-only (it comes from the attempt ledger).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
+      - apps/core/src/api/entities_api/services/runs_service.py::list_runs
+      - apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id
+      - apps/core/src/api/entities_api/routers/runs_router.py
   - id: INV-RUN-07
     kind: aggregate
     context: runs
@@ -437,11 +476,18 @@ invariants:
     aggregate: ExecutionEvent
     rule: >-
       Events of an epoch form a hash chain: each record digest covers the event and its
-      predecessor's digest, so any alteration is detectable against a trusted anchor.
+      predecessor's digest, so any alteration is detectable against a trusted anchor. The
+      product publishes the head of every active chain outside the database and ships a
+      verifier that recomputes a chain and compares it with the anchors it collected.
     status: enforced
-    gaps: [GAP-17]
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::event_record_digest
+      - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::anchor_epoch_heads
+      - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain
+      - apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
+      - apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
+      - apps/core/docker/api/supervisord.conf
   - id: INV-LED-06
     kind: aggregate
     context: ledger
@@ -597,7 +643,7 @@ invariants:
     rule: File metadata and content are readable only by the owner.
     status: enforced
     code:
-      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+      - packages/services/src/projectdavid_services/services/file_service.py::_owned_by
   - id: INV-KNW-02
     kind: aggregate
     context: knowledge
@@ -605,11 +651,12 @@ invariants:
     rule: >-
       Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and
       gets no new download links.
-    status: partial
-    gaps: [GAP-06]
+    status: enforced
     code:
       - apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
+      - packages/services/src/projectdavid_services/services/file_service.py::_live_file
   - id: INV-KNW-03
     kind: aggregate
     context: knowledge
@@ -657,11 +704,11 @@ invariants:
       A download link is minted only by the owner of a live file, is signed with a configured
       secret in Core's format, cannot be altered, expires within a bounded lifetime, and every
       signer fails closed without its secret.
-    status: partial
-    gaps: [GAP-07, GAP-14]
+    status: enforced
     code:
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
       - apps/core/src/api/entities_api/routers/files_router.py::_verify_sig
+      - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate
@@ -762,12 +809,14 @@ invariants:
     context: distribution
     aggregate: License
     rule: >-
-      Neither runtime configuration nor local state can replace the trust anchor or renew the
-      grace period.
-    status: violated
-    gaps: [GAP-08]
+      Runtime configuration cannot replace the trust anchor, and the grace marker cannot extend
+      the grace period: a marker that cannot be read, or that is dated more than a day ahead of
+      the clock, is no grace at all.
+    status: enforced
     code:
       - packages/platform/projectdavid_platform/license_validator.py::_get_public_key
+      - packages/platform/projectdavid_platform/license_validator.py::_read_grace_start
+      - packages/platform/projectdavid_platform/license_validator.py::validate_license
   # ------------------------------------------------------------------ sdk
   - id: PI-11
     kind: process
@@ -776,8 +825,7 @@ invariants:
     rule: >-
       The SDK run monitor recognises every status the server publishes, including
       action_required and each terminal status.
-    status: violated
-    gaps: [GAP-09]
+    status: enforced
     code:
       - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
   # ------------------------------------------------------------------ architecture
@@ -785,15 +833,15 @@ invariants:
     kind: architecture
     context: platform
     rule: >-
-      Core modules are imported under one canonical package name, so every module (and every
-      singleton in it) exists once per process.
-    status: partial
-    gaps: [GAP-15]
-    mutation_exempt: >-
-      A static property of the source tree, proved by parsing it; there is no runtime behaviour
-      to mutate.
+      Core modules are imported under one canonical package name (src.api.entities_api), so
+      every module (and every singleton in it) exists once per process. The two entry points of
+      the installed wheel, which names the package entities_api, are the only exception, and
+      every process Core starts has the directory of the canonical name on its import path.
+    status: enforced
     code:
       - apps/core/src/api/entities_api
+      - apps/core/docker/api/supervisord.conf
+      - apps/core/docker/api/Dockerfile
   - id: INV-ARC-02
     kind: architecture
     context: platform
@@ -810,11 +858,15 @@ invariants:
     rule: >-
       Errors that reach a client or a persisted public field are fixed messages; raw internal
       exception text, hosts, credentials and other tenants' identifiers never leave the server.
-    status: partial
-    gaps: [GAP-16]
+    status: enforced
     code:
+      - apps/core/src/api/entities_api/utilities/safe_errors.py
+      - apps/core/src/api/training/services/safe_errors.py
       - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result
       - apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+      - packages/services/src/projectdavid_services/services/file_service.py
 
 gaps:
   - id: GAP-01
@@ -837,6 +889,7 @@ gaps:
     regression_tests: [test_conversation.py::test_a_stranger_cannot_read_a_thread]
   - id: GAP-02
     severity: high
+    status: closed
     title: GET /v1/threads/user/{user_id}[/records] lists any user's threads
     invariants: [INV-CNV-03]
     observed:
@@ -844,9 +897,16 @@ gaps:
       - apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records
     impact: Any user enumerates the thread ids and records of any other user.
     remediation: Derive the user from the authenticated key; refuse (404) a different user id.
-    encoded_by: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: both listing routes list the authenticated key's own threads, and a
+      path user id that is not the key's answers 404 whether that user exists or not.
+    regression_tests:
+      - test_conversation.py::test_a_user_cannot_enumerate_another_users_threads
+      - test_conversation.py::test_a_user_lists_their_own_threads
   - id: GAP-03
     severity: high
+    status: closed
     title: A message's sender_id is taken from the request body
     invariants: [INV-CNV-07]
     observed:
@@ -857,7 +917,14 @@ gaps:
       sender_id, so a forged sender makes erasing one user delete messages in another tenant's
       thread, and leaves the erased author's forged messages behind.
     remediation: Set sender_id from the authenticated principal for user messages.
-    encoded_by: [test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: create_message and the HTTP path of save_assistant_message_chunk
+      record the authenticated caller as the sender and ignore the body's sender_id; only the
+      run engine, which has no caller, records an assistant as the sender of its replies.
+    regression_tests:
+      - test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal
+      - test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies
   - id: GAP-04
     severity: critical
     status: closed
@@ -890,6 +957,7 @@ gaps:
       - test_tooling.py::test_a_page_cannot_send_udp_from_the_browser
   - id: GAP-05
     severity: medium
+    status: closed
     title: PUT /v1/users/{id} answers 200 but persists nothing
     invariants: [INV-IAM-09]
     observed:
@@ -899,9 +967,27 @@ gaps:
       Core's UserUpdate only has `name`, which is not a User column, so every profile update is
       acknowledged and silently dropped; clients believe a change was saved.
     remediation: Align the serializer with the User columns that users may change, or answer 422.
-    encoded_by: [test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: Core's UserUpdate has the six profile columns (full name, given name,
+      family name, picture url, email and email verified) with the width of each column, and
+      refuses any other field with 422 instead of dropping it, so the update is stored or
+      refused. The address and its verification identify the account to the sign-in flows, which
+      link a provider identity to the account that holds its verified email, so a non-administrator
+      who changes either answers 403 (repeating the stored value is not a change). The service
+      writes only profile columns, answers 409 when another account holds a new address (the
+      look-up and the unique constraint both) and leaves a new address unverified unless the same
+      update says otherwise.
+    regression_tests:
+      - test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped
+      - test_iam.py::test_every_profile_field_a_user_may_send_is_stored
+      - test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped
+      - test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut
+      - test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column
+      - test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified
   - id: GAP-06
     severity: high
+    status: closed
     title: A soft-deleted file stays readable by id, as base64 and through earlier links
     invariants: [INV-KNW-02]
     observed:
@@ -910,18 +996,37 @@ gaps:
       - apps/core/src/api/entities_api/routers/files_router.py::download_file
     impact: Deleting a file does not stop access to it, contrary to user expectation and erasure.
     remediation: Filter deleted_at on every read path, including the signed download route.
-    encoded_by: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: every read path of the services file service (metadata, content as a
+      stream, base64, content with metadata, a new signed link and the trusted attachment
+      hydration) selects only live rows through one helper, and Core's signed download route
+      filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and
+      to a stranger alike, including to a link minted before the deletion. Hard deletion still
+      reaches a soft-deleted row, which is how its bytes are finally purged.
+    regression_tests:
+      - test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path
+      - test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file
   - id: GAP-07
     severity: medium
+    status: closed
     title: The caller chooses a signed link's lifetime without an upper bound
     invariants: [PI-10]
     observed:
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
     impact: A leaked link can stay valid for decades (the suite mints one for 32 years).
     remediation: Bound expires_in (for example 1 to 3600 seconds) and reject larger values.
-    encoded_by: [test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day)
+      with 422. The gap report suggested 3,600; the bound is the constant
+      MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service
+      (the default stays 600 seconds in Core), so the maintainer can tighten it in two places.
+    regression_tests:
+      - test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime
   - id: GAP-08
     severity: medium
+    status: closed
     title: The license trust anchor and the grace period can be replaced locally
     invariants: [INV-DST-02]
     observed:
@@ -933,11 +1038,29 @@ gaps:
     remediation: >-
       Pin the trust anchor in code (rotate by release), and reject grace markers dated in the
       future or tie the grace period to signed state.
-    encoded_by:
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: the trust anchor is the constant in license_validator.py and nothing
+      at run time replaces it (the environment variable is no longer read), so a key rotation
+      ships as a release. The grace marker is read by one helper and gives no grace when it
+      cannot be read, holds a time without a time zone, or is dated more than a day ahead of
+      the clock (the tolerance, GRACE_CLOCK_SKEW, covers a clock set to the wrong time zone and
+      corrected later; inside it the age is never negative). The result is then missing, not a
+      crash. The same change refuses a signed license whose expiry has no time zone (side
+      finding, 011 T007). Not closed, and not closable offline, is the third route the
+      remediation text hints at: deleting the marker starts the period again, because nothing
+      outside the machine remembers it ("tie the grace period to signed state" would need the
+      license issuer to take part).
+    regression_tests:
       - test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor
-      - test_distribution.py::test_local_state_cannot_renew_the_grace_period
+      - test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace
+      - test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period
+      - test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date
+      - test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace
+      - test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace
   - id: GAP-09
     severity: high
+    status: closed
     title: The SDK run monitor never recognises action_required or a terminal status
     invariants: [PI-11]
     observed:
@@ -948,9 +1071,20 @@ gaps:
       against status strings never match; clients polling with it never see tool calls or
       completion.
     remediation: Compare against the published status strings (or the shared enum values).
-    encoded_by: [test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and
+      ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of
+      StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to
+      its published string before it compares. The callbacks still receive the status as the run
+      carried it.
+    regression_tests:
+      - test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion
+      - test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status
+      - test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final
   - id: GAP-10
     severity: medium
+    status: closed
     title: Cross-tenant ids answer 403, which confirms they exist
     invariants: [INV-IAM-08]
     observed:
@@ -958,14 +1092,37 @@ gaps:
       - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner
       - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
-      - packages/services/src/projectdavid_services/services/file_service.py::_assert_owner
+      - packages/services/src/projectdavid_services/services/file_service.py::FileService
     impact: >-
       Runs, threads, messages, assistants and files form an existence oracle. The services
       FileService docstring itself promises non-disclosure; training jobs already answer 404.
     remediation: Answer 404 for foreign ids everywhere, as the training context does.
-    encoded_by: [test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: a run, thread, message, assistant or file that is not the caller's
+      answers exactly as a missing one does, in the same status and the same words, on every
+      read, change and use of it: the services, the Core routes, run admission (thread and
+      assistant), the inference route, MCP attachments and both signed-link signers. Only
+      someone who can already see the resource, a participant of a thread or a user an
+      assistant is shared with, is told 403 when it is not theirs to change. Two neighbouring
+      leaks closed with it: the inference route authenticates before it looks the run up, and
+      the assistant sharing calls check the assistant before the target user, so neither tells a
+      stranger whether an id exists.
+    regression_tests:
+      - test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id
+      - test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists
+      - test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run
+      - test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated
+      - test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access
+      - test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread
+      - test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner
+      - test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant
+      - test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists
+      - test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else
+      - test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one
   - id: GAP-11
     severity: medium
+    status: closed
     title: PUT /v1/threads/{id} drops every metadata change after the first
     invariants: [INV-CNV-01]
     observed:
@@ -974,18 +1131,26 @@ gaps:
       The merged metadata dict is mutated in place, so the ORM sees no change and later
       updates are acknowledged but not stored.
     remediation: Assign a new dict (or flag the attribute modified) before commit.
-    encoded_by: [test_conversation.py::test_every_accepted_thread_update_is_persisted]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change.
+    regression_tests: [test_conversation.py::test_every_accepted_thread_update_is_persisted]
   - id: GAP-12
     severity: low
+    status: closed
     title: The detailed thread read never reports the thread's owner
     invariants: [INV-CNV-01]
     observed:
       - apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed
     impact: Clients cannot tell who may change a thread.
     remediation: Populate owner_id in ThreadReadDetailed.
-    encoded_by: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner.
+    regression_tests: [test_conversation.py::test_the_detailed_thread_read_reports_the_owner]
   - id: GAP-13
     severity: medium
+    status: closed
     title: PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change
     invariants: [INV-RUN-04]
     observed:
@@ -993,21 +1158,40 @@ gaps:
       - apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields
     impact: A run can claim completed_at or failed_at while still in progress.
     remediation: Remove terminal timestamps from MUTABLE_RUN_FIELDS; only transitions write them.
-    encoded_by: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only
+      a status transition writes them, together with the status. Because an earlier version of
+      the route stored them, a patch that still carries one answers 422 (as one that carries
+      usage does) and is refused whole, instead of being dropped without a word; the lifecycle
+      fields the engine patches (started_at, current_turn, last_error, incomplete_details,
+      meta_data) are unchanged.
+    regression_tests: [test_runs.py::test_a_field_patch_cannot_contradict_the_run_status]
   - id: GAP-14
     severity: medium
+    status: closed
     title: The services package signs links with a fallback secret and a payload Core rejects
     invariants: [PI-10]
     observed:
       - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url
-      - packages/services/src/projectdavid_services/utilities/samba_client.py::get_file_as_signed_url
     impact: >-
       Without SIGNED_URL_SECRET it signs with "default_secret_key" (forgeable), and its payload
       format differs from Core's verifier, so its links never work. Only dead code calls it today.
     remediation: Remove the fallback, share one signer with Core, or delete the unused signers.
-    encoded_by: [test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and
+      DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's
+      payload including the filename flag, and its links verify in Core and download through
+      Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a
+      storage client has no database) and are deleted. Core and services still hold one copy of
+      the signer each, because Core must not import a new symbol from a package that releases
+      separately; the regression test keeps them in step.
+    regression_tests:
+      - test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format
   - id: GAP-15
     severity: medium
+    status: closed
     title: Core modules import each other under two package names
     invariants: [INV-ARC-01]
     observed:
@@ -1016,18 +1200,43 @@ gaps:
       53 modules import `entities_api.*` while the rest use `src.api.entities_api.*`; each
       spelling loads its own copy of a module, so singletons, caches and locks are duplicated.
     remediation: Use one import root everywhere and add a lint rule that forbids the other.
-    encoded_by: [test_structure.py::test_core_modules_are_imported_under_one_name_only]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: the 51 runtime modules that spelled the package `entities_api` (104
+      imports) now spell it `src.api.entities_api`, the name the API image runs
+      (`uvicorn --app-dir /app src.api.entities_api.app:app`), so a process holds one copy of
+      each module (before, the application, the engine and two purge daemons loaded 64 modules
+      under the second name, 26 of them also under the first). Two modules keep the other name
+      on purpose: `__main__.py` and `cli/bootstrap_admin.py`, the entry points of the installed
+      `entities_api` wheel (`platform-api`, `python -m entities_api`), which has no `src`
+      package. The lint accepts exactly those two and forbids them the canonical name. The
+      supervisord programs that run daemon scripts have `/app` on PYTHONPATH (the two converted
+      daemons, and the file purge daemon, which already imported the canonical name with a path
+      that lacked `/app`), and the dev compose example starts the production module. Core's unit
+      tests and integration scripts were converted to match.
+    regression_tests:
+      - test_structure.py::test_core_modules_are_imported_under_one_name_only
+      - test_structure.py::test_every_process_core_starts_can_import_the_canonical_root
   - id: GAP-16
     severity: medium
+    status: closed
     title: HTTP 500 responses carry raw internal exception text
     invariants: [INV-ARC-03]
     observed:
       - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_base64
     impact: Storage failures disclose internal hosts, share names and account names to clients.
     remediation: Log the exception with a correlation id and return a fixed message.
-    encoded_by: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: the five 500 responses of the services file service (metadata, stream,
+      base64, hard delete and soft delete) carry fixed messages; the exception text stays in the
+      server log and on the exception chain. The same pattern in Core's routers and services is
+      the new GAP-18, which a scan of the source found while this gap was closed.
+    regression_tests:
+      - test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message
   - id: GAP-17
     severity: medium
+    status: closed
     title: The execution event hash chain has no in-product verifier or external anchor
     invariants: [INV-LED-05]
     observed:
@@ -1038,6 +1247,139 @@ gaps:
       the whole chain consistently.
     remediation: Periodically anchor the latest digest per epoch outside the database and ship a verifier.
     encoded_by: []
-    doc_only: >-
-      An absent capability, not a behaviour a test can drive; the chain itself is proved by
-      test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain.
+    resolution: >-
+      Closed 2026-12-12: execution_ledger_integrity.py publishes, for every epoch that was
+      active in a window, how many events its chain holds and the digest of the last one (an
+      anchor holds an epoch id, a count, a digest and a time, nothing about the work) to a sink
+      outside the database. The anchor daemon starts with the API image and writes one
+      LEDGER_ANCHOR line per active epoch every five minutes to the process's log, or appends
+      it to a file (LEDGER_ANCHOR_SINK=file:<path>); a failed cycle leaves its window open, and
+      a mistyped sink stops the daemon. daemons/verify_execution_ledger.py recomputes every
+      chain (an edited event, an event removed from the middle) and, given the collected
+      anchors, finds a chain that was rewritten consistently, one that lost its newest events,
+      and an anchored epoch that is gone. The text that is hashed is now one function, pinned
+      by a known-answer proof, because anchors outlive releases. What the product cannot do
+      is keep the anchors out of the administrators' reach: the sink must be a log pipeline or
+      a volume they cannot rewrite, and an alteration made before the next cycle (or to an
+      event whose transaction stays open longer than the ten-minute overlap) is not covered yet.
+    regression_tests:
+      - test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer
+      - test_execution_ledger.py::test_the_verifier_accepts_every_chain_the_service_writes
+      - test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed
+      - test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short
+      - test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch
+      - test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended
+      - test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused
+      - test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused
+      - test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly
+      - test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it
+  - id: GAP-18
+    severity: medium
+    status: closed
+    title: Core still sends and stores the text of the exception that was caught
+    invariants: [INV-ARC-03]
+    observed:
+      - apps/core/src/api/entities_api/routers/api_key_router.py
+      - apps/core/src/api/entities_api/routers/tools_router.py
+      - apps/core/src/api/entities_api/routers/inference_router.py
+      - apps/core/src/api/entities_api/routers/runs_router.py
+      - apps/core/src/api/entities_api/services/actions_service.py
+      - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+      - apps/core/src/api/entities_api/services/searxng_service.py
+      - apps/core/src/api/entities_api/utilities/samba_client.py
+      - packages/services/src/projectdavid_services/utilities/samba_client.py
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result
+      - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/device_inventory_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/platform_tool_handlers_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/scratchpad_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
+      - apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
+      - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+      - apps/core/src/api/entities_api/platform_tools/handlers/platform_tool_service.py
+      - apps/core/src/api/sandbox/services/code_execution_service.py
+      - apps/core/src/api/training/services/dataset_service.py
+      - apps/core/src/api/training/services/disk_preflight.py
+      - apps/core/src/api/training/services/training_service.py
+      - apps/core/src/api/training/worker.py
+    impact: >-
+      An `except Exception` that puts the exception text in an HTTPException detail sends
+      database errors, hosts and other callers' identifiers to the client. Found while closing
+      GAP-16, whose registered scope was the services file service only; the source scan counts
+      the remaining sites. The run engine does the same through two other doors, which that
+      scan does not look at. It stores `str(exception)` in `Run.last_error`, a field every reader
+      of the run sees (two sites in the orchestrator), and it streams the text in the error frames
+      of the orchestrator and its workers (11 sites) and returns it as the result of a platform
+      tool (1 site). Because the column is 256 characters wide, on MySQL in strict mode a longer
+      text fails the write, and the transition to `failed` that follows it in the same block is
+      never made, so the run stays `in_progress` and its thread stays blocked.
+    remediation: >-
+      Log the exception and answer with a fixed message, as the services file service now does.
+      Upstream provider errors on the inference routes and in the error frames may be meant for
+      the caller, which is a product decision. The run engine stores a fixed message in
+      `last_error` and makes the `failed` transition independent of that write.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-12: the 63 statements that a scan of the source found (a handler that
+      does not know what failed, `except Exception` or one for a class that wraps foreign
+      failures such as `RuntimeError` and `OSError`, and puts the text of the exception into an
+      HTTP error, a stream frame, a tool result, the `last_error` of a run or a field of a job;
+      36 files of Core, its sandbox and training applications, and the services package) now say
+      fixed words, and the exception goes to the server log with its traceback and the id of the
+      run or the name of the operation. Words that the product wrote for the caller are kept. An error raised as
+      `SafeError` (or as an `HTTPException` with a text detail) passes through `public_text`, so
+      a research failure, a refused tool request, a delegation abort and a dataset validation
+      message still tell the caller what to change, and anything else becomes the fixed text of
+      its place (`RUN_FAILED`, `STREAM_FAILED`, `TOOL_FAILED`, `JOB_FAILED`). The run engine
+      stores one of those words in `last_error` (cut to 256 characters, the width of the column)
+      and `fail_run` moves the run to `failed` in a second, independent step, so a reason that
+      cannot be stored no longer leaves the run `in_progress` and its thread blocked. The
+      engine fails a run in three places (the handler of a failed provider stream, the guard
+      around the whole conversation, where most research failures arrive, and the turn limit),
+      each through `fail_run`, which does not raise: a transition that is refused still lets the
+      stream tell that the run stopped, and the proofs drive all three places. The
+      training application ships alone in its image, so it has its own copy of the helper, and
+      a proof pins that it imports nothing from the API package. An MCP tool that fails names
+      its exception class and nothing else. Text of a provider or SDK error no longer reaches
+      the caller of an inference stream, which the log still holds; whether a caller who brought
+      their own key should see it is the maintainer's choice. The scan has limits: a handler
+      that catches only classes whose text the code writes for the caller (`ValueError`,
+      `KeyError`, `SyntaxError`, `JSONDecodeError`, `ValidationError`, `UsageValidationError`,
+      `SafeError` and `HTTPException`) is accepted as written, and an exception handed to a
+      helper other than `public_text`, `internal_error` and `fail_run` is not followed (the MCP
+      executor's `failure_result` is one, and has its own proof).
+    regression_tests:
+      - test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught
+      - test_structure.py::test_the_training_application_imports_nothing_from_the_api_package
+      - test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words
+      - test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words
+      - test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored
+      - test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words
+      - test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text
+      - test_error_text.py::test_a_failure_that_is_logged_is_not_returned
+      - test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_an_action_that_cannot_be_created_answers_with_a_fixed_message
+      - test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message
+      - test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them
+      - test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else
+      - test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns
+      - test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error
+      - test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream
+      - test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words

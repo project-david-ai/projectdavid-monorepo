@@ -1,19 +1,23 @@
 """Automatic, request-scoped accounting at the raw inference transport."""
 
 import asyncio
+import importlib
 import json
 import logging
 
 import httpx
 import pytest
 from anyio import CancelScope
-from entities_api.clients.inference_accounting_context import (
+
+from src.api.entities_api.clients.inference_accounting_context import (
     InferenceIdentity,
     current_accounting_scope,
     inference_accounting_scope,
     inference_accounting_turn,
 )
-from entities_api.clients.unified_async_client import AsyncUnifiedInferenceClient
+from src.api.entities_api.clients.unified_async_client import (
+    AsyncUnifiedInferenceClient,
+)
 
 
 async def _client():
@@ -232,11 +236,12 @@ def test_cancellation_scope_closes_suspended_transport():
 
 
 def test_legacy_and_src_import_paths_share_accounting_context():
-    # Some workers import entities_api, while the runtime diagnostic probe
-    # imports src.api.entities_api. Both must use the same scope.
-    from src.api.entities_api.clients.unified_async_client import (
-        AsyncUnifiedInferenceClient as AlternateClient,
-    )
+    # Core imports itself as src.api.entities_api. The installed wheel names the package
+    # entities_api, and a client module loaded under that name is a second copy of the
+    # class; it must still take its scope from the one canonical accounting module.
+    legacy = importlib.import_module("entities_api.clients.unified_async_client")
+    AlternateClient = legacy.AsyncUnifiedInferenceClient
+    assert AlternateClient is not AsyncUnifiedInferenceClient
 
     records = []
 

@@ -12,19 +12,20 @@ from abc import ABC
 from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
-from entities_api.cache.assistant_cache import AssistantCache
-from entities_api.clients.delta_normalizer import DeltaNormalizer
-from entities_api.clients.ollama_client import OllamaNativeStream
-from entities_api.platform_tools.delegated_model_map.delegation_model_map import (
-    get_delegated_model,
-)
 from projectdavid import StreamEvent
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
+from src.api.entities_api.clients.ollama_client import OllamaNativeStream
 from src.api.entities_api.dependencies import get_redis, get_redis_sync
 from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
+    get_delegated_model,
+)
+from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -405,10 +406,10 @@ class OllamaDefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("Stream exception: %s", exc, exc_info=True)
+            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
             err = {
                 "type": "error",
-                "content": f"Stream error: {exc}",
+                "content": STREAM_FAILED,
                 "run_id": run_id,
             }
             yield json.dumps(err)

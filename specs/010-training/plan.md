@@ -43,11 +43,11 @@ v1.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | INV-TRN-01 enforced, with 404 for foreign ids (the platform's target convention) |
+| I Tenant isolation | Passes | INV-TRN-01 enforced, with 404 for foreign ids (the platform's convention since GAP-10 closed) |
 | II Erasure fenced and durable | Passes | erasure refuses to complete while training artifacts remain ([002](../002-identity-access/spec.md)) |
 | III Aggregates own their invariants | Passes | INV-TRN-02 enforced inside the training service |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | no finding in this context |
+| V Secrets never leave, errors say nothing | Passes | the training services and worker answer an unexpected failure with fixed words and log the exception, and a dataset's validation messages stay for its owner: GAP-18 (INV-ARC-03, owned by [001](../001-platform-baseline/spec.md)) closed 2026-12-12 |
 | VI Outbound access policy-gated | Not applicable | no tenant-chosen outbound access |
 | VII One published language | Passes | no finding in this context |
 | VIII Invariants are executable | Passes | 2 of 2 invariants proved, 2 of 2 mutants killed |

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import Message, Thread
 from src.api.entities_api.routers.threads_router import (
+    create_thread,
     get_thread,
     list_user_thread_records,
     list_user_threads,
@@ -19,7 +21,7 @@ from src.api.entities_api.services.scratchpad_resource_service import (
 )
 from src.api.entities_api.services.threads_service import ThreadService
 
-from invariant_support import gap, http_status, outcome, principal
+from invariant_support import answer, http_status, outcome, principal
 
 validator = ValidationInterface()
 
@@ -47,7 +49,7 @@ def _metadata(row):
     return json.loads(value) if isinstance(value, str) else value
 
 
-@pytest.mark.invariant("INV-CNV-01")
+@pytest.mark.invariant("INV-CNV-01", "INV-IAM-08")
 @pytest.mark.parametrize("operation", ["delete", "update", "update_metadata"])
 def test_only_the_thread_owner_changes_or_deletes_a_thread(db, make, operation):
     owner, participant, stranger = make.user(), make.user(), make.user()
@@ -63,9 +65,14 @@ def test_only_the_thread_owner_changes_or_deletes_a_thread(db, make, operation):
             )
         return service.update_thread_metadata(target, {"k": "v"}, user_id=user_id)
 
-    # A participant is not the owner, and neither is a stranger.
+    # A participant can see the thread, so they are told the truth: it is not theirs to change.
     assert http_status(act, participant.id) == 403
-    assert http_status(act, stranger.id) == 403
+    # A stranger is told exactly what a missing thread is told, in the same words (GAP-10).
+    missing = answer(
+        act, stranger.id, target="thread_missing", asked=("thread_missing",)
+    )
+    assert missing == (404, "Thread not found")
+    assert answer(act, stranger.id, asked=(thread_id,)) == missing
     assert http_status(act, owner.id, target="thread_missing") == 404
     assert _metadata(_stored_thread(db, thread_id)) == {}
 
@@ -86,6 +93,10 @@ def test_thread_ownership_is_fixed_at_creation_and_includes_the_creator(db, make
     assert _stored_thread(db, created.id).owner_id == owner.id
     assert {p.id for p in created.participants} == {owner.id, other.id}
     assert "owner_id" not in validator.ThreadUpdate.model_fields
+    # A thread created without participants has its creator alone.
+    alone = ThreadService().create_thread(validator.ThreadCreate(), user_id=owner.id)
+    assert {p.id for p in alone.participants} == {owner.id}
+    assert _stored_thread(db, alone.id).owner_id == owner.id
     assert (
         http_status(
             ThreadService().create_thread,
@@ -97,31 +108,165 @@ def test_thread_ownership_is_fixed_at_creation_and_includes_the_creator(db, make
 
 
 @pytest.mark.invariant("INV-CNV-01")
-@gap("GAP-11", "PUT /v1/threads/{id} drops every metadata change after the first")
-def test_every_accepted_thread_update_is_persisted(db, make):
+@pytest.mark.parametrize("operation", ["update", "update_metadata"])
+def test_every_accepted_thread_update_is_persisted(db, make, operation):
+    """GAP-11, closed: the second and every later metadata change is stored too."""
     owner = make.user()
     thread_id = make.thread(owner).id
     service = ThreadService()
-    service.update_thread(
-        thread_id, validator.ThreadUpdate(meta_data={"first": 1}), user_id=owner.id
-    )
-    answer = service.update_thread(
-        thread_id, validator.ThreadUpdate(meta_data={"second": 2}), user_id=owner.id
-    )
+
+    def change(**metadata):
+        if operation == "update":
+            update = validator.ThreadUpdate(meta_data=metadata)
+            return service.update_thread(thread_id, update, user_id=owner.id)
+        return service.update_thread_metadata(thread_id, metadata, user_id=owner.id)
+
+    change(first=1)
+    answer = change(second=2)
     stored = _metadata(_stored_thread(db, thread_id))
     assert stored == {
         "first": 1,
         "second": 2,
     }, f"stored {stored}, answered {answer.meta_data}"
+    assert answer.meta_data == stored
 
 
 @pytest.mark.invariant("INV-CNV-01")
-@gap("GAP-12", "the detailed thread read never reports the thread's owner")
-def test_the_detailed_thread_read_reports_the_owner(db, make):
+def test_a_thread_keeps_the_metadata_it_is_created_with(db, make):
+    """Side finding (003 T018): metadata sent at creation is stored, not acknowledged and
+    dropped."""
     owner = make.user()
-    thread = make.thread(owner)
-    read = ThreadService().get_thread(thread.id, user_id=owner.id)
-    assert read.owner_id == owner.id
+    service = ThreadService()
+    sent = {"title": "plan", "nested": {"draft": True}}
+    created = service.create_thread(
+        validator.ThreadCreate(meta_data=sent), user_id=owner.id
+    )
+    assert created.meta_data == sent
+    assert _metadata(_stored_thread(db, created.id)) == sent
+    assert service.get_thread(created.id, user_id=owner.id).meta_data == sent
+    # A request without metadata still stores an empty mapping.
+    bare = service.create_thread(validator.ThreadCreate(), user_id=owner.id)
+    assert _metadata(_stored_thread(db, bare.id)) == {}
+
+
+@pytest.mark.invariant("INV-CNV-01")
+def test_a_participant_list_sent_with_an_update_is_stored(db, make):
+    """Side finding (003 T019): the owner's list replaces the participants and the owner
+    stays one; a refused list changes nothing, not even what was sent with it."""
+    owner, first, second, stranger = (make.user() for _ in range(4))
+    thread_id = make.thread(owner).id
+    service = ThreadService()
+
+    def update(user_id=owner.id, **fields):
+        return service.update_thread(
+            thread_id, validator.ThreadUpdate(**fields), user_id=user_id
+        )
+
+    def stored_participants():
+        return {user.id for user in _stored_thread(db, thread_id).participants}
+
+    answer = update(participant_ids=[first.id])
+    assert {p.id for p in answer.participants} == {owner.id, first.id}
+    assert stored_participants() == {owner.id, first.id}
+    assert service.get_thread(thread_id, user_id=first.id).id == thread_id
+
+    # The list replaces the participants; a repeated id counts once; the owner stays.
+    update(participant_ids=[second.id, second.id])
+    assert stored_participants() == {owner.id, second.id}
+    assert http_status(service.get_thread, thread_id, user_id=first.id) == 404
+
+    # An update that does not name participants (or sends None, as the SDK does) keeps them.
+    update(meta_data={"k": 1})
+    update(participant_ids=None, tool_resources={"t": 2})
+    assert stored_participants() == {owner.id, second.id}
+
+    # An unknown id is refused, and the metadata sent with it is not stored either.
+    refused = http_status(
+        update, participant_ids=[first.id, "user_missing"], meta_data={"lost": 1}
+    )
+    assert refused == 400
+    assert stored_participants() == {owner.id, second.id}
+    assert _metadata(_stored_thread(db, thread_id)) == {"k": 1}
+
+    # Only the owner changes the participants: a participant is told so (403), and a stranger
+    # is told what a missing thread is told (404).
+    assert http_status(update, second.id, participant_ids=[stranger.id]) == 403
+    assert http_status(update, stranger.id, participant_ids=[stranger.id]) == 404
+    assert stored_participants() == {owner.id, second.id}
+
+    # An empty list leaves the owner alone.
+    update(participant_ids=[])
+    assert stored_participants() == {owner.id}
+    assert _stored_thread(db, thread_id).owner_id == owner.id
+
+
+@pytest.mark.invariant("INV-CNV-01")
+def test_the_create_route_answers_a_refused_participant_list_with_its_refusal(db, make):
+    """Side finding (003 T024): the route does not turn the service's 400 into a 500, and
+    a list it accepts is stored with the metadata sent along."""
+    owner, other = make.user(), make.user()
+    auth_key = principal(owner.id)
+    refused = outcome(
+        create_thread,
+        validator.ThreadCreate(participant_ids=[other.id, "user_missing"]),
+        db=db,
+        auth_key=auth_key,
+    )
+    assert refused[0] == 400
+    assert db.query(Thread).count() == 0
+
+    created = create_thread(
+        validator.ThreadCreate(participant_ids=[other.id], meta_data={"k": 1}),
+        db=db,
+        auth_key=auth_key,
+    )
+    stored = _stored_thread(db, created.id)
+    assert {user.id for user in stored.participants} == {owner.id, other.id}
+    assert _metadata(stored) == {"k": 1}
+
+
+@pytest.mark.invariant("INV-CNV-01")
+def test_an_update_applies_only_the_fields_of_the_update_schema(db, make):
+    """Side finding (003 T020): a field added to the update schema later, or smuggled in
+    by a subclass, is not written to the thread row (the owner is never reassigned)."""
+    owner, thief = make.user(), make.user()
+    thread_id = make.thread(owner).id
+
+    class Widened(validator.ThreadUpdate):
+        owner_id: str | None = None
+
+    ThreadService().update_thread(
+        thread_id,
+        Widened(owner_id=thief.id, meta_data={"k": 1}),
+        user_id=owner.id,
+    )
+    stored = _stored_thread(db, thread_id)
+    assert stored.owner_id == owner.id
+    assert _metadata(stored) == {"k": 1}
+
+
+@pytest.mark.invariant("INV-CNV-01")
+def test_the_detailed_thread_read_reports_the_owner(db, make):
+    """GAP-12, closed: every detailed read names the owner, whoever reads it."""
+    owner, participant = make.user(), make.user()
+    service = ThreadService()
+    created = service.create_thread(
+        validator.ThreadCreate(participant_ids=[participant.id]), user_id=owner.id
+    )
+    reads = {
+        "create": created,
+        "get as the owner": service.get_thread(created.id, user_id=owner.id),
+        "get as a participant": service.get_thread(created.id, user_id=participant.id),
+        "update": service.update_thread(
+            created.id, validator.ThreadUpdate(meta_data={"k": 1}), user_id=owner.id
+        ),
+        "update metadata": service.update_thread_metadata(
+            created.id, {"k": 2}, user_id=owner.id
+        ),
+    }
+    assert {name: read.owner_id for name, read in reads.items()} == {
+        name: owner.id for name in reads
+    }
 
 
 @pytest.mark.invariant("INV-CNV-02")
@@ -168,47 +313,84 @@ def test_a_stranger_cannot_read_a_thread(db, make, owner_recorded):
         assert status is None and read.id == thread.id
 
 
+LISTINGS = [list_user_threads, list_user_thread_records]
+
+
 @pytest.mark.invariant("INV-CNV-03")
-def test_a_user_lists_their_own_threads(db, make):
+@pytest.mark.parametrize("route", LISTINGS)
+def test_a_user_lists_their_own_threads(db, make, route):
     owner, other = make.user(), make.user()
     mine = make.thread(owner)
+    shared = make.thread(other, participants=[owner])
     make.thread(other)
-    status, ids = outcome(
-        list_user_threads, owner.id, db=db, auth_key=principal(owner.id)
+    status, listed = outcome(route, owner.id, db=db, auth_key=principal(owner.id))
+    assert status is None
+    assert sorted(getattr(item, "id", item) for item in listed) == sorted(
+        [mine.id, shared.id]
     )
-    assert status is None and ids == [mine.id]
 
 
 @pytest.mark.invariant("INV-CNV-03")
-@gap("GAP-02", "GET /v1/threads/user/{user_id}[/records] lists any user's threads")
-@pytest.mark.parametrize("route", [list_user_threads, list_user_thread_records])
+@pytest.mark.parametrize("route", LISTINGS)
 def test_a_user_cannot_enumerate_another_users_threads(db, make, route):
+    """GAP-02, closed: the key decides whose threads are listed, and any other user id
+    answers like a user that does not exist."""
     victim, attacker = make.user(), make.user()
-    victims_thread = make.thread(victim)
-    status, listed = outcome(route, victim.id, db=db, auth_key=principal(attacker.id))
-    leaked = [getattr(item, "id", item) for item in (listed or [])]
-    assert status in (403, 404) or victims_thread.id not in leaked, leaked
+    make.thread(victim)
+    make.thread(attacker)
+    missing = _refusal(route, "user_missing", db=db, auth_key=principal(attacker.id))
+    assert missing[0] == 404
+    assert _refusal(route, victim.id, db=db, auth_key=principal(attacker.id)) == missing
 
 
 # --- Message entity (inside the Thread aggregate) -------------------------------------------
 
 
-@pytest.mark.invariant("INV-CNV-04")
+@pytest.mark.invariant("INV-CNV-04", "INV-IAM-08")
 def test_messages_are_read_and_written_only_by_the_thread_owner(db, make):
     owner, participant, stranger = make.user(), make.user(), make.user()
     thread = make.thread(owner, participants=[participant])
     service = MessageService()
     created = service.create_message(_message(thread), user_id=owner.id)
 
-    for outsider in (participant, stranger):
-        assert http_status(service.create_message, _message(thread), outsider.id) == 403
-        assert http_status(service.list_messages, thread.id, outsider.id) == 403
-        assert http_status(service.retrieve_message, created.id, outsider.id) == 403
-        assert http_status(service.delete_message, created.id, outsider.id) == 403
-        assert (
-            http_status(service.get_formatted_messages, thread.id, user_id=outsider.id)
-            == 403
+    # A participant can read the thread, so they are told the truth: its messages are not theirs.
+    assert http_status(service.create_message, _message(thread), participant.id) == 403
+    assert http_status(service.list_messages, thread.id, participant.id) == 403
+    assert http_status(service.retrieve_message, created.id, participant.id) == 403
+    assert http_status(service.delete_message, created.id, participant.id) == 403
+    assert (
+        http_status(service.get_formatted_messages, thread.id, user_id=participant.id)
+        == 403
+    )
+
+    # A stranger is told exactly what a missing thread, or a missing message, is told: the same
+    # status in the same words, so no call confirms that another tenant's thread exists (GAP-10).
+    def write(thread_id, user_id):
+        return service.create_message(_message(SimpleNamespace(id=thread_id)), user_id)
+
+    by_thread = {
+        "write": write,
+        "list": service.list_messages,
+        "format": lambda thread_id, user_id: service.get_formatted_messages(
+            thread_id, user_id=user_id
+        ),
+    }
+    for name, call in by_thread.items():
+        missing = answer(call, "thread_missing", stranger.id, asked=("thread_missing",))
+        assert missing == (404, "Thread not found"), name
+        assert answer(call, thread.id, stranger.id, asked=(thread.id,)) == missing, name
+    by_message = {
+        "read": service.retrieve_message,
+        "delete": service.delete_message,
+    }
+    for name, call in by_message.items():
+        missing = answer(
+            call, "message_missing", stranger.id, asked=("message_missing",)
         )
+        assert missing == (404, "Message not found"), name
+        assert (
+            answer(call, created.id, stranger.id, asked=(created.id,)) == missing
+        ), name
 
     missing = _message(thread)
     missing.thread_id = "thread_missing"
@@ -257,20 +439,53 @@ def test_reserved_web_media_metadata_cannot_be_written_by_clients(db, make):
 
 
 @pytest.mark.invariant("INV-CNV-07")
-@gap("GAP-03", "a message's sender_id is taken from the request body")
-def test_a_user_message_is_attributed_to_the_authenticated_principal(db, make):
+@pytest.mark.parametrize("role", ["user", "assistant"])
+@pytest.mark.parametrize("route", ["create_message", "save_assistant_message_chunk"])
+def test_a_user_message_is_attributed_to_the_authenticated_principal(
+    db, make, route, role
+):
+    """GAP-03, closed: over HTTP the sender is the authenticated caller, whatever the
+    body names (account erasure deletes messages by sender)."""
     owner, victim = make.user(), make.user()
     thread = make.thread(owner)
-    status, created = outcome(
-        MessageService().create_message,
-        _message(thread, sender_id=victim.id),
-        owner.id,
+    service = MessageService()
+    if route == "create_message":
+        created = service.create_message(
+            _message(thread, role=role, sender_id=victim.id), owner.id
+        )
+    else:
+        created = service.save_assistant_message_chunk(
+            thread.id, "hello", role, "asst_any", victim.id, True, user_id=owner.id
+        )
+    assert created.sender_id == owner.id
+    assert db.get(Message, created.id).sender_id == owner.id
+
+
+@pytest.mark.invariant("INV-CNV-07")
+def test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies(
+    db, make
+):
+    owner = make.user()
+    assistant = make.assistant(owner)
+    thread = make.thread(owner)
+    reply = MessageService().save_assistant_message_chunk(
+        thread.id, "an answer", "assistant", assistant.id, assistant.id, True
     )
-    # Either the forged attribution is refused, or the server overrides it.
-    assert status in (400, 403, 422) or created.sender_id in (
-        None,
-        owner.id,
-    ), f"message persisted as sent by {created.sender_id}"
+    assert reply.sender_id == assistant.id
+
+
+@pytest.mark.invariant("INV-CNV-07")
+def test_a_tool_output_is_attributed_to_the_authenticated_principal(db, make):
+    """Side finding (003 T021): a tool output submitted over HTTP carries its caller's id
+    like every other message that arrives over HTTP, whatever the body names."""
+    owner, victim = make.user(), make.user()
+    thread = make.thread(owner)
+    submitted = MessageService().submit_tool_output(
+        _message(thread, role="assistant", sender_id=victim.id), owner.id
+    )
+    assert submitted.role == "tool"
+    assert submitted.sender_id == owner.id
+    assert db.get(Message, submitted.id).sender_id == owner.id
 
 
 @pytest.mark.invariant("INV-CNV-08")

@@ -4,8 +4,14 @@ from contextlib import aclosing
 
 import httpx
 import pytest
-from entities_api.clients.inference_usage import InferenceAttemptMeter, InferenceUsage
-from entities_api.clients.unified_async_client import AsyncUnifiedInferenceClient
+
+from src.api.entities_api.clients.inference_usage import (
+    InferenceAttemptMeter,
+    InferenceUsage,
+)
+from src.api.entities_api.clients.unified_async_client import (
+    AsyncUnifiedInferenceClient,
+)
 
 
 def test_usage_breakdowns_are_subsets():

@@ -20,6 +20,7 @@ from src.api.entities_api.constants.assistant import (
 from src.api.entities_api.constants.platform import ERROR_NO_CONTENT
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
 LOG = LoggingUtility()
 logger = logging.getLogger(__name__)
@@ -123,7 +124,7 @@ class PlatformToolHandlersMixin:
                 thread_id=thread_id,
                 assistant_id=assistant_id,
                 tool_call_id=tool_call_id,
-                content=f"ERROR: {exc}",
+                content=f"ERROR: {public_text(exc, TOOL_FAILED)}",
                 action=action,
             )
 
@@ -142,7 +143,7 @@ class PlatformToolHandlersMixin:
             output_text = parsed.get("result", {}).get("output", str(output))
         except Exception as exc:
             LOG.error("code_interpreter output malformed: %s", exc, exc_info=True)
-            output_text = f"ERROR: {exc}"
+            output_text = f"ERROR: {public_text(exc, TOOL_FAILED)}"
 
         await self._submit_platform_tool_output(
             thread_id=thread_id,

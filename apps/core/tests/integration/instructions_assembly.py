@@ -1,4 +1,6 @@
-from entities_api.orchestration.instructions.assembler import assemble_instructions
+from src.api.entities_api.orchestration.instructions.assembler import (
+    assemble_instructions,
+)
 
 instructions = assemble_instructions(
     include_keys=[

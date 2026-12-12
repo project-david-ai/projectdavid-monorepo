@@ -7,13 +7,14 @@ from typing import Any
 import httpx2
 import pytest
 import uvicorn
-from entities_api.orchestration.mcp_remote_client import (
-    McpClientStateError,
-    RemoteMcpClient,
-)
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, ListToolsResult, TextContent
 from typing_extensions import Self
+
+from src.api.entities_api.orchestration.mcp_remote_client import (
+    McpClientStateError,
+    RemoteMcpClient,
+)
 
 
 class _HeaderRecorder:
@@ -174,7 +175,7 @@ def test_sdk_timeout_and_caller_cancellation_are_not_swallowed(
                 cancelled.set()
 
     monkeypatch.setattr(
-        "entities_api.orchestration.mcp_remote_client.Client", FakeSdkClient
+        "src.api.entities_api.orchestration.mcp_remote_client.Client", FakeSdkClient
     )
 
     async def exercise() -> None:

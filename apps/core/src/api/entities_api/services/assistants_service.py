@@ -285,7 +285,13 @@ class AssistantService:
     @staticmethod
     def _assert_owner(db_asst: Assistant, user_id: str) -> None:
         """
-        Raise 403 if user_id is not the canonical owner of db_asst.
+        Raise unless user_id is the canonical owner of db_asst.
+
+        A caller the assistant is not shared with gets exactly the answer for an
+        id that does not exist (404 "Assistant not found"), so a read or a change
+        never confirms that another tenant's assistant exists (INV-IAM-08). A user
+        the assistant is shared with knows it exists and may use it, so sharing
+        without ownership is told the truth (403).
 
         Back-fill window: if owner_id is still NULL (migration not yet
         settled) we fall back to checking the many-to-many relationship.
@@ -297,19 +303,18 @@ class AssistantService:
         if db_asst.is_protected:
             raise HTTPException(404, "Assistant not found")
 
-        if db_asst.owner_id is not None:
-            if db_asst.owner_id != user_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You do not have permission to modify this assistant.",
-                )
-        else:
-            associated_ids = {u.id for u in db_asst.users}
-            if user_id not in associated_ids:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You do not have permission to modify this assistant.",
-                )
+        if db_asst.owner_id is not None and db_asst.owner_id == user_id:
+            return  # the owner: no association is read
+
+        is_associated = any(u.id == user_id for u in db_asst.users)
+        if db_asst.owner_id is None and is_associated:
+            return  # back-fill window: an association stands for ownership
+        if is_associated:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to modify this assistant.",
+            )
+        raise HTTPException(404, "Assistant not found")
 
     # ────────────────────────────────────────────────
     # Bounded summary reads
@@ -520,8 +525,10 @@ class AssistantService:
         Fetch an assistant and enforce ownership.
 
         Use this for all HTTP-boundary calls where the caller must be the
-        owner of the assistant. Raises 403 if user_id does not own the
-        record, 404 if the assistant does not exist or is soft-deleted.
+        owner of the assistant. Raises 404 if the assistant does not exist,
+        is soft-deleted, or is not the caller's and not shared with them (a
+        foreign id answers like a missing one), and 403 if it is shared with
+        the caller but not owned by them.
         """
         with SessionLocal() as db:
             db_asst = (
@@ -764,13 +771,6 @@ class AssistantService:
         actor_user_id: str,
     ) -> None:
         with SessionLocal() as db:
-            user = db.query(User).filter(User.id == user_id).first()
-            if not user:
-                raise HTTPException(
-                    status_code=404,
-                    detail="User not found",
-                )
-
             db_asst = (
                 db.query(Assistant)
                 .filter(
@@ -785,7 +785,17 @@ class AssistantService:
                     detail="Assistant not found",
                 )
 
+            # The caller's right to the assistant is decided before the target user
+            # is looked up, so only an owner can learn whether a user id exists
+            # (INV-IAM-08): anyone else hears about the assistant alone.
             self._assert_owner(db_asst, actor_user_id)
+
+            user = db.query(User).filter(User.id == user_id).first()
+            if not user:
+                raise HTTPException(
+                    status_code=404,
+                    detail="User not found",
+                )
 
             if db_asst not in user.assistants:
                 user.assistants.append(db_asst)
@@ -801,13 +811,6 @@ class AssistantService:
         actor_user_id: str,
     ) -> None:
         with SessionLocal() as db:
-            user = db.query(User).filter(User.id == user_id).first()
-            if not user:
-                raise HTTPException(
-                    status_code=404,
-                    detail="User not found",
-                )
-
             db_asst = (
                 db.query(Assistant)
                 .filter(
@@ -822,7 +825,15 @@ class AssistantService:
                     detail="Assistant not found",
                 )
 
+            # Same order as associating: the assistant first, then the target user.
             self._assert_owner(db_asst, actor_user_id)
+
+            user = db.query(User).filter(User.id == user_id).first()
+            if not user:
+                raise HTTPException(
+                    status_code=404,
+                    detail="User not found",
+                )
 
             if db_asst in user.assistants:
                 user.assistants.remove(db_asst)

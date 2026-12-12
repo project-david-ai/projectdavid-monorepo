@@ -15,6 +15,12 @@ from sqlalchemy.orm import Session
 
 from src.api.training.models.models import Dataset, TrainingJob
 from src.api.training.services.file_service import SambaClient
+from src.api.training.services.safe_errors import (
+    JOB_FAILED,
+    SafeError,
+    internal_error,
+    public_text,
+)
 
 logging_utility = UtilsInterface.LoggingUtility()
 
@@ -48,34 +54,37 @@ def _split_and_validate(
 ) -> tuple[int, int]:
     """
     Validate file is well-formed for the given format.
-    Returns (train_samples, eval_samples). Raises ValueError on malformed input.
+    Returns (train_samples, eval_samples). Raises SafeError (words for the dataset's owner)
+    on malformed input.
     """
-    lines = [
-        line.strip() for line in file_bytes.decode("utf-8").splitlines() if line.strip()
-    ]
+    try:
+        text = file_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SafeError("Dataset file is not valid UTF-8 text.") from exc
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
 
     if not lines:
-        raise ValueError("Dataset file is empty.")
+        raise SafeError("Dataset file is empty.")
 
     parsed = []
     for i, line in enumerate(lines, 1):
         try:
             parsed.append(json.loads(line))
         except json.JSONDecodeError as e:
-            raise ValueError(f"Line {i} is not valid JSON: {e}")
+            raise SafeError(f"Line {i} is not valid JSON: {e}")
 
     if fmt == "chatml":
         for i, record in enumerate(parsed, 1):
             if "messages" not in record:
-                raise ValueError(f"chatml record {i} missing 'messages' field.")
+                raise SafeError(f"chatml record {i} missing 'messages' field.")
     elif fmt == "alpaca":
         for i, record in enumerate(parsed, 1):
             if "instruction" not in record:
-                raise ValueError(f"alpaca record {i} missing 'instruction' field.")
+                raise SafeError(f"alpaca record {i} missing 'instruction' field.")
     elif fmt == "sharegpt":
         for i, record in enumerate(parsed, 1):
             if "conversations" not in record:
-                raise ValueError(f"sharegpt record {i} missing 'conversations' field.")
+                raise SafeError(f"sharegpt record {i} missing 'conversations' field.")
 
     total = len(parsed)
     eval_samples = max(1, int(total * eval_ratio))
@@ -155,8 +164,9 @@ class DatasetService:
             )
         except Exception as e:
             self.db.rollback()
-            logging_utility.error("DB commit failed for dataset %s: %s", dataset_id, e)
-            raise HTTPException(status_code=500, detail=f"Database error: {e}")
+            raise internal_error(
+                f"Registering dataset {dataset_id}", e, detail="Database error."
+            ) from e
 
         return dataset
 
@@ -263,7 +273,9 @@ class DatasetService:
             )
         except Exception as e:
             self.db.rollback()
-            raise HTTPException(status_code=500, detail=f"Database error: {e}")
+            raise internal_error(
+                f"Soft-deleting dataset {dataset.id}", e, detail="Database error."
+            ) from e
         return {"deleted": True, "dataset_id": dataset.id}
 
     def _hard_delete(self, dataset: Dataset, user_id: str) -> dict:
@@ -297,10 +309,9 @@ class DatasetService:
             )
         except Exception as e:
             self.db.rollback()
-            logging_utility.error(
-                "Hard-delete failed for dataset %s: %s", dataset_id, e
-            )
-            raise HTTPException(status_code=500, detail=f"Database error: {e}")
+            raise internal_error(
+                f"Hard-deleting dataset {dataset_id}", e, detail="Database error."
+            ) from e
 
         return {"deleted": True, "dataset_id": dataset_id, "hard": True}
 
@@ -324,7 +335,11 @@ class DatasetService:
             self.db.commit()
         except Exception as e:
             self.db.rollback()
-            raise HTTPException(status_code=500, detail=f"Database error: {e}")
+            raise internal_error(
+                f"Starting the preparation of dataset {dataset_id}",
+                e,
+                detail="Database error.",
+            ) from e
 
         asyncio.create_task(
             _run_preparation(dataset.id, dataset.file_id, dataset.format)
@@ -363,7 +378,7 @@ async def _run_preparation(
             db_bg.query(FileStorage).filter(FileStorage.file_id == file_id).first()
         )
         if not storage_record:
-            raise ValueError(f"No storage record found for file_id {file_id}")
+            raise SafeError(f"No storage record found for file_id {file_id}")
 
         logging_utility.info(
             "🚀 Internal Prep: Fetching %s from Samba", storage_record.storage_path
@@ -397,7 +412,7 @@ async def _run_preparation(
             bg_dataset.status = StatusEnum.failed
             bg_dataset.config = {
                 **(bg_dataset.config or {}),
-                "preparation_error": str(e),
+                "preparation_error": public_text(e, JOB_FAILED),
             }
             bg_dataset.updated_at = int(time.time())
 

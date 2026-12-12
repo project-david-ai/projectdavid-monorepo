@@ -286,7 +286,7 @@ def test_empty_final_has_no_content_frame(worker_factory):
 def wire_worker(worker_factory, monkeypatch):
     # Use the actual wire capture and worker stream; simulate provider SSE and
     # only the normalized content/error boundary, without network or database.
-    name = "entities_api.clients.gpt_oss_wire"
+    name = "src.api.entities_api.clients.gpt_oss_wire"
     path = ROOT.parent / "clients/gpt_oss_wire.py"
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)

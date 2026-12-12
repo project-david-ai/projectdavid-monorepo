@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import User as UserModel
-from src.api.entities_api.serializers import UserUpdate
+from src.api.entities_api.serializers import ADMIN_ONLY_USER_FIELDS, UserUpdate
 from src.api.entities_api.services.user_service import UserService
 
 validation = ValidationInterface()
@@ -88,7 +88,12 @@ def update_user(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    """Updates details for a specific user."""
+    """Updates the profile of a specific user.
+
+    The body may carry only the fields of ``UserUpdate``; any other field answers 422.
+    A non-administrator may update only themselves and may not change their email address
+    or its verification (403): repeating the stored value is not a change.
+    """
     logging_utility.info(
         f"User '{auth_key.user_id}' requesting to update user ID: {user_id}"
     )
@@ -108,11 +113,21 @@ def update_user(
             detail="Insufficient permissions to update this user.",
         )
     update_data = user_update.model_dump(exclude_unset=True)
-    if not is_admin_request and "is_admin" in update_data:
-        del update_data["is_admin"]
+    if not is_admin_request:
+        # A non-administrator is the target here (the check above refused anyone else).
+        changed = [
+            field
+            for field in ADMIN_ONLY_USER_FIELDS & update_data.keys()
+            if update_data[field] != getattr(requesting_user, field)
+        ]
+        if changed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only an administrator can change an email address or its verification.",
+            )
     user_service = UserService()
     try:
-        return user_service.update_user(user_id, UserUpdate(**update_data))
+        return user_service.update_user(user_id, user_update)
     except HTTPException:
         raise
     except Exception:

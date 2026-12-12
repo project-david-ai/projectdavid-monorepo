@@ -27,18 +27,18 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 
 | Spec | Bounded context | Invariants it owns | Open gaps |
 |---|---|---|---|
-| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-09, PI-02 | GAP-05, GAP-10 |
-| [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | GAP-02, GAP-03, GAP-11, GAP-12 (GAP-01 closed) |
+| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-09, PI-02 | none (GAP-05 and GAP-10 closed) |
+| [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-04 | none |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12 | GAP-13 |
-| [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | GAP-17 |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12 | none (GAP-13 closed) |
+| [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | none (GAP-17 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-07, PI-03, PI-04, PI-09 | none |
-| [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | GAP-06, GAP-07, GAP-14 |
+| [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01, INV-TRN-02 | none |
-| [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | GAP-08 |
-| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | GAP-09 |
-| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | GAP-15, GAP-16 |
+| [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
+| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
+| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -223,10 +223,12 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-013** (outbound): Every tenant- or model-influenced outbound access passes the outbound
   policy and is pinned. Invariants: INV-TOL-01 to 05, PI-06.
 - **FR-014** (published language): One run vocabulary across contexts and the SDK; one import
-  root in Core; fixed public error messages. Invariants: INV-ARC-01, INV-ARC-02, INV-ARC-03,
-  PI-11.
+  root in Core (the wheel's two entry points aside); fixed public error messages (what a client,
+  a stream or a stored public field says about a failure that nobody planned is a fixed text and
+  the exception goes to the server log; words that the product wrote for the caller stay).
+  Invariants: INV-ARC-01, INV-ARC-02, INV-ARC-03, PI-11.
 - **FR-015** (licensing): Only trust-anchor-signed, unexpired licenses are valid; the grace
-  period is finite and cannot be renewed locally. Invariants: INV-DST-01, INV-DST-02.
+  period is finite and a local marker cannot extend it. Invariants: INV-DST-01, INV-DST-02.
 - **FR-016** (training): Training jobs are owner-only and cancellation never rewrites a finished
   job. Invariants: INV-TRN-01, INV-TRN-02.
 - **FR-017** (executable invariants): Every invariant MUST be proved by at least one test, every
@@ -256,22 +258,29 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (73) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (125) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (315) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (17) is either open, and then encoded as a strict expected
-  failure (14) or documented with a reason (1), or closed (2), and then guarded by its
-  regression tests and at least one required mutant; fixing an open gap is detected
-  automatically.
+- **SC-003**: Every registered gap (18) is either open, and then encoded as a strict expected
+  failure (0 today), or closed (18), and then guarded by its regression tests and at least one
+  required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation, zero critical and zero high gaps remain (at baseline: 2
-  critical, 4 high; today: 0 critical, 4 high, after GAP-01 and GAP-04 closed on 2026-12-11).
-- **SC-005**: The suite runs offline in under 5 minutes on a 4-core machine, kill list included.
+  critical, 4 high; today: 0 critical, 0 high, after GAP-01 and GAP-04 closed on 2026-12-11 and
+  GAP-02, GAP-03, GAP-06 and GAP-09 on 2026-12-12; no gap of any severity is open).
+- **SC-005**: The suite runs offline on a 4-core machine: the tests in under 2 minutes and the
+  whole suite, kill list included, in under 15 minutes (the baseline's 5 minutes ended with the
+  mutants that the fixes added).
 
 ## Assumptions
 
 - The code on `dev` at 25af2f7 is the behaviour being specified. The baseline assumed that the
   six legacy repositories stay the source of truth until the cutover; since then core and
-  services release from this monorepo (core 1.70.2 and services 1.3.0), so remediation lands
-  here: GAP-01 and GAP-04 were closed on `dev` by the convergence of 003 and 009.
+  services release from this monorepo (core 1.70.2 and services 1.3.0), and so does the SDK
+  (1.124.0), so remediation lands here: GAP-01 and GAP-04 were closed on `dev` by the
+  convergence of 003 and 009, and the conversation, files, SDK, identity and run gaps (GAP-02,
+  GAP-03, GAP-11, GAP-12, GAP-06, GAP-07, GAP-14, GAP-16, GAP-09, GAP-05 and GAP-13) on
+  2026-12-12 by the convergence of 003, 008, 012, 002 and 005. The licensing, import root,
+  ledger anchor, non-disclosure and error text gaps (GAP-08, GAP-15, GAP-17, GAP-10 and GAP-18)
+  followed the same day, by the convergence of 011, this spec, 006, 002 and 005.
 - Owner-scoped 404 for foreign ids is the intended contract: the services package's own
   docstring promises non-disclosure and the training context already behaves that way.
 - Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process

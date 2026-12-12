@@ -9,9 +9,9 @@
 Specify the Execution ledger bounded context as it exists on `dev` and make its rules
 executable: 8 aggregate invariants on ExecutionEpoch, ExecutionActor, ExecutionEvent and
 RunDelegation, and the process invariants PI-05 (conservative reconciliation) and PI-07
-(lineage privacy), proved by 13 test functions and guarded by 16 required mutants. Every rule is
-enforced; GAP-17 records a missing capability (an external anchor and a verifier for the hash
-chain) and becomes a remediation task for the legacy `projectdavid-core` repository. The shared
+(lineage privacy), proved by 23 test functions and guarded by 39 required mutants. Every rule is
+enforced; GAP-17 (an external anchor and a verifier for the hash chain) was closed on
+2026-12-12 with a new integrity service, an anchor daemon and a verify command. The shared
 method is recorded in [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -34,14 +34,14 @@ database per test bound to Core's `SessionLocal`
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 16 mutants in well under a
+**Performance Goals**: the context's tests in a few seconds; its 39 mutants in about a
 minute on 4 cores
 
-**Constraints**: no edit under `apps/` or `packages/`; offline; evidence stays opaque (no URLs or
-tokens in fixtures)
+**Constraints**: offline; evidence stays opaque (no URLs or tokens in fixtures); the anchor sinks
+are exercised with a list, the log and a temporary file, never a real log store
 
 **Scale/Scope**: 4 aggregates plus retention holds, 10 invariants (8 aggregate, 2 process),
-1 documented gap
+1 gap (closed)
 
 ## Constitution Check
 
@@ -53,11 +53,11 @@ v1.0.0.*
 | I Tenant isolation | Passes | INV-LED-01, INV-LED-07 and PI-07 enforced with layered owner checks |
 | II Erasure fenced and durable | Passes | INV-LED-08 enforced |
 | III Aggregates own their invariants | Passes | write-once outcomes, slots and snapshots are decided inside the ledger service |
-| IV Evidence append-only and verifiable | Passes with a gap | INV-LED-05 and INV-LED-06 enforced; GAP-17 (medium): no external anchor or verifier |
+| IV Evidence append-only and verifiable | Passes | INV-LED-05 and INV-LED-06 enforced; GAP-17 (medium) closed 2026-12-12: anchors outside the database and a verifier |
 | V Secrets never leave, errors say nothing | Passes | events refuse URLs and signed references (INV-LED-06) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | terminal states match the run vocabulary (INV-ARC-02 in [001](../001-platform-baseline/spec.md)) |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 16 of 16 mutants killed |
+| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 39 of 39 mutants killed |
 
 ## Project Structure
 
@@ -84,15 +84,21 @@ Research, the gap report and the quickstart are shared:
 apps/core/src/api/entities_api/
 ├── services/execution_ledger_service.py        # reserve_epoch, reserve_actor, append_event,
 │                                               # link_delegation, complete_epoch, _require_admissible_owner
+├── services/execution_ledger_integrity.py      # anchors, sinks, LedgerAnchorer, verify_epoch_chain (GAP-17)
 ├── services/execution_lifecycle_reconciler.py  # classify, reconcile_terminal
+├── daemons/anchor_execution_ledger.py          # the supervisord program that publishes the anchors
+├── daemons/verify_execution_ledger.py          # the operator command that verifies chains against anchors
 └── routers/runs_router.py                      # _ledger_owned_root (lineage reads)
+apps/core/docs/execution-ledger-anchors.md      # operator guide: settings, storage, verification
 packages/orm/src/projectdavid_orm/projectdavid_orm/execution_ledger.py   # the five tables
 tests/invariants/test_execution_ledger.py       # the proofs (new)
-tests/invariants/mutation/kill_list.yaml        # M-LED-01 to M-LED-13, M-PI05-01, M-PI05-02, M-PI07-01 (new)
+tests/invariants/mutation/kill_list.yaml        # M-LED-01 to M-LED-36, M-PI05-01, M-PI05-02, M-PI07-01 (new)
 ```
 
-**Structure Decision**: production code is read, never edited; the context's tests and mutants
-live in the shared suite under `tests/invariants/`.
+**Structure Decision**: the baseline only read production code; GAP-17 added the integrity
+service and the two daemons on 2026-12-12 and moved the digest text into one function of the
+ledger service. The context's tests and mutants live in the shared suite under
+`tests/invariants/`.
 
 ## Complexity Tracking
 

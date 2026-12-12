@@ -11,10 +11,10 @@ Aggregates: Thread, Scratchpad.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 6 | 2 | 1 | 9 |
-| **all** | 6 | 2 | 1 | 9 |
+| aggregate | 9 | 0 | 0 | 9 |
+| **all** | 9 | 0 | 0 | 9 |
 
-14 test functions prove them, 4 open gaps touch them (1 closed) and 14 mutants are required to be killed.
+20 test functions prove them, 0 open gaps touch them (5 closed) and 29 mutants are required to be killed.
 
 ## Verify
 
@@ -29,14 +29,14 @@ The first command runs the modules that hold this context's proofs, the second a
 
 ## Invariants
 
-### INV-CNV-01: aggregate Thread, partial
+### INV-CNV-01: aggregate Thread, enforced
 
-Ownership of a thread is fixed at creation (the creator, who is also a participant) and cannot be reassigned. Only the owner changes or deletes the thread, every accepted change is persisted, and reads report the owner.
+Ownership of a thread is fixed at creation (the creator, who is also a participant) and cannot be reassigned. Only the owner changes or deletes the thread, every accepted change is persisted (the metadata sent at creation, and later the metadata, tool resources and participant list the owner sends), and reads report the owner.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`
-- Tests: `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`
-- Gaps: GAP-11 (medium), GAP-12 (low)
-- Mutants: M-CNV-01, M-CNV-02
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`, `apps/core/src/api/entities_api/services/threads_service.py::update_thread`, `apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants`, `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
+- Tests: `test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored`, `test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with`, `test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema`, `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`
+- Closed gaps: GAP-11 (medium), GAP-12 (low)
+- Mutants: M-CNV-01, M-CNV-02, M-CNV-20, M-CNV-21, M-CNV-22, M-CNV-23, M-CNV-24, M-CNV-25, M-CNV-26, M-CNV-27, M-CNV-29
 
 ### INV-CNV-02: aggregate Thread, enforced
 
@@ -47,14 +47,14 @@ Only the owner and the participants of a thread can read it; anyone else gets th
 - Closed gaps: GAP-01 (critical)
 - Mutants: M-CNV-12, M-CNV-13, M-CNV-14
 
-### INV-CNV-03: aggregate Thread, partial
+### INV-CNV-03: aggregate Thread, enforced
 
-A user lists only the threads they own or participate in.
+A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
 - Tests: `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`, `test_conversation.py::test_a_user_lists_their_own_threads`
-- Gaps: GAP-02 (high)
-- Mutants: M-CNV-03
+- Closed gaps: GAP-02 (high)
+- Mutants: M-CNV-03, M-CNV-15, M-CNV-16, M-CNV-17
 
 ### INV-CNV-04: aggregate Thread, enforced
 
@@ -80,14 +80,14 @@ Server-owned message metadata (web media) cannot be written by clients.
 - Tests: `test_conversation.py::test_reserved_web_media_metadata_cannot_be_written_by_clients`
 - Mutants: M-CNV-08
 
-### INV-CNV-07: aggregate Thread, violated
+### INV-CNV-07: aggregate Thread, enforced
 
-A user message is attributed to the authenticated principal, never to a body field.
+A message that arrives over HTTP is attributed to the authenticated principal, never to a body field; only the run engine, which has no principal, records an assistant as the sender of its replies.
 
-- Code: `apps/core/src/api/entities_api/services/message_service.py::create_message`
-- Tests: `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`
-- Gaps: GAP-03 (high)
-- Mutants: none (nothing enforces the rule yet)
+- Code: `apps/core/src/api/entities_api/services/message_service.py::create_message`, `apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`
+- Tests: `test_conversation.py::test_a_tool_output_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies`
+- Closed gaps: GAP-03 (high)
+- Mutants: M-CNV-18, M-CNV-19, M-CNV-28
 
 ### INV-CNV-08: aggregate Thread, enforced
 
@@ -109,18 +109,17 @@ A thread has at most one scratchpad, created and read only by the thread owner.
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads` |
-| GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal` |
-| GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
-| GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
+No open gap: the code upholds every invariant of this context.
 
 ### Closed gaps
 
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-01 | critical | INV-CNV-02 | GET /v1/threads/{id} returns any tenant's thread, including participant details | Closed 2026-12-11: ThreadService.get_thread requires the caller and lets only the owner and the participants read; anyone else gets the same 404 as for a missing thread. | `test_conversation.py::test_a_stranger_cannot_read_a_thread` |
+| GAP-02 | high | INV-CNV-03 | GET /v1/threads/user/{user_id}[/records] lists any user's threads | Closed 2026-12-12: both listing routes list the authenticated key's own threads, and a path user id that is not the key's answers 404 whether that user exists or not. | `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`, `test_conversation.py::test_a_user_lists_their_own_threads` |
+| GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | Closed 2026-12-12: create_message and the HTTP path of save_assistant_message_chunk record the authenticated caller as the sender and ignore the body's sender_id; only the run engine, which has no caller, records an assistant as the sender of its replies. | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies` |
+| GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
+| GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
 
 ## Required mutants
 
@@ -142,3 +141,18 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-CNV-12 | INV-CNV-02 | `apps/core/src/api/entities_api/services/threads_service.py` | Any tenant reads any thread by id (GAP-01 reopened). | `test_a_stranger_cannot_read_a_thread` |
 | M-CNV-13 | INV-CNV-02 | `apps/core/src/api/entities_api/services/threads_service.py` | A refused read answers 403, which confirms to a stranger that the thread exists. | `test_a_stranger_cannot_read_a_thread` |
 | M-CNV-14 | INV-CNV-02 | `apps/core/src/api/entities_api/services/threads_service.py` | Threads created before owner_id existed are readable by every tenant. | `test_a_stranger_cannot_read_a_thread` |
+| M-CNV-15 | INV-CNV-03 | `apps/core/src/api/entities_api/routers/threads_router.py` | The id listing follows the user id in the path again (GAP-02 reopened), so any user enumerates any other user's threads. | `test_a_user_cannot_enumerate_another_users_threads` |
+| M-CNV-16 | INV-CNV-03 | `apps/core/src/api/entities_api/routers/threads_router.py` | The record listing follows the user id in the path again, so thread records leak the same way. | `test_a_user_cannot_enumerate_another_users_threads` |
+| M-CNV-17 | INV-CNV-03 | `apps/core/src/api/entities_api/routers/threads_router.py` | A client that names another user receives its own list without a refusal, so it cannot tell that it asked for the wrong user. | `test_a_user_cannot_enumerate_another_users_threads` |
+| M-CNV-18 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | create_message copies the sender from the body again (GAP-03 reopened), so a user forges messages in another tenant's name. | `test_a_user_message_is_attributed_to_the_authenticated_principal` |
+| M-CNV-19 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | The assistant-message route keeps the sender named in the body, so a caller forges a sender through the second route that stores messages. | `test_a_user_message_is_attributed_to_the_authenticated_principal` |
+| M-CNV-20 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | update_thread mutates the stored dict in place again (GAP-11 reopened), so every metadata change after the first is acknowledged and lost. | `test_every_accepted_thread_update_is_persisted` |
+| M-CNV-21 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | The detailed thread read stops naming the owner (GAP-12 reopened), so clients cannot tell who may change a thread. | `test_the_detailed_thread_read_reports_the_owner` |
+| M-CNV-22 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | A thread created without a participant list fails instead of holding its creator alone. | `test_thread_ownership_is_fixed_at_creation_and_includes_the_creator` |
+| M-CNV-23 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | A thread created with metadata is stored without it, so the creation request is acknowledged and its metadata silently dropped. | `test_a_thread_keeps_the_metadata_it_is_created_with` |
+| M-CNV-24 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | An update that names participants is acknowledged but never stored, so an owner cannot share a thread or revoke a participant. | `test_a_participant_list_sent_with_an_update_is_stored` |
+| M-CNV-25 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | A participant list that names a user who does not exist is accepted and the missing user is dropped without a word. | `test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`, `test_a_participant_list_sent_with_an_update_is_stored` |
+| M-CNV-26 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | The owner is not a participant of their own thread unless the list names them, so a replaced list locks the owner out of reads and listings. | `test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`, `test_a_participant_list_sent_with_an_update_is_stored` |
+| M-CNV-27 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner. | `test_an_update_applies_only_the_fields_of_the_update_schema` |
+| M-CNV-28 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender. | `test_a_tool_output_is_attributed_to_the_authenticated_principal` |
+| M-CNV-29 | INV-CNV-01 | `apps/core/src/api/entities_api/routers/threads_router.py` | The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault. | `test_the_create_route_answers_a_refused_participant_list_with_its_refusal` |

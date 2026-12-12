@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 4 | 1 | 0 | 5 |
-| process | 1 | 1 | 0 | 2 |
-| **all** | 5 | 2 | 0 | 7 |
+| aggregate | 5 | 0 | 0 | 5 |
+| process | 2 | 0 | 0 | 2 |
+| **all** | 7 | 0 | 0 | 7 |
 
-12 test functions prove them, 3 open gaps touch them and 14 mutants are required to be killed.
+14 test functions prove them, 0 open gaps touch them (3 closed) and 29 mutants are required to be killed.
 
 ## Verify
 
@@ -34,18 +34,18 @@ The first command runs the modules that hold this context's proofs, the second a
 
 File metadata and content are readable only by the owner.
 
-- Code: `packages/services/src/projectdavid_services/services/file_service.py::_assert_owner`
-- Tests: `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
 - Mutants: M-KNW-01
 
-### INV-KNW-02: aggregate File, partial
+### INV-KNW-02: aggregate File, enforced
 
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
-- Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`
-- Tests: `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
-- Gaps: GAP-06 (high)
-- Mutants: M-KNW-02, M-KNW-03
+- Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Closed gaps: GAP-06 (high)
+- Mutants: M-KNW-02, M-KNW-03, M-KNW-08, M-KNW-09, M-KNW-10, M-KNW-11, M-KNW-12, M-KNW-13, M-KNW-14, M-KNW-15
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
@@ -79,24 +79,28 @@ Ingestion claims are fenced by generation and lease, a generation is published o
 - Tests: `test_knowledge.py::test_ingestion_claims_are_fenced_by_generation_and_lease`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
 - Mutants: M-PI08-01, M-PI08-02, M-PI08-03
 
-### PI-10: process across identity, knowledge, partial
+### PI-10: process across identity, knowledge, enforced
 
 A download link is minted only by the owner of a live file, is signed with a configured secret in Core's format, cannot be altered, expires within a bounded lifetime, and every signer fails closed without its secret.
 
-- Code: `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::_verify_sig`
+- Code: `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::_verify_sig`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url`
 - Tests: `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime`, `test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered`, `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format`, `test_knowledge.py::test_signing_fails_closed_without_a_configured_secret`
-- Gaps: GAP-07 (medium), GAP-14 (medium)
-- Mutants: M-PI10-01, M-PI10-02, M-PI10-03, M-PI10-04
+- Closed gaps: GAP-07 (medium), GAP-14 (medium)
+- Mutants: M-PI10-01, M-PI10-02, M-PI10-03, M-PI10-04, M-PI10-05, M-PI10-06, M-PI10-07, M-PI10-08, M-PI10-09, M-PI10-10, M-PI10-11
 
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-| Gap | Severity | Invariants | Title | Encoded by |
-|---|---|---|---|---|
-| GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path` |
-| GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
-| GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
+No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | Closed 2026-12-12: every read path of the services file service (metadata, content as a stream, base64, content with metadata, a new signed link and the trusted attachment hydration) selects only live rows through one helper, and Core's signed download route filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and to a stranger alike, including to a link minted before the deletion. Hard deletion still reaches a soft-deleted row, which is how its bytes are finally purged. | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
+| GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
+| GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
 
 ## Required mutants
 
@@ -118,3 +122,18 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI08-01 | PI-08 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | A stale worker generation may still write. | `test_ingestion_claims_are_fenced_by_generation_and_lease` |
 | M-PI08-02 | PI-08 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | A generation is published without verifying its chunk count. | `test_ingestion_claims_are_fenced_by_generation_and_lease` |
 | M-PI08-03 | PI-08 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | Failed ingestion retries immediately, without backoff. | `test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message` |
+| M-KNW-08 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | Every read path of the file service serves a soft-deleted file again. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-09 | INV-KNW-02 | `apps/core/src/api/entities_api/routers/files_router.py` | A download link minted before a soft deletion keeps working, whatever the file service does. | `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
+| M-KNW-10 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | File metadata by id is served for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-11 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The base64 content of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-12 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The content stream of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-13 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | A soft-deleted file is still hydrated into messages by the trusted internal path. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-14 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer mints a new link for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-15 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services soft delete takes effect for a stranger, so another tenant's file can be hidden from its owner. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
+| M-PI10-05 | PI-10 | `apps/core/src/api/entities_api/routers/files_router.py` | Core mints a download link for any lifetime again. | `test_a_signed_link_has_a_bounded_lifetime` |
+| M-PI10-06 | PI-10 | `apps/core/src/api/entities_api/routers/files_router.py` | The lifetime bound of a download link is raised to about 31 years. | `test_a_signed_link_has_a_bounded_lifetime` |
+| M-PI10-07 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer mints a download link for any lifetime. | `test_a_signed_link_has_a_bounded_lifetime` |
+| M-PI10-08 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer signs with a published fallback secret when none is configured. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| M-PI10-09 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer signs with an empty key when no secret is configured. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| M-PI10-10 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer builds a link with no download origin. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| M-PI10-11 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer leaves the filename flag out of the signed payload, so Core rejects its links. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |

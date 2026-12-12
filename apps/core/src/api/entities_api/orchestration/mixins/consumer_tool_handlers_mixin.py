@@ -28,6 +28,7 @@ from src.api.entities_api.services.web_media_selection import (
     media_events,
     selected_media_ids,
 )
+from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -130,7 +131,7 @@ class ConsumerToolHandlersMixin:
             await self._submit_fallback_error(
                 thread_id,
                 assistant_id,
-                error_msg=f"CRITICAL_SYSTEM_ERROR: {exc}",
+                error_msg=f"CRITICAL_SYSTEM_ERROR: {public_text(exc, TOOL_FAILED)}",
                 action=action,
             )
 

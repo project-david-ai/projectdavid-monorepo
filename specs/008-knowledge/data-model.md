@@ -13,18 +13,22 @@ package's `FileService`. Invariant ids refer to
 |---|---|---|
 | `id`, `user_id` | identity and owner | metadata and content readable only by the owner (INV-KNW-01) |
 | `filename`, `purpose`, `mime_type`, `bytes` | description | size bounds admission to stores (INV-KNW-05) |
-| `deleted_at` | soft deletion, by the owner only, once | unreadable on every path, no new links (INV-KNW-02, GAP-06) |
+| `deleted_at` | soft deletion, by the owner only, once | unreadable on every path, no new links, and the same 404 for the owner and for a stranger: `FileService._live_file` selects only live rows for every read in the services package, and Core's download, signing and list routes filter `deleted_at` in their own queries; only hard deletion still reaches the row, to purge its bytes (INV-KNW-02) |
 | `expires_at`, `created_at` | lifetime | |
-| storage locations (`file_storage`) | Samba paths, one primary | erasure keeps locators until physical deletion succeeds |
+| storage locations (`file_storage`) | Samba paths, one primary | erasure keeps locators until physical deletion succeeds; a storage or database failure reaches the client as a fixed message such as `"Failed to retrieve file."` (INV-ARC-03) |
 
 ### Signed download link (value object)
 
 `payload = "{file_id}:{expires}:{use_real_filename}"`, signed with HMAC under
 `SIGNED_URL_SECRET` and served from `DOWNLOAD_BASE_URL`. Minted by `generate_signed_url` only
-for the owner of a live file; `_verify_sig` refuses any altered part (403) and an expired link
-(400). Minting fails closed without the secret (PI-10). Today `expires_in` has no upper bound
-(GAP-07), and the services package signs with a `"default_secret_key"` fallback in another
-payload format (GAP-14).
+for the owner of a live file, for 1 to 86,400 seconds (`expires_in`, 600 by default; 422 outside
+the bound). The download route answers 400 for an expired link, 403 when `_verify_sig` (a
+boolean check of the signature over the whole payload) rejects any altered part, and 404 once
+the file is soft-deleted or missing. Minting fails closed without the secret or the origin
+(PI-10, 500). The services `FileService.get_file_as_signed_url` signs the
+same payload from the same configuration, with the same bound and a default of 3,600 seconds,
+so Core verifies and streams its links; no signer has a fallback key (GAP-07 and GAP-14
+closed).
 
 ### VectorStore (root, table `vector_stores`)
 

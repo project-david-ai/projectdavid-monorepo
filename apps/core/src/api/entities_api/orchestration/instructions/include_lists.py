@@ -1,7 +1,3 @@
-from entities_api.orchestration.instructions.definitions import (
-    LEVEL_3_WEB_USE_INSTRUCTIONS,
-)
-
 # ---------------------------------------------------------------------------
 # Base protocol keys — apply to EVERY assistant regardless of opted-in tools.
 # Tool-specific instruction bundles live in TOOL_INSTRUCTION_MAP and are

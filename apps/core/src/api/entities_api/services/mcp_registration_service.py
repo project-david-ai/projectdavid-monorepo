@@ -230,21 +230,26 @@ class McpRegistrationService:
         assistant: Assistant,
         user_id: str,
     ) -> None:
-        if assistant.owner_id is not None:
-            if assistant.owner_id != user_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail=("You do not have permission to modify this assistant."),
-                )
-            return
+        """
+        Raise unless user_id owns the assistant, as AssistantService does.
 
-        associated_ids = {user.id for user in assistant.users}
+        A caller the assistant is not shared with gets exactly the answer for an
+        id that does not exist (404), so an MCP call never confirms that another
+        tenant's assistant exists (INV-IAM-08). A user it is shared with is told
+        the truth (403).
+        """
+        if assistant.owner_id is not None and assistant.owner_id == user_id:
+            return  # the owner: no association is read
 
-        if user_id not in associated_ids:
+        is_associated = any(user.id == user_id for user in assistant.users)
+        if assistant.owner_id is None and is_associated:
+            return  # back-fill window: an association stands for ownership
+        if is_associated:
             raise HTTPException(
                 status_code=403,
                 detail=("You do not have permission to modify this assistant."),
             )
+        raise HTTPException(status_code=404, detail="Assistant not found")
 
     @staticmethod
     def _can_access_protected_assistant(

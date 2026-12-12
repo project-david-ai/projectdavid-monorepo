@@ -7,11 +7,14 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
-(Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `apps/`
-until the cutover, so each fix lands in the legacy repository in brackets and reaches this
-monorepo through the catch-up import; its gap test then passes unexpectedly and the task ends by
-flipping the catalogue entry. The same work is ordered across contexts in
-[001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
+(Convergence) holds one task per gap of this context. The fix landed in this monorepo (the
+cutover is done and the legacy repositories are archived), with a regression test in
+`tests/invariants/test_runs.py` and unit tests in Core, required mutants in
+`mutation/kill_list.yaml` and a closed entry for its gap in `tests/invariants/invariants.yaml`.
+Phase 3 holds what the first convergence pass after that fix found: proofs that let faults
+live, a Constitution V finding registered under GAP-18 and text that no longer matched the code.
+The same work is ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under
+the id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -37,12 +40,121 @@ The task ends by setting the invariant's status and the gap entry in
 `tests/invariants/invariants.yaml`, adding a required mutant for the new guard in
 `mutation/kill_list.yaml`, and re-rendering the contracts.
 
-- [ ] T008 [US2] GAP-13 (medium): drop `completed_at` and `failed_at` from `MUTABLE_RUN_FIELDS` in `runs_service.py` so that only status transitions write terminal timestamps [legacy: projectdavid-core] (001: T035)
+- [X] T008 [US2] GAP-13 (medium): drop `completed_at` and `failed_at` from `MUTABLE_RUN_FIELDS` in `runs_service.py` so that only status transitions write terminal timestamps [done in `apps/core`, 2026-12-12: both left `MUTABLE_RUN_FIELDS` and a patch that still carries one answers 422 as one that carries `usage` does, M-RUN-15 to M-RUN-17] (001: T035)
 - [ ] T009 [P] [US1] Prove the admission race under MySQL (two admissions on one thread, erasure during admission) once the concurrency harness exists (part of 001: T043)
+
+**Checkpoint (2026-12-12)**: GAP-13 closed. INV-RUN-04 is enforced; its former strict expected
+failure is a regression test (for each of the two clocks), and M-RUN-15 to M-RUN-17 reopen it and
+are killed. 21 of 21 run mutants killed. T009 (the MySQL admission race) waits for the
+concurrency harness of 001 T043 and is not buildable offline.
 
 ## Dependencies and execution order
 
 - Phase 1 is complete.
-- T008 is independent. T009 depends on the MySQL concurrency harness of 001 T043.
-- The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008) moves this context's 403
-  assertions for strangers in `test_runs.py` to 404.
+- T008 is independent and done. T009 depends on the MySQL concurrency harness of 001 T043.
+- Phase 3 came from the first convergence pass after T008. T012 to T015 are independent proofs
+  with their mutants, T016 to T018 record them in the documents, T010 registers the finding that
+  T011 fixes. T011 landed with GAP-18 (001: T046).
+- Phase 4 came from the second convergence pass. T019 to T022 are independent proofs with their
+  mutants, T023 is a hardening of one proof, T024 and T025 correct and complete the documents and
+  T026 brings the counts in line.
+- Phases 5 and 6 came from the third and fourth passes: T027 to T029 correct wording, T030 is the
+  resume rule with its proofs and T031 corrects what a requirement said about cancellation.
+- Phase 7 came from the fifth pass, after GAP-18 (T011) was closed. T032 to T034 are independent
+  proofs of the engine's failure paths with their mutants (INV-ARC-03's), T035 corrects the texts
+  and T036 brings the counts in line.
+- The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008, done 2026-12-12) moved
+  this context's 403 assertions for strangers in `test_runs.py` to 404.
+
+## Phase 3: Convergence
+
+- [X] T010 CRITICAL (Constitution V): register the run engine's raw exception text under GAP-18 and INV-ARC-03 (the catalogue entry, the gap report and 001: T046) and correct row V of this plan's Constitution Check, which says "no finding in this context": `OrchestratorCore` stores `str(exception)` in `Run.last_error` (two sites in `orchestration/engine/orchestrator_core.py`), a field every reader of the run sees, and the engine and its workers stream the same text in their error frames, per Constitution V and INV-ARC-03 (contradicts) [done 2026-12-12: GAP-18's entry lists the run engine, its workers and the tool handler, INV-ARC-03 lists `orchestrator_core.py`, the gap report and 001: T046 say what exactly, and row V of the plan reads Partial]
+- [X] T011 CRITICAL (Constitution V): replace the exception text in those sites with fixed messages together with GAP-18 (001: T046), so that `last_error` fits its 256-character column and the transition to `failed` no longer depends on writing it (on MySQL an exception text of more than 256 characters fails the write that precedes the transition and the run stays `in_progress`), with regression tests and required mutants; the error frames wait for the product decision on provider errors that GAP-18 asks for, per Constitution V and INV-RUN-04 (contradicts) [done 2026-12-12 with GAP-18: `last_error` holds `RUN_FAILED`, or the words of a `SafeError` cut to the 256 characters of the column, and the error frames of its nine workers say `STREAM_FAILED`, as do the engine's unless the failure was raised for the caller, whose words they carry (after `Stream failure: ` at the handler of the provider's stream), which is the recommended answer to the product decision on the provider's own text (listed in the pull request for the maintainer to overrule); the exception goes to the server log with its traceback and the run id; `fail_run` in `utilities/safe_errors.py` writes the reason and then moves the run to `failed` in two independent steps, so a reason that cannot be stored no longer leaves the run `in_progress`; proofs in `test_error_text.py` (INV-ARC-03), mutants M-ARC03-11 to M-ARC03-16]
+- [X] T012 HIGH: prove every status change of `RunService._apply_status_transition` in `tests/invariants/test_runs.py` with `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` (a run in each of `queued`, `in_progress`, `completed`, `failed`, `cancelled` and `expired`, seeded with its terminal time, `last_error` and `incomplete_details`, moved to each status the writer accepts: exactly the terminal time of the new status afterwards, the old time when that status is written again, the failure text kept by `failed` and cleared by `completed`, `cancelled`, `expired` and by leaving a terminal status) and require mutants M-RUN-19 to M-RUN-29 in `mutation/kill_list.yaml` for the faults that scratch mutants showed the current proof lets live (a status that keeps another status's time or the failure text, `failed` that clears the text, a repeated write that moves the time), per FR-004 and INV-RUN-04 (partial) [done 2026-12-12: 41 cases, one for each status change the writer accepts; M-RUN-19 to M-RUN-29 are killed]
+- [X] T013 HIGH: prove in `tests/invariants/test_runs.py` that the run lists (all, by thread, by assistant, with a status filter) hold only the caller's own runs, also on an assistant shared with another user (`test_a_run_list_holds_only_the_callers_own_runs`), and that a field patch without a writable field does not read another user's run (extend `test_only_the_owner_reads_patches_or_cancels_a_run`), and require mutants M-RUN-30 to M-RUN-32 (a patch without a writable field reads without the owner check, either list without its owner filter), per FR-006 and INV-RUN-06 (partial) [done 2026-12-12: M-RUN-30 to M-RUN-32 are killed]
+- [X] T014 MEDIUM: extend `test_run_identity_owner_status_and_clock_are_server_assigned` so that a forged `expires_at` is ignored like the forged `created_at`, and require mutant M-RUN-18 (a run takes its deadline from the request), per FR-002 and Constitution III (partial) [done 2026-12-12: M-RUN-18 is killed]
+- [X] T015 MEDIUM: extend the PI-12 proof so that each of the four guards of the purge holds on its own (a run that only originates an event of another run's epoch, a run that only owns the parent action of a delegation between other runs' epochs) and require mutants M-PI12-04 and M-PI12-05, per FR-009 and PI-12 (partial) [done 2026-12-12: M-PI12-04 and M-PI12-05 are killed]
+- [X] T016 MEDIUM: say in `spec.md` (FR-004 and US2/AC1) and `data-model.md` what T012 proves and the code already does: writing the status a run already has leaves its terminal time as it was, `completed`, `cancelled`, `expired` and the return to an active status clear `last_error` and `incomplete_details`, and `failed` keeps them, per FR-004 (unrequested) [done 2026-12-12: FR-004, US2/AC1 and the edge case of `spec.md`, the `last_error` and `_apply_status_transition` entries of `data-model.md`]
+- [X] T017 LOW: correct the `expires_at` row of `data-model.md` (nothing in Core reads it: it is the deadline stamped at admission, one hour after `created_at`, and the purge daemon looks at the status and at `created_at`), reword US2/AC4 so that "cancelling again is idempotent" names the status writer (the cancel route answers 400 for a cancelled run, as AC3 says), and record in the "Other observations" of the 001 gap report that `RunCreate` carries `max_completion_tokens`, `max_prompt_tokens` and `tool_choice`, which `create_run` neither stores nor reads, per data-model: Run and US2/AC3 and AC4 (partial) [done 2026-12-12]
+- [X] T018 LOW: bring `plan.md` (Constraints, Scale/Scope, Performance Goals, Constitution Check rows III and V, the structure tree), `tasks.md` (the Phase 2 introduction and the checkpoints) and the counts in `spec.md`, `plan.md`, `data-model.md` and the 001 documents in line with T010 to T017, per plan: technical context and development workflow (partial) [done 2026-12-12]
+
+**Checkpoint (2026-12-12)**: T010 and T012 to T018 done. The proofs now cover each of the 41
+status changes the writer accepts, the two run lists and the empty patch as owner-checked reads,
+the server's own deadline and each of the purge's four guards on its own; 17 required mutants
+were added (M-RUN-18 to M-RUN-32, M-PI12-04, M-PI12-05) for faults that scratch mutants had shown
+the earlier proofs let live. 9 invariants proved by 16 test functions, 38 of 38 run mutants
+killed. T009 (the MySQL admission race) and T011 (fixed messages instead of exception text, with
+GAP-18) stay open on purpose.
+
+## Phase 4: Convergence
+
+- [X] T019 HIGH: prove at the HTTP routes that each run route acts for the caller it authenticated, in `tests/invariants/test_runs.py` (`test_every_run_route_acts_for_the_caller_it_authenticated`: a stranger's key on `GET /runs/{id}`, `PATCH /runs/{id}/fields` with and without a writable key, `PUT /runs/{id}/metadata`, `POST /runs/{id}/cancel` and `GET /runs/{id}/events` is refused with 403 and changes nothing, the owner's key is served), add `routers/runs_router.py` to the code list of INV-RUN-06, and require mutants M-RUN-33 to M-RUN-36 in `mutation/kill_list.yaml` (the retrieve, field patch, metadata and event stream routes stop handing the caller's id to the service, where it is optional for the engine's own calls; scratch mutants of these four lines survive the current proofs, which call `RunService` only), per FR-006, INV-RUN-06 and Constitution I (partial) [done 2026-12-12: `test_every_run_route_acts_for_the_caller_it_authenticated`; INV-RUN-06 lists `routers/runs_router.py`; M-RUN-33 to M-RUN-36 are killed]
+- [X] T020 MEDIUM: prove at the create route that the kind of key decides access to a protected assistant (`test_the_create_route_hands_the_key_kind_to_admission`: the owner's ordinary key answers 404 for a protected assistant and stores nothing, the protected key is admitted, a stranger's key is refused on the owner's thread), add the route to the code list of INV-RUN-02, and require mutant M-RUN-37 (the route always claims the protected key; it survives the current proofs), per US1/AC2 and INV-RUN-02 (partial) [done 2026-12-12: `test_the_create_route_hands_the_key_kind_to_admission`; INV-RUN-02 lists the create route; M-RUN-37 is killed]
+- [X] T021 MEDIUM: make the PI-01 proof tell the quarantine fence from the refusals of the thread checks: a quarantined account that asks for a run on another user's thread and on a missing thread must still answer 409 (the thread checks would answer 403 and 404), and require mutant M-PI01-02 (admission checks the thread before the fence; it survives the current proof, which compares 409 with 409), per FR-008 and PI-01 (partial) [done 2026-12-12: the quarantined account asks on another user's thread and on a missing one; M-PI01-02 is killed]
+- [X] T022 MEDIUM: prove in `test_a_status_change_leaves_exactly_the_terminal_time_of_its_status` that no status change touches the deadline (`expires_at` seeded and unchanged after each of the 41 changes) and require mutant M-RUN-38 (a run that expires gets the time of its expiry as its deadline; it survives the current proof), per the edge case "`expires_at` is the run's deadline, not a terminal timestamp" and INV-RUN-04 (partial) [done 2026-12-12: the deadline is seeded and checked in each of the 41 cases; M-RUN-38 is killed]
+- [X] T023 LOW: widen the upper bound of the deadline assertion in `test_run_identity_owner_status_and_clock_are_server_assigned` from one second to a few seconds, so that a stalled clock read between the two reads in `create_run` cannot fail the proof, per Constitution VIII (partial) [done 2026-12-12: the bound is five seconds]
+- [X] T024 LOW: correct the statements that the code does not bear out: `data-model.md` calls `update_run_status` "the one status writer" (`cancel_run`, the reconciler and the engine write through the same `_apply_status_transition`), says nothing in Core reads `expires_at` (the run's read model returns it to clients, no code decides on it) and says "the last two" purge guards are proved with rows the ledger service never writes (they are the event guard and the delegation guard, the second and the fourth); `spec.md` (FR-004, US2/AC1), `data-model.md` and the comment of the proof must say that a change between two active statuses leaves the failure text alone, which the proof pins; the comment of the PI-12 proof counts `plain`, which no guard protects, among the runs that one guard protects, per data-model: status machine, Run and Purge, and FR-004 (partial) [done 2026-12-12: `data-model.md` (status writers, `expires_at`, purge guards), FR-004 and US2/AC1 of `spec.md`, the comments of the proofs]
+- [X] T025 LOW: record the purge daemon's other two passes, which hard-delete a `queued` and a `pending_action` run once it is older than `STUCK_RUN_MAX_AGE_HOURS` (24 hours by default) behind the same guard, in US4, FR-009 and the Purge section of `data-model.md`, and add to the "Other observations" of the 001 gap report that a run that waits more than a day for a client's tool result is deleted and that no invariant or test covers the age rule, per US4 and FR-009 (unrequested) [done 2026-12-12: US4, FR-009 and the Purge section, and a new observation in the 001 gap report]
+- [X] T026 LOW: bring `plan.md` (Summary, Performance Goals, Scale/Scope, Constitution Check rows I and VIII, the structure tree), `tasks.md` (the checkpoints) and the counts in `spec.md`, the contracts, the README and the 001 documents in line with T019 to T025, per plan: technical context (partial) [done 2026-12-12]
+
+**Checkpoint (2026-12-12, second pass)**: T019 to T026 done. The proofs now drive the run routes
+with a stranger's key (read, patch with and without a writable field, metadata, cancel and the
+event stream), the create route with an ordinary and a protected key, the quarantine fence
+against the thread's own refusals and the deadline through all 41 status changes; 7 required
+mutants were added (M-RUN-33 to M-RUN-38, M-PI01-02) for faults that scratch mutants had shown
+the earlier proofs let live. 9 invariants proved by 18 test functions, 45 of 45 run mutants
+killed. T009 (the MySQL admission race) and T011 (fixed messages instead of exception text, with
+GAP-18) stay open on purpose.
+
+## Phase 5: Convergence
+
+- [X] T027 LOW: correct the age rule of the purge daemon's passes 2 and 3 in the US4 introduction, the Purge section of `data-model.md` and the observation in the 001 gap report: the daemon counts the age from the run's creation (`created_at`), so a `pending_action` run is deleted once it is a day old, however recently it began to wait, and a `queued` run once it has stood for a day; the texts say "stuck" and "waits more than a day", per US4 and data-model: Purge (partial) [done 2026-12-12: US4, the Purge section of `data-model.md` and the 001 gap report now count the age from `created_at`]
+- [X] T028 LOW: drop "(a retry)" from US2/AC1 and from the comment of the status-change proof: `retrying` is in the vocabulary but no Core code writes it, and each of the three places where the engine writes the failure text goes on to `failed`; say only what the proof pins (a change between two active statuses leaves the text alone), per FR-004 (partial) [done 2026-12-12: US2/AC1 and the comment of the proof]
+- [X] T029 LOW: make the `find` string of M-RUN-33 independent of the `# ← FIXED` comment beside the line it mutates, so that tidying the comment cannot break the kill list, and reword the comment of the PI-12 proof, whose "each run below `plain`" also covers `active`, which the status condition of the pass protects and no guard clause, per Constitution VIII (partial) [done 2026-12-12: M-RUN-33 mutates `run_service.retrieve_run(run_id, user_id=auth_key.user_id)` alone; the comment names the five runs one guard protects]
+
+**Checkpoint (2026-12-12, third pass)**: T027 to T029 done; they correct wording only (the age
+rule of the purge's other passes, an unused "(a retry)", two comments and the find string of
+M-RUN-33). Nothing changed in the counts: 9 invariants proved by 18 test functions, 45 of 45
+run mutants killed. T009 and T011 stay open on purpose.
+
+## Phase 6: Convergence
+
+- [X] T030 HIGH: stop the status write from letting a finished run resume beside an active run of its thread. `update_run_status` accepted any target for a completed, failed or expired run, so a status write that reached a finished run (the administrator's route, or a write that arrives after its run has finished; the engine's own turn start cannot, because `assert_execution_active` refuses a finished run first) made a second run of the thread active, and nothing refused it the way admission does; lock the Thread row after the user and the erasure receipt and before the Run, as admission does, and answer 409 "Thread already has a non-terminal run." when another run of the thread is active (read in a session of its own, begun after the lock, because a REPEATABLE READ snapshot of the locking session predates it); prove it with two test functions in `test_runs.py` (a finished run cannot resume beside an active run of any kind, and resumes once the thread's others are finished or elsewhere), required mutants M-RUN-39 to M-RUN-42 and a Core unit test that pins the order of the locking statements and the session of the check; extend INV-RUN-01's rule and code list, FR-001, US1 and the edge cases, the status machine and the Locks section of `data-model.md`, the plan and the 001 gap report, per FR-001, INV-RUN-01, Constitution III (contradicts) [done 2026-12-12: `_lock_thread_for_status_write` and `_refuse_a_second_active_run` in `runs_service.py`; 19 new cases fail on the previous code and pass now; the four mutants are killed; `apps/core/tests/unit/test_run_resume_beside_active_run.py` has 12 cases; the lock order stays reviewed, not proved (001 T043)]
+- [X] T031 LOW: say what refuses a finished run's cancellation: FR-005, US2/AC3 and the rule of INV-RUN-05 claimed that a finished run cannot be cancelled by any path, but the owner's cancel route refuses it (400) while the status write (the administrator's route, the engine) moves a finished run to `cancelled` like any other status, as the status-change proof pins, and only a cancelled run is final, per FR-005 (partial) [done 2026-12-12: FR-005, US2/AC3, the rule of INV-RUN-05 and the status machine of `data-model.md` name the owner's cancellation as the refusal and the status write as the trusted path]
+
+**Checkpoint (2026-12-12, fourth pass)**: T030 and T031 done. The context now has 9 invariants
+proved by 20 test functions and 49 required mutants (M-RUN-39 to M-RUN-42 are new), all killed.
+T009 and T011 stay open on purpose.
+
+**Checkpoint (2026-12-12, GAP-10)**: the run proofs for strangers now pin the answer for a
+missing id (`test_only_the_owner_reads_patches_or_cancels_a_run`, the route test and the
+admission test carry INV-IAM-08 too) and the identity mutants M-IAM-28, M-IAM-29, M-IAM-37, M-IAM-38,
+M-IAM-42 and M-IAM-43 guard the run checks, the assistant checks at admission and the inference
+route. The counts of this context are unchanged: 9 invariants proved by 20 test functions and 49
+required mutants. T009 and T011 stay open on purpose.
+
+**Checkpoint (2026-12-12, GAP-18)**: T011 is done with GAP-18 (001: T046). The run engine's sites
+(the two `last_error` stores, the stream failure and outer guard frames, the nine workers'
+frames, the turn limit and the research failures) say fixed words or the words of a `SafeError`,
+the reason is cut to the width of the column, and the `failed` transition no longer waits for
+it. The proofs and mutants are INV-ARC-03's (`test_error_text.py`, M-ARC03-08 to M-ARC03-41), so
+the counts of this context are unchanged: 9 invariants proved by 20 test functions and 49
+required mutants, all killed. T009 (the MySQL admission race) stays open on purpose.
+
+## Phase 7: Convergence
+
+- [X] T032 HIGH: prove that the engine's outer guard keeps the words of a failure raised for the caller and logs the exception with the run id, as the proofs of the stream failure handler already do: extend `test_a_failure_planned_for_the_caller_keeps_its_own_words` (a `SafeError` that arrives after the stream, in the outer guard: stored reason and frame are the words alone, without the `Stream failure: ` prefix of the stream handler) and `test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words` (the log holds the text of the exception and the run id) in `tests/invariants/test_error_text.py`, and require mutants M-ARC03-42 to M-ARC03-44 in `mutation/kill_list.yaml` (the outer guard stores only the fixed text; its frame always says the fixed text; it no longer logs the exception; scratch mutants of these three survive the current proofs, and the outer guard is where eight of the ten research failures arrive), per US2/AC5, FR-004 and INV-ARC-03 (partial) [done 2026-12-12: `test_a_failure_planned_for_the_caller_keeps_its_own_words` drives the stream handler (label `Stream failure: `) and the guard around the conversation (the words alone), also for words cut to the column and for an HTTP error that carries more than words, and `test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words` reads the log; M-ARC03-42 to M-ARC03-44 are killed]
+- [X] T033 MEDIUM: prove the engine's turn limit, which no test drives, with a new `test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words` in `tests/invariants/test_error_text.py` (the engine called with `max_turns=0`: the run is `failed`, `last_error` is "Maximum conversation turns exceeded", `incomplete_details` carries the limit and the size of the last tool batch, the one error frame says the same fixed words, and the run still fails when the reason cannot be stored), and require mutants M-ARC03-45 (the turn limit writes its reason and never fails the run) and M-ARC03-46 (`fail_run` drops `incomplete_details`; scratch mutants of both, and of a frame that appends the details, survive the current proofs), per FR-004 and INV-ARC-03 (partial) [done 2026-12-12: `test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words` (the engine called with `max_turns=0`); M-ARC03-45 and M-ARC03-46 are killed, and a scratch mutant that appends the details to the frame is killed by the same proof; the proof also passes on the code before GAP-18, because it pins what the fix kept]
+- [X] T034 MEDIUM: prove that a failure whose transition is refused (the run was cancelled meanwhile, the database refuses the write) still reaches the stream as its error frame and does not escape the engine, for each of the three ways the engine fails a run (provider stream, outer guard, turn limit), with a new `test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream`, drive the proof that a run fails though its reason cannot be stored through the same three ways instead of the stream alone, and require mutant M-ARC03-47 (`fail_run` raises when the transition is refused; a scratch mutant survives the current proofs), per US2/AC5 and INV-ARC-03 (partial) [done 2026-12-12: `test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream`, and `test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored` now runs through the three ways (`WAYS_A_RUN_FAILS`); M-ARC03-47 is killed, and scratch mutants that put the old two-step block back at each of the three sites are killed]
+- [X] T035 LOW: bring the texts in line with what T032 to T034 prove and with the code: row V of the Constitution Check and the Summary of `plan.md` say "a fixed text" and "a fixed error frame" without the words of a failure raised for the caller; the done note of T011 says that the frames of the engine say `STREAM_FAILED` where the stream failure handler's frame carries `Stream failure: ` and those words, the outer guard's the words alone and the turn limit its own fixed words; the structure tree of `plan.md` names none of the engine's failure paths (`orchestrator_core.py`, `utilities/safe_errors.py`, `test_error_text.py`); the `last_error` row of `data-model.md` does not say what the turn limit writes in `incomplete_details`; the Independent Test of US2 in `spec.md` selects three of the proofs of scenario 5, per plan: touch-points and data-model: Run (partial) [done 2026-12-12: the Summary, row V and the structure tree of `plan.md`, the done note of T011, the `last_error` row of `data-model.md`, and scenario 5 and the Independent Test of US2 in `spec.md`]
+- [X] T036 LOW: bring the counts (INV-ARC-03 and GAP-18 in `tests/invariants/invariants.yaml`, the 001 documents, `tests/invariants/README.md`, the contracts) and the checkpoints of this file in line with T032 to T035 (two test functions and six required mutants more for INV-ARC-03; the counts of this context do not change), per plan: technical context (partial) [done 2026-12-12: INV-ARC-03's regression tests and resolution in the catalogue, the contracts, the 001 plan, spec, research, tasks and gap report, the README and the quickstart: 374 invariant test cases, 609 without the mutants, 924 collected, 315 mutants]
+
+**Checkpoint (2026-12-12, fifth pass)**: T032 to T036 done. The proofs of the engine's failure
+paths now cover each of its three ways of failing a run (a failed provider stream, the guard
+around the conversation, the turn limit): the words of a failure raised for the caller at the
+guard (stored reason and frame), its log with the run id, the turn limit's reason and details, a
+reason that cannot be stored and a transition that is refused. Six required mutants were added
+(M-ARC03-42 to M-ARC03-47) for faults that scratch mutants had shown the earlier proofs let live.
+The proofs and mutants are INV-ARC-03's, so the counts of this context do not change: 9
+invariants proved by 20 test functions and 49 required mutants, all killed. T009 (the MySQL
+admission race) stays open on purpose.

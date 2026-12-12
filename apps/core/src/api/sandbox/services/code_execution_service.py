@@ -228,9 +228,11 @@ class StreamingCodeExecutionHandler:
                 }
             )
         except Exception as e:
-            self.logging_utility.error("Execution failed: %s", str(e))
+            self.logging_utility.error("Execution failed: %s", e, exc_info=True)
             try:
-                await websocket.send_json({"error": f"System Error: {str(e)}"})
+                await websocket.send_json(
+                    {"error": "System Error: the execution failed unexpectedly."}
+                )
             except Exception:
                 pass
         finally:
