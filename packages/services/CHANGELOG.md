@@ -5,6 +5,16 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.3.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.3.0...services-v1.3.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* close the remaining Spec Kit gaps (GAP-02, 03 and 05 to 18) ([f7f5062](https://github.com/project-david-ai/projectdavid-monorepo/commit/f7f50620e5ad3839d67ae7e75442531efb36dd1b))
+* **services:** answer another tenant's file exactly like a missing one ([e2ff20f](https://github.com/project-david-ai/projectdavid-monorepo/commit/e2ff20f2ae023d39c9ccc36881424b6355b6a294))
+* **services:** list the class of a failed connection attempt, not its text ([c206318](https://github.com/project-david-ai/projectdavid-monorepo/commit/c206318abc71f03ba3fb960283d783dc8708c390))
+* **services:** read only live files and keep storage errors out of responses ([73f68a0](https://github.com/project-david-ai/projectdavid-monorepo/commit/73f68a08af245d15df69bda2ac15caab1163960e))
+
 ## [1.3.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.2.2...services-v1.3.0) (2026-12-10)
 
 
