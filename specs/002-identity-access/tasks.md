@@ -7,10 +7,12 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
-(Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `apps/` and
-`packages/` until the cutover, so each fix lands in the legacy repository in brackets and
-reaches this monorepo through the catch-up import; its gap test then passes unexpectedly and the
-task ends by flipping the catalogue entry. The same work is ordered across contexts in
+(Convergence) holds one task per gap of this context. The fixes landed in this monorepo (the
+cutover is done and the legacy repositories are archived), each with regression tests in
+`tests/invariants`, required mutants in `mutation/kill_list.yaml` and a closed entry for its gap
+in `tests/invariants/invariants.yaml`. Phase 3 holds what the first convergence pass after
+GAP-10 found: count wording, a list of 403s that stay, this paragraph and the soundness of the
+`answer()` helper. The same work is ordered across contexts in
 [001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
@@ -63,3 +65,24 @@ the conversation, run, agent and knowledge files that compare what a stranger is
 a missing id is told, word for word (`answer()` in `invariant_support.py`). M-IAM-28 to M-IAM-43
 guard it and are killed, and twelve older mutants whose code moved were rewritten. 45 of 45
 identity mutants killed; 19 test functions in `test_iam.py`.
+
+## Phase 3: Convergence
+
+- [X] T010 State in SC-001 of `spec.md` and in the Summary of `plan.md` that 28 test functions prove the context's invariants (19 in `test_iam.py` and 9 proofs of INV-IAM-08 in `test_conversation.py`, `test_runs.py`, `test_assistants.py` and `test_knowledge.py`), the number that the generated contract gives, per SC-001 (partial)
+- [X] T011 Name the API key routes next to the users routes in the 403s that stay on purpose, because `verify_user_access` in `api_key_router.py` also refuses another user's id with 403 before any user is looked up: the edge case in `spec.md` and decision D5 in `specs/001-platform-baseline/research.md`, per Edge Cases and INV-IAM-08 (partial)
+- [X] T012 Replace the Organization paragraph at the top of this file, which says that AGENTS.md forbids edits under `apps/` and `packages/` and that fixes land in a legacy repository, with the way GAP-05 and GAP-10 were really closed (in this monorepo, by pull request into `dev`), per Phase 2 (stale)
+- [X] T013 Make `answer()` in `tests/invariants/invariant_support.py` blank the longest asked id first and skip empty ids, so that an id that contains another cannot leave a fragment of itself in a text and an empty id cannot rewrite the text; prove it with a test of the helper and keep the 45 identity mutants killed, per SC-001 and INV-IAM-08 (partial)
+
+**Checkpoint (2026-12-12, first convergence pass after GAP-10)**: T010 to T013 are done and
+nothing else was found. The documents now say what the generated contract says, 28 test
+functions for the context (19 in `test_iam.py` and 9 proofs of INV-IAM-08 in the files of the
+other contexts), the API key routes join the users routes among the 403s that stay on purpose,
+the Organization paragraph says that the fixes landed in this monorepo, and `answer()` blanks the
+longest asked id first and skips an empty one (proved by
+`test_answer_blanks_the_longest_asked_id_first_and_ignores_empty_ones` in `test_harness.py`, which
+failed on the old helper). Six scratch mutants of the INV-IAM-08 code were all killed by its
+proofs: a participant not counted as a reader, a participant told 404 on a message, a participant
+allowed to read a message, a shared user told 404 when configuring a tool server, an inference
+route that no longer compares the run's owner, and run admission through the reader check. The
+erasure lock order (INV-IAM-04, PI-02) stays reviewed, not proved, until the MySQL harness of
+001 T043 exists.

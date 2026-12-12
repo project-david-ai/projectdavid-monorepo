@@ -77,9 +77,10 @@
   several newer Core paths (lineage reads, usage summaries) already answer 404, and 403 turns
   every id into an existence oracle. The older 403 paths were GAP-10, closed on 2026-12-12.
 - **Left as 403 on purpose**: answers that say nothing about an id (another user's id on the
-  users routes, which is refused before the user is looked up, the administrator routes, the
-  signature checks, the key-type check). Whether naming a user id as a participant or a share
-  target may tell the owner that the user exists is accepted: that is the operation itself.
+  users routes and the API key routes, which is refused before the user is looked up, the
+  administrator routes, the signature checks, the key-type check). Whether naming a user id as a
+  participant or a share target may tell the owner that the user exists is accepted: that is the
+  operation itself.
 
 ### D6. Layered guards
 

@@ -8,8 +8,9 @@
 
 Specify the Identity and access bounded context as it exists on `dev` and make its rules
 executable: 9 aggregate invariants on User, ApiKey and AccountErasure and the erasure process
-invariant PI-02, proved by 19 test functions (INV-IAM-08 also on the routes of the other
-contexts) and guarded by 45 required mutants. Two invariants were not kept at the baseline
+invariant PI-02, proved by 28 test functions (19 in `test_iam.py`, 9 more for INV-IAM-08 on
+the routes of the other contexts) and guarded by 45 required mutants. Two invariants were not
+kept at the baseline
 (GAP-05, GAP-10); they became remediation tasks and were closed on 2026-12-12, GAP-05 in
 `apps/core` and GAP-10 in `apps/core` and `packages/services`. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).

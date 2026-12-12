@@ -153,9 +153,10 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   lookup of that user, so the owner learns whether the id exists; user ids are random and only
   an owner can reach the lookup (INV-IAM-08).
 - Some 403s stay because they say nothing about an id: another user's id on the users routes
-  (refused before the user is looked up), the administrator routes, the signature check of a
-  signed link or a sandbox token, the key-type check on a caller's own registrations, and the
-  inference route's thread and assistant checks against a run the caller owns.
+  and on the API key routes (refused before the user is looked up), the administrator routes,
+  the signature check of a signed link or a sandbox token, the key-type check on a caller's own
+  registrations, and the inference route's thread and assistant checks against a run the caller
+  owns.
 
 ## Requirements *(mandatory)*
 
@@ -203,9 +204,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 10 invariants of this context (9 aggregate, 1 process) are proved by at least
-  one test (19 test functions in `test_iam.py`; INV-IAM-08 is also proved on the routes of the
-  other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py` and
-  `test_knowledge.py`); checked by `test_registry.py`.
+  one test (28 test functions: 19 in `test_iam.py` and 9 more that prove INV-IAM-08 on the
+  routes of the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`
+  and `test_knowledge.py`); checked by `test_registry.py`.
 - **SC-002**: All 45 required identity mutants are killed (M-IAM-01 to M-IAM-43, M-PI02-01 and
   M-PI02-02); checked by
   `python mutation/run_kill_list.py --context identity`.
