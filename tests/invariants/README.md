@@ -25,3 +25,15 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 | `test_kill_list.py` | the required kill list, as part of the suite |
 | `mutation/run_kill_list.py` | applies one mutant to a temporary copy and runs its tests (`--context NAME` for one bounded context) |
 | `render_contracts.py` | regenerates `specs/001-platform-baseline/contracts/*.md` and each context spec's `contracts/invariants.md` |
+
+## In CI
+
+- Every pull request and push runs the fast part, `python -m pytest -m "not mutation"`, as the
+  `invariants` job of `ci.yml`. It is not path-filtered and `ci-gate` requires it, so it is a
+  required check wherever `ci-gate` is.
+- The required kill list runs every night against `dev` and on demand
+  (`.github/workflows/invariants-nightly.yml`, "Run workflow"). A surviving mutant fails the run
+  and is named in its annotations and summary.
+- Both call `.github/workflows/_invariants.yml`, which installs Core's locked API requirements the
+  way Core's own test job does, on Python 3.11 (the Core API image's version). To reproduce a
+  failure, follow `specs/001-platform-baseline/quickstart.md` with that Python.

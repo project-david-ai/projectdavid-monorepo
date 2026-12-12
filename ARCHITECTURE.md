@@ -57,6 +57,12 @@ Impacted libraries get lint, a test matrix over their Python versions and a buil
 wheel, `twine check --strict`, nothing uploaded). Impacted core gets `_core.yml`: lint, tests on
 Python 3.11 and 3.12, and a Docker build per affected image, never pushed.
 
+**The invariant suite is not path-filtered.** `invariants` (`_invariants.yml`, scope `fast`) runs
+the domain invariant suite of `tests/invariants` on every change, minus its mutation kill list,
+because the suite spans the packages, Core and the specs: a documentation change can break the
+registry checks as well as a code change can break an invariant. The kill list (the faults the
+suite must catch) runs every night against `dev` in `invariants-nightly.yml`.
+
 **Siblings are installed from the checkout.** A job installs a package's third-party requirements
 first and then its siblings from source with `--no-deps` (`tools/ci/deps.py`), so a pull request
 that changes a library is tested together with the packages that use it, and the version floors in
@@ -64,7 +70,7 @@ that changes a library is tested together with the packages that use it, and the
 release from PyPI instead.
 
 **`ci-gate`** is the single required check. It runs even when upstream jobs failed, fails when
-`changes` or `repo-checks` did not succeed or any job failed or was cancelled, and passes when
+`changes`, `repo-checks` or `invariants` did not succeed or any job failed or was cancelled, and passes when
 jobs were skipped because nothing relevant changed. This is what makes path filtering safe with
 required checks: a skipped required job would leave a pull request pending forever, one
 always-running gate cannot.

@@ -116,8 +116,9 @@ T007 also changed three things outside the touch-points above, each needed by th
 
 - Core's own unit tests for the egress and the reader's routing run in Core's CI with the rest
   of `apps/core/tests`, so the guard is checked where Core is built and released, not only by
-  the invariant suite, which CI does not run yet (001 task T042). They kill all twelve M-TOL
-  mutants of the web reader (M-TOL-11 to M-TOL-22) as well.
+  the invariant suite, which CI runs since 001 task T042 (the fast part on every change, the
+  kill list nightly). They kill all twelve M-TOL mutants of the web reader (M-TOL-11 to
+  M-TOL-22) as well.
 - The page cache key moved from `web_session:v2:` to `web_session:v3:`. Pages read before the
   fix may hold internal content, and the reader serves cached pages without fetching; the new
   prefix means none of them is served again (they expire within `REDIS_WEB_TTL_SECONDS`).

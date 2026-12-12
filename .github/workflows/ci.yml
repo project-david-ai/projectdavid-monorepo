@@ -2,9 +2,10 @@ name: CI
 
 # Path-aware CI for the whole repository. `changes` works out which packages a change touches,
 # including everything that depends on them (tools/ci/changes.py), and only those are linted,
-# tested and build-checked. `ci-gate` is the single check a branch ruleset has to require: it
-# fails when any job failed and passes when jobs were skipped because nothing relevant changed.
-# Nothing in this workflow publishes anything.
+# tested and build-checked. `invariants` (the domain invariant suite, without its mutation kill list)
+# runs on every change, whatever it touches. `ci-gate` is the single check a branch ruleset has to
+# require: it fails when any job failed and passes when jobs were skipped because nothing relevant
+# changed. Nothing in this workflow publishes anything.
 
 on:
   push:
@@ -272,11 +273,22 @@ jobs:
       components: ${{ needs.changes.outputs.core_matrix }}
       any_image: ${{ needs.changes.outputs.core_any_image }}
 
+  # The domain invariant suite (tests/invariants) minus its mutation kill list: every invariant, every
+  # known gap (a strict expected failure) and the registry checks that keep the catalogue, the specs
+  # and the code in step. It spans packages and Core, so it is not path-filtered: it runs on every
+  # change and a docs-only pull request cannot slip a stale spec past it. The kill list runs nightly
+  # (invariants-nightly.yml).
+  invariants:
+    name: invariants
+    uses: ./.github/workflows/_invariants.yml
+    with:
+      scope: fast
+
   ci-gate:
     name: ci-gate
     # The one required check. `always()` so it still runs (and fails) when an upstream job failed.
     if: always()
-    needs: [changes, repo-checks, lint, test, build, core]
+    needs: [changes, repo-checks, invariants, lint, test, build, core]
     runs-on: ubuntu-latest
     steps:
       - name: Decide
@@ -288,8 +300,8 @@ jobs:
           needs = json.loads(os.environ["NEEDS"])
           for name, info in needs.items():
               print(f"{name:14} {info['result']}")
-          # These two must have run and passed; the others may be skipped when nothing relevant changed.
-          bad = [n for n in ("changes", "repo-checks") if needs[n]["result"] != "success"]
+          # These three must have run and passed; the others may be skipped when nothing relevant changed.
+          bad = [n for n in ("changes", "repo-checks", "invariants") if needs[n]["result"] != "success"]
           bad += [n for n, i in needs.items() if i["result"] in ("failure", "cancelled")]
           if bad:
               sys.exit("ci-gate failed because of: " + ", ".join(sorted(set(bad))))
