@@ -2315,6 +2315,60 @@ mutants:
     tests: [test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
     rationale: The disk check reports the text of the system error, with the path and the mount, as its reason.
 
+  - id: M-ARC03-42
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            authored = public_text(exc, \"\")\n            await fail_run(self._native_exec, run_id, authored or RUN_FAILED)"
+        replace: "            authored = public_text(exc, \"\")\n            await fail_run(self._native_exec, run_id, RUN_FAILED)"
+    tests: [test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: A research failure that ends the run in the guard around the conversation no longer says why, the stored reason is the fixed text.
+
+  - id: M-ARC03-43
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "\"content\": authored or STREAM_FAILED,"
+        replace: "\"content\": STREAM_FAILED,"
+    tests: [test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words]
+    rationale: The error frame of the guard around the conversation always says the fixed text, even for a failure raised for the caller.
+
+  - id: M-ARC03-44
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            LOG.error(\n                \"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception: %s\",\n                run_id,\n                exc,\n                exc_info=True,\n            )"
+        replace: "            LOG.error(\"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception.\", run_id)"
+    tests: [test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words]
+    rationale: The guard around the conversation no longer logs the exception it hides, so the details exist nowhere.
+
+  - id: M-ARC03-45
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await fail_run(\n                        self._native_exec,\n                        run_id,\n                        \"Maximum conversation turns exceeded\",\n                        incomplete_details=details,\n                    )"
+        replace: "                    await self._native_exec.update_run_fields(\n                        run_id,\n                        last_error=\"Maximum conversation turns exceeded\",\n                        incomplete_details=details,\n                    )"
+    tests: [test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words, test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored]
+    rationale: A run that reaches its turn limit keeps its reason but is never failed, so it stays in progress and its thread stays blocked.
+
+  - id: M-ARC03-46
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    if incomplete_details is not None:\n        fields[\"incomplete_details\"] = incomplete_details"
+        replace: "    if False:\n        fields[\"incomplete_details\"] = incomplete_details"
+    tests: [test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words]
+    rationale: A run that reaches its turn limit no longer says how many turns it took and how many tool calls were left open.
+
+  - id: M-ARC03-47
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "    try:\n        await native_exec.update_run_status(run_id, StatusEnum.failed.value)\n    except Exception as status_exc:\n        logging_utility.warning(\n            \"Failed to move run %s to failed (non-fatal): %s\", run_id, status_exc\n        )"
+        replace: "    await native_exec.update_run_status(run_id, StatusEnum.failed.value)"
+    tests: [test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream]
+    rationale: A transition that is refused escapes the engine, so the stream ends in an exception instead of its error frame.
+
   # ---------------------------------------------------------------- tool integration
   - id: M-TOL-01
     invariant: INV-TOL-01

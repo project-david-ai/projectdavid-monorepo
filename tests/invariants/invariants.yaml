@@ -1348,6 +1348,10 @@ gaps:
       stores one of those words in `last_error` (cut to 256 characters, the width of the column)
       and `fail_run` moves the run to `failed` in a second, independent step, so a reason that
       cannot be stored no longer leaves the run `in_progress` and its thread blocked. The
+      engine fails a run in three places (the handler of a failed provider stream, the guard
+      around the whole conversation, where most research failures arrive, and the turn limit),
+      each through `fail_run`, which does not raise: a transition that is refused still lets the
+      stream tell that the run stopped, and the proofs drive all three places. The
       training application ships alone in its image, so it has its own copy of the helper, and
       a proof pins that it imports nothing from the API package. An MCP tool that fails names
       its exception class and nothing else. Text of a provider or SDK error no longer reaches
@@ -1377,3 +1381,5 @@ gaps:
       - test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else
       - test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns
       - test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error
+      - test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream
+      - test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words

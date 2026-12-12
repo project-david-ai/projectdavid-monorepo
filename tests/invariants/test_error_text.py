@@ -64,8 +64,12 @@ class _Cache:
         return {"agent_mode": False}
 
 
-def _drive(db, make, provider_stream, **attributes):
-    """Run one turn of the real engine over ``provider_stream``; return its frames and the run."""
+def _drive(db, make, provider_stream, process=None, **attributes):
+    """Run one turn of the real engine over ``provider_stream``; return its frames and the run.
+
+    ``process`` holds keyword arguments of ``process_conversation`` (the turn limit, for one);
+    ``attributes`` replace attributes of the engine class (a method that is made to break).
+    """
     from src.api.entities_api.orchestration.engine.orchestrator_core import (
         OrchestratorCore,
     )
@@ -102,7 +106,7 @@ def _drive(db, make, provider_stream, **attributes):
         return [
             json.loads(frame)
             async for frame in engine.process_conversation(
-                thread.id, None, run.id, assistant.id, "model-x"
+                thread.id, None, run.id, assistant.id, "model-x", **(process or {})
             )
         ]
 
@@ -122,6 +126,33 @@ def _breaking_stream(exc):
 async def _quiet_stream(self, thread_id, message_id, run_id, assistant_id, model, **kw):
     return
     yield
+
+
+def _by_the_provider_stream(db, make, exc):
+    """The provider's stream raises ``exc``: the handler around the stream fails the run."""
+    return _drive(db, make, _breaking_stream(exc))
+
+
+def _by_the_engine(db, make, exc):
+    """The engine itself raises ``exc`` after the stream: the guard around the conversation does."""
+
+    def broken(self):
+        raise exc
+
+    return _drive(db, make, _quiet_stream, get_function_call_state=broken)
+
+
+def _by_the_turn_limit(db, make, exc):
+    """No exception at all: the run is out of turns before its first one (``exc`` is not used)."""
+    return _drive(db, make, _quiet_stream, process={"max_turns": 0})
+
+
+# The three places where the engine fails a run, each through ``fail_run``.
+WAYS_A_RUN_FAILS = {
+    "provider stream": _by_the_provider_stream,
+    "engine": _by_the_engine,
+    "turn limit": _by_the_turn_limit,
+}
 
 
 def _what_a_run_tells(frames, run):
@@ -158,18 +189,23 @@ def test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words(
 
 @pytest.mark.invariant("INV-ARC-03")
 def test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words(
-    db, make
+    db, make, caplog
 ):
-    def read(exc):
-        def broken(self):
-            raise exc
+    run_ids = []
 
-        frames, run = _drive(db, make, _quiet_stream, get_function_call_state=broken)
+    def read(exc):
+        frames, run = _by_the_engine(db, make, exc)
+        run_ids.append(run.id)
         return _what_a_run_tells(frames, run)
 
     told = _same_for_every_failure(read)
     assert told["status"].endswith("failed")
     assert len(told["frames"]) == 1 and told["last_error"]
+
+    # The text goes where an operator reads it, with the run it belongs to.
+    logged = [record.getMessage() for record in caplog.records]
+    for exc, run_id in zip(RAISED, run_ids):
+        assert any(str(exc) in line and run_id in line for line in logged), run_id
 
 
 @pytest.mark.invariant("INV-ARC-03")
@@ -188,14 +224,56 @@ def test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored(
 
     monkeypatch.setattr(RunService, "update_run_fields", refuse_the_reason)
 
-    def read(exc):
-        frames, run = _drive(db, make, _breaking_stream(exc))
-        return _what_a_run_tells(frames, run)
+    for way, fail in WAYS_A_RUN_FAILS.items():
 
-    told = _same_for_every_failure(read)
-    # the thread is not left blocked behind an in_progress run
-    assert told["status"].endswith("failed") and told["last_error"] is None
-    assert len(told["frames"]) == 1
+        def read(exc):
+            frames, run = fail(db, make, exc)
+            return _what_a_run_tells(frames, run)
+
+        told = _same_for_every_failure(read)
+        # the thread is not left blocked behind an in_progress run
+        assert told["status"].endswith("failed") and told["last_error"] is None, way
+        assert len(told["frames"]) == 1, way
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream(
+    db, make, monkeypatch
+):
+    from src.api.entities_api.services.runs_service import RunService
+
+    real = RunService.update_run_status
+
+    def refuse_the_failure(self, run_id, new_status):
+        if new_status == "failed":
+            # a database that is down, or a run that was cancelled in the meantime
+            raise RuntimeError("Lock wait timeout exceeded for " + SECRET)
+        return real(self, run_id, new_status)
+
+    monkeypatch.setattr(RunService, "update_run_status", refuse_the_failure)
+
+    for way, fail in WAYS_A_RUN_FAILS.items():
+
+        def read(exc):
+            frames, run = fail(db, make, exc)
+            return _what_a_run_tells(frames, run)
+
+        told = _same_for_every_failure(read)
+        # the run could not be failed, and the stream still says that it was stopped
+        assert not told["status"].endswith("failed"), way
+        assert len(told["frames"]) == 1, way
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words(db, make):
+    frames, run = _by_the_turn_limit(db, make, None)
+    told = _what_a_run_tells(frames, run)
+    assert told["status"].endswith("failed")
+    assert told["last_error"] == "Maximum conversation turns exceeded"
+    assert told["incomplete_details"] == (
+        "Max turns (0) reached without clean completion. Last tool batch size: 0."
+    )
+    assert told["frames"] == ["Maximum conversation turns exceeded"]
 
 
 @pytest.mark.invariant("INV-ARC-03")
@@ -209,22 +287,29 @@ def test_a_failure_planned_for_the_caller_keeps_its_own_words(db, make):
             "Account deletion is pending or complete.",
         ),
     ]
-    for exc, words in planned:
-        words = words or exc.public_message
-        frames, run = _drive(db, make, _breaking_stream(exc))
-        told = _what_a_run_tells(frames, run)
-        assert told["status"].endswith("failed") and told["last_error"] == words
-        assert told["frames"] == [f"Stream failure: {words}"]
+    # The handler of a failed provider stream puts its own label before the words; the guard around
+    # the whole conversation, where most research failures arrive, tells the words alone.
+    for fail, label in (
+        (_by_the_provider_stream, "Stream failure: "),
+        (_by_the_engine, ""),
+    ):
+        for exc, words in planned:
+            words = words or exc.public_message
+            frames, run = fail(db, make, exc)
+            told = _what_a_run_tells(frames, run)
+            assert told["status"].endswith("failed"), fail
+            assert told["last_error"] == words, fail
+            assert told["frames"] == [label + words], fail
 
-    # words longer than the column that stores them are cut to fit, so the reason is still kept
-    frames, run = _drive(db, make, _breaking_stream(HTTPException(400, "w" * 300)))
-    assert run.status.value == "failed" and run.last_error == "w" * 256
-    assert _what_a_run_tells(frames, run)["frames"] == ["Stream failure: " + "w" * 300]
+        # words longer than the column that stores them are cut to fit, so the reason is still kept
+        frames, run = fail(db, make, HTTPException(400, "w" * 300))
+        assert run.status.value == "failed" and run.last_error == "w" * 256, fail
+        assert _what_a_run_tells(frames, run)["frames"] == [label + "w" * 300], fail
 
-    # an HTTPException that carries more than words is not words: it is told as any other failure
-    odd = HTTPException(500, {"connection": SECRET})
-    frames, run = _drive(db, make, _breaking_stream(odd))
-    assert _leaks(_what_a_run_tells(frames, run)) == []
+        # an HTTPException that carries more than words is not words: it is told as any other failure
+        odd = HTTPException(500, {"connection": SECRET})
+        frames, run = fail(db, make, odd)
+        assert _leaks(_what_a_run_tells(frames, run)) == [], fail
 
 
 @pytest.mark.invariant("INV-ARC-03")
