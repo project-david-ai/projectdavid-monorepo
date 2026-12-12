@@ -7,13 +7,14 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
-(Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `apps/`
-until the cutover, so each fix was planned for the legacy repository in brackets, to reach this
-monorepo through the catch-up import; its gap test then passes unexpectedly and the task ends by
-flipping the catalogue entry. Since Core fixes and releases now happen in this repository, the
-maintainer had the critical fix (T008) made in `apps/core` here instead, and on 2026-12-12 asked for every remaining gap
-to be closed the same way (T009 to T013). The same work is ordered across contexts in
-[001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
+(Convergence) holds one task per gap of this context. The baseline planned each fix for a
+legacy repository, because AGENTS.md forbade edits under `apps/` until the cutover. The cutover
+is done and the legacy repositories are archived: the maintainer had the critical fix (T008) made
+in `apps/core` here on 2026-12-11 and the other gaps and the side finding (T009 to T013) on
+2026-12-12, each with its regression tests, required mutants and a closed entry in
+`tests/invariants/invariants.yaml`. The later phases hold what the convergence passes found. The
+same work is ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under the
+id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 

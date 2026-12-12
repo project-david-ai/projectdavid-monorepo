@@ -15,9 +15,10 @@ python -m pytest -m "not mutation"     # invariants, gaps and registry checks (a
 python -m pytest                       # everything, including the 315 required mutants (about 12 min)
 ```
 
-Expected: every test passes, every gap test reports `XFAIL`, and every mutant is killed. An
-`XPASS(strict)` failure means a gap was fixed: update the invariant's `status` and the gap entry
-in `invariants.yaml`, then re-render the contracts.
+Expected: every test passes and every mutant is killed. No gap is open, so no test reports
+`XFAIL`; the tests of a gap that is registered later report `XFAIL`, and an `XPASS(strict)`
+failure means that it was fixed: update the invariant's `status` and the gap entry in
+`invariants.yaml`, then re-render the contracts.
 
 ## Work with the kill list
 
@@ -83,8 +84,8 @@ INVARIANTS_CODE_ROOT=/path/to/another/checkout python -m pytest -m "not mutation
 ```
 
 The suite then imports `apps/core/src` and `packages/*` from that root; `test_harness.py`
-proves it. This is how the kill list runs, and how a legacy repository's fix can be checked
-before it is imported.
+proves it. This is how the kill list runs, and how a fix is checked against the code from
+before it: the proofs of the fix fail there and pass here.
 
 ## In CI
 

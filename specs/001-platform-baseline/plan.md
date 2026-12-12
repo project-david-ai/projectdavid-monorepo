@@ -9,9 +9,11 @@
 Reverse-engineer the brownfield monorepo into SpecKit artifacts: a constitution, a DDD domain
 model with aggregate and process invariants, an executable invariant suite in which every
 invariant has at least one test, a required mutation kill list that the suite must kill, and a
-gap report. Production code is not changed: the suite imports it read-only, gaps are encoded as
-strict expected failures, and remediation is planned as tasks for the legacy repositories
-(AGENTS.md forbids edits under `packages/` and `apps/` until the cutover).
+gap report. The baseline did not change production code: the suite imports it read-only, gaps
+were encoded as strict expected failures, and remediation was planned as tasks for the legacy
+repositories (AGENTS.md forbade edits under `packages/` and `apps/` until the cutover). The
+cutover is done and the legacy repositories are archived, so every gap was closed here, as the
+next paragraph tells.
 
 Convergence (2026-12-11): core and services now release from this monorepo, so remediation
 lands here. With the maintainer's approval the two critical gaps were closed in `apps/core`:
@@ -30,8 +32,9 @@ This plan covers the shared method, the cross-cutting rules and the suite itself
 
 ## Technical Context
 
-**Language/Version**: Python 3.12 for the suite (Core's images use 3.11 and 3.12; the packages
-require Python 3.10 or later, the platform CLI 3.9 or later)
+**Language/Version**: Python 3.12 for the suite locally and 3.11 in CI (`_invariants.yml`;
+Core's images use 3.11 and 3.12; the packages require Python 3.10 or later, the platform CLI 3.9
+or later)
 
 **Primary Dependencies**: FastAPI, SQLAlchemy 2, Pydantic 2, passlib/bcrypt, cryptography
 (Fernet, Ed25519), httpx; the suite adds pytest 8 and PyYAML only
@@ -58,8 +61,9 @@ night, not on every change)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
-`packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no change to CI workflows
-(they would run every package's CI)
+`packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no
+change to the CI workflows without the maintainer's decision (they would run every package's CI;
+T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
 **Scale/Scope**: 12 contexts, 73 invariants, 374 invariant test cases (924 with the registry, harness and kill-list cases), 315 mutants, 18 gaps (0 open, 18 closed)
 
@@ -131,7 +135,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 └── mutation/
     ├── kill_list.yaml           # 315 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
-apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core
+apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```
 
 **Structure Decision**: the suite lives outside `packages/` and `apps/` so it neither edits the

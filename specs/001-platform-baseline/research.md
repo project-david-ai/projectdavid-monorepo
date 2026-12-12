@@ -143,10 +143,13 @@ killed through the error type).
   (`utilities/safe_errors.py`), and the exception goes to the server log with its traceback and
   the id of the run or the name of the operation. A failure that the code raises on purpose, with
   words written for the person who reads them, is a `SafeError` (or an `HTTPException` with a
-  text) and passes through `public_text` with its own words. The run engine stores a fixed text
-  in `Run.last_error` and moves the run to `failed` in a second write that does not depend on the
-  first. The training application ships alone in its image, so it keeps its own copy of the
-  helper, and a proof pins that it imports nothing from the API package.
+  text) and passes through `public_text` with its own words. The run engine fails a run in
+  three places (the handler of a failed provider stream, the guard around the conversation and
+  the turn limit), each through `fail_run`: it stores a fixed text in `Run.last_error` (or the
+  words of a failure raised for the caller, cut to the 256 characters of the column) and moves
+  the run to `failed` in a second write that does not depend on the first. The training
+  application ships alone in its image, so it keeps its own copy of the helper, and a proof pins
+  that it imports nothing from the API package.
 - **Rationale**: Principle V forbids raw exception text, hosts, credentials and other tenants'
   identifiers in anything that leaves the server. A fixed text everywhere would also throw away
   the words that tell a caller what to change (which line of a dataset is invalid, why a
@@ -175,6 +178,8 @@ killed through the error type).
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
 
-Core's own unit tests were run once as a baseline in the same environment: 1404 passed, 11
-failed, 9 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension
-missing here, unrelated to this work.
+Core's own unit tests were run as a baseline in the same environment: 1404 passed, 11 failed, 9
+skipped; the 11 failures are tool-routing tests that need a compiled Rust extension missing
+there, unrelated to this work. With the extension built as CI builds it (`maturin build` in
+`apps/core/rust/fc_parser`) they pass: the last run, on 2026-12-12 after the gap fixes and their
+own unit tests, was 1670 passed, 9 skipped.

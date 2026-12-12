@@ -209,8 +209,10 @@ Full model: [data-model.md](data-model.md).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
+  (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
+  monorepo, remediation lands here (GAP-17 on 2026-12-12; the legacy `projectdavid-core`
+  repository is archived).
 - MySQL/InnoDB is the intended concurrency engine (the service says so); the suite proves the
   rules on SQLite and leaves races to review.
 - The reconciler runs only when an operator selects dry run or ledger-only apply; there is no

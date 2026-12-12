@@ -93,7 +93,8 @@ Full model: [data-model.md](data-model.md).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; changes land in the legacy
-  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
+  (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
+  monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - Datasets, fine-tuned models, deployments and compute nodes share the training service but
   carry no catalogued invariant yet; they are candidates for a later amendment of this spec.

@@ -7,9 +7,12 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 2
-(Convergence) holds one task per gap of this context. AGENTS.md forbids edits under `apps/`
-until the cutover, so each fix lands in the legacy repository in brackets and reaches this
-monorepo through the catch-up import. The same work is ordered across contexts in
+(Convergence) holds one task per gap of this context. The baseline planned the fix for a
+legacy repository, because AGENTS.md forbade edits under `apps/` until the cutover. The cutover
+is done and the legacy repositories are archived, so GAP-17 (T008) was fixed in this monorepo on
+2026-12-12, with its regression tests, required mutants and a closed entry in
+`tests/invariants/invariants.yaml`; T009 stays open until the MySQL concurrency harness exists
+(001: T043). The same work is ordered across contexts in
 [001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`

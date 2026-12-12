@@ -6,19 +6,19 @@
 
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
-**Organization**: Phases 1 to 8 record the baseline that this branch delivers (done). The
-Convergence phase lists the work that makes the code meet the constitution: one task per gap.
-Because AGENTS.md forbids edits under `packages/` and `apps/` until the cutover, each
-remediation task was planned for the legacy repository named in brackets, to reach this monorepo
-through the catch-up import; its gap test then passes unexpectedly and the task's last step is
-to flip the catalogue entry. Core and services now release from this monorepo, so the
-maintainer had the two critical tasks (T025, T026) done in `apps/core` here on 2026-12-11, and
-then the conversation and files tasks on 2026-12-12; a closed gap keeps its catalogue entry with `status: closed`, its resolution and its regression
-tests. Each remediation task is also listed in the tasks.md of the bounded
-context it belongs to, under the id in "context tasks" (for example `003: T008` is T008 of
-[specs/003-conversation](../003-conversation/tasks.md)); this file keeps the order across
-contexts. GAP-15, GAP-16 and GAP-18 (T040, T038, T046) belong to the platform's architecture
-rules, which this spec owns.
+**Organization**: Phases 1 to 8 record the baseline that this branch delivered (done). The
+Convergence phases list the work that makes the code meet the constitution: one task per gap
+(Phase 9), then what the later convergence passes found (Phase 10). The baseline planned each
+remediation task for a legacy repository, because AGENTS.md forbade edits under `packages/` and
+`apps/` until the cutover. The cutover is done and the legacy repositories are archived, and
+Core, the services and the SDK release from this monorepo, so the maintainer had the two critical
+tasks (T025, T026) done in `apps/core` here on 2026-12-11 and the tasks for every other gap on
+2026-12-12. Each fix flipped its catalogue entry in the same change: a closed gap keeps its entry
+with `status: closed`, its resolution and its regression tests. Each remediation task is also
+listed in the tasks.md of the bounded context it belongs to, under the id in "context tasks"
+(for example `003: T008` is T008 of [specs/003-conversation](../003-conversation/tasks.md)); this
+file keeps the order across contexts. GAP-15, GAP-16 and GAP-18 (T040, T038, T046) belong to the
+platform's architecture rules, which this spec owns.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -181,10 +181,25 @@ training image's import boundary). No gap remains open.
 - Phases 1 to 8 are complete.
 - T025 to T041 are independent of each other except T028 before re-checking erasure, and T037
   before T036 if the signers are unified (they were not: each package keeps one signer with its
-  own bound). A fix made in a legacy repository needs the
-  MIGRATION.md catch-up import before its catalogue flip lands here; a fix made here (T025,
-  T026) flips the catalogue in the same change.
+  own bound). The baseline planned a catch-up import for a fix made in a legacy repository;
+  every fix was made here instead, so each flipped the catalogue in the same change.
 - T025 and T026 are done (2026-12-11); T027 to T041 and T046 are done (2026-12-12). No gap
   remains open.
-- T042 should land before the cutover so that every later change to `packages/` and `apps/`
-  runs the suite.
+- T042 is done (2026-12-12): every later change to `packages/` and `apps/` runs the suite.
+- Phase 10 came from the final convergence pass: T047 to T049 correct statements that the
+  history made stale.
+
+## Phase 10: Convergence
+
+- [X] T047 LOW: say in `plan.md` and `tasks.md` what happened instead of what was planned: the first paragraph of the Summary of `plan.md` still says that remediation is planned as tasks for the legacy repositories and that AGENTS.md forbids edits under `packages/` and `apps/`, the Constraints say "no change to CI workflows" although T042 added the `invariants` job to `ci.yml` and the nightly workflow, the Language/Version names Python 3.12 although the CI job runs the suite on 3.11, and the structure tree says that convergence edits `apps/core` only; the Organization paragraph of `tasks.md` says that each remediation task was planned for "the legacy repository named in brackets" (no task line names one) and its dependency list says that a fix made in a legacy repository needs the catch-up import, names T025 and T026 as the only fixes made here and says that T042 "should land before the cutover" although it is done, per plan: summary, constraints and technical context (partial) [done 2026-12-12: the Summary of `plan.md` says what the baseline planned and that the cutover made every fix possible here, its Constraints name the job and the nightly workflow that T042 added, its Language/Version says 3.12 locally and 3.11 in CI, its structure tree names the four trees that convergence edits, and the Organization paragraph and the dependency list of this file tell the same history]
+- [X] T048 LOW: bring the context specs in line with the same history: the Assumptions of `spec.md` in `004-agent-configuration`, `006-execution-ledger`, `007-inference-accounting` and `010-training` say that changes land in the legacy `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`), those of `003-conversation` and `009-tool-integration` say in the present tense that AGENTS.md forbids edits, the Organization paragraph of `006-execution-ledger/tasks.md` says that each fix lands in a legacy repository and reaches this monorepo through the catch-up import although GAP-17 was fixed here, and those of `003-conversation/tasks.md` and `009-tool-integration/tasks.md` say in the present tense that AGENTS.md forbids edits and that each fix was planned for the legacy repository "in brackets" (no task line of either names one), per spec: Assumptions (partial) [done 2026-12-12: the six specs say that the baseline did not edit the code (AGENTS.md forbade it until the cutover) and, where a gap was closed, that the changes landed in this monorepo, and the three Organization paragraphs say what was planned and what the cutover changed, as those of 002, 005, 008, 011 and 012 already do]
+- [X] T049 LOW: correct the statements of the quickstart, the README, the research and the gap report that the suite and the code no longer bear out: `quickstart.md` expects that "every gap test reports `XFAIL`" (no gap is open, so none can) and mentions how a legacy repository's fix is checked; the `test_harness.py` row of `tests/invariants/README.md` omits the tests of the error text scan; D10 of `research.md` says that the engine stores "a fixed text" in `Run.last_error` without the words of a failure raised for the caller; `research.md` and the gap report give the baseline run of Core's own unit tests (1404 passed, 11 failed for want of a compiled Rust extension) as if it were the last one, whereas with the extension built as in CI they pass (1670 passed, 9 skipped); and two paragraphs of the GAP-18 resolution in the gap report run past the line width, per quickstart and plan: technical context (partial) [done 2026-12-12: the quickstart expects no `XFAIL` and checks a fix against the code from before it, the README row names the scan's own tests, D10 names the words that a failure raised for the caller keeps and the three places where the engine fails a run, `research.md` and the gap report give both runs of Core's unit tests (the baseline's and the last one), and the two paragraphs are re-wrapped]
+
+**Checkpoint (2026-12-12, final pass)**: the final convergence pass over the baseline, after the
+last gap closed, found the statements that T047 to T049 corrected and nothing else to append: all
+18 gaps stay closed, the catalogue, the contracts and the counts match the suite (73 invariants,
+374 invariant test cases, 609 without the mutants, 924 collected, 315 mutants), and the structure
+tree and the commands of the quickstart match the repository. T043 (the MySQL concurrency
+harness) and the remainder of T044 (the duplicate `api_key_router` mount and the unmounted
+`samba_router`) stay open on purpose: the first needs infrastructure that the suite does not
+have, the second are maintainer's choices, listed in the pull request.

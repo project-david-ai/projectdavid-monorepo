@@ -131,8 +131,9 @@ Full model: [data-model.md](data-model.md).
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; changes land in the legacy
-  `projectdavid-core` repository first (AGENTS.md forbids edits under `apps/`).
+- The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
+  (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
+  monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - Whether a shared user may use an assistant in a run is decided by Run execution at admission
   ([005](../005-run-execution/spec.md)); this context guarantees that sharing never grants
   management.

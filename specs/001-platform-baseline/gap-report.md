@@ -637,9 +637,10 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   `Maximum conversation turns exceeded` and, in `incomplete_details`, the limit), and always
   through `fail_run`, which writes the reason and then moves the run to `failed` in a second,
   independent step and never raises, so a reason that cannot be stored no longer leaves a run
-  `in_progress` and a transition that is refused still lets the stream tell that the run stopped. An MCP tool that fails
-  tells the model its exception class and nothing else, both Samba clients list the class of a
-  failed connection attempt, and the search tool says `Could not reach the search service`. The training application ships alone in its image
+  `in_progress` and a transition that is refused still lets the stream tell that the run
+  stopped. An MCP tool that fails tells the model its exception class and nothing else, both
+  Samba clients list the class of a failed connection attempt, and the search tool says
+  `Could not reach the search service`. The training application ships alone in its image
   (`apps/core/docker/training` copies `src/api/training` only), so it has its own copy of the
   helper, and a proof pins that it imports nothing from the API package. Training jobs and
   datasets store `JOB_FAILED` or a validation message written for the owner (a dataset file that
@@ -655,13 +656,14 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   (the run still fails) and a transition that is refused (the stream still tells it), each
   through the three places where the engine fails a run, the words planned for a caller (kept
   at the stream handler and at the guard around the conversation, and cut to the column) and
-  what `public_text` lets through, the log (text, traceback and run id), the API key routes (4), the tool routes
-  (7), the run list, the action creation, the inference route (stateless and provider setup),
-  the training services (dataset delete, job enqueue), dataset preparation (its owner reads only
-  words written for them), the MCP failure result, the search tool and the disk check. The scan
-  and seventeen of the eighteen proofs fail on the code before the fix; the image boundary test and
-  the turn-limit proof pass on both, the first because it guards the design of the fix and the
-  second because it pins what the fix kept.
+  what `public_text` lets through, the log (text, traceback and run id), the API key routes
+  (4), the tool routes (7), the run list, the action creation, the inference route (stateless
+  and provider setup), the training services (dataset delete, job enqueue), dataset
+  preparation (its owner reads only words written for them), the MCP failure result, the
+  search tool and the disk check. The scan and seventeen of the eighteen proofs fail on the
+  code before the fix; the image boundary test and the turn-limit proof pass on both, the
+  first because it guards the design of the fix and the second because it pins what the fix
+  kept.
 - **Guard**: M-ARC03-08 to M-ARC03-47 (40 mutants: a fixed text turned back into the text of
   the exception on each path above, the log dropped (at the stream handler and at the guard
   around the conversation), the `failed` transition made to depend on the reason's write or to
@@ -807,7 +809,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
-  Core's Rust extensions, and the private portal and governance repositories (out of scope by
-  rule). Core's own unit tests were run once as a baseline; their failures come from a missing
-  compiled Rust extension in this environment, not from this work.
+  Core's Rust extensions (the invariant suite does not run them), and the private portal and
+  governance repositories (out of scope by rule). Core's own unit tests were run as a baseline,
+  where 11 failed for want of the compiled Rust extension that the environment lacked, not
+  because of this work; with the extension built as CI builds it, all of them pass (1670 passed,
+  9 skipped on 2026-12-12).
 - **Reproduce**: see [quickstart.md](quickstart.md).
