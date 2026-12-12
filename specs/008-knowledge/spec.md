@@ -29,7 +29,7 @@ soft-deletes them; and once a file is soft-deleted it is unreadable on every pat
 base64 and through links minted earlier.
 
 **Why this priority**: files hold the tenants' documents; a deleted file that stays readable
-breaks the promise the delete button makes (GAP-06 is high).
+breaks the promise the delete button makes (GAP-06, high, is closed).
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_knowledge.py -k "file_metadata
 or soft_delet"`.
@@ -40,8 +40,10 @@ or soft_delet"`.
    (INV-KNW-01).
 2. **Given** A's file, **When** B soft-deletes it, **Then** nothing happens; **When** A does,
    **Then** it is deleted once and no new download link can be minted (404) (INV-KNW-02).
-3. **Given** a soft-deleted file, **When** anyone reads it by id, as base64 or through a link
-   minted before the deletion, **Then** it is not served (INV-KNW-02; fails today: GAP-06).
+3. **Given** a soft-deleted file, **When** anyone reads it by id, as base64, as a stream, as
+   a new link or through a link minted before the deletion, **Then** it answers 404, to its
+   owner and to a stranger alike; only hard deletion still reaches the row, so that its bytes
+   can be purged (INV-KNW-02; GAP-06 closed).
 
 ---
 
@@ -64,11 +66,13 @@ or signing or link_signer"`.
    refused (403); **When** it has expired, **Then** the download is refused (400) (PI-10).
 2. **Given** no configured `SIGNED_URL_SECRET`, **When** a link is minted, **Then** minting
    fails closed (PI-10).
-3. **Given** a link request for a very long lifetime, **When** it is minted, **Then** the
-   lifetime is bounded (PI-10; fails today: GAP-07, the caller chooses any lifetime).
-4. **Given** the services package's signers, **When** their secret is missing, **Then** they
-   fail closed and sign in Core's format (PI-10; fails today: GAP-14, a fallback secret and a
-   payload Core rejects).
+3. **Given** a link request for a lifetime outside 1 to 86,400 seconds (a day), **When** it is
+   minted, **Then** it is refused (422), by Core and by the services signer (PI-10; GAP-07
+   closed).
+4. **Given** the services package's signer, **When** its secret or the download origin is
+   missing, **Then** it fails closed (500) with no fallback key; **When** both are configured,
+   **Then** it signs in Core's format, so that Core verifies its links and streams the file
+   (PI-10; GAP-14 closed).
 
 ---
 
@@ -126,12 +130,19 @@ or outdated documents.
 - An assistant may reference another tenant's vector store id; retrieval is authorised against
   the run owner here (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is accepted
   silently (an observation, not a gap).
-- The services package's signers are only called by the unmounted `samba_router`; GAP-14 is
-  latent until that router is mounted.
+- Both copies of `SambaClient` (the services package's and Core's own
+  `utilities/samba_client.py`) once carried a signer that could never run, because a storage
+  client has no database; both are deleted (GAP-14, closed). `FileService.get_file_as_signed_url`
+  has no live caller in Core: `routers/samba_router.py`, the only module that calls it, is not
+  mounted anywhere and omits the required `user_id`, so it can neither run nor leak (deleting it
+  is the maintainer's decision). Core and the services file service each hold one live signer,
+  because Core must not import a new symbol from a package that releases separately; the
+  regression test keeps their formats in step.
 - Several guards are layered (query filter and post-check); the kill list removes both layers
   where one alone is invisible.
 - Storage failures must reach the client as fixed messages (INV-ARC-03 in
-  [001](../001-platform-baseline/spec.md); GAP-16 for the services package).
+  [001](../001-platform-baseline/spec.md)): GAP-16 is closed for the services file service,
+  and GAP-18 records the same pattern in Core's own routers and services.
 
 ## Requirements *(mandatory)*
 
@@ -141,7 +152,7 @@ or outdated documents.
   Invariant: INV-KNW-01.
 - **FR-002** (soft deletion): Only the owner MUST soft-delete a file, and a soft-deleted file
   MUST be unreadable on every path and get no new download links. Invariant: INV-KNW-02
-  (partial: GAP-06).
+  (GAP-06 closed).
 - **FR-003** (store use): A vector store MUST be usable only by its owner while it is active.
   Invariant: INV-KNW-03.
 - **FR-004** (search visibility): Search MUST see only published generations of live, owned
@@ -152,8 +163,9 @@ or outdated documents.
   generation MUST be published only with a verified chunk count, and failures MUST retry with
   bounded backoff, then fail with a fixed public message. Invariant: PI-08.
 - **FR-007** (signed links): A download link MUST be minted only by the owner of a live file,
-  signed with a configured secret in Core's format, unalterable, bounded in lifetime, and every
-  signer MUST fail closed without its secret. Invariant: PI-10 (partial: GAP-07, GAP-14).
+  signed with a configured secret in Core's format, unalterable, bounded in lifetime (1 to
+  86,400 seconds), and every signer MUST fail closed without its secret. Invariant: PI-10
+  (GAP-07 and GAP-14 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -170,18 +182,24 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 7 invariants of this context (5 aggregate, 2 process) are proved by at least
-  one test (12 test functions); checked by `test_registry.py`.
-- **SC-002**: All 14 required knowledge mutants are killed; checked by
+  one test (13 test functions in `tests/invariants/test_knowledge.py`, with 29 unit tests of
+  the services file service and 14 of Core's files router beside them; the file holds a 14th
+  function that proves INV-ARC-03 for the file service's error messages, GAP-16 of
+  [001](../001-platform-baseline/spec.md)); checked by `test_registry.py`.
+- **SC-002**: All 29 required knowledge mutants are killed (M-KNW-01 to M-KNW-15, M-PI08-01 to
+  M-PI08-03, M-PI10-01 to M-PI10-11); checked by
   `python mutation/run_kill_list.py --context knowledge`.
-- **SC-003**: After remediation, the 3 open gaps (GAP-06 high, GAP-07 and GAP-14 medium) are
-  closed, each detected by its strict expected failure turning into an unexpected pass.
+- **SC-003**: The 3 gaps of this context (GAP-06 high, GAP-07 and GAP-14 medium) are closed:
+  each strict expected failure became a regression test, and a required mutant reopens each
+  one.
 
 ## Assumptions
 
-- The code on `dev` at 25af2f7 is the behaviour specified; remediation lands in the legacy
-  `projectdavid-core` and `projectdavid-services` repositories first (AGENTS.md forbids edits
-  under `apps/` and `packages/`).
+- The code on `dev` at 25af2f7 was the behaviour specified; GAP-06, GAP-07 and GAP-14 were
+  remediated in this monorepo after the cutover (2026-12-12).
 - Samba storage and the Qdrant vector database are infrastructure; the suite replaces them with
   in-process stand-ins, so server-side filters inside Qdrant are reviewed, not tested.
-- A bound of 1 to 3600 seconds for link lifetimes is the gap report's suggestion, not a decided
-  value; the remediation task picks the bound.
+- The lifetime bound is 86,400 seconds (a day), not the 3,600 the gap report suggested, so that
+  no plausible client breaks. It is one constant, `MAX_SIGNED_URL_LIFETIME_SECONDS`, in Core's
+  files router and another in the services file service; a tighter bound changes both, and
+  `test_a_signed_link_has_a_bounded_lifetime` pins 86,400 for both signers until it is updated.

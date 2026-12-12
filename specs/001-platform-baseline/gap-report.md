@@ -1,37 +1,41 @@
 # Gap report: constitution and spec versus the existing code
 
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
-closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed) | **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 17 gaps: 11 open, 6 closed)
+closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
+GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered) | **Constitution**: v1.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 8 open, 10 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 146 of 146 required mutants of those guards are killed by the suite. The
+enforced in code, and 166 of 166 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
   a model could make the web reader fetch internal and cloud metadata addresses (GAP-04). No
   critical gap is open.
-- **4 high**: thread enumeration of any user (GAP-02) and forgeable message senders that also
-  corrupt erasure (GAP-03), both closed on 2026-12-12; soft-deleted files that stay readable
-  (GAP-06), and an SDK run monitor that never sees tool calls or completion (GAP-09), still
+- **4 high**: thread enumeration of any user (GAP-02), forgeable message senders that also
+  corrupt erasure (GAP-03) and soft-deleted files that stayed readable (GAP-06) are closed
+  (2026-12-12); an SDK run monitor that never sees tool calls or completion (GAP-09) is still
   open.
-- **10 medium** and **1 low**: an existence oracle (403 instead of 404), dropped updates,
+- **11 medium** and **1 low**: an existence oracle (403 instead of 404), dropped updates,
   unbounded or forgeable download links, a replaceable license trust anchor, raw error text,
   duplicate module imports and an unanchored hash chain. The dropped thread metadata updates
-  (GAP-11) and the owner missing from the detailed thread read (GAP-12, the low one) were
-  closed on 2026-12-12.
+  (GAP-11), the owner missing from the detailed thread read (GAP-12, the low one), the
+  unbounded and forgeable download links (GAP-07, GAP-14) and the raw error text of the services
+  file service (GAP-16) were closed on 2026-12-12. The same raw error text in Core's own
+  routers and services (GAP-18) was found while closing GAP-16 and is open.
 
-All 17 gaps are registered. Of the 11 open ones, 10 are encoded as strict expected failures
+All 18 gaps are registered. Of the 8 open ones, 7 are encoded as strict expected failures
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated; GAP-17 is an absent capability and is documented only. The 6 closed ones
+catalogue is updated; GAP-17 is an absent capability and is documented only. The 10 closed ones
 keep their entries (`status: closed`, resolution, regression tests), and required mutants that
 reopen them are killed. The baseline changed nothing in `packages/` or `apps/`. Core and
 services now release from this monorepo, so the maintainer had the two critical fixes made in
-`apps/core` here, and then the four conversation fixes of 2026-12-12; the other fixes are the
-Convergence phase in [tasks.md](tasks.md).
+`apps/core` here, then the four conversation fixes and the four files fixes of 2026-12-12 (the
+files fixes also in `packages/services`); the other fixes are the Convergence phase in
+[tasks.md](tasks.md).
 
 | Gap | Severity | Status | Principle | Invariant | Finding |
 |---|---|---|---|---|---|
@@ -39,18 +43,19 @@ Convergence phase in [tasks.md](tasks.md).
 | GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
-| GAP-06 | high | open | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
+| GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
 | GAP-09 | high | open | VII | PI-11 | The SDK `HttpRunMonitor` never recognises `action_required` or a terminal status |
 | GAP-05 | medium | open | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
-| GAP-07 | medium | open | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
+| GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | open | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
 | GAP-10 | medium | open | I | INV-IAM-08 | Foreign ids answer 403, confirming they exist |
 | GAP-11 | medium | closed 2026-12-12 | III | INV-CNV-01 | `PUT /v1/threads/{id}` drops every metadata change after the first |
 | GAP-13 | medium | open | III | INV-RUN-04 | `PATCH /v1/runs/{id}/fields` writes terminal timestamps without a status change |
-| GAP-14 | medium | open | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
+| GAP-14 | medium | closed 2026-12-12 | V | PI-10 | The services package signs links with a fallback secret and a payload Core rejects |
 | GAP-15 | medium | open | VII | INV-ARC-01 | 53 Core modules import `entities_api.*`, the rest `src.api.entities_api.*` |
-| GAP-16 | medium | open | V | INV-ARC-03 | HTTP 500 responses carry raw internal exception text |
+| GAP-16 | medium | closed 2026-12-12 | V | INV-ARC-03 | HTTP 500 responses of the services file service carry raw internal exception text |
 | GAP-17 | medium | open | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
+| GAP-18 | medium | open | V | INV-ARC-03 | Core HTTP errors still carry the text of the exception that was caught |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
@@ -222,12 +227,71 @@ Convergence phase in [tasks.md](tasks.md).
   `test_the_detailed_thread_read_reports_the_owner` (five reads, one of them by a participant),
   and `test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`.
 
+## Files gaps (all closed on 2026-12-12)
+
+### GAP-06: a soft-deleted file stayed readable (closed)
+
+- **Where it was**: `FileService.get_file_by_id` and `get_file_as_base64` (behind
+  `retrieve_file_metadata` and `get_file_as_base64` in Core) and Core's `download_file` never
+  looked at `deleted_at`, so soft deletion only stopped new links.
+- **Impact**: after the owner deleted a file, its metadata, content and every link minted
+  earlier kept working, contrary to what the delete button promises and to erasure.
+- **Resolution**: every read of the services file service (metadata, content as a stream,
+  base64, content with metadata, a new signed link and the trusted attachment hydration) goes
+  through `FileService._live_file`, which selects live rows only. Core's signed download route
+  filters `deleted_at` in its own query, so a release of the services package is not needed for
+  it. A soft-deleted file answers 404, to its owner and to a stranger alike, and so does a link
+  minted before the deletion. Hard deletion still reaches the row, which is how its bytes are
+  finally purged.
+- **Regression tests**: `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`
+  (owner and stranger, every path) and `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`,
+  with 29 unit tests of the services file service and 14 of Core's files router.
+- **Guard**: M-KNW-08 to M-KNW-15 (one per read path, and the order of the checks, so that a
+  stranger's answer stays 404); all are killed.
+- **Effect on clients**: a soft-deleted file answers 404 on `GET /v1/files/{id}`,
+  `GET /v1/files/{id}/base64` and its download links, also those minted before the deletion.
+  The SDK handles the 404 as it does for a missing file. Core's images pick up the services
+  part of the fix with the next release of `projectdavid-services`.
+
+### GAP-07 and GAP-14: signed links without a bound and a signer without a secret (closed)
+
+- **GAP-07** (`generate_signed_url`) accepted any `expires_in`; the suite minted a 32-year link.
+  Core's route and the services signer now answer 422 outside 1 to 86,400 seconds (a day, not
+  the 3,600 this report first suggested, so that no plausible client breaks). The bound is the
+  constant `MAX_SIGNED_URL_LIFETIME_SECONDS` in each package. Guard: M-PI10-05 to M-PI10-07.
+- **GAP-14** (`FileService.get_file_as_signed_url` and both copies of
+  `SambaClient.get_file_as_signed_url`) signed with `"default_secret_key"` when
+  `SIGNED_URL_SECRET` was unset, in a payload format Core's `_verify_sig` rejects, so its links
+  never worked. The services signer now reads `SIGNED_URL_SECRET` and `DOWNLOAD_BASE_URL` like
+  Core (500 when either is missing: no fallback key), signs Core's payload including the
+  filename flag (a new keyword `use_real_filename`) and returns links that Core verifies and
+  streams. The two `SambaClient` signers could never run (a storage client has no database) and
+  are deleted. Core and the services package still hold one signer each, because Core must not
+  import a new symbol from a package that releases separately. Guard: M-PI10-08 to M-PI10-11.
+- **Regression tests**: `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` (both
+  signers: 0, -5, 86,401 and 10**9 refused, 86,400 honoured) and
+  `test_every_link_signer_fails_closed_and_speaks_cores_format` (no secret and no base URL
+  refused; the services link verifies in Core and downloads through Core's route).
+- **Effect on clients**: a request with `expires_in` above 86,400 or below 1 answers 422 where
+  it minted a link (the SDK's `get_signed_url` logs the error and returns `None`); the default
+  of 600 seconds is unchanged. A caller of the services signer that relied on the fallback
+  secret must configure the two variables; the links it produced could not be verified by Core.
+
+### GAP-16: raw exception text in the services file service (closed)
+
+- **Where it was**: five 500 responses of `FileService` (metadata, content stream, base64,
+  hard delete and soft delete) carried `str(exc)`, which disclosed storage hosts, share names
+  and account names.
+- **Resolution**: they carry fixed messages (`"Failed to retrieve file."`,
+  `"Failed to delete file."` and `"Failed to soft-delete file."`); the exception text stays in
+  the server log and on the exception chain.
+- **Regression test**: `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`
+  (storage failures and database failures on every path).
+- **Guard**: M-ARC03-03 to M-ARC03-07 (one per site); all are killed.
+- **What remains**: the same pattern in Core is GAP-18, below.
+
 ## High gaps (open)
 
-- **GAP-06** (`files_router.py`: `retrieve_file_metadata`, `get_file_as_base64`,
-  `download_file`): soft deletion only stops new links; metadata, base64 content and links
-  minted before the deletion keep working. Proof:
-  `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`.
 - **GAP-09** (`packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`):
   `TERMINAL_STATUSES` is a tuple wrapping a set and `ACTION_REQUIRED_STATUS` is
   `("pending_action",)` while the server publishes `action_required`, so membership tests against
@@ -238,8 +302,6 @@ Convergence phase in [tasks.md](tasks.md).
 
 - **GAP-05**: Core's `UserUpdate` serializer has only `name`, which is not a `User` column, so
   `UserService.update_user` finds nothing to set and answers 200. Align the schema or answer 422.
-- **GAP-07**: `generate_signed_url` accepts any `expires_in`; the suite mints a 32-year link.
-  Bound it (for example 1 to 3600 seconds).
 - **GAP-08**: `_get_public_key` prefers `PDAVID_PUBLIC_KEY_B64` from the environment, so anyone
   can self-sign a license; a grace marker dated in the future gives a negative age and an
   endless grace period. Pin the anchor in code; reject future markers.
@@ -249,24 +311,34 @@ Convergence phase in [tasks.md](tasks.md).
 - **GAP-13**: `update_run_fields` lets `completed_at` and `failed_at` (both in
   `MUTABLE_RUN_FIELDS`) be patched while the status is unchanged. Only status transitions should
   write them.
-- **GAP-14**: `FileService.get_file_as_signed_url` and `SambaClient.get_file_as_signed_url` sign
-  with `"default_secret_key"` when `SIGNED_URL_SECRET` is unset, in a payload format Core's
-  `_verify_sig` rejects. Only the unmounted `samba_router` calls them today; remove the fallback
-  or the signers.
 - **GAP-15**: 53 Core modules import `entities_api.*`, others `src.api.entities_api.*`, and some
   (`dependencies.py`) mix both. Python loads two copies of such modules, duplicating singletons,
   caches and locks. Pick one root and lint for the other.
-- **GAP-16**: `FileService.get_file_as_base64` (services package) returns `str(exc)` in a 500,
-  disclosing storage hosts and account names. Log with a correlation id; return a fixed message.
 - **GAP-17**: `ExecutionLedgerService.append_event` builds a per-epoch hash chain but, as its
   docstring says, the chain only detects alteration against a trusted anchor, which the product
   does not keep. Anchor the latest digest externally and ship a verifier.
+- **GAP-18**: 20 sites in Core put the text of the exception they caught into an
+  `HTTPException` detail: `api_key_router` (4), `inference_router` (3), `runs_router` (1),
+  `tools_router` (7), `actions_service` (1) and the training `dataset_service` (4). Database
+  errors, hosts and other callers' identifiers can reach the client. Proof:
+  `test_structure.py::test_no_error_response_carries_the_text_of_a_caught_exception`, a scan of
+  the source. Log the exception and answer with a fixed message; the upstream provider errors of
+  the inference routes may be meant for the caller, which is a product decision.
 
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
   routes and OpenAPI operations.
-- `routers/samba_router.py` is not mounted anywhere; it is the only caller of the GAP-14 signers.
+- `routers/samba_router.py` is not mounted anywhere. It is the only caller of
+  `FileService.get_file_as_signed_url`, and it calls four `FileService` read methods without the
+  required `user_id`, so it could not run even if it were mounted. Deleting it is the
+  maintainer's decision.
+- `download_file` prints and logs `Entered /files/download route ...` at error level for every
+  request; the line holds a file id and no secret, but it fills the error log.
+- Core's and the services package's signers compute the expiry with
+  `datetime.utcnow().timestamp()`, which reads the naive UTC time as local time. Signer and
+  verifier share the idiom, so links verify and expire on time, but the `expires` value is the
+  true epoch only when the server's timezone is UTC.
 - `ThreadService.create_thread` crashed (`in_(None)`) when `participant_ids` was omitted at the
   service level; the router always passes a list, so only internal callers could hit it. Fixed
   on 2026-12-12 with the conversation gaps.
@@ -301,8 +373,8 @@ Convergence phase in [tasks.md](tasks.md).
 
 ## What was verified and what was not
 
-- **Verified offline**: 226 invariant test cases against the real production code (73
-  invariants, 12 contexts), 146 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 228 invariant test cases against the real production code (73
+  invariants, 12 contexts), 166 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. Total suite time about 3 minutes on 4
   cores.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,

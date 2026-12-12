@@ -125,7 +125,7 @@ vocabulary split (GAP-09) or a second import spelling (GAP-15) can break several
 | PI-07 | Lineage readable only by the run owner | identity, runs, ledger | enforced |
 | PI-08 | Ingestion fenced by generation and lease, bounded retries | identity, knowledge | enforced |
 | PI-09 | Provider secret released only for an active matching key | identity, accounting | enforced |
-| PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | partial (GAP-07, GAP-14) |
+| PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | enforced (GAP-07 and GAP-14 closed) |
 | PI-11 | The SDK monitor recognises every published status | runs, sdk | violated (GAP-09) |
 | PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
 
