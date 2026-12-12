@@ -76,31 +76,23 @@ class ThreadService:
         user_id: str,  # ← NEW: canonical owner
     ) -> validator.ThreadReadDetailed:
         """Create a new thread, record the creator as owner, and attach participants."""
+        # A thread created without participants has only its creator.
         with SessionLocal() as db:
-            existing_users = (
-                db.query(User).filter(User.id.in_(thread.participant_ids)).all()
+            participants = self._resolve_participants(
+                db, list(thread.participant_ids or []), user_id
             )
-            if len(existing_users) != len(thread.participant_ids):
-                raise HTTPException(status_code=400, detail="Invalid user IDs")
-
-            # Ensure the creator is always a participant even if omitted from the list.
-            creator = db.query(User).filter(User.id == user_id).first()
-            if not creator:
-                raise HTTPException(status_code=404, detail="Owning user not found")
 
             db_thread = Thread(
                 id=UtilsInterface.IdentifierService.generate_thread_id(),
                 created_at=int(time.time()),
-                meta_data=json.dumps({}),
+                # The metadata the client sent is stored, not acknowledged and dropped.
+                meta_data=deepcopy(thread.meta_data or {}),
                 object="thread",
                 tool_resources=json.dumps({}),
                 owner_id=user_id,  # ← set canonical owner at creation time
             )
             db.add(db_thread)
-
-            participant_set = {u.id: u for u in existing_users}
-            participant_set[user_id] = creator  # idempotent creator inclusion
-            for user in participant_set.values():
+            for user in participants:
                 db_thread.participants.append(user)
 
             db.commit()
@@ -232,9 +224,12 @@ class ThreadService:
             update_data = thread_update.dict(exclude_unset=True)
 
             if "meta_data" in update_data and update_data["meta_data"] is not None:
-                current_metadata = self._ensure_dict(db_thread.meta_data)
-                current_metadata.update(update_data["meta_data"])
-                db_thread.meta_data = current_metadata
+                # Thread.meta_data is a plain JSON column: mutating the stored dict in
+                # place is invisible to the ORM, so assign a new one.
+                db_thread.meta_data = {
+                    **self._ensure_dict(db_thread.meta_data),
+                    **update_data["meta_data"],
+                }
 
             if (
                 "tool_resources" in update_data
@@ -242,10 +237,14 @@ class ThreadService:
             ):
                 db_thread.tool_resources = update_data["tool_resources"]
 
-            for key, value in update_data.items():
-                if key not in ("meta_data", "tool_resources"):
-                    setattr(db_thread, key, value)
+            if update_data.get("participant_ids") is not None:
+                # The owner's list replaces the participants; the owner always stays one.
+                db_thread.participants = self._resolve_participants(
+                    db, update_data["participant_ids"], user_id
+                )
 
+            # Only the three fields above are applied: a field added to ThreadUpdate
+            # later is not written to the row (the owner is never reassigned by an update).
             db.commit()
             db.refresh(db_thread)
             logging_utility.info(f"Successfully updated thread with id: {thread_id}")
@@ -254,6 +253,28 @@ class ThreadService:
     # ──────────────────────────────────────────────────────────
     # Internal helpers
     # ──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _resolve_participants(
+        db: Session, participant_ids: List[str], creator_id: str
+    ) -> List[User]:
+        """The users a thread holds: the ids given, each of which must exist, and the creator.
+
+        A repeated id counts once. The creator is always a participant, whether or not the
+        list names them.
+        """
+        wanted = list(dict.fromkeys(participant_ids))
+        users = db.query(User).filter(User.id.in_(wanted)).all() if wanted else []
+        if len(users) != len(wanted):
+            raise HTTPException(status_code=400, detail="Invalid user IDs")
+
+        creator = db.query(User).filter(User.id == creator_id).first()
+        if not creator:
+            raise HTTPException(status_code=404, detail="Owning user not found")
+
+        held = {user.id: user for user in users}
+        held[creator_id] = creator  # idempotent creator inclusion
+        return list(held.values())
 
     @staticmethod
     def _threads_for_user(db: Session, user_id: str) -> List[Thread]:
@@ -326,5 +347,6 @@ class ThreadService:
             meta_data=self._ensure_dict(db_thread.meta_data),
             object=db_thread.object,
             tool_resources=self._ensure_dict(db_thread.tool_resources),
+            owner_id=db_thread.owner_id,
             participants=participants,
         )
