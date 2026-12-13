@@ -15,6 +15,7 @@ from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
 
+from .bedrock_models import MODELS
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
@@ -167,9 +168,11 @@ class AsyncUnifiedInferenceClient:
         managed = is_bedrock_runtime_url(self.base_url)
         bridge = None
         receipt = None
+        spec = MODELS.get(model) if managed else None
         if managed:
             if (
-                accounting_scope is None
+                spec is None
+                or accounting_scope is None
                 or accounting_scope.closed
                 or accounting_scope.identity.provider != "bedrock"
                 or accounting_scope.identity.provider_key_id is not None
@@ -194,7 +197,7 @@ class AsyncUnifiedInferenceClient:
                 }
                 or not isinstance(kwargs.get("max_completion_tokens"), int)
                 or isinstance(kwargs.get("max_completion_tokens"), bool)
-                or not 1 <= kwargs["max_completion_tokens"] <= 131072
+                or not 1 <= kwargs["max_completion_tokens"] <= spec.completion_cap
                 or kwargs.get("stream_options", {"include_usage": True})
                 != {"include_usage": True}
             ):
@@ -219,7 +222,7 @@ class AsyncUnifiedInferenceClient:
         }
 
         if managed:
-            # Ergo accepts only its default temperature.
+            # Preserve the verified Bedrock default for both commissioned families.
             payload.pop("temperature")
 
         if tools:
@@ -374,7 +377,17 @@ class AsyncUnifiedInferenceClient:
                 or not sse_done
                 or usage_meter.usage_is_final is not True
                 or usage_meter.usage is None
-                or any(value is None for value in vars(usage_meter.usage).values())
+                or any(
+                    getattr(usage_meter.usage, field) is None
+                    for field in spec.required_usage
+                )
+                or (
+                    spec.family == "gpt_oss"
+                    and (
+                        usage_meter.usage.cached_input_tokens
+                        or usage_meter.usage.cache_write_input_tokens
+                    )
+                )
             ):
                 raise RuntimeError("Managed billing reconciliation required.")
             await bridge.settle(accounting_scope.identity, receipt)

@@ -70,6 +70,8 @@ class GptOssBaseWorker(
     CAPTURE_RESEARCH_WIRE: bool = False
     EXPLICIT_HARMONY_STOP: bool = False
     RECOVER_TOGETHER_WIRE: bool = False
+    MANAGED_BEDROCK: bool = False
+    NATIVE_STREAM_ONLY: bool = False
 
     def __init__(
         self,
@@ -140,6 +142,12 @@ class GptOssBaseWorker(
     @abstractmethod
     def _get_client_instance(self, api_key: str):
         pass
+
+    def _managed_request_options(self, model, max_tokens):
+        raise RuntimeError("Managed inference unavailable.")
+
+    def _prepare_provider_stream(self, raw_stream):
+        return raw_stream
 
     async def stream(
         self,
@@ -353,6 +361,8 @@ class GptOssBaseWorker(
             # Plain text contexts pass through untouched.
             # ------------------------------------------------------------------
             if is_multimodal(cleaned_ctx):
+                if self.MANAGED_BEDROCK:
+                    raise ValueError("This managed model supports text input only")
                 LOG.info(
                     "GptOssBaseWorker ▸ multimodal context detected — normalising to OpenAI "
                     "image_url format (max_images=%s).",
@@ -362,14 +372,15 @@ class GptOssBaseWorker(
                     cleaned_ctx, max_images=self.VISION_MAX_IMAGES
                 )
 
-            if not api_key:
+            if not api_key and not self.MANAGED_BEDROCK:
                 raise RuntimeError("Missing API key.")
 
             client = self._get_client_instance(api_key=api_key)
 
-            LOG.info(
-                f"\nRAW_CTX_DUMP:\n{json.dumps(cleaned_ctx, indent=2, ensure_ascii=False)}"
-            )
+            if not self.MANAGED_BEDROCK:
+                LOG.info(
+                    f"\nRAW_CTX_DUMP:\n{json.dumps(cleaned_ctx, indent=2, ensure_ascii=False)}"
+                )
 
             _max_tokens = self.assistant_config.get("max_tokens", None)
             _temperature = self.assistant_config.get(
@@ -418,15 +429,23 @@ class GptOssBaseWorker(
             if harmony_stop:
                 LOG.info("OSS_HARMONY_STOP_REQUEST run=%s model=%s", run_id, model)
 
-            raw_stream = client.stream_chat_completion(
-                messages=cleaned_ctx,
-                model=model,
-                **stop_kwargs,
-                **({"tools": extracted_tools} if extracted_tools else {}),
-                **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
-                **({"top_p": _top_p} if _top_p is not None else {}),
-                temperature=_temperature,
-                stream=True,
+            if self.MANAGED_BEDROCK:
+                request_options = self._managed_request_options(model, _max_tokens)
+            else:
+                request_options = {
+                    **stop_kwargs,
+                    **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
+                    **({"top_p": _top_p} if _top_p is not None else {}),
+                    "stream": True,
+                }
+            raw_stream = self._prepare_provider_stream(
+                client.stream_chat_completion(
+                    messages=cleaned_ctx,
+                    model=model,
+                    **({"tools": extracted_tools} if extracted_tools else {}),
+                    temperature=_temperature,
+                    **request_options,
+                )
             )
 
             wire_capture = None
@@ -517,8 +536,15 @@ class GptOssBaseWorker(
                     structured_tool_calls
                 )
 
-            if not recovered_wire and (
-                not tool_calls_batch or wire_capture is not None
+            if self.NATIVE_STREAM_ONLY and len(tool_calls_batch) != len(
+                structured_tool_calls
+            ):
+                raise ValueError("Native tool routing lost a validated call")
+
+            if (
+                not self.NATIVE_STREAM_ONLY
+                and not recovered_wire
+                and (not tool_calls_batch or wire_capture is not None)
             ):
                 # GPT-OSS specific: sanitize malformed <fc> tags
                 if "<fc>" in accumulated:

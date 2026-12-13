@@ -3,9 +3,16 @@ from typing import Any, AsyncGenerator, Optional
 
 from projectdavid_common.constants.ai_model_map import translate_model_id
 
+from src.api.entities_api.clients.bedrock_models import MODELS
 from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
 from src.api.entities_api.orchestration.workers.bedrock.bedrock_ergo import (
     BedrockErgoWorker,
+)
+from src.api.entities_api.orchestration.workers.bedrock.bedrock_gpt_oss import (
+    BedrockGptOssWorker,
+)
+from src.api.entities_api.orchestration.workers.bedrock.bedrock_kimi import (
+    BedrockKimiWorker,
 )
 
 
@@ -20,9 +27,15 @@ class BedrockHandler:
         if not model.startswith("bedrock/"):
             raise ValueError("Invalid Bedrock model identifier")
         upstream_model = translate_model_id(model)
-        if upstream_model not in {"global.amazon.ergo-1.0", "us.amazon.ergo-1.0"}:
+        spec = MODELS.get(upstream_model)
+        workers = {
+            "ergo": BedrockErgoWorker,
+            "gpt_oss": BedrockGptOssWorker,
+            "kimi": BedrockKimiWorker,
+        }
+        if spec is None or spec.family not in workers:
             raise ValueError("Unsupported Bedrock model family")
-        return self.arbiter.get_provider_instance(BedrockErgoWorker)
+        return self.arbiter.get_provider_instance(workers[spec.family])
 
     async def process_conversation(
         self,

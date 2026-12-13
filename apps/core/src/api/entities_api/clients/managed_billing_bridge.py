@@ -8,9 +8,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .bedrock_models import MODELS
+
 _UNAVAILABLE = "Managed billing unavailable."
 _MAX_BIGINT = 2**63 - 1
-_MODELS = frozenset(("global.amazon.ergo-1.0", "us.amazon.ergo-1.0"))
+_MODELS = frozenset(MODELS)
 
 
 @dataclass(frozen=True)
@@ -93,10 +95,11 @@ class ManagedBillingBridge:
             raise RuntimeError(_UNAVAILABLE) from None
 
     async def admit(self, identity, attempt_id, model, completion_cap):
+        spec = MODELS.get(model)
         if (
             identity.provider != "bedrock"
             or identity.provider_key_id is not None
-            or model not in _MODELS
+            or spec is None
             or identity.requested_model != f"bedrock/{model}"
             or not isinstance(identity.owner_user_id, str)
             or not 1 <= len(identity.owner_user_id) <= 100
@@ -104,7 +107,7 @@ class ManagedBillingBridge:
             or not re.fullmatch(r"[0-9a-f]{32}", attempt_id)
             or not isinstance(completion_cap, int)
             or isinstance(completion_cap, bool)
-            or not 1 <= completion_cap <= 131072
+            or not 1 <= completion_cap <= spec.completion_cap
         ):
             raise RuntimeError(_UNAVAILABLE)
         data = await self._post(
@@ -125,7 +128,7 @@ class ManagedBillingBridge:
             or data["attempt_id"] != attempt_id
             or data["model"] != identity.requested_model
             or not isinstance(data["price_version"], str)
-            or not re.fullmatch(r"ergo-v[12]-[0-9a-f]{64}", data["price_version"])
+            or not re.fullmatch(spec.tariff_pattern, data["price_version"])
         ):
             raise RuntimeError(_UNAVAILABLE)
         return AdmissionReceipt(
