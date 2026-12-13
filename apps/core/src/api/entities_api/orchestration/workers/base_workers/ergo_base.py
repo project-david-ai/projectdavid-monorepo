@@ -39,6 +39,7 @@ class ErgoBaseWorker(
 
     _core_owns_research_output = True
     USE_NATIVE_TOOLS = True
+    NATIVE_STREAM_ONLY = True
     DEFAULT_MAX_COMPLETION_TOKENS = 8192
     MAX_COMPLETION_TOKENS = 131072
 
@@ -396,8 +397,13 @@ class ErgoBaseWorker(
                 tool_calls_batch = self.set_structured_function_calls(
                     structured_tool_calls
                 )
+                if self.NATIVE_STREAM_ONLY and len(tool_calls_batch) != len(
+                    structured_tool_calls
+                ):
+                    raise ValueError("Native tool routing lost a validated call")
 
-            if not tool_calls_batch:
+            # Native transports never reinterpret assistant text as tool calls.
+            if not tool_calls_batch and not self.NATIVE_STREAM_ONLY:
                 tool_calls_batch = self.parse_and_set_function_calls(
                     accumulated, assistant_reply
                 )

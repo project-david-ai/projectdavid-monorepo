@@ -619,9 +619,96 @@ fn process_buffer(
     ))
 }
 
+// Dedicated raw Ergo scanner. Keep legacy process_buffer's ABI and grammar
+// unchanged; raw Ergo must be selected explicitly by its caller.
+const ERGO_CONTENT: u8 = 0;
+const ERGO_REASONING: u8 = 1;
+const ERGO_TOOL: u8 = 2;
+const ERGO_DONE: u8 = 3;
+const ERGO_TAGS: [&str; 6] = [
+    "<ctrl0>", "<ctrl1>", "<ctrl2>", "<ctrl3>", "<ctrl4>", "<ctrl100>",
+];
+
+type ErgoBuffer = (Vec<(&'static str, String)>, String, u8, u8, String);
+
+#[pyfunction]
+fn process_ergo_buffer(
+    buffer: String,
+    mut state: u8,
+    mut quote: u8,
+    mut tool: String,
+) -> PyResult<ErgoBuffer> {
+    use pyo3::exceptions::PyValueError;
+    let mut events = Vec::new();
+    let mut pos = 0;
+    while pos < buffer.len() {
+        let tail = &buffer[pos..];
+        if state == ERGO_DONE {
+            if !tail.bytes().all(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')) {
+                return Err(PyValueError::new_err("Ergo data after end of turn"));
+            }
+            pos = buffer.len();
+            break;
+        }
+        let ch = tail.chars().next().unwrap();
+        if state == ERGO_TOOL && quote != 0 {
+            tool.push(ch);
+            pos += ch.len_utf8();
+            if quote == 2 {
+                quote = 1;
+            } else if ch == '\\' {
+                quote = 2;
+            } else if ch == '"' {
+                quote = 0;
+            }
+            continue;
+        }
+        if ch == '<' {
+            if let Some(tag) = ERGO_TAGS.iter().copied().find(|t| tail.starts_with(*t)) {
+                pos += tag.len();
+                if state == ERGO_TOOL {
+                    if tag != "<ctrl4>" {
+                        return Err(PyValueError::new_err("Unexpected Ergo control in tool call"));
+                    }
+                    events.push(("tool_call_raw_ergo", std::mem::take(&mut tool)));
+                    state = ERGO_CONTENT;
+                } else {
+                    match tag {
+                        "<ctrl0>" => (),
+                        "<ctrl1>" => state = ERGO_REASONING,
+                        "<ctrl2>" => state = ERGO_CONTENT,
+                        "<ctrl3>" if state == ERGO_CONTENT => state = ERGO_TOOL,
+                        "<ctrl100>" if state == ERGO_CONTENT => state = ERGO_DONE,
+                        _ => return Err(PyValueError::new_err("Unexpected Ergo control token")),
+                    }
+                }
+                continue;
+            }
+            if ERGO_TAGS.iter().any(|t| t.starts_with(tail)) {
+                break;
+            }
+        }
+        if state == ERGO_TOOL {
+            tool.push(ch);
+            pos += ch.len_utf8();
+            if ch == '"' {
+                quote = 1;
+            }
+        } else {
+            let next = pos + ch.len_utf8();
+            let end = buffer[next..].find('<').map_or(buffer.len(), |i| next + i);
+            let kind = if state == ERGO_REASONING { "reasoning" } else { "content" };
+            events.push((kind, buffer[pos..end].to_string()));
+            pos = end;
+        }
+    }
+    Ok((events, buffer[pos..].to_string(), state, quote, tool))
+}
+
 #[pymodule]
 fn delta_normalizer_rs(_py: Python<'_>, m: &PyModule) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(process_buffer, m)?)?;
+    m.add_function(wrap_pyfunction!(process_ergo_buffer, m)?)?;
 
     // Export state constants — same values as C extension for drop-in compat.
     m.add("ST_CONTENT", ST_CONTENT)?;
