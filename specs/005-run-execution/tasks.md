@@ -19,7 +19,7 @@ the id given as "001: Tnnn".
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US4)
+- **[Story]**: the user story in spec.md (US1 to US5)
 
 ## Phase 1: Baseline (done)
 
@@ -63,6 +63,10 @@ concurrency harness of 001 T043 and is not buildable offline.
 - Phase 7 came from the fifth pass, after GAP-18 (T011) was closed. T032 to T034 are independent
   proofs of the engine's failure paths with their mutants (INV-ARC-03's), T035 corrects the texts
   and T036 brings the counts in line.
+- Phase 8 came from a fix, not from a pass: a run that completed with `<think></think>` as the
+  agent's message showed that no invariant said when a model turn finishes a run. T037 is the fix
+  (GAP-19, 001: T050), T038 and T039 are its proofs and mutants (PI-13) and T040 brings the counts
+  in line.
 - The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008, done 2026-12-12) moved
   this context's 403 assertions for strangers in `test_runs.py` to 404.
 
@@ -158,3 +162,18 @@ reason that cannot be stored and a transition that is refused. Six required muta
 The proofs and mutants are INV-ARC-03's, so the counts of this context do not change: 9
 invariants proved by 20 test functions and 49 required mutants, all killed. T009 (the MySQL
 admission race) stays open on purpose.
+
+## Phase 8: Convergence (a fix that found a rule the catalogue lacked)
+
+- [X] T037 MEDIUM: GAP-19: save nothing and complete nothing when a model turn ends with no reply and no tool call, ask once more, then fail the run in fixed words, in the DeepSeek, Qwen and default workers and the engine (`_flag_empty_turn`, `EMPTY_TURN_RETRIES`, `EMPTY_REPLY` in `safe_errors.py`), with Core unit tests over the real workers and the real engine, per US5 and FR-010 [done in `apps/core`, 2026-12-13: the three workers ask `_flag_empty_turn` after their stream and skip the save, the status write and the `complete` frame for an empty turn; `process_conversation` asks the turn once more and then raises `SafeError(EMPTY_REPLY)` into the guard around the conversation; `tests/unit/test_empty_turn.py`, 27 cases; the stand-in worker of `test_bonsai_native_tools.py` gets the new method] (001: T050)
+- [X] T038 MEDIUM: catalogue PI-13 (process invariant, spans runs and conversation) and GAP-19 (closed) in `tests/invariants/invariants.yaml` and prove them in the new `tests/invariants/test_run_completion.py`: the three real workers over a turn of reasoning only, one with nothing in it, one of white space and one of a plan (nothing saved, no status written, no `complete` frame), a turn with a reply or a tool call that ends as before, a research role left to the engine, and the engine over the real database (asked once more, failed in fixed words, completed by a second try that answers, a second try for each turn, the second empty turn in a row after a tool round), per US5 and PI-13 [done 2026-12-13: eight test functions, 24 test cases; the suite builds no Rust extension, so the proofs read the one `<fc>` block of their transcripts themselves]
+- [X] T039 MEDIUM: require mutants M-PI13-01 to M-PI13-21 in `mutation/kill_list.yaml`: the three questions the helper answers (white space is a reply, a tool call is empty, the research exemption), the flag that the engine never receives, the number of second tries (none, two), the second empty turn that completes the run, the second try that is spent once per run, the flag that outlives its turn, and for each of the three workers the save, the status write and the `complete` frame of an empty turn and the text that is taken for a reply (the saved wrapper), per FR-010 and PI-13 [done 2026-12-13: all 21 are killed]
+- [X] T040 LOW: bring the counts (PI-13 and GAP-19 in `tests/invariants/invariants.yaml`, the 001 documents, `tests/invariants/README.md`, the contracts) and the checkpoint of this file in line with T037 to T039, per plan: technical context (partial) [done 2026-12-13: 74 invariants, 19 gaps (0 open), 398 invariant test cases, 640 without the mutants, 976 collected, 336 mutants; this context has 10 invariants, 28 test functions and 70 required mutants]
+
+**Checkpoint (2026-12-13, run completion)**: T037 to T040 done. A model turn that ends with no reply
+and no tool call now saves nothing, completes no run and is asked once more; a second empty turn
+fails the run in the fixed words of `EMPTY_REPLY`. PI-13 is enforced and GAP-19 is closed with 8
+test functions and 21 required mutants. The Llama, Hermes, GPT-OSS, Ollama and vLLM workers, which
+save only the visible reply, and the legacy NVIDIA and ServiceNow workers keep their behaviour (a
+turn with nothing in it still completes the run there); extending the three guards to them is the
+same change and was not asked for. T009 (the MySQL admission race) stays open on purpose.

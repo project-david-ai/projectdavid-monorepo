@@ -181,5 +181,5 @@ killed through the error type).
 Core's own unit tests were run as a baseline in the same environment: 1404 passed, 11 failed, 9
 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension missing
 there, unrelated to this work. With the extension built as CI builds it (`maturin build` in
-`apps/core/rust/fc_parser`) they pass: the last run, on 2026-12-12 after the gap fixes and their
-own unit tests, was 1670 passed, 9 skipped.
+`apps/core/rust/fc_parser`) they pass: the last run, on 2026-12-13 after the empty-turn fix and
+its own unit tests, was 1697 passed, 9 skipped.

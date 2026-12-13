@@ -12,16 +12,16 @@ Aggregates: Run.
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
 | aggregate | 7 | 0 | 0 | 7 |
-| process | 2 | 0 | 0 | 2 |
-| **all** | 9 | 0 | 0 | 9 |
+| process | 3 | 0 | 0 | 3 |
+| **all** | 10 | 0 | 0 | 10 |
 
-20 test functions prove them, 0 open gaps touch them (1 closed) and 49 mutants are required to be killed.
+28 test functions prove them, 0 open gaps touch them (2 closed) and 70 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_runs.py
+python -m pytest test_run_completion.py test_runs.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -103,6 +103,15 @@ Retention purge never deletes a run that owns or roots an execution epoch, is th
 - Tests: `test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
 - Mutants: M-PI12-01, M-PI12-02, M-PI12-03, M-PI12-04, M-PI12-05
 
+### PI-13: process across runs, conversation, enforced
+
+A model turn that ends with no reply and no tool call completes no run and leaves nothing in the thread or its history, in the workers that save what a model said (DeepSeek, Qwen and the default worker). The engine asks the model once more; a second empty turn in a row fails the run in fixed words, never as completed, and a turn that gave something earns the next empty one its own second try. A reply is text that a reader can read: reasoning, a plan and white space are not one. The output of a research role is judged by the research branch of the engine. The other workers (Llama, Hermes, GPT-OSS, Ollama, vLLM and the legacy NVIDIA and ServiceNow ones) do not flag an empty turn yet.
+
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY`
+- Tests: `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`
+- Closed gaps: GAP-19 (medium)
+- Mutants: M-PI13-01, M-PI13-02, M-PI13-03, M-PI13-04, M-PI13-05, M-PI13-06, M-PI13-07, M-PI13-08, M-PI13-09, M-PI13-10, M-PI13-11, M-PI13-12, M-PI13-13, M-PI13-14, M-PI13-15, M-PI13-16, M-PI13-17, M-PI13-18, M-PI13-19, M-PI13-20, M-PI13-21
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -128,6 +137,7 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only a status transition writes them, together with the status. Because an earlier version of the route stored them, a patch that still carries one answers 422 (as one that carries usage does) and is refused whole, instead of being dropped without a word; the lifecycle fields the engine patches (started_at, current_turn, last_error, incomplete_details, meta_data) are unchanged. | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
+| GAP-19 | medium | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run | Closed 2026-12-13: the three workers that save what a model said (DeepSeek, Qwen and the default worker, which serve the DeepSeek models, the Qwen and Kimi models, and the models that have no worker of their own) ask `_flag_empty_turn` once their stream has ended, with the visible reply of the turn and the tool calls they parsed. A turn with neither (reasoning only, a stream with nothing in it, white space, a plan with no answer or call) saves nothing, so nothing reaches the thread or its history, writes no status and sends no `complete` frame; the `EMPTY_TURN` line of the log names the run, the model and why the provider stopped. The engine asks the model once more (`EMPTY_TURN_RETRIES`; a turn of the same run, in the same context, because nothing was saved) and, when that turn ends the same way, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the fixed words in `last_error`, moves the run to `failed` and streams them in the error frame. A turn that gave something earns the next empty one its own second try, a turn with a reply or a tool call is saved and ends as it always did, and a research role is still judged by the research branch of the engine. The fix has limits. The Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the visible reply, so they never saved the wrapper, but a turn with nothing in it still completes the run there, and the NVIDIA and ServiceNow workers, which run through the legacy SDK, keep their behaviour. A model that ends every turn empty now costs two provider calls before its run fails. | `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran` |
 
 ## Required mutants
 
@@ -184,3 +194,24 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI12-03 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge ignores evidence retention holds. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
 | M-PI12-04 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a run that originated an execution event of another run's epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
 | M-PI12-05 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a run that owns the parent action of a delegation. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
+| M-PI13-01 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A reply of white space counts as a reply: it is saved as a blank message and completes the run. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-02 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A turn that is only a tool call counts as empty: nothing is saved and the tool never runs. | `test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool` |
+| M-PI13-03 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The output of a research role is flagged as an empty turn, so the engine's research branch never judges it. | `test_a_research_role_keeps_judging_its_own_turns` |
+| M-PI13-04 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A worker is told that its turn was empty but the engine is not, so the engine completes the run that the worker left open. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words` |
+| M-PI13-05 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | An empty turn is never asked again: a model that stops once fails its run. | `test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`, `test_a_second_try_that_answers_completes_the_run` |
+| M-PI13-06 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | An empty turn is asked twice more, so a model that always stops costs three provider calls. | `test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words` |
+| M-PI13-07 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The second empty turn in a row falls through to the generic completion: the run is completed with nothing saved. | `test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words` |
+| M-PI13-08 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The second try is spent once per run: an empty turn after a tool round fails the run at once. | `test_each_turn_has_its_own_second_try` |
+| M-PI13-09 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The flag of an empty turn outlives its turn: the turn that answers after it is asked again and then fails. | `test_a_second_try_that_answers_completes_the_run`, `test_each_turn_has_its_own_second_try` |
+| M-PI13-10 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py` | The DeepSeek worker saves the wrapper of an empty turn as the agent's message. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-11 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py` | The DeepSeek worker completes the run itself at the end of an empty turn. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-12 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py` | The DeepSeek worker tells the stream that an empty turn is complete. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-13 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py` | The DeepSeek worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-14 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | The Qwen worker saves a reply of white space as the agent's message. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-15 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | The Qwen worker completes the run itself at the end of an empty turn. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-16 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | The Qwen worker tells the stream that an empty turn is complete. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-17 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | The Qwen worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only completes the run. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-18 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker saves the wrapper of an empty turn as the agent's message. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-19 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker completes the run itself at the end of an empty turn. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-20 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker tells the stream that an empty turn is complete. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI13-21 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |

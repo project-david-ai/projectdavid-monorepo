@@ -54,11 +54,11 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in under 2 minutes and the whole suite, kill list included, in
-under 15 minutes on 4 cores (measured 2026-12-12: about 60 seconds for the 609 tests that run on
-every change, and 5 to 11 minutes for the kill list of 315 mutants depending on the load of the
-machine, 7 minutes 15 seconds for the whole suite in the last run; the 5 minutes that the
-baseline fitted into ended with the mutants that the fixes added, and the kill list runs every
-night, not on every change)
+under 15 minutes on 4 cores (measured 2026-12-13: about 80 seconds for the 640 tests that run on
+every change, and 5 to 11 minutes for the kill list of 336 mutants depending on the load of the
+machine, 8 minutes for the whole suite in the last run (6 minutes 41 seconds of them for the kill
+list); the 5 minutes that the baseline fitted into ended with the mutants that the fixes added,
+and the kill list runs every night, not on every change)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
@@ -66,7 +66,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 12 contexts, 73 invariants, 374 invariant test cases (924 with the registry, harness and kill-list cases), 315 mutants, 18 gaps (0 open, 18 closed)
+**Scale/Scope**: 12 contexts, 74 invariants, 398 invariant test cases (976 with the registry, harness and kill-list cases), 336 mutants, 19 gaps (0 open, 19 closed)
 
 ## Constitution Check
 
@@ -77,12 +77,12 @@ v1.0.0.*
 |---|---|---|
 | I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12 |
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12 |
-| III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12 |
+| III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13 |
 | IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12 |
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 315 of 315 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 336 of 336 mutants killed; registry checks green |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
@@ -129,12 +129,12 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 14 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour)
+├── test_<context>.py            # 15 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 315 required mutants
+    ├── kill_list.yaml           # 336 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```
