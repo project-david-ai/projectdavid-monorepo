@@ -72,6 +72,7 @@ def _summary(group_by=None):
 def _attempt():
     return {
         **dict(zip(FIELDS, (10, 5, 15, 0, None))),
+        "cache_write_input_tokens": None,
         "attempt_id": "attempt_a",
         "provider": "hyperbolic",
         "requested_model": "hyperbolic/model",
@@ -245,3 +246,27 @@ def test_attempt_id_cannot_change_route(usage, attempt_id):
     _mock(usage, handler)
     with pytest.raises(ValueError):
         usage.retrieve_attempt(attempt_id)
+
+
+@pytest.mark.parametrize("count", [None, 0, 3])
+def test_retrieve_attempt_preserves_cache_write(usage, count):
+    payload = {**_attempt(), "cache_write_input_tokens": count}
+    _mock(usage, lambda request: httpx.Response(200, json=payload))
+    result = usage.retrieve_attempt("attempt_a")
+    assert result.cache_write_input_tokens == count
+    assert result.model_dump(mode="json") == payload
+
+
+def test_legacy_attempt_without_cache_write_is_unknown(usage):
+    payload = _attempt()
+    del payload["cache_write_input_tokens"]
+    _mock(usage, lambda request: httpx.Response(200, json=payload))
+    assert usage.retrieve_attempt("attempt_a").cache_write_input_tokens is None
+
+
+@pytest.mark.parametrize("count", [-1, True, "3", 1.5])
+def test_invalid_cache_write_fails_schema_validation(usage, count):
+    payload = {**_attempt(), "cache_write_input_tokens": count}
+    _mock(usage, lambda request: httpx.Response(200, json=payload))
+    with pytest.raises(ValidationError):
+        usage.retrieve_attempt("attempt_a")

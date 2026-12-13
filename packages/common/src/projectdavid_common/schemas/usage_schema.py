@@ -26,6 +26,8 @@ class UsageSummary(RunUsageBreakdown):
 class UsageAttempt(RunTokenCounts):
     """Explicit attempt projection; never includes credentials or prompt text."""
 
+    # Older servers omit this field; absence is unknown, never zero.
+    cache_write_input_tokens: Optional[_NonNegative] = None
     attempt_id: str
     provider: str
     requested_model: str

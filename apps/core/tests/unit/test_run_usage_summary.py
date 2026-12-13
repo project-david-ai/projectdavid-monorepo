@@ -9,6 +9,8 @@ from sqlalchemy.orm import sessionmaker
 
 from src.api.entities_api.services.inference_usage_query_service import (
     TOKEN_FIELDS,
+    list_usage_attempts,
+    retrieve_usage_attempt,
     summarize_run_usage,
 )
 from src.api.entities_api.services.inference_usage_service import UsageNotFound
@@ -331,3 +333,26 @@ def test_retrieve_run_ledger_failure_is_not_hidden(run_service, monkeypatch):
     )
     with pytest.raises(RuntimeError, match="ledger unavailable"):
         run_service.retrieve_run("root", user_id="a")
+
+
+@pytest.mark.parametrize("count", [None, 0, 3])
+def test_attempt_reads_preserve_cache_write(db, count):
+    record(db, "managed", cache_write_input_tokens=count)
+    result = retrieve_usage_attempt(db, owner_user_id="a", attempt_id="managed")
+    assert result["cache_write_input_tokens"] == count
+    page = list_usage_attempts(db, owner_user_id="a")
+    assert page["data"][0]["cache_write_input_tokens"] == count
+    assert "cache_write_input_tokens" not in summary(db)
+    with pytest.raises(UsageNotFound):
+        retrieve_usage_attempt(db, owner_user_id="b", attempt_id="managed")
+    assert list_usage_attempts(db, owner_user_id="b")["data"] == []
+
+
+def test_attempt_projection_quarantines_cache_write(db):
+    record(db, "conflict", conflicting_response_ids=True, cache_write_input_tokens=3)
+    result = retrieve_usage_attempt(db, owner_user_id="a", attempt_id="conflict")
+    assert result["cache_write_input_tokens"] is None
+    assert result["authority"] == "unavailable"
+    assert result["usage_is_final"] is None
+    page = list_usage_attempts(db, owner_user_id="a")
+    assert page["data"][0] == result
