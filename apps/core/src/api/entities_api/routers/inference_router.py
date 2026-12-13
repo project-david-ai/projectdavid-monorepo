@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from contextlib import asynccontextmanager
 from typing import Dict, List, Literal, Optional
@@ -11,10 +12,12 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from redis import Redis
 
+from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.inference_accounting_context import (
     InferenceIdentity,
     inference_accounting_scope,
 )
+from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_api_key, get_redis
 from src.api.entities_api.models.models import Run
@@ -184,6 +187,7 @@ async def _resolve_provider_api_key(
     user_id: str,
     provider_key_id: Optional[str],
     raw_api_key: Optional[str],
+    allow_managed: bool = False,
 ) -> Optional[str]:
     """Resolve a tenant-owned credential at the authenticated API boundary.
 
@@ -192,10 +196,30 @@ async def _resolve_provider_api_key(
     Local providers do not accept externally registered credentials.
     """
     provider = model.strip().lower().split("/", 1)[0]
-    # The native adapter is staged independently of credential and accounting
-    # admission. Reject before either stateless or stateful dispatch.
+    # Commission only the priced Global model on the stateful Run path.
+    # The transport still independently enforces admission for every attempt.
     if provider in {"bedrock", "projectdavid"}:
-        raise HTTPException(status_code=503, detail="Inference provider unavailable.")
+        if (
+            not allow_managed
+            or os.getenv("MANAGED_BILLING_ROUTING_ENABLED") != "true"
+            or model != "bedrock/global.amazon.ergo-1.0"
+        ):
+            raise HTTPException(
+                status_code=503, detail="Inference provider unavailable."
+            )
+        if provider_key_id is not None or raw_api_key is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="Managed inference does not accept provider credentials.",
+            )
+        try:
+            ManagedBillingBridge.load()
+            BedrockRuntimeConfig.load()
+        except RuntimeError:
+            raise HTTPException(
+                status_code=503, detail="Inference provider unavailable."
+            ) from None
+        return None
     registered_providers = {"hyperbolic", "together-ai", "deepseek-ai"}
     if provider not in registered_providers:
         if provider_key_id is not None:
@@ -449,6 +473,7 @@ async def completions(
         user_id=authenticated_user_id,
         provider_key_id=stream_request.provider_key_id,
         raw_api_key=stream_request.api_key,
+        allow_managed=True,
     )
 
     # ------------------------------------------------------------------
