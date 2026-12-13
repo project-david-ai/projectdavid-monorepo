@@ -14,6 +14,9 @@ from src.api.entities_api.orchestration.workers.bedrock.bedrock_gpt_oss import (
 from src.api.entities_api.orchestration.workers.bedrock.bedrock_kimi import (
     BedrockKimiWorker,
 )
+from src.api.entities_api.orchestration.workers.bedrock.bedrock_qwen import (
+    BedrockQwenWorker,
+)
 
 
 class BedrockHandler:
@@ -32,6 +35,7 @@ class BedrockHandler:
             "ergo": BedrockErgoWorker,
             "gpt_oss": BedrockGptOssWorker,
             "kimi": BedrockKimiWorker,
+            "qwen": BedrockQwenWorker,
         }
         if spec is None or spec.family not in workers:
             raise ValueError("Unsupported Bedrock model family")

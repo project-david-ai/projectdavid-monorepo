@@ -15,10 +15,11 @@ from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
 
-from .bedrock_models import MODELS
+from .bedrock_models import MODELS, permits_qwen_vl_commissioning
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
+from .managed_vision import prepare_managed_vision_request
 
 # ------------------------------------------------------------------
 # GLOBAL CLIENT CACHE (Critical for Performance)
@@ -181,8 +182,22 @@ class AsyncUnifiedInferenceClient:
                 or type(usage_meter) is not ChatCompletionFinalUsageMeter
             ):
                 raise RuntimeError("Inference accounting unavailable.")
+            # The private vision model must also be gated on internal dispatches
+            # that do not enter through the public inference router.
+            if (
+                spec.vision
+                and not spec.public
+                and not permits_qwen_vl_commissioning(
+                    f"bedrock/{model}", accounting_scope.identity.owner_user_id
+                )
+            ):
+                raise RuntimeError("Inference provider unavailable.")
             bridge = ManagedBillingBridge.load()
-            config = BedrockRuntimeConfig.load()
+            config = (
+                BedrockRuntimeConfig.load_for_model(model)
+                if spec.runtime_region is not None
+                else BedrockRuntimeConfig.load()
+            )
             if (
                 self.base_url != config.base_url
                 or not hmac.compare_digest(self.api_key, config.api_key)
@@ -202,6 +217,12 @@ class AsyncUnifiedInferenceClient:
                 != {"include_usage": True}
             ):
                 raise RuntimeError("Inference provider unavailable.")
+            # Validate the final context, including native tools, before any
+            # durable claim, wallet admission or provider request.
+            if spec.vision:
+                messages = prepare_managed_vision_request(messages, tools)
+            elif any(isinstance(m.get("content"), list) for m in messages):
+                raise ValueError("This managed model supports text input only")
             kwargs["stream_options"] = {"include_usage": True}
         elif (
             accounting_scope is not None
@@ -275,7 +296,7 @@ class AsyncUnifiedInferenceClient:
                     error_content = await response.aread()
                     err_msg = f"Error {response.status_code}: {error_content.decode()}"
                     if self.enable_chunk_logging:
-                        self.file_logger.error(f"HTTP ERROR: {err_msg}")
+                        self.file_logger.error("HTTP ERROR: %s", response.status_code)
                     raise httpx.HTTPStatusError(
                         err_msg, request=response.request, response=response
                     )
@@ -340,7 +361,7 @@ class AsyncUnifiedInferenceClient:
         except Exception as e:
             status = "failed"
             if self.enable_chunk_logging:
-                self.file_logger.error(f"STREAM EXCEPTION: {e}")
+                self.file_logger.error("STREAM EXCEPTION: %s", type(e).__name__)
             raise
         finally:
             if usage_meter is not None:
@@ -382,7 +403,7 @@ class AsyncUnifiedInferenceClient:
                     for field in spec.required_usage
                 )
                 or (
-                    spec.family == "gpt_oss"
+                    spec.family in {"gpt_oss", "qwen"}
                     and (
                         usage_meter.usage.cached_input_tokens
                         or usage_meter.usage.cache_write_input_tokens

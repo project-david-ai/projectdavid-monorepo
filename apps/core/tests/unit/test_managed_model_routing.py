@@ -36,8 +36,12 @@ def resolve(**overrides):
     return asyncio.run(inference_router._resolve_provider_api_key(**args))
 
 
-def test_approved_stateful_model_uses_operator_configuration(config):
-    assert resolve() is None
+@pytest.mark.parametrize(
+    "model",
+    [MODEL, "bedrock/qwen.qwen3-next-80b-a3b", "bedrock/qwen.qwen3-coder-next"],
+)
+def test_approved_stateful_model_uses_operator_configuration(config, model):
+    assert resolve(model=model) is None
     config[0].load.assert_called_once_with()
     config[1].load.assert_called_once_with()
 

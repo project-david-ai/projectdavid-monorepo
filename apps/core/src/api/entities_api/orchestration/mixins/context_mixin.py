@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
 from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
 from src.api.entities_api.orchestration.instructions.assembler import (
     assemble_instructions,
@@ -823,8 +824,19 @@ class ContextMixin:
                 web_access=web_access,
             )
 
-        # 2. Retrieve Message History  ← UNCHANGED
-        if force_refresh:
+        # 2. Retrieve message history. The private managed vision candidate
+        # requires an authoritative owner and durable image/tool history.
+        managed_vision = getattr(
+            self, "MANAGED_BEDROCK", False
+        ) is True and is_managed_vision_model(getattr(self, "_inference_model", None))
+        if managed_vision:
+            owner_id = getattr(self, "_run_user_id", None)
+            if not isinstance(owner_id, str) or not owner_id.strip():
+                raise RuntimeError("Vision Run owner unavailable")
+            msgs = await self._native_exec.get_formatted_messages(
+                thread_id, strict_images=True, expected_owner_id=owner_id
+            )
+        elif force_refresh:
             LOG.debug(f"[CTX-REFRESH] Force Refresh Active for {thread_id}")
             try:
                 lean_hist = await self._native_exec.get_raw_messages(thread_id)
@@ -848,11 +860,16 @@ class ContextMixin:
         #    If any message has unresolved file_id refs, bypass hydrate_messages
         #    and use get_formatted_messages (proven working path via DB).
         #    Text-only threads skip the DB query entirely — zero extra cost.
-        if any(msg.get("attachments") for msg in msgs):
+        if not managed_vision and any(msg.get("attachments") for msg in msgs):
             LOG.debug(
                 "[CTX] Attachments detected — using get_formatted_messages for hydration."
             )
-            msgs = await self._native_exec.get_formatted_messages(thread_id)
+            if getattr(self, "MANAGED_BEDROCK", False) is True:
+                msgs = await self._native_exec.get_formatted_messages(
+                    thread_id, strict_images=True
+                )
+            else:
+                msgs = await self._native_exec.get_formatted_messages(thread_id)
         else:
             msgs = [{k: v for k, v in m.items() if k != "attachments"} for m in msgs]
 
@@ -910,7 +927,10 @@ class ContextMixin:
 
         LOG.info(f"=== OUTBOUND CONTEXT (Size: {len(normalized)}) ===")
 
-        if trunk:
+        # Legacy truncation counts text only and may cut through a tool
+        # exchange. Managed vision instead keeps the full context and lets
+        # the final transport reject an over-budget request before admission.
+        if trunk and not managed_vision:
             return self.conversation_truncator.truncate(normalized)
 
         return normalized

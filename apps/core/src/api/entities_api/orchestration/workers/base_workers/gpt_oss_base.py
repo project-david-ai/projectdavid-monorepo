@@ -294,7 +294,9 @@ class GptOssBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning("STREAM ▸ Could not resolve run_user_id: %s", e)
+                LOG.warning(
+                    "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
+                )
 
             # ------------------------------------------------------------------
             # 5. IDENTITY SWAP & RELOAD
@@ -345,9 +347,8 @@ class GptOssBaseWorker(
                 cleaned_ctx, extracted_tools = self.prepare_native_tool_context(raw_ctx)
                 if extracted_tools:
                     LOG.info(
-                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch: %s",
+                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch",
                         len(extracted_tools),
-                        [t.get("function", {}).get("name") for t in extracted_tools],
                     )
                 else:
                     LOG.warning("NATIVE TOOLS  No tools extracted from system message.")
@@ -378,9 +379,7 @@ class GptOssBaseWorker(
             client = self._get_client_instance(api_key=api_key)
 
             if not self.MANAGED_BEDROCK:
-                LOG.info(
-                    f"\nRAW_CTX_DUMP:\n{json.dumps(cleaned_ctx, indent=2, ensure_ascii=False)}"
-                )
+                LOG.info("Inference context: %d messages", len(cleaned_ctx))
 
             _max_tokens = self.assistant_config.get("max_tokens", None)
             _temperature = self.assistant_config.get(
@@ -501,9 +500,9 @@ class GptOssBaseWorker(
             if decision_buffer:
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
-                    LOG.info(f"Decision payload validated: {self._decision_payload}")
+                    LOG.info("Decision payload validated")
                 except Exception as e:
-                    LOG.error(f"Failed to parse decision payload: {e}")
+                    LOG.error("Failed to parse decision payload: %s", type(e).__name__)
 
             yield json.dumps(
                 {"type": "status", "status": "processing", "run_id": run_id}
@@ -581,7 +580,9 @@ class GptOssBaseWorker(
                                 except Exception:
                                     pass
                     except Exception as e:
-                        LOG.error(f"Error during tool call sanitization: {e}")
+                        LOG.error(
+                            "Error during tool call sanitization: %s", type(e).__name__
+                        )
 
                 legacy_calls = self.parse_and_set_function_calls(
                     accumulated, assistant_reply
@@ -658,10 +659,6 @@ class GptOssBaseWorker(
                 LOG.info(
                     f"\n🚀[L3 AGENT MANIFEST] Turn 1 Batch of {len(tool_calls_structure)}"
                 )
-                for item in tool_calls_structure:
-                    LOG.info(
-                        f"   ▸ Tool: {item['function']['name']} | ID: {item['id']}"
-                    )
 
             defer_research_final = bool(
                 getattr(self, "_research_output_role", None) and not tool_calls_batch
@@ -694,7 +691,7 @@ class GptOssBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error(f"DEBUG: Stream Exception: {exc}")
+            LOG.error("Stream failed: %s", type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

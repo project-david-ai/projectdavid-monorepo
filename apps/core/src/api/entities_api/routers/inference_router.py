@@ -12,7 +12,10 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from redis import Redis
 
-from src.api.entities_api.clients.bedrock_models import PUBLIC_MODELS
+from src.api.entities_api.clients.bedrock_models import (
+    PUBLIC_MODELS,
+    permits_qwen_vl_commissioning,
+)
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.inference_accounting_context import (
     InferenceIdentity,
@@ -203,7 +206,10 @@ async def _resolve_provider_api_key(
         if (
             not allow_managed
             or os.getenv("MANAGED_BILLING_ROUTING_ENABLED") != "true"
-            or model not in PUBLIC_MODELS
+            or (
+                model not in PUBLIC_MODELS
+                and not permits_qwen_vl_commissioning(model, user_id)
+            )
         ):
             raise HTTPException(
                 status_code=503, detail="Inference provider unavailable."

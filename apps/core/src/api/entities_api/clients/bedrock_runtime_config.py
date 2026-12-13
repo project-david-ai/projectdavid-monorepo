@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .bedrock_models import MODELS
+
 _ENDPOINT = re.compile(
     r"https://bedrock-runtime\.[a-z0-9]+(?:-[a-z0-9]+)+\.amazonaws\.com/openai/v1"
 )
@@ -55,3 +57,17 @@ class BedrockRuntimeConfig:
         except (OSError, UnicodeError, ValueError):
             raise RuntimeError(_UNAVAILABLE) from None
         return cls(base_url=url, api_key=token)
+
+    @classmethod
+    def load_for_model(cls, model: str) -> BedrockRuntimeConfig:
+        """Resolve only registry-owned regional overrides; never fall back."""
+        spec = MODELS.get(model)
+        if spec is None:
+            raise RuntimeError(_UNAVAILABLE)
+        config = cls.load()
+        if spec.runtime_region is None:
+            return config
+        url = f"https://bedrock-runtime.{spec.runtime_region}.amazonaws.com/openai/v1"
+        if not _ENDPOINT.fullmatch(url):
+            raise RuntimeError(_UNAVAILABLE)
+        return cls(base_url=url, api_key=config.api_key)

@@ -169,10 +169,7 @@ class NvidiaBaseWorker(
 
             client = self._get_client_instance(api_key=api_key)
 
-            # --- [DEBUG] RAW CONTEXT DUMP ---
-            LOG.info(
-                f"\nRAW_CTX_DUMP:\n{json.dumps(ctx, indent=2, ensure_ascii=False)}"
-            )
+            LOG.info("Inference context: %d messages", len(ctx))
 
             # Assistant configuration is authoritative; omit unset optional
             # parameters so the provider can apply its own defaults.
@@ -268,7 +265,7 @@ class NvidiaBaseWorker(
                 accumulated += "</plan>"
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
             err = {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
             yield json.dumps(err)
             await self._shunt_to_redis_stream(redis, stream_key, err)

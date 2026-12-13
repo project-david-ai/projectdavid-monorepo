@@ -279,7 +279,9 @@ class HermesDefaultBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning("STREAM ▸ Could not resolve run_user_id: %s", e)
+                LOG.warning(
+                    "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
+                )
 
             # ------------------------------------------------------------------
             # 5. IDENTITY SWAP & RELOAD
@@ -345,9 +347,7 @@ class HermesDefaultBaseWorker(
                 )
                 ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
 
-            LOG.info(
-                f"\nRAW_CTX_DUMP:\n{json.dumps(ctx, indent=2, ensure_ascii=False)}"
-            )
+            LOG.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 8. THE STREAM LOOP
@@ -404,9 +404,7 @@ class HermesDefaultBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning(
-                        f"Failed to parse decision buffer: {decision_buffer[:50]}..."
-                    )
+                    LOG.warning("Failed to parse decision buffer")
 
             yield json.dumps(
                 {"type": "status", "status": "processing", "run_id": run_id}
@@ -461,7 +459,7 @@ class HermesDefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
             yield json.dumps(
                 {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
             )

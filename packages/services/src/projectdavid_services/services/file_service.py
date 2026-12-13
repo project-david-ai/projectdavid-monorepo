@@ -342,7 +342,9 @@ class FileService:
                 status_code=500, detail="Failed to retrieve file."
             ) from e
 
-    def get_file_as_base64(self, file_id: str, *, user_id: str) -> str:
+    def get_file_as_base64(
+        self, file_id: str, *, user_id: str, max_bytes: Optional[int] = None
+    ) -> str:
         """
         Retrieve the file content as a BASE64-encoded string.
         Raises 404 if the file does not exist, was soft-deleted, or is not the caller's.
@@ -351,17 +353,44 @@ class FileService:
         if not file_record:
             raise HTTPException(status_code=404, detail="File not found")
 
+        if max_bytes is not None:
+            if type(max_bytes) is not int or max_bytes <= 0:
+                raise ValueError("Invalid storage read limit")
+            expected_bytes = file_record.bytes
+            if type(expected_bytes) is not int or not 0 < expected_bytes <= max_bytes:
+                raise HTTPException(
+                    status_code=422, detail="Image exceeds storage limit or is empty."
+                )
+
         file_storage = (
             self.db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
         )
         if not file_storage:
             raise HTTPException(status_code=404, detail="File storage record not found")
         try:
-            file_bytes = self.samba_client.download_file_to_bytes(
-                file_storage.storage_path
-            )
+            if max_bytes is None:
+                file_bytes = self.samba_client.download_file_to_bytes(
+                    file_storage.storage_path
+                )
+            else:
+                file_bytes = self.samba_client.download_file_to_bytes_bounded(
+                    file_storage.storage_path, max_bytes=expected_bytes
+                )
+                if len(file_bytes) != expected_bytes:
+                    raise HTTPException(
+                        status_code=422, detail="Image storage size mismatch."
+                    )
             return base64.b64encode(file_bytes).decode("utf-8")
+        except HTTPException:
+            raise
         except Exception as e:
+            if max_bytes is not None:
+                logging_utility.error(
+                    "Bounded image retrieval failed: %s", type(e).__name__
+                )
+                raise HTTPException(
+                    status_code=422, detail="Image attachment unavailable or invalid."
+                ) from None
             logging_utility.error(
                 f"Error retrieving BASE64 for file ID {file_id}: {str(e)}"
             )

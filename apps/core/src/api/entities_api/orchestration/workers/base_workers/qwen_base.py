@@ -1,4 +1,4 @@
-﻿# src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+# src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
 from __future__ import annotations
 
 import asyncio
@@ -17,6 +17,7 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.clients.multimodal_utils import (
@@ -334,6 +335,9 @@ class QwenBaseWorker(
             try:
                 run = await self._native_exec.retrieve_run(run_id)
                 self._run_user_id = run.user_id
+                if self.MANAGED_BEDROCK and is_managed_vision_model(pre_mapped_model):
+                    if not self._run_user_id or run.thread_id != thread_id:
+                        raise RuntimeError("Vision Run context unavailable")
 
                 meta = run.meta_data or {}
 
@@ -356,7 +360,9 @@ class QwenBaseWorker(
                 self._run_user_id = None
                 if self.MANAGED_BEDROCK:
                     raise RuntimeError("Unable to resolve Run owner") from None
-                LOG.warning("STREAM  Could not resolve run_user_id: %s", e)
+                LOG.warning(
+                    "STREAM  Could not resolve run_user_id: %s", type(e).__name__
+                )
 
             # ------------------------------------------------------------------
             # 5. IDENTITY SWAP (Supervisor roles only)
@@ -423,18 +429,20 @@ class QwenBaseWorker(
             # ------------------------------------------------------------------
             if is_multimodal(ctx):
                 if self.MANAGED_BEDROCK:
-                    raise ValueError("This managed model supports text input only")
-                LOG.info(
-                    "QwenBaseWorker  multimodal context detected  normalising to OpenAI "
-                    "image_url format (max_images=%s).",
-                    self.VISION_MAX_IMAGES,
-                )
-                ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
+                    if not is_managed_vision_model(pre_mapped_model):
+                        raise ValueError("This managed model supports text input only")
+                    # The shared transport validates and normalizes the complete
+                    # request after native tool extraction, before admission.
+                else:
+                    LOG.info(
+                        "QwenBaseWorker  multimodal context detected  normalising to OpenAI "
+                        "image_url format (max_images=%s).",
+                        self.VISION_MAX_IMAGES,
+                    )
+                    ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
 
             if not self.MANAGED_BEDROCK:
-                LOG.info(
-                    f"\nRAW_CTX_DUMP_QUEN:\n{json.dumps(ctx, indent=2, ensure_ascii=False)}"
-                )
+                LOG.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 7b. NATIVE TOOL EXTRACTION
@@ -449,9 +457,8 @@ class QwenBaseWorker(
                 ctx, native_tools = self.prepare_native_tool_context(ctx)
                 if native_tools:
                     LOG.info(
-                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch: %s",
+                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch",
                         len(native_tools),
-                        [t.get("function", {}).get("name") for t in native_tools],
                     )
                 else:
                     LOG.warning(
@@ -506,8 +513,6 @@ class QwenBaseWorker(
             async for chunk in self._provider_deltas(raw_stream, run_id):
                 if stop_event.is_set():
                     raise asyncio.CancelledError()
-                if not self.MANAGED_BEDROCK:
-                    LOG.debug("PRE_ACCUM chunk: %s", json.dumps(chunk)[:150])
 
                 if chunk.get("type") == "tool_call":
                     structured_call = chunk.get("content")
@@ -528,7 +533,6 @@ class QwenBaseWorker(
                     decision_buffer,
                 )
                 if not self.MANAGED_BEDROCK:
-                    LOG.warning("PRE_ACCUM chunk: %s", json.dumps(chunk)[:150])
                     LOG.warning(
                         "POST_ACCUM skip=%s reply_len=%d",
                         should_skip,
@@ -555,9 +559,7 @@ class QwenBaseWorker(
                     if self.MANAGED_BEDROCK:
                         LOG.warning("Failed to parse managed decision buffer")
                     else:
-                        LOG.warning(
-                            f"Failed to parse decision buffer: {decision_buffer[:50]}..."
-                        )
+                        LOG.warning("Failed to parse decision buffer")
 
             tool_calls_batch = []
 
@@ -643,7 +645,7 @@ class QwenBaseWorker(
             if self.MANAGED_BEDROCK:
                 LOG.error("Managed stream failed: %s", type(exc).__name__)
             else:
-                LOG.error(f"Stream Exception: {exc}")
+                LOG.error("Stream failed: %s", type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 
