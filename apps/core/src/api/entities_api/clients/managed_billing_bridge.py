@@ -125,7 +125,7 @@ class ManagedBillingBridge:
             or data["attempt_id"] != attempt_id
             or data["model"] != identity.requested_model
             or not isinstance(data["price_version"], str)
-            or not re.fullmatch(r"ergo-v1-[0-9a-f]{64}", data["price_version"])
+            or not re.fullmatch(r"ergo-v[12]-[0-9a-f]{64}", data["price_version"])
         ):
             raise RuntimeError(_UNAVAILABLE)
         return AdmissionReceipt(
