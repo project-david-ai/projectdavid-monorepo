@@ -53,6 +53,14 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.124.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.124.0...sdk-v1.124.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* close the remaining Spec Kit gaps (GAP-02, 03 and 05 to 18) ([f7f5062](https://github.com/project-david-ai/projectdavid-monorepo/commit/f7f50620e5ad3839d67ae7e75442531efb36dd1b))
+* **sdk:** make the run monitor see tool calls and completion ([0bfdb7c](https://github.com/project-david-ai/projectdavid-monorepo/commit/0bfdb7cd49af55f608ce211d7c8d858e082a7835))
+
 ## [1.117.1](https://github.com/project-david-ai/projectdavid/compare/v1.117.0...v1.117.1) (2026-11-24)
 
 
