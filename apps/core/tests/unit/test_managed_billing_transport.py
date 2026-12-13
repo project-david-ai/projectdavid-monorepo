@@ -102,6 +102,13 @@ def test_dev_http_requires_explicit_opt_in(configured, monkeypatch):
         "provider_error",
         "cancel",
         "claim_cancel",
+        "rejected",
+        "reject_unavailable",
+        "reject_finalize",
+        "unclassified_400",
+        "oversized_400",
+        "malformed_400",
+        "error_after_200",
     ],
 )
 def test_managed_transport_order(configured, monkeypatch, failure):
@@ -120,7 +127,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
 
         async def finalize(self, identity, meter):
             events.append("finalize")
-            if failure == "finalize":
+            if failure in ("finalize", "reject_finalize"):
                 raise RuntimeError("finalization failed")
             if failure in (None, "settle", "settle_id", "settle_amount"):
                 assert meter.usage_is_final is True
@@ -154,6 +161,15 @@ def test_managed_transport_order(configured, monkeypatch, failure):
                 if failure == name:
                     receipt[key] = value
             return httpx.Response(200, json=receipt)
+        if request.url.path.endswith("/reject"):
+            events.append("reject")
+            assert set(body) == {"core_user_id", "attempt_id"}
+            assert events == ["claim", "admit", "aws", "finalize", "reject"]
+            if failure == "reject_unavailable":
+                return httpx.Response(503, json={})
+            return httpx.Response(
+                200, json={"attempt_id": claims[-1], "state": "released"}
+            )
         events.append("settle")
         assert set(body) == {"core_user_id", "attempt_id"}
         if failure == "settle":
@@ -168,6 +184,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
 
     def aws(request):
         events.append("aws")
+        assert "temperature" not in json.loads(request.content)
         assert events == ["claim", "admit", "aws"]
         assert json.loads(request.content)["stream_options"] == {"include_usage": True}
         assert json.loads(request.content)["max_completion_tokens"] == 32
@@ -175,6 +192,28 @@ def test_managed_transport_order(configured, monkeypatch, failure):
             raise asyncio.CancelledError
         if failure == "provider_error":
             return httpx.Response(500, text="private provider error")
+        if failure in ("rejected", "reject_unavailable", "reject_finalize"):
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "type": "invalid_request_error",
+                        "code": "invalid_value",
+                        "param": "temperature",
+                        "message": "private provider error",
+                    }
+                },
+            )
+        if failure == "unclassified_400":
+            return httpx.Response(400, json={"error": {"type": "unknown"}})
+        if failure == "oversized_400":
+            return httpx.Response(400, text="x" * 8193)
+        if failure == "malformed_400":
+            return httpx.Response(400, text="not json")
+        if failure == "error_after_200":
+            return httpx.Response(
+                200, text='data: {"error": {"code": "invalid_value"}}\n\n'
+            )
         frame = json.loads(json.dumps(FRAME))
         if failure == "missing_counter":
             del frame["usage"]["prompt_tokens_details"]["cache_write_tokens"]
@@ -260,12 +299,19 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         "receipt_amount",
     }:
         assert events == ["claim", "admit", "finalize"]
+    elif failure in {"rejected", "reject_unavailable"}:
+        assert events == ["claim", "admit", "aws", "finalize", "reject"]
     elif failure in {
         "finalize",
         "incomplete",
         "missing_counter",
         "provider_error",
         "cancel",
+        "reject_finalize",
+        "unclassified_400",
+        "oversized_400",
+        "malformed_400",
+        "error_after_200",
     }:
         assert events == ["claim", "admit", "aws", "finalize"]
     else:

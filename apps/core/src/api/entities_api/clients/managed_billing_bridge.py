@@ -152,3 +152,20 @@ class ManagedBillingBridge:
             or _money(data["charged_nanos"]) > receipt.reserved_nanos
         ):
             raise RuntimeError(_UNAVAILABLE)
+
+    async def reject(self, identity, receipt):
+        if (
+            identity.provider != "bedrock"
+            or identity.provider_key_id is not None
+            or identity.requested_model != receipt.model
+        ):
+            raise RuntimeError(_UNAVAILABLE)
+        data = await self._post(
+            "reject",
+            {
+                "core_user_id": identity.owner_user_id,
+                "attempt_id": receipt.attempt_id,
+            },
+        )
+        if data != {"attempt_id": receipt.attempt_id, "state": "released"}:
+            raise RuntimeError(_UNAVAILABLE)

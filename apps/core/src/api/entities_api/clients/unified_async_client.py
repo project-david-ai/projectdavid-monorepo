@@ -26,6 +26,36 @@ from .managed_billing_bridge import ManagedBillingBridge
 # plaintext credentials in cache keys. Never log the cache key.
 _CLIENT_CACHE_SECRET = os.urandom(32)
 _ACTIVE_CLIENTS: Dict[tuple[str, str], "AsyncUnifiedInferenceClient"] = {}
+_REJECTION_LOG = logging.getLogger("projectdavid.billing_reconciliation")
+
+
+async def _confirmed_validation_rejection(response):
+    """Recognize only the verified Bedrock HTTP validation error contract.
+
+    Never log the body or propagate provider-controlled strings. Unrecognized,
+    malformed, oversized and interrupted responses remain ambiguous.
+    """
+    if response.status_code != 400:
+        return False
+    raw = bytearray()
+    try:
+        async for chunk in response.aiter_bytes(chunk_size=4096):
+            raw.extend(chunk)
+            if len(raw) > 8192:
+                return False
+        data = json.loads(raw)
+    except (httpx.HTTPError, ValueError, UnicodeError):
+        return False
+    if not isinstance(data, dict) or set(data) != {"error"}:
+        return False
+    error = data["error"]
+    return (
+        isinstance(error, dict)
+        and error.get("type") == "invalid_request_error"
+        and error.get("code") == "invalid_value"
+        and isinstance(error.get("param"), str)
+        and 1 <= len(error["param"]) <= 64
+    )
 
 
 class AsyncUnifiedInferenceClient:
@@ -188,6 +218,10 @@ class AsyncUnifiedInferenceClient:
             **kwargs,
         }
 
+        if managed:
+            # Ergo accepts only its default temperature.
+            payload.pop("temperature")
+
         if tools:
             payload["tools"] = tools
             if "tool_choice" not in payload:
@@ -205,6 +239,7 @@ class AsyncUnifiedInferenceClient:
             usage_meter.begin(model)
 
         claimed = False
+        rejected = False
         try:
             if accounting_scope is not None and accounting_scope.durability is not None:
                 interrupted = await accounting_scope.claim(usage_meter)
@@ -227,6 +262,12 @@ class AsyncUnifiedInferenceClient:
             async with self.client.stream("POST", url, json=payload) as response:
                 if response.status_code != 200:
                     if managed:
+                        rejected = await _confirmed_validation_rejection(response)
+                        if rejected:
+                            _REJECTION_LOG.info(
+                                "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=bedrock_http_400_invalid_value",
+                                usage_meter.attempt_id,
+                            )
                         raise RuntimeError("Inference provider unavailable.")
                     error_content = await response.aread()
                     err_msg = f"Error {response.status_code}: {error_content.decode()}"
@@ -308,6 +349,21 @@ class AsyncUnifiedInferenceClient:
                             raise asyncio.CancelledError
                     if claimed or accounting_scope.durability is None:
                         accounting_scope.report(usage_meter)
+                    if (
+                        rejected
+                        and status == "failed"
+                        and claimed
+                        and receipt is not None
+                    ):
+                        # Only after committed Core finalization. A failed or lost
+                        # acknowledgement is not permission to retry inference.
+                        try:
+                            await bridge.reject(accounting_scope.identity, receipt)
+                        except Exception:
+                            _REJECTION_LOG.warning(
+                                "MANAGED_REJECTION_RELEASE_UNCONFIRMED attempt_id=%s",
+                                usage_meter.attempt_id,
+                            )
 
         if bridge is not None:
             # Never release a success marker on missing or ambiguous usage.
