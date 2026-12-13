@@ -145,10 +145,20 @@ def worker_factory(monkeypatch):
         "_update_stream_state",
         {},
     )
+    flag_empty_turn = load_method(
+        "engine/orchestrator_core.py",
+        "OrchestratorCore",
+        "_flag_empty_turn",
+        {"LOG": log},
+    )
     worker_type = type(
         "TogetherDefaultWorker",
         (),
-        {"stream": stream, "_update_stream_state": update_stream_state},
+        {
+            "stream": stream,
+            "_update_stream_state": update_stream_state,
+            "_flag_empty_turn": flag_empty_turn,
+        },
     )
 
     def make(calls, finish):

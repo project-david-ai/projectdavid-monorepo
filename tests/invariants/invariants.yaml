@@ -435,6 +435,27 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs
+  - id: PI-13
+    kind: process
+    context: runs
+    spans: [runs, conversation]
+    rule: >-
+      A model turn that ends with no reply and no tool call completes no run and leaves nothing
+      in the thread or its history, in the workers that save what a model said (DeepSeek, Qwen
+      and the default worker). The engine asks the model once more; a second empty turn in a row
+      fails the run in fixed words, never as completed, and a turn that gave something earns the
+      next empty one its own second try. A reply is text that a reader can read: reasoning, a
+      plan and white space are not one. The output of a research role is judged by the research
+      branch of the engine. The other workers (Llama, Hermes, GPT-OSS, Ollama, vLLM and the legacy
+      NVIDIA and ServiceNow ones) do not flag an empty turn yet.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate
@@ -1383,3 +1404,59 @@ gaps:
       - test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error
       - test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream
       - test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words
+  - id: GAP-19
+    severity: medium
+    status: closed
+    title: A model turn that streamed only reasoning was saved as an empty wrapper and completed the run
+    invariants: [PI-13]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+    impact: >-
+      The engine keeps a turn in two parts: the reasoning goes to a buffer of its own, and the
+      text that is saved holds only a `<think>` wrapper in its place. A turn that streamed
+      reasoning and then ended without a word (the model stopped, or reached its token limit,
+      which the engine does not check outside research roles) was saved as `<think></think>`,
+      appended to the thread's history that the next prompt is built from, and the run was set to
+      `completed` and sent its `complete` frame. A reader saw a successful run without an answer:
+      nothing in the status or in `last_error` said otherwise. A stream with nothing in it and a
+      reply of white space completed the run in the same way (the white space was saved as a
+      blank message). The Qwen worker saved no wrapper, because it saves only the visible reply,
+      and completed the run in the same way. Found while reading a run that completed in nine
+      seconds with `<think></think>` as the agent's message.
+    remediation: >-
+      Decide on the visible reply and the tool calls of the turn, not on the saved string. When a
+      turn has neither, save nothing and do not complete the run, ask once more, and fail the run
+      in fixed words if the second turn is empty too.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-13: the three workers that save what a model said (DeepSeek, Qwen and the
+      default worker, which serve the DeepSeek models, the Qwen and Kimi models, and the models
+      that have no worker of their own) ask `_flag_empty_turn` once their stream has ended, with
+      the visible reply of the turn and the tool calls they parsed. A turn with neither
+      (reasoning only, a stream with nothing in it, white space, a plan with no answer or call)
+      saves nothing, so nothing reaches the thread or its history, writes no status and sends no
+      `complete` frame; the `EMPTY_TURN` line of the log names the run, the model and why the
+      provider stopped. The engine asks the model once more (`EMPTY_TURN_RETRIES`; a turn of the
+      same run, in the same context, because nothing was saved) and, when that turn ends the same
+      way, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the
+      fixed words in `last_error`, moves the run to `failed` and streams them in the error frame.
+      A turn that gave something earns the next empty one its own second try, a turn with a reply
+      or a tool call is saved and ends as it always did, and a research role is still judged by
+      the research branch of the engine. The fix has limits. The Llama, Hermes, GPT-OSS, Ollama
+      and vLLM workers save only the visible reply, so they never saved the wrapper, but a turn
+      with nothing in it still completes the run there, and the NVIDIA and ServiceNow workers,
+      which run through the legacy SDK, keep their behaviour. A model that ends every turn empty
+      now costs two provider calls before its run fails.
+    regression_tests:
+      - test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run
+      - test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did
+      - test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool
+      - test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns
+      - test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words
+      - test_run_completion.py::test_a_second_try_that_answers_completes_the_run
+      - test_run_completion.py::test_each_turn_has_its_own_second_try
+      - test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran

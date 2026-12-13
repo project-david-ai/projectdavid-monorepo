@@ -68,6 +68,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
 )
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
+    EMPTY_REPLY,
     RUN_FAILED,
     STREAM_FAILED,
     SafeError,
@@ -76,6 +77,9 @@ from src.api.entities_api.utilities.safe_errors import (
 )
 
 LOG = LoggingUtility()
+
+# A model turn that ends with no reply and no tool call is asked once more, then fails.
+EMPTY_TURN_RETRIES = 1
 
 
 @dataclass
@@ -164,6 +168,8 @@ class OrchestratorCore(
     function_call: Optional[dict] = None
     _cancelled: bool = False
     code_mode: bool = False
+    # Set by a worker when its last model turn ended with no reply and no tool call.
+    _empty_turn: bool = False
 
     # ------------------------------------------------------------------
     # Abstract provider interface
@@ -564,6 +570,39 @@ class OrchestratorCore(
 
             state.current_block = "decision"
 
+    def _flag_empty_turn(self, run_id: str, reply: str, tool_calls_batch: Any) -> bool:
+        """
+        Report a model turn that ended with no reply and no tool call.
+
+        A worker asks this once its stream has ended, with the visible reply of
+        the turn and the tool calls that it parsed. Reasoning alone, a stream
+        with nothing in it and a reply of white space are all empty: the user
+        has nothing to read and nothing is waiting to run.
+
+        The worker then saves nothing, so nothing reaches the thread or its
+        history, and does not complete the run. ``process_conversation`` asks
+        the model once more and fails the run in fixed words if that turn ends
+        empty too. The engine's own research branch judges the turns of a
+        research role, so those are never flagged here.
+        """
+        if tool_calls_batch or reply.strip():
+            return False
+
+        if getattr(self, "_core_owns_research_output", False) and getattr(
+            self, "_research_output_role", None
+        ):
+            return False
+
+        self._empty_turn = True
+        LOG.warning(
+            "EMPTY_TURN ▸ run=%s model=%s finish_reason=%r: the turn ended with "
+            "no reply and no tool call",
+            run_id,
+            getattr(self, "_inference_model", None),
+            getattr(self, "_provider_finish_reason", None),
+        )
+        return True
+
     # ------------------------------------------------------------------
     # Assistant configuration loading
     # ------------------------------------------------------------------
@@ -699,6 +738,8 @@ class OrchestratorCore(
         self._research_synthesis_retries = 0
         self._research_synthesis_retry_pending = False
         self._research_synthesis_retry_reason = ""
+        self._empty_turn = False
+        self._empty_turn_retries = 0
         # Non-secret child-inference reference; do not forward to provider clients.
         provider_key_id = kwargs.pop("provider_key_id", None)
 
@@ -793,6 +834,7 @@ class OrchestratorCore(
                 self.set_function_call_state(None)
                 self._current_tool_call_id = None
                 self._pending_web_media_events = []
+                self._empty_turn = False
 
                 # ------------------------------------------------------
                 # Inference turn
@@ -1048,6 +1090,38 @@ class OrchestratorCore(
                         {"type": "status", "status": "complete", "run_id": run_id}
                     )
                     break
+
+                # ------------------------------------------------------
+                # A turn with no reply and no tool call finishes nothing
+                # ------------------------------------------------------
+
+                if not batch and self._empty_turn:
+                    # The worker saved nothing and did not complete the Run.
+                    # Ask once more: the thread is unchanged, so the model sees
+                    # the same context. An empty turn again fails the Run, in
+                    # words of our own.
+                    if self._empty_turn_retries >= EMPTY_TURN_RETRIES:
+                        LOG.warning(
+                            "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
+                            "and no tool call again; failing the Run",
+                            run_id,
+                            turn_count,
+                        )
+                        raise SafeError(EMPTY_REPLY)
+
+                    self._empty_turn_retries += 1
+                    LOG.warning(
+                        "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
+                        "and no tool call; asking again (%d of %d)",
+                        run_id,
+                        turn_count,
+                        self._empty_turn_retries,
+                        EMPTY_TURN_RETRIES,
+                    )
+                    continue
+
+                # A turn that gave something earns the next empty one its own try.
+                self._empty_turn_retries = 0
 
                 if not batch:
                     LOG.info(

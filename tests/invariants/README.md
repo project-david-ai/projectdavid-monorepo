@@ -8,7 +8,7 @@ the suite is required to catch.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 1 min)
-python -m pytest                     # plus the 315 required mutants (7 to 12 min)
+python -m pytest                     # plus the 336 required mutants (7 to 12 min)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);
@@ -19,7 +19,7 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 | File | Purpose |
 |---|---|
 | `invariants.yaml` | the catalogue: contexts, invariants, gaps (single source of truth) |
-| `test_<context>.py` | the proofs, marked `@pytest.mark.invariant(...)` and `@gap(...)` (`test_error_text.py` proves INV-ARC-03 by behaviour) |
+| `test_<context>.py` | the proofs, marked `@pytest.mark.invariant(...)` and `@gap(...)` (`test_error_text.py` proves INV-ARC-03 by behaviour; `test_run_completion.py` proves PI-13 by running the real workers and the real engine) |
 | `error_text_scan.py` | the scan behind INV-ARC-03: finds a handler that catches everything and sends the text of the exception it caught (used by `test_structure.py`, pinned by `test_harness.py`) |
 | `test_registry.py` | catalogue, markers, kill list, contracts and context specs agree |
 | `test_harness.py` | the suite imports the configured code root, and the error text scan finds what it must and leaves alone what it must not |

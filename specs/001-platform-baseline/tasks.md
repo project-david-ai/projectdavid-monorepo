@@ -8,7 +8,8 @@
 
 **Organization**: Phases 1 to 8 record the baseline that this branch delivered (done). The
 Convergence phases list the work that makes the code meet the constitution: one task per gap
-(Phase 9), then what the later convergence passes found (Phase 10). The baseline planned each
+(Phase 9), then what the later convergence passes found (Phase 10) and a defect that a fix found
+outside the passes (Phase 11). The baseline planned each
 remediation task for a legacy repository, because AGENTS.md forbade edits under `packages/` and
 `apps/` until the cutover. The cutover is done and the legacy repositories are archived, and
 Core, the services and the SDK release from this monorepo, so the maintainer had the two critical
@@ -188,6 +189,8 @@ training image's import boundary). No gap remains open.
 - T042 is done (2026-12-12): every later change to `packages/` and `apps/` runs the suite.
 - Phase 10 came from the final convergence pass: T047 to T049 correct statements that the
   history made stale.
+- Phase 11 (T050) came after the final pass, from a run that was read for another reason
+  (2026-12-13): GAP-19 was registered and closed in the same change.
 
 ## Phase 10: Convergence
 
@@ -203,3 +206,18 @@ tree and the commands of the quickstart match the repository. T043 (the MySQL co
 harness) and the remainder of T044 (the duplicate `api_key_router` mount and the unmounted
 `samba_router`) stay open on purpose: the first needs infrastructure that the suite does not
 have, the second are maintainer's choices, listed in the pull request.
+
+## Phase 11: Convergence (a fix that found a rule the catalogue lacked)
+
+- [X] T050 MEDIUM [US5] GAP-19: save nothing and complete no run when a model turn ends with no reply and no tool call, ask the model once more, then fail the run in fixed words [done in `apps/core`, 2026-12-13: the DeepSeek, Qwen and default workers ask `_flag_empty_turn` after their stream and skip the save, the status write and the `complete` frame of an empty turn, `process_conversation` asks the turn once more (`EMPTY_TURN_RETRIES`) and then raises `SafeError(EMPTY_REPLY)` into the guard around the conversation, M-PI13-01 to M-PI13-21] (PI-13) [context tasks: 005: T037 to T040]
+
+**Checkpoint (2026-12-13, run completion)**: GAP-19 is closed with its regression tests (PI-13 is
+enforced in the three workers that save what a model said and in the engine), and 336 of 336
+mutants are killed (the 21 new ones, M-PI13-01 to M-PI13-21, guard the three questions that the
+helper answers, the second try, the fixed words and, in each worker, the save, the status write,
+the `complete` frame and the text that is taken for a reply). No convergence pass found the
+defect: a run that completed with `<think></think>` as the agent's message showed it, and the
+catalogue had no invariant for when a model turn finishes a run. The Llama, Hermes, GPT-OSS,
+Ollama and vLLM workers and the legacy NVIDIA and ServiceNow workers keep their behaviour (a turn
+with nothing in it still completes the run there). The counts are 74 invariants, 398 invariant
+test cases, 640 without the mutants, 976 collected, 336 mutants and 19 gaps, all closed.

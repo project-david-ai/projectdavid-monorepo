@@ -30,7 +30,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-09, PI-02 | none (GAP-05 and GAP-10 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-04 | none |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12 | none (GAP-13 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13 | none (GAP-13 and GAP-19 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | none (GAP-17 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-07, PI-03, PI-04, PI-09 | none |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
@@ -206,8 +206,10 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-007** (assistants): Assistant ids are unique, the playground namespace and protected
   assistants are reserved, MCP-managed tools change only through MCP. Invariants: INV-AGT-02 to 04.
 - **FR-008** (run lifecycle): One active run per thread, a resolved non-blank model, coherent
-  status and timestamps, final terminal states, read-only usage, admin-only status writes.
-  Invariants: INV-RUN-01 to 07.
+  status and timestamps, final terminal states, read-only usage, admin-only status writes, and
+  (in the workers that save what a model said) no completed run for a model turn that had
+  neither a reply nor a tool call.
+  Invariants: INV-RUN-01 to 07, PI-13.
 - **FR-009** (execution ledger): Epochs, actors, events and delegations follow their write-once
   and lineage rules, and reconciliation never treats inactivity as proof. Invariants:
   INV-LED-01 to 07, PI-05, PI-12.
@@ -256,12 +258,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (73) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (74) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (315) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (336) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (18) is either open, and then encoded as a strict expected
-  failure (0 today), or closed (18), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (19) is either open, and then encoded as a strict expected
+  failure (0 today), or closed (19), and then guarded by its regression tests and at least one
   required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation, zero critical and zero high gaps remain (at baseline: 2
   critical, 4 high; today: 0 critical, 0 high, after GAP-01 and GAP-04 closed on 2026-12-11 and
