@@ -25,8 +25,8 @@ class BedrockErgoWorker(ErgoBaseWorker):
         ):
             raise RuntimeError("Inference provider unavailable.")
         config = BedrockRuntimeConfig.load()
-        # The unified transport retains a hard dispatch block until commercial
-        # admission and complete durable metering are commissioned.
+        # The unified transport independently requires opt-in, a committed
+        # financial reservation, and durable accounting before dispatch.
         return get_cached_client(
             api_key=config.api_key, base_url=config.base_url, enable_logging=False
         )

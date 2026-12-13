@@ -15,8 +15,9 @@ from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
 
-from .bedrock_runtime_config import is_bedrock_runtime_url
-from .inference_usage import InferenceAttemptMeter
+from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
+from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
+from .managed_billing_bridge import ManagedBillingBridge
 
 # ------------------------------------------------------------------
 # GLOBAL CLIENT CACHE (Critical for Performance)
@@ -76,6 +77,8 @@ class AsyncUnifiedInferenceClient:
             limits=httpx.Limits(max_keepalive_connections=20, max_connections=100),
             # HTTP/2: Disabled to prevent buffering issues with some LLM providers
             http2=False,
+            trust_env=not is_bedrock_runtime_url(self.base_url),
+            follow_redirects=False,
         )
 
     async def stream_chat_completion(
@@ -91,7 +94,11 @@ class AsyncUnifiedInferenceClient:
         scope = current_accounting_scope()
         if scope is not None and scope.closed:
             raise RuntimeError("Inference accounting scope is closed")
-        if scope is not None and usage_meter is None:
+        if is_bedrock_runtime_url(self.base_url):
+            if usage_meter is not None:
+                raise RuntimeError("Inference accounting unavailable.")
+            usage_meter = ChatCompletionFinalUsageMeter()
+        elif scope is not None and usage_meter is None:
             usage_meter = InferenceAttemptMeter()
 
         raw = self._stream_chat_completion(
@@ -127,18 +134,48 @@ class AsyncUnifiedInferenceClient:
         accounting_scope,
         **kwargs,
     ) -> AsyncGenerator[Dict[str, Any], None]:
-        # Native Bedrock is not commissioned. No caller (including a direct
-        # client call or a different routing namespace) may dispatch to this
-        # endpoint until the durable ledger and financial admission are wired.
-        if is_bedrock_runtime_url(self.base_url):
+        managed = is_bedrock_runtime_url(self.base_url)
+        bridge = None
+        receipt = None
+        if managed:
             if (
                 accounting_scope is None
                 or accounting_scope.closed
                 or accounting_scope.identity.provider != "bedrock"
+                or accounting_scope.identity.provider_key_id is not None
                 or accounting_scope.durability is None
                 or accounting_scope.durability.failed
+                or type(usage_meter) is not ChatCompletionFinalUsageMeter
             ):
                 raise RuntimeError("Inference accounting unavailable.")
+            bridge = ManagedBillingBridge.load()
+            config = BedrockRuntimeConfig.load()
+            if (
+                self.base_url != config.base_url
+                or not hmac.compare_digest(self.api_key, config.api_key)
+                or self.enable_chunk_logging
+                or accounting_scope.identity.requested_model != f"bedrock/{model}"
+                or set(kwargs)
+                - {
+                    "max_completion_tokens",
+                    "reasoning_effort",
+                    "tool_choice",
+                    "stream_options",
+                }
+                or not isinstance(kwargs.get("max_completion_tokens"), int)
+                or isinstance(kwargs.get("max_completion_tokens"), bool)
+                or not 1 <= kwargs["max_completion_tokens"] <= 131072
+                or kwargs.get("stream_options", {"include_usage": True})
+                != {"include_usage": True}
+            ):
+                raise RuntimeError("Inference provider unavailable.")
+            kwargs["stream_options"] = {"include_usage": True}
+        elif (
+            accounting_scope is not None
+            and accounting_scope.identity.provider == "bedrock"
+        ):
+            # A Bedrock identity must never escape the managed transport via a
+            # different endpoint or a cached generic inference client.
             raise RuntimeError("Inference provider unavailable.")
 
         url = f"{self.base_url}/chat/completions"
@@ -177,9 +214,20 @@ class AsyncUnifiedInferenceClient:
                 # A cancellation deferred during the committed claim must be
                 # observed before sending anything to the provider.
                 await checkpoint()
+            if bridge is not None:
+                receipt = await bridge.admit(
+                    accounting_scope.identity,
+                    usage_meter.attempt_id,
+                    model,
+                    payload["max_completion_tokens"],
+                )
+                # Cancellation after a committed hold must not dispatch.
+                await checkpoint()
             # Context manager ensures request cleanup, but keeps connection open in pool
             async with self.client.stream("POST", url, json=payload) as response:
                 if response.status_code != 200:
+                    if managed:
+                        raise RuntimeError("Inference provider unavailable.")
                     error_content = await response.aread()
                     err_msg = f"Error {response.status_code}: {error_content.decode()}"
                     if self.enable_chunk_logging:
@@ -218,6 +266,10 @@ class AsyncUnifiedInferenceClient:
                             if isinstance(chunk_data, dict) and chunk_data.get("error"):
                                 provider_error = True
                                 status = "failed"
+                                if managed:
+                                    raise RuntimeError(
+                                        "Inference provider unavailable."
+                                    )
                             if usage_meter is not None:
                                 usage_meter.observe(chunk_data)
 
@@ -257,7 +309,22 @@ class AsyncUnifiedInferenceClient:
                     if claimed or accounting_scope.durability is None:
                         accounting_scope.report(usage_meter)
 
-        # Do not deliver a terminal transport marker before durable finalization.
+        if bridge is not None:
+            # Never release a success marker on missing or ambiguous usage.
+            # The Portal independently retrieves the durable ledger; no raw
+            # measurements from this process are accepted by settlement.
+            if (
+                receipt is None
+                or not sse_done
+                or usage_meter.usage_is_final is not True
+                or usage_meter.usage is None
+                or any(value is None for value in vars(usage_meter.usage).values())
+            ):
+                raise RuntimeError("Managed billing reconciliation required.")
+            await bridge.settle(accounting_scope.identity, receipt)
+
+        # Do not deliver a terminal transport marker before durable finalization
+        # and, for managed inference, acknowledged wallet settlement.
         if claimed and sse_done:
             yield {
                 "_projectdavid_sse_done": True,

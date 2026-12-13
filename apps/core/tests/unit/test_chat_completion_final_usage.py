@@ -181,7 +181,7 @@ def test_transport_finalizes_before_terminal_marker(done):
         meter = ChatCompletionFinalUsageMeter()
         try:
             async with inference_accounting_scope(
-                InferenceIdentity("owner", "bedrock/model"),
+                InferenceIdentity("owner", "hyperbolic/model"),
                 sink=lambda *_: None,
                 writer=Writer(),
             ):

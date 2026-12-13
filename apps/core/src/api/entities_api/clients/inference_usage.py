@@ -146,7 +146,7 @@ class ChatCompletionFinalUsageMeter(InferenceAttemptMeter):
 
     Only use for a provider whose include_usage contract is verified. A final
     observation is not proof that optional pricing breakdowns are available.
-    The Bedrock transport remains blocked and does not select this meter yet.
+    The managed Bedrock transport selects this meter only behind admission.
     """
 
     def __init__(self):
