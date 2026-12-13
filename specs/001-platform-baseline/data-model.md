@@ -67,7 +67,9 @@ several contexts at once.
   {completed | failed | cancelled | expired}`; a terminal run may re-enter an active epoch only
   through the ledger's explicit new attempt, and a cancelled run never transitions again
   (INV-RUN-05). Status writes go through `_apply_status_transition`, which moves timestamps with
-  the status (INV-RUN-04).
+  the status (INV-RUN-04). A model turn of the DeepSeek, Qwen or default worker that ends with
+  no reply and no tool call completes no run: the engine asks once more and then fails the run
+  (PI-13).
 
 ### Execution ledger
 
@@ -130,6 +132,7 @@ several contexts at once.
 | PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | enforced (GAP-07 and GAP-14 closed) |
 | PI-11 | The SDK monitor recognises every published status | runs, sdk | enforced (GAP-09 closed) |
 | PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
+| PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
 
 ## Lock order (reviewed, not tested)
 

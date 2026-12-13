@@ -105,6 +105,14 @@ A thread has at most one scratchpad, created and read only by the thread owner.
 - Tests: `test_conversation.py::test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner`
 - Mutants: M-CNV-10, M-CNV-11
 
+## Process invariants owned by other contexts
+
+This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
+
+| Invariant | Owner | Spans | Status | Gaps |
+|---|---|---|---|---|
+| PI-13 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation | enforced | none |
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).

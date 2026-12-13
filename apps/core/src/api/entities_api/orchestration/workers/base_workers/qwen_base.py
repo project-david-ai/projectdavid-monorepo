@@ -552,15 +552,20 @@ class QwenBaseWorker(
             defer_research_final = bool(
                 getattr(self, "_research_output_role", None) and not tool_calls_batch
             )
-            if message_to_save and not defer_research_final:
+            # No reply and no tool call: save nothing and leave the run open; the
+            # engine asks again.
+            empty_turn = self._flag_empty_turn(
+                run_id, assistant_reply, tool_calls_batch
+            )
+            if message_to_save and not defer_research_final and not empty_turn:
                 await self.finalize_conversation(
                     message_to_save, thread_id, self.assistant_id, run_id
                 )
 
-            if not defer_research_final:
+            if not defer_research_final and not empty_turn:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and not defer_research_final:
+            if not tool_calls_batch and not defer_research_final and not empty_turn:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )

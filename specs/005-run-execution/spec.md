@@ -18,8 +18,8 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
 follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-07` and the process invariants
-`PI-01` and `PI-12` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_runs.py`.
+`PI-01`, `PI-12` and `PI-13` in [contracts/invariants.md](contracts/invariants.md), proved by
+tests in `tests/invariants/test_runs.py` and, for PI-13, `tests/invariants/test_run_completion.py`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -155,6 +155,40 @@ audit trail that billing disputes and incident reviews rely on.
    a retention hold or parents a delegation, **When** the purge runs, **Then** the run survives
    (PI-12).
 
+---
+
+### User Story 5 - A turn with nothing to say does not finish the run (Priority: P2)
+
+A model can stop after thinking, or stream nothing at all. The user then has nothing to read and
+no tool is waiting to run. Such a turn is not a reply: it saves nothing to the thread or its
+history and it completes no run. The engine asks the model once more, and when the second turn
+is empty too the run fails in fixed words. A turn that gave a reply or a tool call is saved and
+ends as it always did.
+
+**Why this priority**: a run that says `completed` without an answer is a misleading success.
+The client shows an empty reply, the stub in the thread's history is repeated in every later
+prompt, and the ledger and the billing count a finished run.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_run_completion.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a turn of reasoning only, a stream with nothing in it, a reply of white space or a
+   plan with no answer and no tool call, **When** the DeepSeek, Qwen or default worker ends its
+   stream, **Then** nothing is saved to the thread or its history, the run's status is not
+   written and no `complete` frame is sent (PI-13).
+2. **Given** a turn with a reply, or with a tool call and no text, **Then** it is saved and ends
+   the run, or hands the call to its tool, exactly as it did before (PI-13).
+3. **Given** an empty turn, **When** the engine sees it, **Then** it asks the model once more;
+   **Given** the second turn answers, **Then** the run completes with that answer; **Given** the
+   second turn is empty too, **Then** the run is `failed`, its `last_error` and the error frame
+   of its stream hold the fixed words (`EMPTY_REPLY`), and it is never `completed` (PI-13;
+   GAP-19 closed 2026-12-13).
+4. **Given** an empty turn after a tool round, **Then** it earns a second try of its own;
+   **Given** two empty turns in a row after a tool round, **Then** the run fails (PI-13).
+5. **Given** a research role, **Then** the research branch of the engine judges its output and
+   the worker does not flag it (PI-13).
+
 ### Edge Cases
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
@@ -176,6 +210,12 @@ audit trail that billing disputes and incident reviews rely on.
   timestamp, and no status change moves it.
 - Foreign run ids answer 404, like missing ones, since GAP-10 of [002](../002-identity-access/spec.md)
   was closed on 2026-12-12; the inference route authenticates the caller before it looks the run up.
+- The second try is a turn of the same run, in the same context (nothing was saved), so it counts
+  against the turn limit, and a model that ends every turn empty costs two provider calls before
+  its run fails. Only the workers that save what a model said (DeepSeek, Qwen and the default
+  worker) flag an empty turn. The Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the
+  visible reply, so they never saved a wrapper, but a turn with nothing in it still completes the
+  run there; the NVIDIA and ServiceNow workers run through the legacy SDK and are unchanged.
 
 ## Requirements *(mandatory)*
 
@@ -214,6 +254,13 @@ audit trail that billing disputes and incident reviews rely on.
 - **FR-009** (evidence-preserving purge): Retention purge MUST NOT delete a run that owns or roots
   an execution epoch, originates an execution event, is under an evidence retention hold or
   parents a delegation, in any of the daemon's passes. Invariant: PI-12.
+- **FR-010** (a turn with nothing to say finishes nothing): A model turn that ends with no reply
+  and no tool call MUST complete no run and leave nothing in the thread or its history, in the
+  workers that save what a model said (DeepSeek, Qwen and the default worker). The engine MUST
+  ask the model once more, a second empty turn in a row MUST fail the run in fixed words, and a
+  turn that gave something MUST earn the next empty one its own second try. A reply is text that
+  a reader can read: reasoning, a plan and white space are not one. The output of a research
+  role is judged by the research branch of the engine. Invariant: PI-13.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -227,12 +274,15 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 9 invariants of this context (7 aggregate, 2 process) are proved by at least
-  one test (20 test functions); checked by `test_registry.py`.
-- **SC-002**: All 49 required run mutants are killed; checked by
+- **SC-001**: All 10 invariants of this context (7 aggregate, 3 process) are proved by at least
+  one test (28 test functions); checked by `test_registry.py`.
+- **SC-002**: All 70 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
-  failure turning into an unexpected pass. It was closed on 2026-12-12.
+  failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
+  turn with no reply and no tool call completed the run) was found while the rule PI-13 was
+  written and closed with it on 2026-12-13, so it has no expected failure: its regression tests
+  and 21 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
@@ -243,6 +293,7 @@ Full model: [data-model.md](data-model.md).
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, the maintainer has had the gaps closed here (GAP-13 on 2026-12-12).
 - The run worker, inference providers and tool execution are infrastructure; this spec covers
-  the run aggregate's rules and the purge, not model output.
+  the run aggregate's rules and the purge, and of model output only whether a turn gave anything
+  at all (PI-13), not what it said.
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,
   PI-06, PI-07, PI-11) are specified by their owners and listed in the contract.
