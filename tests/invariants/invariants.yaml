@@ -1747,11 +1747,16 @@ gaps:
       every execution and the log says why; there is no fallback to a weaker runtime. An existing
       installation whose file still says DISABLE_FIREJAIL=true now gets the sandbox, and is told
       in the log what the switch no longer does. What a deployer must do is in
-      specs/013-execution-sandbox/migration-plan.md.
+      specs/013-execution-sandbox/migration-plan.md. Run in the real image on an Ubuntu 24.04
+      runner, the default showed that Docker's default AppArmor profile and seccomp filter and a
+      host that restricts user namespaces each stop gVisor: the compose files now also set
+      apparmor:unconfined, the repository ships the AppArmor profile that lets runsc create user
+      namespaces, and the doctor names the setting that applies.
     regression_tests:
       - test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime
       - test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects
       - test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured
+      - test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs
       - test_sandbox.py::test_the_runtime_is_chosen_by_the_documented_table
       - test_sandbox.py::test_the_default_runtime_is_the_one_that_separates_tenants
       - test_sandbox.py::test_the_retired_switch_is_reported_and_chooses_nothing
