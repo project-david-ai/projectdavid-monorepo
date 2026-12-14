@@ -3,15 +3,16 @@
 **Baseline**: `dev` at 25af2f7 (2026-12-10) | **Convergence**: 2026-12-11 (GAP-01 and GAP-04
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
-GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed) |
+GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed), 2026-12-13 (GAP-19
+registered and closed with PI-13) |
 **Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (73 invariants, 18 gaps: 0 open, 18 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (74 invariants, 19 gaps: 0 open, 19 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 315 of 315 required mutants of those guards are killed by the suite. The
+enforced in code, and 336 of 336 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
 
 - **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
@@ -21,9 +22,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   message senders that also corrupt erasure (GAP-03), soft-deleted files that stayed readable
   (GAP-06) and an SDK run monitor that never saw tool calls or completion (GAP-09). No high gap
   is open.
-- **11 medium** and **1 low**, all closed on 2026-12-12: an existence oracle (403 instead of
-  404), dropped updates, unbounded or forgeable download links, a replaceable license trust
-  anchor, raw error text, duplicate module imports and an unanchored hash chain. The dropped
+- **12 medium** and **1 low**, all closed (GAP-19 on 2026-12-13, the others on 2026-12-12): an
+  existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
+  a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
+  hash chain and a run that completed although its model had said nothing. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -31,11 +33,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   license trust anchor and grace marker (GAP-08), the second import spelling of Core (GAP-15),
   the unanchored hash chain (GAP-17), the existence oracle (GAP-10) and the same raw error text
   in Core's own routers, tools, workers and run engine (GAP-18, found while closing GAP-16 and
-  while converging the run context) were closed on 2026-12-12. No gap is open.
+  while converging the run context) were closed on 2026-12-12. The run that completed with an
+  empty `<think></think>` as the agent's message when its model had streamed only reasoning
+  (GAP-19, found while reading such a run) was closed on 2026-12-13 together with the rule that
+  it broke, PI-13. No gap is open.
 
-All 18 gaps are registered and closed. A gap that is registered and not yet fixed is encoded as
+All 19 gaps are registered and closed. A gap that is registered and not yet fixed is encoded as
 a strict expected failure (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and
-the suite fails until the catalogue is updated. The 18 closed ones keep their entries
+the suite fails until the catalogue is updated. The 19 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -64,6 +69,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-16 | medium | closed 2026-12-12 | V | INV-ARC-03 | HTTP 500 responses of the services file service carry raw internal exception text |
 | GAP-17 | medium | closed 2026-12-12 | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
 | GAP-18 | medium | closed 2026-12-12 | V | INV-ARC-03 | Core sent and stored the text of the exception that was caught |
+| GAP-19 | medium | closed 2026-12-13 | III | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
@@ -694,6 +700,58 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   tool failed because of an internal error.` The Samba client part of the fix (the services
   package) reaches Core's images with the next release of `projectdavid-services`.
 
+## Run completion gap (closed on 2026-12-13)
+
+### GAP-19: a model turn that said nothing completed the run (closed)
+
+- **Where it was**: the engine keeps a turn in two parts. `OrchestratorCore._update_stream_state`
+  sends the reasoning text to a buffer of its own and puts only a `<think>` tag into the text
+  that is saved. The DeepSeek and default workers saved that text, the Qwen worker saved the
+  visible reply alone, and all three completed the run whatever the turn held. The finish reason
+  is checked only for research roles, and the engine's loop completes any turn without tool
+  calls. Found while reading a run that completed in nine seconds with `<think></think>` as the
+  agent's message.
+- **Impact**: a turn that streamed reasoning and then stopped (or reached its token limit) was
+  saved as `<think></think>`, which the next prompt carries in the thread's history, and the run
+  was set to `completed` and sent its `complete` frame. The status and `last_error` said
+  nothing was wrong; the client was left with an empty reply. A stream with nothing in it
+  completed the run the same way, and a reply of white space was saved as a blank message. The
+  Qwen worker, which saves only the visible reply, saved nothing and completed the run all the
+  same.
+- **Resolution**: the three workers that save what a model said ask `_flag_empty_turn` when
+  their stream has ended, with the text that a reader can read (the `content` of the turn, not
+  its reasoning or its plan) and the tool calls they parsed. A turn with neither saves nothing,
+  writes no status and sends no `complete` frame, so nothing reaches the thread or its
+  history. The engine asks the model once more (`EMPTY_TURN_RETRIES = 1`: a turn of the same
+  run, in the same context, and it counts against the turn limit) and, when that turn is empty
+  too, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the
+  words in `last_error`, moves the run to `failed` and streams them in the error frame. A turn
+  that gave something earns the next empty one its own second try. A turn with a reply or a
+  tool call is saved and ends as it did, and a research role stays with the research branch of
+  the engine. The log line `EMPTY_TURN` names the run, the model and why the provider stopped
+  (`length` is a model that ran out of tokens while it was thinking).
+- **Regression tests**: eight functions in `test_run_completion.py` (24 cases): the three real
+  workers over a turn of reasoning only, one with nothing in it, one of white space and one of
+  a plan (nothing saved, no status written, no `complete` frame), over a turn with a reply and
+  over a turn with only a tool call (both end as before), the research role left to the engine,
+  and the engine over the real database (asked once more and then failed in fixed words,
+  completed by a second try that answers, a second try for each turn, the second empty turn
+  after a tool round). Eighteen of the 24 cases fail on the code before the fix; the six that
+  pin what a turn with a reply or a tool call did before pass on both.
+- **Guard**: M-PI13-01 to M-PI13-21 (21 mutants: white space taken for a reply, a tool call
+  taken for an empty turn, the research exemption dropped, a flag that the engine never gets,
+  no second try or two, the second empty turn completing the run, a second try spent once per
+  run, a flag that outlives its turn, and in each of the three workers the save, the status
+  write and the `complete` frame of an empty turn and the wrapper taken for a reply); all are
+  killed.
+- **What it does not do**: the Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the
+  visible reply, so they never saved the wrapper, but a turn with nothing in it still completes
+  the run there, and the legacy NVIDIA and ServiceNow workers (they run through the SDK and
+  save the wrapper) are unchanged; the three guards that this fix adds to a worker would cover
+  them, and PI-13 says so. A model that stops after reasoning on every turn now costs two
+  provider calls before its run fails. Whether the consumer shows the fixed words of the error
+  frame or its own text is the consumer's choice.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -800,19 +858,19 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 
 ## What was verified and what was not
 
-- **Verified offline**: 374 invariant test cases against the real production code (73
-  invariants, 12 contexts), 315 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. The tests take about a minute on 4
+- **Verified offline**: 398 invariant test cases against the real production code (74
+  invariants, 12 contexts), 336 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. The tests take about 80 seconds on 4
   cores and the kill list 5 to 11 minutes depending on the load of the machine, so the whole
-  suite takes 7 to 12 minutes (7 minutes 15 seconds in the last run; the baseline's 5 minutes
-  ended with the mutants that the fixes added; the kill list runs every night, the tests on every
-  change).
+  suite takes 7 to 12 minutes (8 minutes in the last run, 6 minutes 41 seconds of them for the
+  kill list; the baseline's 5 minutes ended with the mutants that the fixes added; the kill list
+  runs every night, the tests on every change).
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
   Core's Rust extensions (the invariant suite does not run them), and the private portal and
   governance repositories (out of scope by rule). Core's own unit tests were run as a baseline,
   where 11 failed for want of the compiled Rust extension that the environment lacked, not
-  because of this work; with the extension built as CI builds it, all of them pass (1670 passed,
-  9 skipped on 2026-12-12).
+  because of this work; with the extension built as CI builds it, all of them pass (1697 passed,
+  9 skipped on 2026-12-13).
 - **Reproduce**: see [quickstart.md](quickstart.md).

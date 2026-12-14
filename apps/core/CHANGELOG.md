@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.71.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.71.0...core-v1.71.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **core:** fail a model turn that ends with no reply and no tool call ([bcf4247](https://github.com/project-david-ai/projectdavid-monorepo/commit/bcf424702a11f81f1d58902e06d387666b9c85ab))
+* **core:** fail a model turn that ends with no reply and no tool call ([67f8056](https://github.com/project-david-ai/projectdavid-monorepo/commit/67f8056ea7299850b0a80e601ed86c02ed81b4e7))
+
 ## [1.71.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.70.4...core-v1.71.0) (2026-12-12)
 
 

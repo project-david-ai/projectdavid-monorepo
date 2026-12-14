@@ -255,7 +255,10 @@ jobs:
           registry = json.loads(Path('tools/ci/packages.json').read_text())
           name = registry['packages'][os.environ['PACKAGE']]['dist']
           version = os.environ['VERSION']
-          expected = {p.name for p in Path('dist').iterdir() if p.is_file()}
+          expected = {
+              p.name for p in Path('dist').iterdir()
+              if p.is_file() and p.name.endswith(('.whl', '.tar.gz'))
+          }
           assert expected and any(p.endswith('.whl') for p in expected) and any(p.endswith('.tar.gz') for p in expected)
           for attempt in range(6):
               try:

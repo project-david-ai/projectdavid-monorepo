@@ -41,6 +41,12 @@ STREAM_FAILED = (
     "Stream error: the run was stopped by an internal error. "
     "The details are in the server log."
 )
+# Stored in Run.last_error and sent as the error frame when a model turn ends with neither a
+# reply nor a tool call, and does so again when it is asked once more.
+EMPTY_REPLY = (
+    "The model finished its turn without an answer or a tool call. "
+    "Try again, or choose another model."
+)
 # What a tool tells the model and the user when it fails unexpectedly.
 TOOL_FAILED = (
     "The tool failed because of an internal error. The details are in the server log."

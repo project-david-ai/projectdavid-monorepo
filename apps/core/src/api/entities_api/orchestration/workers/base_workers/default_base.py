@@ -479,14 +479,20 @@ class DefaultBaseWorker(
                     f"🚀[L3 NATIVE MODE] Turn 1 Batch size: {len(tool_calls_batch)}"
                 )
 
-            if message_to_save:
+            # No reply and no tool call: save nothing and leave the run open; the
+            # engine asks again.
+            empty_turn = self._flag_empty_turn(
+                run_id, state.assistant_reply, tool_calls_batch
+            )
+            if message_to_save and not empty_turn:
                 await self.finalize_conversation(
                     message_to_save, thread_id, self.assistant_id, run_id
                 )
 
             if g97_native_mode and stop_event.is_set():
                 return
-            await self._native_exec.update_run_status(run_id, final_status)
+            if not empty_turn:
+                await self._native_exec.update_run_status(run_id, final_status)
 
             if g97_native_mode and tool_calls_batch:
                 if stop_event.is_set():
@@ -497,7 +503,7 @@ class DefaultBaseWorker(
                 for event in g97_native_events:
                     yield json.dumps(event)
 
-            if not tool_calls_batch:
+            if not tool_calls_batch and not empty_turn:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )

@@ -1183,6 +1183,195 @@ mutants:
     tests: [test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations]
     rationale: Purge deletes a run that owns the parent action of a delegation.
 
+  - id: M-PI13-01
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if tool_calls_batch or reply.strip():\n            return False\n"
+        replace: "        if tool_calls_batch or reply:\n            return False\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: "A reply of white space counts as a reply: it is saved as a blank message and completes the run."
+
+  - id: M-PI13-02
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if tool_calls_batch or reply.strip():\n            return False\n"
+        replace: "        if reply.strip():\n            return False\n"
+    tests: [test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool]
+    rationale: "A turn that is only a tool call counts as empty: nothing is saved and the tool never runs."
+
+  - id: M-PI13-03
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if getattr(self, \"_core_owns_research_output\", False) and getattr(\n            self, \"_research_output_role\", None\n        ):\n            return False\n\n"
+        replace: ""
+    tests: [test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns]
+    rationale: The output of a research role is flagged as an empty turn, so the engine's research branch never judges it.
+
+  - id: M-PI13-04
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        self._empty_turn = True\n"
+        replace: ""
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run, test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words]
+    rationale: A worker is told that its turn was empty but the engine is not, so the engine completes the run that the worker left open.
+
+  - id: M-PI13-05
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "EMPTY_TURN_RETRIES = 1\n"
+        replace: "EMPTY_TURN_RETRIES = 0\n"
+    tests: [test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words, test_run_completion.py::test_a_second_try_that_answers_completes_the_run]
+    rationale: "An empty turn is never asked again: a model that stops once fails its run."
+
+  - id: M-PI13-06
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "EMPTY_TURN_RETRIES = 1\n"
+        replace: "EMPTY_TURN_RETRIES = 2\n"
+    tests: [test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words]
+    rationale: An empty turn is asked twice more, so a model that always stops costs three provider calls.
+
+  - id: M-PI13-07
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        raise SafeError(EMPTY_REPLY)\n"
+        replace: "                        pass\n"
+    tests: [test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words]
+    rationale: "The second empty turn in a row falls through to the generic completion: the run is completed with nothing saved."
+
+  - id: M-PI13-08
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                # A turn that gave something earns the next empty one its own try.\n                self._empty_turn_retries = 0\n"
+        replace: "                # A turn that gave something earns the next empty one its own try.\n"
+    tests: [test_run_completion.py::test_each_turn_has_its_own_second_try]
+    rationale: "The second try is spent once per run: an empty turn after a tool round fails the run at once."
+
+  - id: M-PI13-09
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                self._pending_web_media_events = []\n                self._empty_turn = False\n"
+        replace: "                self._pending_web_media_events = []\n"
+    tests: [test_run_completion.py::test_a_second_try_that_answers_completes_the_run, test_run_completion.py::test_each_turn_has_its_own_second_try]
+    rationale: "The flag of an empty turn outlives its turn: the turn that answers after it is asked again and then fails."
+
+  - id: M-PI13-10
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+    edits:
+      - find: "            if message_to_save and not defer_research_final and not empty_turn:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The DeepSeek worker saves the wrapper of an empty turn as the agent's message.
+
+  - id: M-PI13-11
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+    edits:
+      - find: "            if not defer_research_final and not empty_turn:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+        replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The DeepSeek worker completes the run itself at the end of an empty turn.
+
+  - id: M-PI13-12
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+    edits:
+      - find: "            if not tool_calls_batch and not defer_research_final and not empty_turn:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The DeepSeek worker tells the stream that an empty turn is complete.
+
+  - id: M-PI13-13
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+    edits:
+      - find: "                run_id, state.assistant_reply, tool_calls_batch\n"
+        replace: "                run_id, state.accumulated, tool_calls_batch\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The DeepSeek worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed.
+
+  - id: M-PI13-14
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "            if message_to_save and not defer_research_final and not empty_turn:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The Qwen worker saves a reply of white space as the agent's message.
+
+  - id: M-PI13-15
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "            if not defer_research_final and not empty_turn:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+        replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The Qwen worker completes the run itself at the end of an empty turn.
+
+  - id: M-PI13-16
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "            if not tool_calls_batch and not defer_research_final and not empty_turn:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The Qwen worker tells the stream that an empty turn is complete.
+
+  - id: M-PI13-17
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                run_id, assistant_reply, tool_calls_batch\n"
+        replace: "                run_id, accumulated, tool_calls_batch\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The Qwen worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only completes the run.
+
+  - id: M-PI13-18
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "            if message_to_save and not empty_turn:\n"
+        replace: "            if message_to_save:\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The default worker saves the wrapper of an empty turn as the agent's message.
+
+  - id: M-PI13-19
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "            if not empty_turn:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+        replace: "            await self._native_exec.update_run_status(run_id, final_status)\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The default worker completes the run itself at the end of an empty turn.
+
+  - id: M-PI13-20
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "            if not tool_calls_batch and not empty_turn:\n"
+        replace: "            if not tool_calls_batch:\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The default worker tells the stream that an empty turn is complete.
+
+  - id: M-PI13-21
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                run_id, state.assistant_reply, tool_calls_batch\n"
+        replace: "                run_id, state.accumulated, tool_calls_batch\n"
+    tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
+    rationale: The default worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed.
+
   # ---------------------------------------------------------------- execution ledger
   - id: M-LED-01
     invariant: INV-LED-01
