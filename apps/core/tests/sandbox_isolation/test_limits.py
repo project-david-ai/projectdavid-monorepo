@@ -194,6 +194,28 @@ def test_tmp_is_size_limited_and_private(harness, available):
 
 
 @pytest.mark.parametrize("runtime", ["firejail", "gvisor"])
+def test_the_default_limits_reach_the_sandbox(harness, available, runtime):
+    """GAP-24: with no SANDBOX_LIMIT_* variable set, the hardened defaults are in force."""
+    available(runtime)
+    outcome = harness.run(
+        runtime,
+        probe(
+            """
+            import json, resource
+            names = ("RLIMIT_NOFILE", "RLIMIT_NPROC", "RLIMIT_FSIZE", "RLIMIT_CPU")
+            print(json.dumps({n: resource.getrlimit(getattr(resource, n))[1] for n in names}))
+            """
+        ),
+    )
+    assert outcome.result() == {
+        "RLIMIT_NOFILE": 1024,
+        "RLIMIT_NPROC": 256,
+        "RLIMIT_FSIZE": 256 * MIB,
+        "RLIMIT_CPU": 300,
+    }
+
+
+@pytest.mark.parametrize("runtime", ["firejail", "gvisor"])
 def test_cpu_limit_kills_a_spin(harness, available, runtime):
     available(runtime)
     harness.limits(cpu_seconds=2, wall_seconds=120)

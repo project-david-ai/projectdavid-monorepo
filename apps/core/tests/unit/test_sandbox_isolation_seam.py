@@ -14,6 +14,8 @@ import pytest
 from sandbox.services import code_execution_service as module
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
+    UNSAFE_ACKNOWLEDGEMENT,
+    UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
     IsolationConfigError,
     IsolationUnavailable,
     LimitExceeded,
@@ -39,52 +41,63 @@ from sandbox.services.isolation.policy import (
 # ───────────────────────────── runtime selection ─────────────────────────────
 
 
+UNSAFE = {UNSAFE_ACKNOWLEDGEMENT_VARIABLE: UNSAFE_ACKNOWLEDGEMENT}
+
+
 @pytest.mark.parametrize(
-    "environ,os_name,expected",
+    "environ,expected",
     [
-        ({}, "posix", ("firejail", "default")),
-        ({"DISABLE_FIREJAIL": "true"}, "posix", ("none", "DISABLE_FIREJAIL")),
-        ({"DISABLE_FIREJAIL": "True"}, "posix", ("none", "DISABLE_FIREJAIL")),
-        ({"DISABLE_FIREJAIL": "false"}, "posix", ("firejail", "default")),
-        ({}, "nt", ("none", "DISABLE_FIREJAIL")),
-        ({"SANDBOX_RUNTIME": "gvisor"}, "posix", ("gvisor", "SANDBOX_RUNTIME")),
-        ({"SANDBOX_RUNTIME": " GVisor "}, "posix", ("gvisor", "SANDBOX_RUNTIME")),
-        # An explicit choice wins over the legacy switch, in both directions.
-        (
-            {"SANDBOX_RUNTIME": "firejail", "DISABLE_FIREJAIL": "true"},
-            "posix",
-            ("firejail", "SANDBOX_RUNTIME"),
-        ),
+        # gVisor is the default; the retired switch chooses nothing.
+        ({}, ("gvisor", "default")),
+        ({"DISABLE_FIREJAIL": "true"}, ("gvisor", "default")),
+        ({"DISABLE_FIREJAIL": "True"}, ("gvisor", "default")),
+        ({"DISABLE_FIREJAIL": "false"}, ("gvisor", "default")),
+        ({"SANDBOX_RUNTIME": "gvisor"}, ("gvisor", "SANDBOX_RUNTIME")),
+        ({"SANDBOX_RUNTIME": " GVisor "}, ("gvisor", "SANDBOX_RUNTIME")),
+        ({"SANDBOX_RUNTIME": ""}, ("gvisor", "default")),
         (
             {"SANDBOX_RUNTIME": "gvisor", "DISABLE_FIREJAIL": "true"},
-            "posix",
             ("gvisor", "SANDBOX_RUNTIME"),
         ),
-        ({"SANDBOX_RUNTIME": ""}, "posix", ("firejail", "default")),
+        # An unsafe runtime is honoured only with the acknowledgement.
+        ({"SANDBOX_RUNTIME": "none", **UNSAFE}, ("none", "SANDBOX_RUNTIME")),
+        (
+            {"SANDBOX_RUNTIME": "firejail", "DISABLE_FIREJAIL": "true", **UNSAFE},
+            ("firejail", "SANDBOX_RUNTIME"),
+        ),
     ],
 )
-def test_runtime_selection(environ, os_name, expected):
-    assert resolve_runtime_name(environ, os_name) == expected
+def test_runtime_selection(environ, expected):
+    assert resolve_runtime_name(environ) == expected
+
+
+@pytest.mark.parametrize("name", ["none", "firejail"])
+def test_an_unsafe_runtime_is_refused_without_the_acknowledgement(name):
+    with pytest.raises(IsolationConfigError, match=UNSAFE_ACKNOWLEDGEMENT_VARIABLE):
+        resolve_runtime_name({"SANDBOX_RUNTIME": name})
+    with pytest.raises(IsolationConfigError):
+        resolve_runtime_name(
+            {"SANDBOX_RUNTIME": name, UNSAFE_ACKNOWLEDGEMENT_VARIABLE: "true"}
+        )
 
 
 @pytest.mark.parametrize("value", ["kata", "firecracker", "docker", "gvisor2", "off"])
 def test_unknown_runtime_is_a_configuration_error_not_a_fallback(value):
     with pytest.raises(IsolationConfigError):
-        resolve_runtime_name({"SANDBOX_RUNTIME": value}, "posix")
+        resolve_runtime_name({"SANDBOX_RUNTIME": value})
     with pytest.raises(IsolationConfigError):
         create_runtime({"SANDBOX_RUNTIME": value})
 
 
 def test_runtime_classes_and_default_limits():
-    none = create_runtime({"DISABLE_FIREJAIL": "true"})
-    firejail = create_runtime({})
-    gvisor = create_runtime({"SANDBOX_RUNTIME": "gvisor"})
+    none = create_runtime({"SANDBOX_RUNTIME": "none", **UNSAFE})
+    firejail = create_runtime({"SANDBOX_RUNTIME": "firejail", **UNSAFE})
+    gvisor = create_runtime({})
     assert isinstance(none, NoIsolationRuntime) and none.isolating is False
     assert isinstance(firejail, FirejailRuntime) and firejail.isolating is True
     assert gvisor.name == "gvisor" and gvisor.isolating is True
-    # Legacy runtimes keep today's behaviour: no limits at all.
-    assert not none.limits.any_set() and not firejail.limits.any_set()
-    assert gvisor.limits == HARDENED_LIMITS
+    # No runtime starts unlimited: the unsafe ones start from the hardened limits too.
+    assert none.limits == firejail.limits == gvisor.limits == HARDENED_LIMITS
 
 
 # ──────────────────────────────── limits ────────────────────────────────
@@ -126,19 +139,20 @@ def test_address_space_is_a_multiple_of_memory_plus_a_share_per_cpu():
 
 def test_unenforced_limits_are_reported_not_ignored():
     runtime = create_runtime(
-        {
-            "DISABLE_FIREJAIL": "true",
-            "SANDBOX_LIMIT_MEMORY_MB": "256",
-            "SANDBOX_LIMIT_PROCESSES": "8",
-        }
+        {"SANDBOX_RUNTIME": "none", "SANDBOX_LIMIT_PROCESSES": "8", **UNSAFE}
     )
-    # Memory is judged by the host watchdog even without a runtime to help;
-    # a process cap needs an rlimit that only a runtime can set.
-    assert selection.unenforced_limits(runtime) == ["processes"]
-    firejail = create_runtime(
-        {"SANDBOX_LIMIT_MEMORY_MB": "256", "SANDBOX_LIMIT_TMP_MB": "16"}
-    )
+    # Memory and the workspace are judged by the host watchdog even without a
+    # runtime to help; the rlimits need a runtime that can set them.
+    assert selection.unenforced_limits(runtime) == [
+        "cpu_seconds",
+        "file_size_bytes",
+        "open_files",
+        "processes",
+        "tmp_bytes",
+    ]
+    firejail = create_runtime({"SANDBOX_RUNTIME": "firejail", **UNSAFE})
     assert selection.unenforced_limits(firejail) == ["tmp_bytes"]
+    assert selection.unenforced_limits(create_runtime({})) == []
 
 
 # ───────────────────── Firejail options (regression for GAP-20) ─────────────────────
@@ -414,12 +428,19 @@ def test_limit_message_reaches_the_client_and_the_process_is_killed(
     assert not Path(handler.generated_files_dir).exists()
 
 
-def test_default_handler_still_selects_the_legacy_runtime(monkeypatch, tmp_path):
+def test_default_handler_selects_gvisor_and_the_retired_switch_chooses_nothing(
+    monkeypatch, tmp_path
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl_cache"))
     monkeypatch.delenv("SANDBOX_RUNTIME", raising=False)
+    monkeypatch.delenv(UNSAFE_ACKNOWLEDGEMENT_VARIABLE, raising=False)
+    assert module.StreamingCodeExecutionHandler("owner").runtime.name == "gvisor"
     monkeypatch.setenv("DISABLE_FIREJAIL", "true")
+    assert module.StreamingCodeExecutionHandler("owner").runtime.name == "gvisor"
+    monkeypatch.setenv("SANDBOX_RUNTIME", "none")
+    handler = module.StreamingCodeExecutionHandler("owner")
+    assert handler.runtime is None, "an unacknowledged unsafe runtime is not started"
+    monkeypatch.setenv(UNSAFE_ACKNOWLEDGEMENT_VARIABLE, UNSAFE_ACKNOWLEDGEMENT)
     assert module.StreamingCodeExecutionHandler("owner").runtime.name == "none"
-    monkeypatch.setenv("DISABLE_FIREJAIL", "false")
-    assert module.StreamingCodeExecutionHandler("owner").runtime.name == "firejail"
-    assert os.environ["DISABLE_FIREJAIL"] == "false"
+    assert os.environ["DISABLE_FIREJAIL"] == "true"

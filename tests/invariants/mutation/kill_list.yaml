@@ -3061,8 +3061,8 @@ mutants:
     invariant: INV-SBX-02
     file: apps/core/src/api/sandbox/services/isolation/selection.py
     edits:
-      - find: "        if explicit not in RUNTIME_NAMES:\n"
-        replace: "        if False:\n"
+      - find: "    if explicit not in RUNTIME_NAMES:\n"
+        replace: "    if False:\n"
     tests: [test_sandbox.py::test_an_unknown_runtime_is_an_error_and_not_a_fallback]
     rationale: An unknown runtime name is accepted and quietly becomes the weakest runtime.
 
@@ -3070,19 +3070,23 @@ mutants:
     invariant: INV-SBX-02
     file: apps/core/src/api/sandbox/services/isolation/selection.py
     edits:
-      - find: "    if explicit:\n"
-        replace: "    if explicit and not (environ.get(\"DISABLE_FIREJAIL\") or \"\"):\n"
-    tests: [test_sandbox.py::test_the_runtime_is_chosen_by_the_documented_table]
-    rationale: The legacy switch overrides an explicit choice, so an operator who names a runtime still gets none.
+      - find: "    if not explicit:\n        return DEFAULT_RUNTIME, \"default\"\n"
+        replace: "    if not explicit:\n        if legacy_switch_set(environ):\n            return \"none\", \"DISABLE_FIREJAIL\"\n        return DEFAULT_RUNTIME, \"default\"\n"
+    tests:
+      - test_sandbox.py::test_the_runtime_is_chosen_by_the_documented_table
+      - test_sandbox.py::test_the_retired_switch_is_reported_and_chooses_nothing
+    rationale: The retired DISABLE_FIREJAIL switch chooses a runtime again, so an installation whose file still says true gets no sandbox (GAP-21).
 
   - id: M-SBX02-03
     invariant: INV-SBX-02
     file: apps/core/src/api/sandbox/services/isolation/selection.py
     edits:
-      - find: "(environ.get(\"DISABLE_FIREJAIL\") or \"\").lower() == \"true\""
-        replace: "(environ.get(\"DISABLE_FIREJAIL\") or \"\").lower() != \"true\""
-    tests: [test_sandbox.py::test_the_runtime_is_chosen_by_the_documented_table]
-    rationale: The legacy rule is inverted, so an installation that asks for no sandbox gets one and every other installation gets none.
+      - find: "DEFAULT_RUNTIME = \"gvisor\"\n"
+        replace: "DEFAULT_RUNTIME = \"firejail\"\n"
+    tests:
+      - test_sandbox.py::test_the_default_runtime_is_the_one_that_separates_tenants
+      - test_sandbox.py::test_the_runtime_is_chosen_by_the_documented_table
+    rationale: The default runtime is one that shares every tenant's files and the host with the code (GAP-21, GAP-22).
 
   - id: M-SBX02-04
     invariant: INV-SBX-02
@@ -3106,7 +3110,7 @@ mutants:
     invariant: INV-SBX-02
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "            if state.get(\"state\") == \"failed\":\n"
+      - find: "            if self.runtime is None or state.get(\"state\") == \"failed\":\n"
         replace: "            if False:\n"
     tests:
       - test_sandbox.py::test_a_runtime_that_cannot_start_refuses_every_execution
@@ -3139,6 +3143,44 @@ mutants:
         replace: "        _status = {\"state\": \"failed\", \"reason\": str(error)}\n"
     tests: [test_sandbox.py::test_a_failed_runtime_is_recorded_in_fixed_words_and_its_text_goes_to_the_log]
     rationale: The status keeps the text of a configuration error.
+
+  - id: M-SBX02-10
+    invariant: INV-SBX-02
+    file: apps/core/src/api/sandbox/services/isolation/selection.py
+    edits:
+      - find: "    if explicit in UNSAFE_RUNTIMES and not unsafe_acknowledged(environ):\n"
+        replace: "    if False:\n"
+    tests:
+      - test_sandbox.py::test_an_unsafe_runtime_is_refused_without_the_exact_acknowledgement
+      - test_sandbox.py::test_a_configuration_the_sandbox_refuses_refuses_every_execution
+    rationale: A runtime that shares tenants and the host is selectable without anyone having said so (GAP-22, GAP-23).
+
+  - id: M-SBX02-11
+    invariant: INV-SBX-02
+    file: apps/core/src/api/sandbox/services/isolation/selection.py
+    edits:
+      - find: "    return value == UNSAFE_ACKNOWLEDGEMENT\n"
+        replace: "    return value in {UNSAFE_ACKNOWLEDGEMENT, \"true\", \"1\", \"yes\"}\n"
+    tests: [test_sandbox.py::test_an_unsafe_runtime_is_refused_without_the_exact_acknowledgement]
+    rationale: The acknowledgement is satisfied by a true copied from an old file, so it is no longer a statement that someone read.
+
+  - id: M-SBX02-12
+    invariant: INV-SBX-02
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "            if self.runtime is None or state.get(\"state\") == \"failed\":\n"
+        replace: "            if state.get(\"state\") == \"failed\":\n"
+    tests: [test_sandbox.py::test_a_configuration_the_sandbox_refuses_refuses_every_execution]
+    rationale: The handler only looks at the recorded status, so a refused configuration that was never recorded falls through to a launch.
+
+  - id: M-SBX02-13
+    invariant: INV-SBX-02
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "        except IsolationConfigError as error:\n"
+        replace: "        except KeyError as error:\n"
+    tests: [test_sandbox.py::test_a_configuration_the_sandbox_refuses_refuses_every_execution]
+    rationale: A refused configuration crashes the handler's constructor, so the client gets an internal error and the workspace it made stays on disk.
 
   - id: M-SBX03-01
     invariant: INV-SBX-03
@@ -3311,6 +3353,47 @@ mutants:
     tests: [test_sandbox.py::test_two_executions_share_no_writable_path]
     rationale: The scratch space of the guest is a directory of the host that every execution shares.
 
+  - id: M-SBX04-06
+    invariant: INV-SBX-04
+    file: apps/core/src/api/sandbox/services/isolation/selection.py
+    edits:
+      - find: "UNSAFE_RUNTIMES = (\"none\", \"firejail\")\n"
+        replace: "UNSAFE_RUNTIMES = (\"none\",)\n"
+    tests:
+      - test_sandbox.py::test_every_runtime_an_operator_can_select_separates_tenants
+      - test_sandbox.py::test_every_runtime_an_operator_can_select_hides_the_host_from_the_code
+      - test_sandbox.py::test_the_runtimes_that_need_the_acknowledgement_are_exactly_the_unsafe_ones
+    rationale: Firejail, which runs every tenant as one user over the host's filesystem view, is selectable without the acknowledgement (GAP-22, GAP-23).
+
+  - id: M-SBX04-07
+    invariant: INV-SBX-04
+    file: apps/core/src/api/sandbox/services/isolation/selection.py
+    edits:
+      - find: "    return not (runtime.tenant_isolated and runtime.host_isolated)\n"
+        replace: "    return False\n"
+    tests:
+      - test_sandbox.py::test_an_unsafe_runtime_says_so_when_it_starts_and_for_every_execution
+      - test_sandbox.py::test_the_runtimes_that_need_the_acknowledgement_are_exactly_the_unsafe_ones
+    rationale: No runtime is ever reported as unsafe, so the start-up check and every execution stay silent about code that can reach the host (GAP-23).
+
+  - id: M-SBX04-08
+    invariant: INV-SBX-04
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "            if is_unsafe(self.runtime):\n"
+        replace: "            if False:\n"
+    tests: [test_sandbox.py::test_an_unsafe_runtime_says_so_when_it_starts_and_for_every_execution]
+    rationale: An execution in an unsafe runtime is not marked in the log, so nobody sees that code ran where it could reach the host.
+
+  - id: M-SBX04-09
+    invariant: INV-SBX-04
+    file: apps/core/src/api/sandbox/services/isolation/selection.py
+    edits:
+      - find: "    if unsafe:\n        logger.warning(\n            \"UNSAFE SANDBOX:"
+        replace: "    if False:\n        logger.warning(\n            \"UNSAFE SANDBOX:"
+    tests: [test_sandbox.py::test_an_unsafe_runtime_says_so_when_it_starts_and_for_every_execution]
+    rationale: The service starts with an unsafe runtime and says nothing about it.
+
   - id: M-SBX05-01
     invariant: INV-SBX-05
     file: apps/core/src/api/sandbox/services/isolation/policy.py
@@ -3382,6 +3465,26 @@ mutants:
         replace: "        pass\n"
     tests: [test_sandbox.py::test_the_limits_reach_firejail_and_none_is_made_up]
     rationale: The process limit never reaches Firejail.
+
+  - id: M-SBX05-09
+    invariant: INV-SBX-05
+    file: apps/core/src/api/sandbox/services/isolation/selection.py
+    edits:
+      - find: "    limits = limits_from_env(environ, HARDENED_LIMITS)\n"
+        replace: "    limits = limits_from_env(environ, HARDENED_LIMITS if name == \"gvisor\" else type(HARDENED_LIMITS)())\n"
+    tests:
+      - test_sandbox.py::test_the_default_configuration_of_every_runtime_is_limited
+      - test_sandbox.py::test_a_limit_the_runtime_cannot_enforce_itself_is_reported
+    rationale: Firejail and none start with no limits at all, so one tenant's code can starve the others (GAP-24).
+
+  - id: M-SBX05-10
+    invariant: INV-SBX-05
+    file: apps/core/src/api/sandbox/services/isolation/selection.py
+    edits:
+      - find: "    \"none\": {\n        \"memory_bytes\": \"host watchdog (soft)\",\n"
+        replace: "    \"none\": {\n        \"cpu_seconds\": \"RLIMIT_CPU\",\n        \"memory_bytes\": \"host watchdog (soft)\",\n"
+    tests: [test_sandbox.py::test_a_limit_the_runtime_cannot_enforce_itself_is_reported]
+    rationale: The no-isolation runtime is reported as enforcing a CPU limit that nothing sets, so an operator believes it holds.
 
   - id: M-SBX06-01
     invariant: INV-SBX-06
@@ -3607,6 +3710,78 @@ mutants:
         replace: "        argv = python_command(request.script)\n"
     tests: [test_sandbox.py::test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list]
     rationale: The Firejail runtime starts the code without Firejail.
+
+  - id: M-SBX09-01
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "        \"SANDBOX_RUNTIME\": \"gvisor\",\n"
+        replace: "        \"SANDBOX_RUNTIME\": \"none\",\n"
+    tests: [test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime]
+    rationale: The CLI generates a .env that runs generated code with no sandbox (GAP-21).
+
+  - id: M-SBX09-02
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        \"SANDBOX_RUNTIME\": \"gvisor\",\n"
+        replace: "        \"SANDBOX_RUNTIME\": \"firejail\",\n"
+    tests: [test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime]
+    rationale: The orchestration tooling generates a .env that runs generated code in a runtime that shares every tenant's files (GAP-21).
+
+  - id: M-SBX09-03
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/.env.example
+    edits:
+      - find: "\nSANDBOX_RUNTIME=gvisor\n"
+        replace: "\nSANDBOX_RUNTIME=none\n"
+    tests: [test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime]
+    rationale: The .env example that the platform copies selects no sandbox (GAP-21).
+
+  - id: M-SBX09-04
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "        \"SANDBOX_RUNTIME\": \"gvisor\",\n"
+        replace: "        \"SANDBOX_RUNTIME\": \"gvisor\",\n        \"SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE\": \"generated-code-can-reach-the-host-and-other-tenants\",\n"
+    tests: [test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime]
+    rationale: The generated configuration ships the acknowledgement that unlocks an unsafe runtime, so changing one word later turns the sandbox off.
+
+  - id: M-SBX09-05
+    invariant: INV-SBX-09
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "ARG INSTALL_GVISOR=true\n"
+        replace: "ARG INSTALL_GVISOR=false\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects]
+    rationale: The image that the platform ships has no gVisor in it, so the default runtime cannot start and every execution is refused (GAP-21).
+
+  - id: M-SBX09-06
+    invariant: INV-SBX-09
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "        echo \"${digest}  /tmp/gvisor-download/gvisor.tar.bz2\" | sha512sum -c -; \\\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects]
+    rationale: The image unpacks a runtime that nothing checked against its pinned digest.
+
+  - id: M-SBX09-07
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - seccomp:unconfined\n"
+        replace: "      - seccomp:default\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: The generated compose file drops a privilege that the default runtime needs, so it cannot start on a new installation.
+
+  - id: M-SBX09-08
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    container_name: sandbox_api\n    restart: always\n"
+        replace: "    container_name: sandbox_api\n    restart: always\n    privileged: true\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: The sandbox container is made fully privileged to make the runtime start, which widens what an escape reaches.
 
   - id: M-PI14-01
     invariant: PI-14

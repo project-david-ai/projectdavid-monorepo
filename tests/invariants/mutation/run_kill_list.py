@@ -58,6 +58,8 @@ CODE_TREES = (
     "apps/core/docker/api",
     # what the training image ships: it holds only src/api/training (INV-ARC-03)
     "apps/core/docker/training",
+    # what the sandbox image installs and runs: gVisor by default (INV-SBX-09)
+    "apps/core/docker/sandbox",
 )
 # The pre-flight also proves that the copy, not the checkout, is what the suite imports.
 PREFLIGHT_TESTS = (

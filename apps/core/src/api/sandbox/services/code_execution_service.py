@@ -11,12 +11,15 @@ from dotenv import load_dotenv
 from fastapi import WebSocket
 from sandbox.services.core_artifacts import create_workspace, upload_artifact
 from sandbox.services.isolation import (
+    HARDENED_LIMITS,
+    IsolationConfigError,
     LaunchRequest,
     LimitExceeded,
     ResourceWatchdog,
     SandboxRuntime,
     build_child_env,
     create_runtime,
+    is_unsafe,
     limit_words,
     remove_tree,
 )
@@ -61,11 +64,20 @@ class StreamingCodeExecutionHandler:
         self.last_executed_script_path = None
 
         # ───────────────────────── ISOLATION ─────────────────────
-        # The runtime decides how untrusted code is confined: ``none``,
-        # ``firejail`` (the default where Firejail is enabled) or ``gvisor``.
-        # SANDBOX_RUNTIME selects it; unset keeps the DISABLE_FIREJAIL rule.
-        self.runtime = runtime if runtime is not None else create_runtime()
-        self.limits = self.runtime.limits
+        # The runtime decides how untrusted code is confined. gVisor is the
+        # default; SANDBOX_RUNTIME selects another (see isolation/selection.py).
+        # A configuration the sandbox refuses leaves no runtime at all: the
+        # execution is then refused in fixed words and nothing is started.
+        try:
+            self.runtime = runtime if runtime is not None else create_runtime()
+        except IsolationConfigError as error:
+            self.logging_utility.error(
+                "Sandbox runtime configuration is invalid: %s", error
+            )
+            self.runtime = None
+        self.limits = (
+            self.runtime.limits if self.runtime is not None else HARDENED_LIMITS
+        )
 
         # Standard imports provided to every script
         self.required_imports = (
@@ -162,11 +174,18 @@ class StreamingCodeExecutionHandler:
             self.last_executed_script_path = tmp_path
 
             state = isolation_status()
-            if state.get("state") == "failed":
+            if self.runtime is None or state.get("state") == "failed":
                 await websocket.send_json(
                     {"error": "Execution sandbox unavailable. Contact the operator."}
                 )
                 return
+
+            if is_unsafe(self.runtime):
+                self.logging_utility.warning(
+                    "UNSAFE SANDBOX: generated code is running in the %s runtime, "
+                    "which does not separate tenants or hide the host.",
+                    self.runtime.name,
+                )
 
             # Generated Python must not inherit the Sandbox service credentials.
             child_env = build_child_env(os.environ)

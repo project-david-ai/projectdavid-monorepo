@@ -82,16 +82,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY docker/sandbox/computer_shell_netfilter.conf /app/computer_shell_netfilter.conf
 
-# --- Optional: gVisor (runsc) for SANDBOX_RUNTIME=gvisor -------------------------------------
-# Off by default, so the default image does not change. Build with
-#   --build-arg INSTALL_GVISOR=true
-# to add the pinned release below, then set SANDBOX_RUNTIME=gvisor at run time.
-# The container needs the privileges rootless runsc uses (the platform compose file already
-# grants them); `python -m sandbox.cli.doctor` says whether this host works.
+# --- gVisor (runsc): the runtime that generated code runs in ----------------------------------
+# gVisor is the default runtime of the Code Interpreter (SANDBOX_RUNTIME unset means gvisor), so
+# the image installs the pinned release below. A host that cannot run it refuses every execution
+# and says why in the log; `python -m sandbox.cli.doctor` in the container reports the same.
+# Build with --build-arg INSTALL_GVISOR=false only for an image that will run with
+# SANDBOX_RUNTIME=none or firejail and the acknowledgement of an unsafe runtime (local development).
+# The container needs the privileges rootless runsc uses (the platform compose files grant them).
 # The digests are the ones the vendor publishes next to each bundle
 # (storage.googleapis.com/gvisor/releases/release/<release>/<arch>/gvisor.tar.bz2.sha512).
 # Only the x86_64 bundle has been run by the authors; aarch64 is untested.
-ARG INSTALL_GVISOR=false
+ARG INSTALL_GVISOR=true
 ARG GVISOR_RELEASE=20261207.4
 ARG GVISOR_SHA512_X86_64=acef18193eb7922ce0b3eb04c8b958779a34eec4f198ad00e16774930c80ce9ddd999fa3e2f34bbe8323c51c9688a98ba063baa835b75e95ec56e7f6302332c9
 ARG GVISOR_SHA512_AARCH64=388797ad67ba4960fec2a233d491232b7296b52eb9d1e8f4c6e79e78cd9382ac6728e97b16af4328187ab64b9637a35687e9f7e2eaa401ad1b98565e0ce21e42
@@ -109,6 +110,7 @@ RUN set -eu; \
             "https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/${arch}/gvisor.tar.bz2"; \
         echo "${digest}  /tmp/gvisor-download/gvisor.tar.bz2" | sha512sum -c -; \
         tar -xjf /tmp/gvisor-download/gvisor.tar.bz2 -C /opt/gvisor; \
+        rm -f /opt/gvisor/containerd-shim-runsc-v1; \
         ln -s /opt/gvisor/runsc /usr/local/bin/runsc; \
         runsc --version; \
         rm -rf /tmp/gvisor-download; \

@@ -1,9 +1,13 @@
-"""The two runtimes that exist today: no isolation, and Firejail.
+"""The two runtimes that do not separate tenants: no isolation, and Firejail.
 
-``none`` is the development mode (``DISABLE_FIREJAIL=true``). It runs code
-with the sandbox service's own privileges and is not isolation. ``firejail``
-is the production wrapper. Neither applies limits unless an operator sets
-``SANDBOX_LIMIT_*``, so behaviour stays what it was.
+They are kept for local development and are selectable only with the explicit
+acknowledgement in ``selection`` (``SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE``).
+``none`` runs code with the sandbox service's own privileges and is not
+isolation. ``firejail`` applies a seccomp filter, drops capabilities and denies
+the network, but runs every tenant as the service user over the host's
+filesystem view (GAP-22, GAP-23). Both start from the same hardened limits as
+gVisor (GAP-24); each enforces what it can and the start-up check lists what it
+cannot.
 
 Every subprocess call here passes a fixed argument list and never a shell, so
 the bandit notes (B404, B603) on them are accepted.

@@ -2,8 +2,9 @@
 
 The limits are enforced by the isolation runtime that launches the code and by
 the host-side stream loop. A value of ``None`` means "the sandbox layer sets no
-limit"; the legacy Firejail path keeps every limit unset so that its behaviour
-does not change. The gVisor runtime starts from ``HARDENED_LIMITS``.
+limit". Every runtime starts from ``HARDENED_LIMITS``: there is no runtime
+that starts unlimited (GAP-24). A runtime that cannot enforce one of them
+itself says so at start-up (``selection.unenforced_limits``).
 
 Every limit can be overridden with a ``SANDBOX_LIMIT_*`` variable. ``0`` or
 ``unlimited`` removes the limit explicitly; anything else that is not a
@@ -112,7 +113,7 @@ def address_space_bytes(
     return limits.memory_bytes * ADDRESS_SPACE_FACTOR + ADDRESS_SPACE_PER_CPU * cpus
 
 
-#: Limits applied to the hardened runtime unless an operator overrides them.
+#: Limits applied to every runtime unless an operator overrides them.
 HARDENED_LIMITS = ResourceLimits(
     wall_seconds=300,
     cpu_seconds=300,
@@ -124,9 +125,6 @@ HARDENED_LIMITS = ResourceLimits(
     workspace_bytes=1 * GIB,
     output_bytes=16 * MIB,
 )
-
-#: Legacy runtimes (none, firejail) keep today's behaviour: no limits.
-LEGACY_LIMITS = ResourceLimits()
 
 # variable -> (field, multiplier to bytes or 1)
 _KNOBS: dict[str, tuple[str, int]] = {

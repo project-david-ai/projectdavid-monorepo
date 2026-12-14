@@ -23,8 +23,9 @@ What it cannot prove is what a real sandbox does: whether another tenant's file 
 inside gVisor, whether a fork bomb is stopped, how much memory a library stack costs. Those are
 probes against the real runtimes in ``apps/core/tests/sandbox_isolation`` (CI workflow
 ``sandbox-isolation``), and the benchmarks in ``specs/013-execution-sandbox/benchmarks.md``. The two
-suites share their vocabulary: the open gaps below (GAP-21 to GAP-24) are the probes that fail
-there for the legacy runtimes.
+suites share their vocabulary: the probes there that fail for ``none`` and Firejail are the known
+properties of the two unsafe runtimes, which this suite keeps from being selected by default, by
+a generated configuration or without an acknowledgement (GAP-21 to GAP-24, closed).
 """
 
 from __future__ import annotations
@@ -46,13 +47,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from invariant_support import gap
+import yaml
 
 from sandbox.services import account_drain, core_artifacts, run_workspaces
 from sandbox.services import code_execution_service as execution
 from sandbox.services.isolation import (
+    DEFAULT_RUNTIME,
     HARDENED_LIMITS,
     RUNTIME_NAMES,
+    UNSAFE_ACKNOWLEDGEMENT,
+    UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
+    UNSAFE_RUNTIMES,
     IsolationConfigError,
     IsolationUnavailable,
     Launched,
@@ -64,6 +69,7 @@ from sandbox.services.isolation import (
     build_child_env,
     create_runtime,
     gvisor,
+    is_unsafe,
     legacy,
     limit_words,
     limits_from_env,
@@ -82,6 +88,9 @@ pytestmark = pytest.mark.skipif(
 
 MIB = 1024 * 1024
 OWNER = "tenant-a"
+# What an operator sets, for local development only, to be allowed a runtime that does not
+# separate tenants or hide the host.
+UNSAFE = {UNSAFE_ACKNOWLEDGEMENT_VARIABLE: UNSAFE_ACKNOWLEDGEMENT}
 UNAVAILABLE = "Execution sandbox unavailable. Contact the operator."
 FAILED = "System Error: the execution failed unexpectedly."
 
@@ -465,7 +474,7 @@ def test_the_legacy_runtimes_start_the_code_with_exactly_the_environment_they_we
         return SimpleNamespace(pid=None)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_)
-    runtime = create_runtime({"SANDBOX_RUNTIME": runtime_name})
+    runtime = create_runtime({"SANDBOX_RUNTIME": runtime_name, **UNSAFE})
     given = {"PATH": "/usr/bin", "MPLCONFIGDIR": "/cache"}
     request = LaunchRequest(
         workspace=str(tmp_path),
@@ -536,33 +545,44 @@ def test_runsc_itself_starts_with_a_small_environment_of_its_own(monkeypatch, tm
 
 @pytest.mark.invariant("INV-SBX-02")
 @pytest.mark.parametrize(
-    "environ,os_name,expected",
+    "environ,expected",
     [
-        ({}, "posix", ("firejail", "default")),
-        ({"DISABLE_FIREJAIL": "true"}, "posix", ("none", "DISABLE_FIREJAIL")),
-        ({"DISABLE_FIREJAIL": "TRUE"}, "posix", ("none", "DISABLE_FIREJAIL")),
-        ({"DISABLE_FIREJAIL": "false"}, "posix", ("firejail", "default")),
-        ({}, "nt", ("none", "DISABLE_FIREJAIL")),
-        ({"SANDBOX_RUNTIME": "gvisor"}, "posix", ("gvisor", "SANDBOX_RUNTIME")),
-        ({"SANDBOX_RUNTIME": " GVisor "}, "posix", ("gvisor", "SANDBOX_RUNTIME")),
-        ({"SANDBOX_RUNTIME": "none"}, "posix", ("none", "SANDBOX_RUNTIME")),
-        ({"SANDBOX_RUNTIME": ""}, "posix", ("firejail", "default")),
-        # An explicit choice wins over the legacy switch, in both directions.
-        (
-            {"SANDBOX_RUNTIME": "firejail", "DISABLE_FIREJAIL": "true"},
-            "posix",
-            ("firejail", "SANDBOX_RUNTIME"),
-        ),
+        # gVisor is the default, and the only thing that nothing at all can select.
+        ({}, ("gvisor", "default")),
+        ({"SANDBOX_RUNTIME": ""}, ("gvisor", "default")),
+        ({"SANDBOX_RUNTIME": "  "}, ("gvisor", "default")),
+        ({"SANDBOX_RUNTIME": "gvisor"}, ("gvisor", "SANDBOX_RUNTIME")),
+        ({"SANDBOX_RUNTIME": " GVisor "}, ("gvisor", "SANDBOX_RUNTIME")),
+        # The retired switch chooses nothing, in either direction (GAP-21): an installation whose
+        # file still says DISABLE_FIREJAIL=true gets the sandbox, not no sandbox.
+        ({"DISABLE_FIREJAIL": "true"}, ("gvisor", "default")),
+        ({"DISABLE_FIREJAIL": "TRUE"}, ("gvisor", "default")),
+        ({"DISABLE_FIREJAIL": "false"}, ("gvisor", "default")),
         (
             {"SANDBOX_RUNTIME": "gvisor", "DISABLE_FIREJAIL": "true"},
-            "posix",
             ("gvisor", "SANDBOX_RUNTIME"),
         ),
+        # An unsafe runtime is honoured when it is named and acknowledged, and never otherwise.
+        ({"SANDBOX_RUNTIME": "none", **UNSAFE}, ("none", "SANDBOX_RUNTIME")),
+        ({"SANDBOX_RUNTIME": "firejail", **UNSAFE}, ("firejail", "SANDBOX_RUNTIME")),
+        (
+            {
+                "SANDBOX_RUNTIME": " None ",
+                UNSAFE_ACKNOWLEDGEMENT_VARIABLE: f" {UNSAFE_ACKNOWLEDGEMENT.upper()} ",
+            },
+            ("none", "SANDBOX_RUNTIME"),
+        ),
+        (
+            {"SANDBOX_RUNTIME": "firejail", "DISABLE_FIREJAIL": "true", **UNSAFE},
+            ("firejail", "SANDBOX_RUNTIME"),
+        ),
+        # The acknowledgement chooses nothing by itself.
+        (dict(UNSAFE), ("gvisor", "default")),
     ],
 )
-def test_the_runtime_is_chosen_by_the_documented_table(environ, os_name, expected):
-    assert resolve_runtime_name(environ, os_name) == expected
-    runtime = create_runtime(environ, os_name)
+def test_the_runtime_is_chosen_by_the_documented_table(environ, expected):
+    assert resolve_runtime_name(environ) == expected
+    runtime = create_runtime(environ)
     assert (runtime.name, runtime.isolating) == (
         expected[0],
         expected[0] != "none",
@@ -570,13 +590,117 @@ def test_the_runtime_is_chosen_by_the_documented_table(environ, os_name, expecte
 
 
 @pytest.mark.invariant("INV-SBX-02")
+def test_the_default_runtime_is_the_one_that_separates_tenants():
+    assert DEFAULT_RUNTIME == "gvisor"
+    default = create_runtime({})
+    assert default.name == DEFAULT_RUNTIME
+    assert default.isolating and default.tenant_isolated and default.host_isolated
+
+
+@pytest.mark.invariant("INV-SBX-02", "INV-SBX-04")
+@pytest.mark.parametrize("name", UNSAFE_RUNTIMES)
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "",
+        "true",
+        "1",
+        "yes",
+        "i-understand",
+        "generated-code-can-reach-the-host",
+        UNSAFE_ACKNOWLEDGEMENT + "-and-more",
+        UNSAFE_ACKNOWLEDGEMENT[:-1],
+        "DISABLE_FIREJAIL",
+    ],
+)
+def test_an_unsafe_runtime_is_refused_without_the_exact_acknowledgement(
+    name, value, caplog
+):
+    # Whatever else is set: the retired switch and a runtime the operator named are no consent.
+    environ = {"SANDBOX_RUNTIME": name, "DISABLE_FIREJAIL": "true"}
+    if value is not None:
+        environ[UNSAFE_ACKNOWLEDGEMENT_VARIABLE] = value
+    with pytest.raises(IsolationConfigError, match=UNSAFE_ACKNOWLEDGEMENT_VARIABLE):
+        resolve_runtime_name(environ)
+    with pytest.raises(IsolationConfigError):
+        create_runtime(environ)
+    with caplog.at_level("ERROR"):
+        state = startup_check(environ)
+    # The client-facing status is fixed words; what to set is in the operator's log.
+    assert state == {"state": "failed", "reason": selection.FAILED_CONFIGURATION}
+    assert UNSAFE_ACKNOWLEDGEMENT_VARIABLE in caplog.text
+
+
+@pytest.mark.invariant("INV-SBX-02")
+def test_the_retired_switch_is_reported_and_chooses_nothing(caplog, tmp_path):
+    environ = {"DISABLE_FIREJAIL": "true", "SANDBOX_RUNTIME": "none", **UNSAFE}
+    with caplog.at_level("WARNING"):
+        state = startup_check(environ)
+    assert (
+        "DISABLE_FIREJAIL" in caplog.text
+    ), "an operator is told what it no longer does"
+    assert state["runtime"] == "none", "the explicit choice is the one that runs"
+    caplog.clear()
+    # Only the switch: the runtime that is chosen is the default one (a runsc that is not there
+    # keeps this offline), and the operator is told which.
+    environ = {
+        "DISABLE_FIREJAIL": "true",
+        "SANDBOX_GVISOR_RUNSC": str(tmp_path / "no-such-runsc"),
+        "SANDBOX_GVISOR_STATE_DIR": str(tmp_path / "state"),
+    }
+    with caplog.at_level("WARNING"):
+        state = startup_check(environ)
+    assert state["runtime"] == "gvisor", "the switch did not choose no sandbox"
+    assert "DISABLE_FIREJAIL" in caplog.text and "gvisor" in caplog.text
+
+
+@pytest.mark.invariant("INV-SBX-02")
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "never-checked"])
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"SANDBOX_RUNTIME": "none"},
+        {"SANDBOX_RUNTIME": "firejail", "DISABLE_FIREJAIL": "true"},
+        {"SANDBOX_RUNTIME": "kata"},
+        {"SANDBOX_LIMIT_MEMORY_MB": "lots"},
+    ],
+)
+def test_a_configuration_the_sandbox_refuses_refuses_every_execution(
+    service, monkeypatch, setting, recorded
+):
+    for name, value in setting.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv(UNSAFE_ACKNOWLEDGEMENT_VARIABLE, raising=False)
+    if recorded:
+        state = startup_check()
+        assert state == {"state": "failed", "reason": selection.FAILED_CONFIGURATION}
+    else:
+        # The handler does not depend on the start-up check having run: with no runtime of its
+        # own it has nothing to launch.
+        assert selection.status()["state"] == "unchecked"
+
+    async def no_process(*argv, **kwargs):
+        raise AssertionError("a process was started although the sandbox refused")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", no_process)
+    socket = Socket()
+    handler = execution.StreamingCodeExecutionHandler(OWNER, framed_stdout=True)
+    assert handler.runtime is None, "there is no runtime to run the code in"
+    asyncio.run(handler.execute_code_streaming(socket, "print('hello')", OWNER))
+    assert socket.frames == [{"error": UNAVAILABLE}]
+    assert socket.closes == 1
+    assert not Path(handler.generated_files_dir).exists()
+
+
+@pytest.mark.invariant("INV-SBX-02")
 @pytest.mark.parametrize("name", ["kata", "firecracker", "docker", "gvisor2", "off"])
 def test_an_unknown_runtime_is_an_error_and_not_a_fallback(name):
     with pytest.raises(IsolationConfigError):
-        resolve_runtime_name({"SANDBOX_RUNTIME": name}, "posix")
+        resolve_runtime_name({"SANDBOX_RUNTIME": name, **UNSAFE})
     with pytest.raises(IsolationConfigError):
-        create_runtime({"SANDBOX_RUNTIME": name})
-    state = startup_check({"SANDBOX_RUNTIME": name})
+        create_runtime({"SANDBOX_RUNTIME": name, **UNSAFE})
+    state = startup_check({"SANDBOX_RUNTIME": name, **UNSAFE})
     assert state == {"state": "failed", "reason": selection.FAILED_CONFIGURATION}
     assert state["state"] == selection.status()["state"]
 
@@ -657,7 +781,7 @@ def test_a_failed_runtime_is_recorded_in_fixed_words_and_its_text_goes_to_the_lo
 
 @pytest.mark.invariant("INV-SBX-02")
 def test_a_runtime_that_starts_is_ready(monkeypatch, tmp_path):
-    state = startup_check({"SANDBOX_RUNTIME": "none"})
+    state = startup_check({"SANDBOX_RUNTIME": "none", **UNSAFE})
     assert state["state"] == "ready" and state["runtime"] == "none"
     assert selection.status()["state"] == "ready"
     # A binary that is there but is not what it claims to be is not ready either.
@@ -1071,7 +1195,7 @@ def test_a_runtime_never_claims_more_isolation_than_it_has():
             runtime.host_isolated,
         )
         for name in RUNTIME_NAMES
-        for runtime in [create_runtime({"SANDBOX_RUNTIME": name})]
+        for runtime in [create_runtime({"SANDBOX_RUNTIME": name, **UNSAFE})]
     }
     # ``none`` is the development mode. Firejail as it is used here applies a seccomp filter and
     # drops capabilities, but runs every tenant as the service user, in the host's filesystem
@@ -1084,34 +1208,84 @@ def test_a_runtime_never_claims_more_isolation_than_it_has():
     }
 
 
-@gap(
-    "GAP-22",
-    "the runtimes an operator can select besides gVisor run every tenant as one user",
-)
 @pytest.mark.invariant("INV-SBX-04")
 def test_every_runtime_an_operator_can_select_separates_tenants():
-    shared = [
-        name
-        for name in RUNTIME_NAMES
-        if not create_runtime({"SANDBOX_RUNTIME": name}).tenant_isolated
-    ]
+    # GAP-22 (closed): what can be selected without the acknowledgement separates tenants. The
+    # runtimes that do not are reachable only with it (see the test after the next one).
+    selectable = {}
+    for name in RUNTIME_NAMES:
+        try:
+            selectable[name] = create_runtime({"SANDBOX_RUNTIME": name})
+        except IsolationConfigError:
+            continue
+    assert selectable, "something must be selectable without the acknowledgement"
+    shared = [name for name, r in selectable.items() if not r.tenant_isolated]
     assert (
         not shared
     ), f"these runtimes let one tenant's code read another's files: {shared}"
 
 
-@gap(
-    "GAP-23",
-    "the legacy runtimes show the host's files, processes and environment to the code",
-)
 @pytest.mark.invariant("INV-SBX-04")
 def test_every_runtime_an_operator_can_select_hides_the_host_from_the_code():
-    open_host = [
+    # GAP-23 (closed), the same rule for the host's files, processes and environment.
+    open_host = []
+    for name in RUNTIME_NAMES:
+        try:
+            runtime = create_runtime({"SANDBOX_RUNTIME": name})
+        except IsolationConfigError:
+            continue
+        if not runtime.host_isolated:
+            open_host.append(name)
+    assert not open_host, f"these runtimes show the host to the code: {open_host}"
+
+
+@pytest.mark.invariant("INV-SBX-04", "INV-SBX-02")
+def test_the_runtimes_that_need_the_acknowledgement_are_exactly_the_unsafe_ones():
+    # ``UNSAFE_RUNTIMES`` is written down, so this test is what keeps it equal to what each
+    # runtime says about itself: a new runtime that does not separate tenants cannot be selected
+    # without the acknowledgement, and one that does is not locked away behind it.
+    unsafe = {
         name
         for name in RUNTIME_NAMES
-        if not create_runtime({"SANDBOX_RUNTIME": name}).host_isolated
-    ]
-    assert not open_host, f"these runtimes show the host to the code: {open_host}"
+        if is_unsafe(create_runtime({"SANDBOX_RUNTIME": name, **UNSAFE}))
+    }
+    assert unsafe == set(UNSAFE_RUNTIMES) == {"none", "firejail"}
+    for name in RUNTIME_NAMES:
+        needs = name in UNSAFE_RUNTIMES
+        try:
+            resolve_runtime_name({"SANDBOX_RUNTIME": name})
+            refused = False
+        except IsolationConfigError:
+            refused = True
+        assert refused is needs, name
+
+
+@pytest.mark.invariant("INV-SBX-04")
+def test_an_unsafe_runtime_says_so_when_it_starts_and_for_every_execution(
+    service, reaper, caplog
+):
+    with caplog.at_level("WARNING"):
+        state = startup_check({"SANDBOX_RUNTIME": "none", **UNSAFE})
+    assert state["state"] == "ready" and state["unsafe"] is True
+    assert "UNSAFE SANDBOX" in caplog.text
+    assert UNSAFE_ACKNOWLEDGEMENT_VARIABLE in caplog.text
+
+    class Unsafe(Spy):
+        name = "spy-unsafe"
+        tenant_isolated = False
+        host_isolated = False
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        ended = execute(Unsafe(reaper), "print('hello')", reaper=reaper)
+        execute(Unsafe(reaper), "print('hello')", reaper=reaper)
+    assert ended.errors == [], "an unsafe runtime still runs the code it was asked to"
+    assert caplog.text.count("UNSAFE SANDBOX") == 2, "once for every execution"
+    # An isolating runtime has nothing to warn about.
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        execute(Spy(reaper), "print('hello')", reaper=reaper)
+    assert "UNSAFE SANDBOX" not in caplog.text
 
 
 # =================================================================================================
@@ -1133,7 +1307,8 @@ KNOBS = {
 
 @pytest.mark.invariant("INV-SBX-05")
 def test_the_hardened_runtime_starts_from_the_hardened_limits():
-    limits = create_runtime({"SANDBOX_RUNTIME": "gvisor"}).limits
+    limits = create_runtime({}).limits
+    assert limits == create_runtime({"SANDBOX_RUNTIME": "gvisor"}).limits
     assert limits == HARDENED_LIMITS
     assert limits.describe() == {
         "wall_seconds": 300,
@@ -1183,30 +1358,30 @@ def test_a_malformed_limit_is_an_error_and_never_an_unlimited_sandbox(raw):
 
 @pytest.mark.invariant("INV-SBX-05")
 def test_a_limit_the_runtime_cannot_enforce_itself_is_reported():
-    none = create_runtime(
-        {
-            "SANDBOX_RUNTIME": "none",
-            "SANDBOX_LIMIT_PROCESSES": "8",
-            "SANDBOX_LIMIT_MEMORY_MB": "64",
-        }
-    )
-    # Memory is judged by the host's watchdog even without a runtime; a process cap needs an
-    # rlimit that only a runtime can set.
-    assert selection.unenforced_limits(none) == ["processes"]
-    firejail = create_runtime(
+    # Every runtime starts from the hardened limits, so what a runtime cannot set itself is
+    # listed whatever the operator configured: ``none`` has no rlimit support at all and
+    # Firejail has no size limit for /tmp (it has none of its own).
+    assert selection.unenforced_limits(
+        create_runtime({"SANDBOX_RUNTIME": "none", **UNSAFE})
+    ) == [
+        "cpu_seconds",
+        "file_size_bytes",
+        "open_files",
+        "processes",
+        "tmp_bytes",
+    ]
+    firejail = create_runtime({"SANDBOX_RUNTIME": "firejail", **UNSAFE})
+    assert selection.unenforced_limits(firejail) == ["tmp_bytes"]
+    assert selection.unenforced_limits(create_runtime({})) == []
+    # A limit that the operator removes on purpose is not reported: it is not configured.
+    off = create_runtime(
         {
             "SANDBOX_RUNTIME": "firejail",
-            "SANDBOX_LIMIT_MEMORY_MB": "64",
-            "SANDBOX_LIMIT_TMP_MB": "16",
+            "SANDBOX_LIMIT_TMP_MB": "0",
+            **UNSAFE,
         }
     )
-    assert selection.unenforced_limits(firejail) == ["tmp_bytes"]
-    assert (
-        selection.unenforced_limits(create_runtime({"SANDBOX_RUNTIME": "gvisor"})) == []
-    )
-    assert (
-        selection.unenforced_limits(create_runtime({"SANDBOX_RUNTIME": "none"})) == []
-    )
+    assert selection.unenforced_limits(off) == []
 
 
 @pytest.mark.invariant("INV-SBX-05")
@@ -1262,16 +1437,31 @@ def test_the_limits_reach_firejail_and_none_is_made_up():
     ), "a limit that is not set is not made up"
 
 
-@gap("GAP-24", "the legacy runtimes start with no limits at all")
 @pytest.mark.invariant("INV-SBX-05")
 def test_the_default_configuration_of_every_runtime_is_limited():
+    # GAP-24 (closed): no runtime starts unlimited, the unsafe ones included.
     unlimited = {}
     for name in RUNTIME_NAMES:
-        limits = create_runtime({"SANDBOX_RUNTIME": name}).limits
+        limits = create_runtime({"SANDBOX_RUNTIME": name, **UNSAFE}).limits
         missing = [k for k, v in limits.describe().items() if v is None]
         if missing:
             unlimited[name] = missing
+        assert limits == HARDENED_LIMITS, name
     assert not unlimited, f"limits that nothing sets by default: {unlimited}"
+
+
+@pytest.mark.invariant("INV-SBX-05")
+@pytest.mark.parametrize("name", RUNTIME_NAMES)
+def test_an_operator_can_still_raise_or_remove_a_limit_of_any_runtime(name):
+    environ = {
+        "SANDBOX_RUNTIME": name,
+        "SANDBOX_LIMIT_WALL_SECONDS": "30",
+        "SANDBOX_LIMIT_OUTPUT_MB": "unlimited",
+        **UNSAFE,
+    }
+    limits = create_runtime(environ).limits
+    assert limits.wall_seconds == 30 and limits.output_bytes is None
+    assert limits.memory_bytes == HARDENED_LIMITS.memory_bytes
 
 
 # =================================================================================================
@@ -1739,13 +1929,13 @@ def test_a_firejail_that_rejects_its_options_makes_the_runtime_unavailable(monke
 
     monkeypatch.setattr(legacy.shutil, "which", lambda name: "/usr/bin/firejail")
     monkeypatch.setattr(legacy.subprocess, "run", run)
-    runtime = create_runtime({"SANDBOX_RUNTIME": "firejail"})
+    runtime = create_runtime({"SANDBOX_RUNTIME": "firejail", **UNSAFE})
     with pytest.raises(IsolationUnavailable, match="rejected its launch options"):
         runtime.preflight()
     launch_options = runs[1][0]
     assert "--net=none" in launch_options and launch_options[-1] == "true"
     # The same check, at startup, refuses the executions instead of running them unsandboxed.
-    assert startup_check({"SANDBOX_RUNTIME": "firejail"})["state"] == "failed"
+    assert startup_check({"SANDBOX_RUNTIME": "firejail", **UNSAFE})["state"] == "failed"
 
     def accepting(argv, **kwargs):
         return SimpleNamespace(
@@ -1758,11 +1948,11 @@ def test_a_firejail_that_rejects_its_options_makes_the_runtime_unavailable(monke
         report["runtime"] == "firejail"
         and report["version"] == "firejail version 0.9.72"
     )
-    assert startup_check({"SANDBOX_RUNTIME": "firejail"})["state"] == "ready"
+    assert startup_check({"SANDBOX_RUNTIME": "firejail", **UNSAFE})["state"] == "ready"
     monkeypatch.setattr(legacy.shutil, "which", lambda name: None)
     with pytest.raises(IsolationUnavailable):
         runtime.preflight()
-    assert startup_check({"SANDBOX_RUNTIME": "firejail"})["state"] == "failed"
+    assert startup_check({"SANDBOX_RUNTIME": "firejail", **UNSAFE})["state"] == "failed"
 
 
 @pytest.mark.invariant("INV-SBX-08")
@@ -1776,7 +1966,7 @@ def test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list(
         return SimpleNamespace(pid=None)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_)
-    runtime = create_runtime({"SANDBOX_RUNTIME": "firejail"})
+    runtime = create_runtime({"SANDBOX_RUNTIME": "firejail", **UNSAFE})
     request = LaunchRequest(
         workspace=str(tmp_path),
         script=str(tmp_path / "s.py"),
@@ -1790,10 +1980,14 @@ def test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list(
 
 
 # =================================================================================================
-# INV-SBX-09  The configuration the platform generates selects an isolating runtime
+# INV-SBX-09  The configuration and the image the platform ships run gVisor
 # =================================================================================================
 
-SANDBOX_SETTINGS = ("DISABLE_FIREJAIL", "SANDBOX_RUNTIME")
+SANDBOX_SETTINGS = (
+    "DISABLE_FIREJAIL",
+    "SANDBOX_RUNTIME",
+    UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
+)
 GENERATED = {
     "apps/core/.env.example": "env",
     "apps/core/env.example": "env",
@@ -1830,22 +2024,29 @@ def python_defaults(path: Path) -> dict[str, str]:
     return found
 
 
-@gap(
-    "GAP-21",
-    "the configuration the platform generates runs generated code without isolation",
-)
 @pytest.mark.invariant("INV-SBX-09")
 def test_the_configuration_the_platform_generates_selects_an_isolating_runtime(
     code_root,
 ):
+    # GAP-21 (closed): every configuration a new installation gets names gVisor, never an unsafe
+    # runtime and never the acknowledgement that unlocks one.
     checked, weak = [], []
     for relative, kind in GENERATED.items():
         path = code_root / relative
         if not path.is_file():
             continue  # a mutant copy carries only the code trees, not the example files
         settings = (env_assignments if kind == "env" else python_defaults)(path)
-        runtime = create_runtime(settings, "posix")
         checked.append(relative)
+        if settings.get("SANDBOX_RUNTIME") != DEFAULT_RUNTIME:
+            weak.append(f"{relative} does not name {DEFAULT_RUNTIME}: {settings}")
+            continue
+        if UNSAFE_ACKNOWLEDGEMENT_VARIABLE in settings:
+            weak.append(f"{relative} carries the acknowledgement of an unsafe runtime")
+        try:
+            runtime = create_runtime(settings)
+        except IsolationConfigError as error:
+            weak.append(f"{relative} is refused by the sandbox: {error}")
+            continue
         if not (
             runtime.isolating and runtime.tenant_isolated and runtime.host_isolated
         ):
@@ -1853,6 +2054,100 @@ def test_the_configuration_the_platform_generates_selects_an_isolating_runtime(
     if len(checked) < 3:
         pytest.fail(f"the generated configurations were not found: {checked}")
     assert not weak, "; ".join(weak)
+
+
+def dockerfile_args(text: str) -> dict[str, str]:
+    return dict(re.findall(r"^ARG (\w+)=(\S+)$", text, flags=re.MULTILINE))
+
+
+@pytest.mark.invariant("INV-SBX-09")
+def test_the_sandbox_image_installs_the_runtime_that_the_default_selects(code_root):
+    text = (code_root / "apps/core/docker/sandbox/Dockerfile").read_text(
+        encoding="utf-8"
+    )
+    args = dockerfile_args(text)
+    assert args.get("INSTALL_GVISOR") == "true", "the default image has no gVisor in it"
+    assert re.fullmatch(
+        r"\d{8}\.\d+", args.get("GVISOR_RELEASE", "")
+    ), "a pinned release"
+    for arch in ("X86_64", "AARCH64"):
+        digest = args.get(f"GVISOR_SHA512_{arch}", "")
+        assert re.fullmatch(r"[0-9a-f]{128}", digest), f"{arch} bundle is not pinned"
+    # The bundle is checked against its digest before anything from it is unpacked or run, and
+    # what the install leaves must be a runsc that starts.
+    install = text[text.index('if [ "${INSTALL_GVISOR}" = "true" ]') :]
+    install = install[: install.index("fi\n")]
+    assert install.index("sha512sum -c") < install.index("tar -x"), "check, then unpack"
+    assert "ln -s /opt/gvisor/runsc /usr/local/bin/runsc" in install
+    assert "runsc --version" in install
+    # The workflow that runs the real runtimes installs the same bundle.
+    workflow = code_root / ".github/workflows/sandbox-isolation.yml"
+    if workflow.is_file():
+        pins = dict(
+            re.findall(
+                r"^\s+(GVISOR_\w+): \"?([0-9a-z.]+)\"?$",
+                workflow.read_text(encoding="utf-8"),
+                flags=re.MULTILINE,
+            )
+        )
+        assert pins["GVISOR_RELEASE"] == args["GVISOR_RELEASE"]
+        assert pins["GVISOR_SHA512_X86_64"] == args["GVISOR_SHA512_X86_64"]
+
+
+COMPOSE_SOURCES = {
+    "apps/core/docker-compose.dev.example.yml": "yaml",
+    "packages/platform/docker-compose.yml": "yaml",
+    "apps/core/src/api/entities_api/cli/generate_docker_compose.py": "python",
+}
+
+
+def sandbox_service(path: Path, kind: str) -> dict:
+    text = path.read_text(encoding="utf-8")
+    if kind == "python":
+        for node in ast.walk(ast.parse(text)):
+            if (
+                isinstance(node, ast.Assign)
+                and any(getattr(t, "id", "") == "compose_yaml" for t in node.targets)
+                and isinstance(node.value, ast.Constant)
+            ):
+                text = node.value.value
+                break
+        else:
+            pytest.fail(f"no compose_yaml in {path}")
+    return yaml.safe_load(text)["services"]["sandbox"]
+
+
+#: What the sandbox container is given, and what the real-image job of the workflow
+#: ``sandbox-isolation`` runs the image with. gVisor runs rootless inside it, as the service
+#: user, which needs user namespaces and mounts that Docker's default profile refuses.
+SANDBOX_PRIVILEGES = {
+    "cap_add": {"SYS_ADMIN"},
+    "security_opt": {"seccomp:unconfined"},
+    "devices": {"/dev/fuse"},
+}
+
+
+@pytest.mark.invariant("INV-SBX-09")
+def test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured(
+    code_root,
+):
+    found = {}
+    for relative, kind in COMPOSE_SOURCES.items():
+        path = code_root / relative
+        if path.is_file():
+            found[relative] = sandbox_service(path, kind)
+    if not found:
+        pytest.fail("no compose file was found")
+    for relative, service in found.items():
+        granted = {key: set(service.get(key) or []) for key in SANDBOX_PRIVILEGES}
+        assert granted == SANDBOX_PRIVILEGES, relative
+        # Nothing wider than that: not privileged, not in the host's namespaces, no way to
+        # reach the container engine or the host's root.
+        assert not service.get("privileged"), relative
+        for key in ("network_mode", "pid", "ipc", "userns_mode"):
+            assert service.get(key) != "host", f"{relative}: {key}"
+        sources = [str(v).split(":")[0] for v in service.get("volumes") or []]
+        assert not [v for v in sources if v in {"/", "/var/run/docker.sock"}], relative
 
 
 # =================================================================================================

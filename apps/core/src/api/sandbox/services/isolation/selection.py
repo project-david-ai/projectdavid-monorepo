@@ -1,10 +1,17 @@
 """Choose the isolation runtime from configuration.
 
-``SANDBOX_RUNTIME`` is ``none``, ``firejail`` or ``gvisor``. When it is unset
-the choice is the legacy one: ``none`` where ``DISABLE_FIREJAIL=true`` (the
-platform default) or on Windows, otherwise ``firejail``. An explicit value
-always wins. A value that is unknown, or a runtime that cannot start here, is
-an error: the sandbox never falls back to something weaker.
+gVisor is the default: with ``SANDBOX_RUNTIME`` unset, generated code runs in a
+gVisor sandbox of its own (GAP-21). ``SANDBOX_RUNTIME`` can name ``gvisor``,
+``firejail`` or ``none``, but the last two do not separate tenants from each
+other or hide the host (GAP-22, GAP-23), so they are refused unless the
+operator states, in a variable whose name and value say so, that generated code
+may reach the host and the other tenants: ``SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE``.
+That switch is for local development. ``DISABLE_FIREJAIL`` and the operating
+system no longer choose a runtime for generated code.
+
+A value that is unknown, an unsafe runtime that was not acknowledged, a limit
+that is malformed or a runtime that cannot start here is an error: the sandbox
+never falls back to something weaker.
 """
 
 from __future__ import annotations
@@ -17,7 +24,6 @@ from .base import SandboxRuntime
 from .legacy import FirejailRuntime, NoIsolationRuntime
 from .policy import (
     HARDENED_LIMITS,
-    LEGACY_LIMITS,
     IsolationConfigError,
     IsolationUnavailable,
     limits_from_env,
@@ -26,6 +32,20 @@ from .policy import (
 logger = logging.getLogger(__name__)
 
 RUNTIME_NAMES = ("none", "firejail", "gvisor")
+
+#: What runs generated code when nothing is configured.
+DEFAULT_RUNTIME = "gvisor"
+
+#: Runtimes that do not separate tenants from each other or hide the host. They
+#: are selectable only with the acknowledgement below, never by default and never
+#: by a configuration that the platform generates.
+UNSAFE_RUNTIMES = ("none", "firejail")
+
+#: The acknowledgement. The name and the value are long on purpose: it cannot be
+#: set by accident, by copying a ``true`` from an old file, or without reading what
+#: it says.
+UNSAFE_ACKNOWLEDGEMENT_VARIABLE = "SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE"
+UNSAFE_ACKNOWLEDGEMENT = "generated-code-can-reach-the-host-and-other-tenants"
 
 #: What each runtime enforces by itself. Wall time and output size are always
 #: enforced by the execution service, so they are not listed here.
@@ -64,35 +84,52 @@ _LIMIT_FIELDS = {
 }
 
 
-def resolve_runtime_name(
-    environ: Mapping[str, str] | None = None, os_name: str | None = None
-) -> tuple[str, str]:
+def unsafe_acknowledged(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether the operator has stated that generated code may reach the host."""
+    environ = os.environ if environ is None else environ
+    value = (environ.get(UNSAFE_ACKNOWLEDGEMENT_VARIABLE) or "").strip().lower()
+    return value == UNSAFE_ACKNOWLEDGEMENT
+
+
+def is_unsafe(runtime: SandboxRuntime) -> bool:
+    """Whether code in ``runtime`` can reach the host or another tenant."""
+    return not (runtime.tenant_isolated and runtime.host_isolated)
+
+
+def legacy_switch_set(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether the retired ``DISABLE_FIREJAIL=true`` is still in the configuration."""
+    environ = os.environ if environ is None else environ
+    return (environ.get("DISABLE_FIREJAIL") or "").strip().lower() == "true"
+
+
+def resolve_runtime_name(environ: Mapping[str, str] | None = None) -> tuple[str, str]:
     """Return ``(runtime name, where the choice came from)``."""
     environ = os.environ if environ is None else environ
-    os_name = os.name if os_name is None else os_name
     explicit = (environ.get("SANDBOX_RUNTIME") or "").strip().lower()
-    if explicit:
-        if explicit not in RUNTIME_NAMES:
-            raise IsolationConfigError(
-                "SANDBOX_RUNTIME must be one of: " + ", ".join(RUNTIME_NAMES) + "."
-            )
-        return explicit, "SANDBOX_RUNTIME"
-    if os_name == "nt" or (environ.get("DISABLE_FIREJAIL") or "").lower() == "true":
-        return "none", "DISABLE_FIREJAIL"
-    return "firejail", "default"
+    if not explicit:
+        return DEFAULT_RUNTIME, "default"
+    if explicit not in RUNTIME_NAMES:
+        raise IsolationConfigError(
+            "SANDBOX_RUNTIME must be one of: " + ", ".join(RUNTIME_NAMES) + "."
+        )
+    if explicit in UNSAFE_RUNTIMES and not unsafe_acknowledged(environ):
+        raise IsolationConfigError(
+            f"SANDBOX_RUNTIME={explicit} does not separate tenants from each other "
+            "or hide the host, so generated code is not run in it. Use "
+            f"SANDBOX_RUNTIME={DEFAULT_RUNTIME}. For local development only, set "
+            f"{UNSAFE_ACKNOWLEDGEMENT_VARIABLE}={UNSAFE_ACKNOWLEDGEMENT}."
+        )
+    return explicit, "SANDBOX_RUNTIME"
 
 
-def create_runtime(
-    environ: Mapping[str, str] | None = None, os_name: str | None = None
-) -> SandboxRuntime:
+def create_runtime(environ: Mapping[str, str] | None = None) -> SandboxRuntime:
     environ = os.environ if environ is None else environ
-    name, _source = resolve_runtime_name(environ, os_name)
+    name, _source = resolve_runtime_name(environ)
+    limits = limits_from_env(environ, HARDENED_LIMITS)
     if name == "gvisor":
         from .gvisor import GVisorRuntime, gvisor_settings_from_env
 
-        limits = limits_from_env(environ, HARDENED_LIMITS)
         return GVisorRuntime(limits, gvisor_settings_from_env(environ))
-    limits = limits_from_env(environ, LEGACY_LIMITS)
     if name == "firejail":
         return FirejailRuntime(limits)
     return NoIsolationRuntime(limits)
@@ -125,16 +162,29 @@ def startup_check(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     then refused with an explicit error, which is the fail closed outcome.
     """
     global _status
+    environ = os.environ if environ is None else environ
     try:
         runtime = create_runtime(environ)
     except IsolationConfigError as error:
         logger.error("Sandbox runtime configuration is invalid: %s", error)
         _status = {"state": "failed", "reason": FAILED_CONFIGURATION}
         return _status
+    if legacy_switch_set(environ):
+        logger.warning(
+            "DISABLE_FIREJAIL=true no longer turns the sandbox off for generated "
+            "code (it only affects the computer shell). Generated code runs in the "
+            "%s runtime; SANDBOX_RUNTIME chooses it.",
+            runtime.name,
+        )
     try:
         report = runtime.preflight()
     except IsolationUnavailable as error:
-        logger.error("Sandbox runtime %s is unavailable: %s", runtime.name, error)
+        logger.error(
+            "Sandbox runtime %s is unavailable and every execution is refused: %s. "
+            "Run 'python -m sandbox.cli.doctor' in the sandbox container to see why.",
+            runtime.name,
+            error,
+        )
         _status = {
             "state": "failed",
             "runtime": runtime.name,
@@ -149,24 +199,22 @@ def startup_check(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
             "reason": FAILED_PREFLIGHT,
         }
         return _status
-    if not runtime.isolating:
+    unsafe = is_unsafe(runtime)
+    if unsafe:
         logger.warning(
-            "Sandbox runtime 'none': generated code runs with the sandbox "
-            "service's own privileges. This is not isolation."
-        )
-    elif not (runtime.tenant_isolated and runtime.host_isolated):
-        logger.warning(
-            "Sandbox runtime %s does not separate tenants from each other or "
-            "hide the host's files and the service's environment from the "
-            "code; SANDBOX_RUNTIME=gvisor does.",
+            "UNSAFE SANDBOX: the %s runtime does not separate tenants from each "
+            "other or hide the host's files and the service's environment from "
+            "generated code. It is running because %s is set. Use it for local "
+            "development only, never with users you do not trust.",
             runtime.name,
+            UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
         )
     skipped = unenforced_limits(runtime)
     if skipped:
         logger.warning(
             "Sandbox runtime %s cannot enforce: %s", runtime.name, ", ".join(skipped)
         )
-    _status = {"state": "ready", **report}
+    _status = {"state": "ready", **report, "unsafe": unsafe}
     logger.info("Sandbox runtime ready: %s", report)
     return _status
 

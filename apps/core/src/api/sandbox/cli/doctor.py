@@ -2,9 +2,12 @@
 
     python -m sandbox.cli.doctor [--json] [--runtime gvisor]
 
-Run it in the sandbox container (or on a candidate host) before switching
-``SANDBOX_RUNTIME``. It never changes anything except starting one throwaway
-sandbox for the runtime's self-test. Exit status 0 means the runtime is ready.
+Run it in the sandbox container (or on a candidate host) before an upgrade and
+whenever executions are refused: gVisor is the default runtime, and a host that
+cannot run it refuses every execution instead of running code without a sandbox.
+It never changes anything except starting one throwaway sandbox for the runtime's
+self-test. Exit status 0 means the runtime is ready. ``--runtime none`` or
+``firejail`` is refused unless the acknowledgement of an unsafe runtime is set.
 
 An operator tool: the failures it reports (including the text of a rejected
 launch) go to the terminal of the person who runs it, so it lives under ``cli``.
@@ -24,7 +27,10 @@ from sandbox.services.isolation.policy import IsolationError
 from sandbox.services.isolation.selection import (
     ENFORCEMENT,
     RUNTIME_NAMES,
+    UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
     create_runtime,
+    is_unsafe,
+    legacy_switch_set,
     resolve_runtime_name,
     unenforced_limits,
 )
@@ -66,6 +72,11 @@ def host_facts() -> dict[str, Any]:
 def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     environ = os.environ if environ is None else environ
     report: dict[str, Any] = {"host": host_facts()}
+    if legacy_switch_set(environ):
+        report["notes"] = [
+            "DISABLE_FIREJAIL=true no longer turns the sandbox off for generated code "
+            "(it only affects the computer shell); SANDBOX_RUNTIME chooses the runtime."
+        ]
     try:
         name, source = resolve_runtime_name(environ)
         runtime = create_runtime(environ)
@@ -78,6 +89,7 @@ def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         "isolating": runtime.isolating,
         "tenant_isolated": runtime.tenant_isolated,
         "host_isolated": runtime.host_isolated,
+        "unsafe": is_unsafe(runtime),
     }
     report["limits"] = {
         "configured": runtime.limits.describe(),
@@ -96,8 +108,11 @@ def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
 
 def render(report: Mapping[str, Any]) -> str:
     lines = []
+    for note in report.get("notes", []):
+        lines.append(f"note: {note}")
     if "error" in report:
-        return f"configuration error: {report['error']}"
+        lines.append(f"configuration error: {report['error']}")
+        return "\n".join(lines)
     runtime = report["runtime"]
     lines.append(
         f"runtime: {runtime['name']} (chosen by {runtime['chosen_by']}); "
@@ -105,6 +120,12 @@ def render(report: Mapping[str, Any]) -> str:
         f"tenant_isolated={runtime['tenant_isolated']}, "
         f"host_isolated={runtime['host_isolated']}"
     )
+    if runtime["unsafe"]:
+        lines.append(
+            "UNSAFE: this runtime does not separate tenants or hide the host; it is "
+            f"allowed only because {UNSAFE_ACKNOWLEDGEMENT_VARIABLE} is set. Local "
+            "development only."
+        )
     lines.append("ready: " + ("yes" if report["ready"] else "NO"))
     for key, value in report["preflight"].items():
         lines.append(f"  {key}: {value}")

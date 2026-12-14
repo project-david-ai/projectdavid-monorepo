@@ -6,8 +6,11 @@ They skip when a runtime is not installed. Set ``SANDBOX_ISOLATION_REQUIRED=1``
 (the ``sandbox-isolation`` workflow does) and a missing or broken runtime fails
 the run instead, so CI cannot pass by skipping.
 
-The ``none`` runtime is the negative control: it must leak, which proves that
-the probes can see a leak at all.
+``none`` and ``firejail`` are the unsafe, development-only runtimes. The service
+refuses them without an acknowledgement, so the harness sets it for them: ``none`` is
+the negative control (it must leak, which proves that the probes can see a leak at
+all) and Firejail documents what the old wrapper leaves open. gVisor is the runtime
+that the platform runs.
 """
 
 from __future__ import annotations
@@ -30,6 +33,10 @@ import pytest
 
 REQUIRED = os.getenv("SANDBOX_ISOLATION_REQUIRED") == "1"
 RUNTIMES = ("none", "firejail", "gvisor")
+#: What an operator sets to be allowed an unsafe runtime (never for gVisor).
+UNSAFE = {
+    "SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE": "generated-code-can-reach-the-host-and-other-tenants"
+}
 CANARY_ENV = "CANARY_SANDBOX_SERVICE_SECRET"
 CANARY_VALUE = "canary-never-a-real-credential-7f3a"
 
@@ -145,6 +152,8 @@ class Harness:
         env: dict | None = None,
     ) -> Outcome:
         self.monkeypatch.setenv("SANDBOX_RUNTIME", runtime)
+        for key, value in ({} if runtime == "gvisor" else UNSAFE).items():
+            self.monkeypatch.setenv(key, value)
         for key, value in (env or {}).items():
             self.monkeypatch.setenv(key, value)
         handler = self.module.StreamingCodeExecutionHandler(
@@ -177,7 +186,8 @@ def _availability(runtime: str, state_dir: Path) -> str | None:
     from sandbox.services.isolation.policy import IsolationError
 
     try:
-        create_runtime({**os.environ, "SANDBOX_RUNTIME": runtime}).preflight()
+        unsafe = {} if runtime == "gvisor" else UNSAFE
+        create_runtime({**os.environ, "SANDBOX_RUNTIME": runtime, **unsafe}).preflight()
     except IsolationError as error:
         return str(error)
     except Exception as error:  # noqa: BLE001 - report, do not crash collection
@@ -291,4 +301,4 @@ def probe(source: str, **tokens: str) -> str:
     return code
 
 
-__all__ = ["Harness", "Outcome", "RUNTIMES", "probe", "shutil"]
+__all__ = ["Harness", "Outcome", "RUNTIMES", "UNSAFE", "probe", "shutil"]

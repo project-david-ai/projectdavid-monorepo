@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from .conftest import RUNTIMES, Outcome, probe
+from .conftest import RUNTIMES, UNSAFE, Outcome, probe
 
 HOSTILE_TREE = """
 import os, json
@@ -85,6 +85,8 @@ def test_a_run_keeps_its_files_between_executions(harness, available, runtime):
 
 def _run_together(harness, runtime, programs) -> list[Outcome]:
     harness.monkeypatch.setenv("SANDBOX_RUNTIME", runtime)
+    for key, value in ({} if runtime == "gvisor" else UNSAFE).items():
+        harness.monkeypatch.setenv(key, value)
     outcomes: list[Outcome] = []
 
     async def one(owner: str, code: str) -> Outcome:
@@ -134,7 +136,8 @@ def test_concurrent_executions_do_not_share_tmp(harness, available):
 
 
 @pytest.mark.xfail(
-    strict=True, reason="GAP-22: Firejail shares /tmp between concurrent tenants"
+    strict=True,
+    reason="firejail is an unsafe, development-only runtime: it shares /tmp between tenants",
 )
 def test_firejail_shares_tmp_between_tenants(harness, available):
     available("firejail")

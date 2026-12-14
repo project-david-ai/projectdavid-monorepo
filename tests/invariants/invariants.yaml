@@ -890,15 +890,20 @@ invariants:
     context: sandbox
     aggregate: IsolationPolicy
     rule: >-
-      The isolation runtime is chosen by configuration and is never weakened silently.
-      SANDBOX_RUNTIME names it (none, firejail or gvisor). When it is unset the legacy rule
-      applies (DISABLE_FIREJAIL=true, or Windows, selects none; anything else selects firejail)
-      and an explicit name always wins. An unknown name, a malformed limit or a runtime that
-      cannot start here is recorded at startup as failed, and while it is failed every execution
-      is refused in fixed words and starts nothing: there is no fallback to a weaker runtime.
+      The isolation runtime is chosen by configuration, gVisor is the default, and the choice is
+      never weakened silently. With SANDBOX_RUNTIME unset the runtime is gVisor. SANDBOX_RUNTIME
+      can name another one (none, firejail or gvisor), but none and firejail, which do not
+      separate tenants or hide the host, are refused unless the operator sets
+      SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE to its full sentence; the retired DISABLE_FIREJAIL
+      switch and the operating system choose nothing. An unknown name, an unacknowledged unsafe
+      runtime, a malformed limit or a runtime that cannot start here is recorded at startup as
+      failed, and while it is failed (and when the handler has no runtime at all) every execution
+      is refused in fixed words, starts nothing and leaves no workspace behind: there is no
+      fallback to a weaker runtime.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/isolation/selection.py::resolve_runtime_name
+      - apps/core/src/api/sandbox/services/isolation/selection.py::unsafe_acknowledged
       - apps/core/src/api/sandbox/services/isolation/selection.py::create_runtime
       - apps/core/src/api/sandbox/services/isolation/selection.py::startup_check
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
@@ -935,35 +940,38 @@ invariants:
       (`tenant_isolated`, `host_isolated`) and never claims more than it has: gVisor separates
       tenants and hides the host; Firejail as it is used here applies a seccomp filter and drops
       capabilities but runs every tenant as the service user over the host's filesystem view;
-      `none` is no isolation. The legacy runtimes that an operator can still select do not give
-      the rest (GAP-22, GAP-23).
-    status: partial
-    gaps: [GAP-22, GAP-23]
+      `none` is no isolation. Only a runtime that declares both guarantees can be selected
+      without the acknowledgement of INV-SBX-02, so every runtime that an operator, a default or
+      a generated configuration can select separates tenants and hides the host. The two that do
+      not are for local development: they say so in the log when the service starts and for
+      every execution.
+    status: enforced
     code:
       - apps/core/src/api/sandbox/services/isolation/base.py::SandboxRuntime
       - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
       - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
       - apps/core/src/api/sandbox/services/isolation/legacy.py::NoIsolationRuntime
+      - apps/core/src/api/sandbox/services/isolation/selection.py::UNSAFE_RUNTIMES
+      - apps/core/src/api/sandbox/services/isolation/selection.py::is_unsafe
       - apps/core/src/api/sandbox/services/core_artifacts.py::create_workspace
   - id: INV-SBX-05
     kind: aggregate
     context: sandbox
     aggregate: IsolationPolicy
     rule: >-
-      Limits are explicit, strict and hardened by default where the runtime is. There are nine
-      (wall time, CPU time, memory, processes, file size, open files, /tmp, workspace, output).
-      gVisor starts from the hardened defaults. Every limit is overridden by its SANDBOX_LIMIT_*
-      variable, where 0 or `unlimited` removes it on purpose, and anything else that is not a
-      positive integer is a configuration error, never an unlimited sandbox. A limit that a
-      runtime cannot enforce itself is reported at startup. The legacy runtimes still start with
-      no limits at all (GAP-24).
-    status: partial
-    gaps: [GAP-24]
+      Limits are explicit, strict and hardened by default for every runtime. There are nine (wall
+      time, CPU time, memory, processes, file size, open files, /tmp, workspace, output). Every
+      runtime, the unsafe ones included, starts from the hardened defaults. Every limit is
+      overridden by its SANDBOX_LIMIT_* variable, where 0 or `unlimited` removes it on purpose,
+      and anything else that is not a positive integer is a configuration error, never an
+      unlimited sandbox. A limit that a runtime cannot enforce itself is reported at startup.
+    status: enforced
     code:
       - apps/core/src/api/sandbox/services/isolation/policy.py::ResourceLimits
       - apps/core/src/api/sandbox/services/isolation/policy.py::HARDENED_LIMITS
       - apps/core/src/api/sandbox/services/isolation/policy.py::limits_from_env
       - apps/core/src/api/sandbox/services/isolation/policy.py::_parse
+      - apps/core/src/api/sandbox/services/isolation/selection.py::create_runtime
       - apps/core/src/api/sandbox/services/isolation/selection.py::unenforced_limits
       - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec
   - id: INV-SBX-06
@@ -1025,17 +1033,23 @@ invariants:
     context: sandbox
     aggregate: IsolationPolicy
     rule: >-
-      The configuration that the platform generates for a new installation (the .env examples and
-      the defaults of the CLI and of the orchestration tooling) selects an isolating runtime that
-      separates tenants and hides the host.
-    status: violated
-    gaps: [GAP-21]
+      The configuration and the image that the platform ships for a new installation run gVisor.
+      The .env examples and the defaults of the CLI and of the orchestration tooling name
+      SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image
+      installs the pinned, digest-checked gVisor release by default; and every compose file gives
+      the sandbox container the privileges that were measured to run it and nothing wider (not
+      privileged, no host namespaces, no container-engine socket).
+    status: enforced
     code:
       - packages/platform/projectdavid_platform/start_orchestration.py
       - apps/core/src/api/entities_api/cli/docker_manager.py
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
       - packages/platform/projectdavid_platform/.env.example
       - apps/core/.env.example
       - apps/core/env.example
+      - apps/core/docker/sandbox/Dockerfile
+      - apps/core/docker-compose.dev.example.yml
+      - packages/platform/docker-compose.yml
   - id: PI-14
     kind: process
     context: sandbox
@@ -1690,16 +1704,18 @@ gaps:
       Closed 2026-12-14: `firejail_options` denies the network with `--net=none` and passes no
       `--env`; `FirejailRuntime.preflight` runs the real argument list once when the service
       starts, and a Firejail that rejects it (or is missing) records the sandbox as failed, which
-      refuses every execution in fixed words. The default selection is unchanged: Firejail where
-      `DISABLE_FIREJAIL` is not true. Firejail still runs every tenant as one user (GAP-22).
+      refuses every execution in fixed words. This fix left the default selection alone; GAP-21
+      to GAP-24 changed it the same day (gVisor is the default, Firejail needs an
+      acknowledgement).
     regression_tests:
       - test_sandbox.py::test_the_firejail_options_never_use_the_forms_firejail_rejects
       - test_sandbox.py::test_a_firejail_that_rejects_its_options_makes_the_runtime_unavailable
       - test_sandbox.py::test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list
   - id: GAP-21
     severity: critical
-    title: The configuration the platform generates runs generated code with no isolation
-    invariants: [INV-SBX-09]
+    status: closed
+    title: The configuration the platform generated ran generated code with no isolation
+    invariants: [INV-SBX-09, INV-SBX-02]
     observed:
       - packages/platform/projectdavid_platform/start_orchestration.py
       - apps/core/src/api/entities_api/cli/docker_manager.py
@@ -1709,21 +1725,37 @@ gaps:
       - apps/core/src/api/sandbox/services/isolation/selection.py::resolve_runtime_name
     impact: >-
       Every installation set up with the platform tooling (the CLI, the orchestration script, the
-      .env examples) gets `DISABLE_FIREJAIL=true`, which the sandbox reads as the `none` runtime:
-      generated code runs as the sandbox service itself, with no filesystem, process or credential
+      .env examples) got `DISABLE_FIREJAIL=true`, which the sandbox read as the `none` runtime:
+      generated code ran as the sandbox service itself, with no filesystem, process or credential
       boundary between it, the service and the other tenants that share the container. The
       Firejail alternative could not start any code until GAP-20 was fixed. Whether the production
       deployment sets `DISABLE_FIREJAIL` or `SANDBOX_RUNTIME` was not verified.
     remediation: >-
-      Generate `SANDBOX_RUNTIME=gvisor` (or make gVisor the default) once the acceptance criteria
-      of specs/013-execution-sandbox/migration-plan.md are met, keep `none` for local development
-      only, and keep the startup warning that says so.
-    encoded_by:
+      Make gVisor the default, generate `SANDBOX_RUNTIME=gvisor`, install gVisor in the sandbox
+      image, and keep `none` for local development only behind an acknowledgement.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-14: gVisor is the default runtime (SANDBOX_RUNTIME unset selects it), the
+      retired DISABLE_FIREJAIL switch and the operating system no longer choose a runtime for
+      generated code, every generated configuration (the three .env examples, the CLI defaults
+      and the orchestration defaults) names SANDBOX_RUNTIME=gvisor, and the sandbox image installs
+      the pinned, digest-checked gVisor release by default. A host that cannot run gVisor refuses
+      every execution and the log says why; there is no fallback to a weaker runtime. An existing
+      installation whose file still says DISABLE_FIREJAIL=true now gets the sandbox, and is told
+      in the log what the switch no longer does. What a deployer must do is in
+      specs/013-execution-sandbox/migration-plan.md.
+    regression_tests:
       - test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime
+      - test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects
+      - test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured
+      - test_sandbox.py::test_the_runtime_is_chosen_by_the_documented_table
+      - test_sandbox.py::test_the_default_runtime_is_the_one_that_separates_tenants
+      - test_sandbox.py::test_the_retired_switch_is_reported_and_chooses_nothing
   - id: GAP-22
     severity: high
-    title: The runtimes an operator can select besides gVisor do not separate tenants
-    invariants: [INV-SBX-04]
+    status: closed
+    title: The runtimes an operator could select besides gVisor did not separate tenants
+    invariants: [INV-SBX-04, INV-SBX-02]
     observed:
       - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
       - apps/core/src/api/sandbox/services/isolation/legacy.py::NoIsolationRuntime
@@ -1736,14 +1768,28 @@ gaps:
       share (probes in apps/core/tests/sandbox_isolation). The hashed workspace paths keep tenants
       from meeting by accident, not from looking.
     remediation: >-
-      Select gVisor (opt-in today) and, once the migration plan's criteria are met, retire the
-      legacy runtimes for any deployment with more than one tenant.
-    encoded_by:
+      Select gVisor, and make the runtimes that share tenants unreachable except through an
+      explicit acknowledgement for local development.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-14: only a runtime that declares `tenant_isolated` and `host_isolated` (gVisor)
+      can be selected by default, by a generated configuration or by naming it. `none` and
+      `firejail` are refused (the service records a failed start-up and refuses every execution)
+      unless SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE is set to its full sentence, which no generated
+      configuration contains; they log an UNSAFE SANDBOX warning when the service starts and for
+      every execution. They still share the user and the scratch space: the real-runtime probes
+      keep that as strict expected failures, so the property is documented and any change to it is
+      noticed. That one tenant's code cannot read another's under gVisor is proved by the same
+      probes, in the workflow sandbox-isolation, on a runner and inside the sandbox image.
+    regression_tests:
       - test_sandbox.py::test_every_runtime_an_operator_can_select_separates_tenants
+      - test_sandbox.py::test_the_runtimes_that_need_the_acknowledgement_are_exactly_the_unsafe_ones
+      - test_sandbox.py::test_an_unsafe_runtime_is_refused_without_the_exact_acknowledgement
   - id: GAP-23
     severity: high
-    title: The legacy runtimes show the host to the code
-    invariants: [INV-SBX-04]
+    status: closed
+    title: The legacy runtimes showed the host to the code
+    invariants: [INV-SBX-04, INV-SBX-02]
     observed:
       - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
       - apps/core/src/api/sandbox/services/isolation/legacy.py::NoIsolationRuntime
@@ -1755,28 +1801,49 @@ gaps:
       process table and no service environment (probes in
       apps/core/tests/sandbox_isolation).
     remediation: >-
-      The same as GAP-22: select gVisor, and retire the legacy runtimes for multi-tenant
-      deployments.
-    encoded_by:
+      The same as GAP-22: select gVisor, and make the legacy runtimes unreachable except through
+      an explicit acknowledgement for local development.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-14 with GAP-22: the runtimes that show the host (none, firejail) are not
+      selectable without the acknowledgement, and the default and every generated configuration
+      select gVisor, which hides the host's files, its processes and the service's environment
+      (probes in the workflow sandbox-isolation). A refused configuration leaves the handler with
+      no runtime, so the execution is refused in fixed words and nothing is started or left on
+      disk.
+    regression_tests:
       - test_sandbox.py::test_every_runtime_an_operator_can_select_hides_the_host_from_the_code
+      - test_sandbox.py::test_an_unsafe_runtime_says_so_when_it_starts_and_for_every_execution
+      - test_sandbox.py::test_a_configuration_the_sandbox_refuses_refuses_every_execution
   - id: GAP-24
     severity: medium
-    title: The legacy runtimes start with no limits at all
+    status: closed
+    title: The legacy runtimes started with no limits at all
     invariants: [INV-SBX-05]
     observed:
-      - apps/core/src/api/sandbox/services/isolation/policy.py::LEGACY_LIMITS
+      - apps/core/src/api/sandbox/services/isolation/policy.py::HARDENED_LIMITS
       - apps/core/src/api/sandbox/services/isolation/selection.py::create_runtime
     impact: >-
-      Under `none` and `firejail` nothing bounds wall time, CPU time, memory, processes, file size
-      or disk unless an operator sets a SANDBOX_LIMIT_* variable, so one tenant's code can starve
+      Under `none` and `firejail` nothing bounded wall time, CPU time, memory, processes, file size
+      or disk unless an operator set a SANDBOX_LIMIT_* variable, so one tenant's code could starve
       the others that share the sandbox container. Only the 30 s idle limit on a silent stream
-      applies. The legacy limits are unset on purpose, to keep today's behaviour until operators
-      have been told; gVisor starts from the hardened limits.
+      applied. The legacy limits were unset on purpose, to keep the behaviour of the platform
+      until operators had been told; gVisor started from the hardened limits.
     remediation: >-
-      Give the legacy runtimes the hardened limits by default after a release note, or retire them
-      (GAP-22).
-    encoded_by:
+      Give every runtime the hardened limits by default.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-14: every runtime starts from the hardened limits (wall 300 s, CPU 300 s,
+      memory 1 GiB, 256 processes, 256 MiB per file, 1024 open files, 256 MiB of /tmp, 1 GiB of
+      workspace, 16 MiB of output); `LEGACY_LIMITS` no longer exists. gVisor enforces all nine,
+      Firejail all but the size of /tmp, and `none` the four that the service itself enforces
+      (wall time, output, memory and workspace, the last two by the watchdog); the start-up check
+      lists the limits that the chosen runtime cannot enforce. An operator can still raise or
+      remove any limit with its SANDBOX_LIMIT_* variable, strictly parsed.
+    regression_tests:
       - test_sandbox.py::test_the_default_configuration_of_every_runtime_is_limited
+      - test_sandbox.py::test_an_operator_can_still_raise_or_remove_a_limit_of_any_runtime
+      - test_sandbox.py::test_a_limit_the_runtime_cannot_enforce_itself_is_reported
   - id: GAP-25
     severity: medium
     status: closed

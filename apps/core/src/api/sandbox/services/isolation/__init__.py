@@ -1,15 +1,14 @@
 """Pluggable isolation for the Code Interpreter sandbox.
 
 ``code_execution_service`` launches untrusted Python through a
-``SandboxRuntime``. See ``specs/013-execution-sandbox`` for the design, the
-threat model and the migration plan.
+``SandboxRuntime``; gVisor is the default. See ``specs/013-execution-sandbox``
+for the design, the threat model and the upgrade guide.
 """
 
 from .base import Launched, LaunchRequest, SandboxRuntime, terminate_process
 from .environment import CHILD_ENV_ALLOWLIST, build_child_env
 from .policy import (
     HARDENED_LIMITS,
-    LEGACY_LIMITS,
     IsolationConfigError,
     IsolationError,
     IsolationUnavailable,
@@ -19,8 +18,13 @@ from .policy import (
     limits_from_env,
 )
 from .selection import (
+    DEFAULT_RUNTIME,
     RUNTIME_NAMES,
+    UNSAFE_ACKNOWLEDGEMENT,
+    UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
+    UNSAFE_RUNTIMES,
     create_runtime,
+    is_unsafe,
     resolve_runtime_name,
     startup_check,
     status,
@@ -30,11 +34,11 @@ from .workspace import remove_tree
 
 __all__ = [
     "CHILD_ENV_ALLOWLIST",
+    "DEFAULT_RUNTIME",
     "HARDENED_LIMITS",
     "IsolationConfigError",
     "IsolationError",
     "IsolationUnavailable",
-    "LEGACY_LIMITS",
     "LaunchRequest",
     "Launched",
     "LimitExceeded",
@@ -42,8 +46,12 @@ __all__ = [
     "ResourceLimits",
     "ResourceWatchdog",
     "SandboxRuntime",
+    "UNSAFE_ACKNOWLEDGEMENT",
+    "UNSAFE_ACKNOWLEDGEMENT_VARIABLE",
+    "UNSAFE_RUNTIMES",
     "build_child_env",
     "create_runtime",
+    "is_unsafe",
     "limit_words",
     "limits_from_env",
     "remove_tree",
