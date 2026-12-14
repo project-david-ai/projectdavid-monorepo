@@ -29,12 +29,10 @@ def frame(delta, finish=None):
     return {"choices": [{"delta": delta, "finish_reason": finish}]}
 
 
-def frames(tool=False, done=True):
-    result = [
-        frame({"reasoning_content": "Thinking"}),
-        frame({"content": "First "}),
-        frame({"content": "answer"}),
-    ]
+def frames(tool=False, done=True, empty=False):
+    result = [frame({"reasoning_content": "Thinking"})]
+    if not empty:
+        result.extend([frame({"content": "First "}), frame({"content": "answer"})])
     if tool:
         result.extend(
             [
@@ -70,7 +68,14 @@ def frames(tool=False, done=True):
 
 
 def worker(
-    *, managed=True, tools=True, tool=False, done=True, cancel=False, fail=False
+    *,
+    managed=True,
+    tools=True,
+    tool=False,
+    done=True,
+    cancel=False,
+    fail=False,
+    empty=False,
 ):
     w = SimpleNamespace(
         MANAGED_BEDROCK=managed,
@@ -79,6 +84,8 @@ def worker(
         assistant_config={},
         _batfish_owner_user_id=None,
         _research_output_role=None,
+        _core_owns_research_output=True,
+        _empty_turn=False,
         _ensure_config_loaded=AsyncMock(),
         _handle_role_based_identity_swap=AsyncMock(),
         _set_up_context_window=AsyncMock(return_value=[]),
@@ -96,13 +103,14 @@ def worker(
         parse_and_set_function_calls=Mock(return_value=[]),
     )
     w._normalize_byok_top_p = QwenBaseWorker._normalize_byok_top_p.__get__(w)
+    w._flag_empty_turn = QwenBaseWorker._flag_empty_turn.__get__(w)
     w.events = []
     w.stop = asyncio.Event()
     w.start_cancellation_monitor = Mock(return_value=w.stop)
     w._handle_chunk_accumulation = QwenBaseWorker._handle_chunk_accumulation.__get__(w)
 
     async def raw():
-        for item in frames(tool, done):
+        for item in frames(tool, done, empty):
             yield item
 
     w._get_client_instance = Mock(
@@ -197,6 +205,18 @@ def test_unaffected_streams_keep_live_content(options):
     asyncio.run(collect(w))
     assert "".join(answers(w.before_save)) == "First answer"
     assert "".join(answers(w.events)) == "First answer"
+
+
+@pytest.mark.parametrize("managed", [True, False])
+def test_reasoning_only_turn_remains_open_for_retry(managed):
+    w = worker(managed=managed, empty=True)
+    asyncio.run(collect(w))
+    assert w._empty_turn is True
+    assert answers(w.events) == []
+    assert any(event["type"] == "reasoning" for event in w.events)
+    assert not any(event.get("status") == "complete" for event in w.events)
+    w.finalize_conversation.assert_not_called()
+    w._native_exec.update_run_status.assert_not_called()
 
 
 TOGETHER_KIMI_MODEL = "moonshotai/Kimi-K3.1-Pro"

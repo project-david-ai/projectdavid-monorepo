@@ -477,8 +477,8 @@ mutants:
     invariant: INV-CNV-05
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            File.user_id == user_id,\n"
-        replace: ""
+      - find: "            db.query(File.id)\n            .filter(\n                File.id == file_id,\n                File.user_id == user_id,\n"
+        replace: "            db.query(File.id)\n            .filter(\n                File.id == file_id,\n"
     tests: [test_conversation.py::test_attachments_must_reference_owned_live_files]
     rationale: A message may attach another user's file.
 
@@ -486,8 +486,8 @@ mutants:
     invariant: INV-CNV-05
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            File.deleted_at.is_(None),\n"
-        replace: ""
+      - find: "            db.query(File.id)\n            .filter(\n                File.id == file_id,\n                File.user_id == user_id,\n                File.deleted_at.is_(None),\n"
+        replace: "            db.query(File.id)\n            .filter(\n                File.id == file_id,\n                File.user_id == user_id,\n"
     tests: [test_conversation.py::test_attachments_must_reference_owned_live_files]
     rationale: A message may attach a soft-deleted file.
 

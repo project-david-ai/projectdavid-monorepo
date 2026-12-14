@@ -75,8 +75,12 @@ def test_hydration_without_owner_returns_plain_text(monkeypatch):
     factory.assert_not_called()
 
 
-@pytest.mark.parametrize("internal", [True, False])
-def test_formatted_history_propagates_thread_owner(monkeypatch, internal):
+@pytest.mark.parametrize(
+    "internal,strict_images", [(True, False), (True, True), (False, False)]
+)
+def test_formatted_history_propagates_thread_owner(
+    monkeypatch, internal, strict_images
+):
     session = MagicMock()
     db = session.__enter__.return_value
     db.query.return_value.filter.return_value.first.return_value = SimpleNamespace(
@@ -92,10 +96,21 @@ def test_formatted_history_propagates_thread_owner(monkeypatch, internal):
     monkeypatch.setattr(service, "_format_messages_from_db", formatter)
 
     if internal:
-        assert service.get_formatted_messages_internal("thread_1") == []
+        if strict_images:
+            assert (
+                service.get_formatted_messages_internal("thread_1", strict_images=True)
+                == []
+            )
+        else:
+            assert service.get_formatted_messages_internal("thread_1") == []
     else:
         assert service.get_formatted_messages("thread_1", "owner_1") == []
 
     formatter.assert_called_once_with(
-        [], hydrate_images=True, include_attachments=False, db=db, user_id="owner_1"
+        [],
+        hydrate_images=True,
+        include_attachments=False,
+        db=db,
+        user_id="owner_1",
+        **({"strict_images": strict_images} if internal else {}),
     )
