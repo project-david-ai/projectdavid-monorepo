@@ -1,10 +1,16 @@
 name: Sandbox isolation
 
-# The real-runtime probes of the Code Interpreter sandbox (specs/013-execution-sandbox): hostile
-# programs run inside real Firejail and gVisor sandboxes, through the same handler that serves
-# requests, and must not see another tenant, the host or the service's credentials. The invariant
-# suite (tests/invariants, job `invariants` of ci.yml) proves the seam offline with stand-ins; this
-# is the half that needs the binaries.
+# The real-runtime checks of the Code Interpreter sandbox (specs/013-execution-sandbox). gVisor is
+# the default runtime, so two things must hold on a real machine, and the invariant suite
+# (tests/invariants, job `invariants` of ci.yml) can only prove them offline with stand-ins:
+#
+#   probes  hostile programs run inside real Firejail and gVisor sandboxes, through the same
+#           handler that serves requests, and must not see another tenant, the host or the
+#           service's credentials (Firejail and none are the unsafe, development-only runtimes
+#           and are probed as negative controls);
+#   image   the sandbox image that the compose file builds, started with the privileges that the
+#           compose file grants and the configuration that the platform generates, runs gVisor:
+#           the start-up check is ready and the probes pass inside the container.
 #
 # Isolation is REQUIRED here: a runner that cannot run a runtime fails the job instead of skipping
 # its tests (SANDBOX_ISOLATION_REQUIRED), so this check cannot pass by doing nothing. It is a
@@ -22,6 +28,9 @@ on:
       - apps/core/src/api/sandbox/**
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/.env.example
+      - packages/platform/docker-compose.yml
       - .github/workflows/sandbox-isolation.yml
   push:
     branches: [dev]
@@ -29,6 +38,9 @@ on:
       - apps/core/src/api/sandbox/**
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/.env.example
+      - packages/platform/docker-compose.yml
       - .github/workflows/sandbox-isolation.yml
   workflow_dispatch:
 
@@ -108,11 +120,13 @@ jobs:
           echo "SANDBOX_ISOLATION_BASE=/srv/sandbox-isolation" >> "$GITHUB_ENV"
 
       # What each runtime can do on this runner, for the log. The probes decide pass or fail.
+      # Firejail is an unsafe runtime: the doctor refuses it without the acknowledgement.
       - name: Report what the runtimes can do here
         continue-on-error: true
         working-directory: apps/core/src/api
         env:
           SANDBOX_GVISOR_STATE_DIR: ${{ env.SANDBOX_ISOLATION_BASE }}/doctor-state
+          SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE: generated-code-can-reach-the-host-and-other-tenants
         run: |
           for runtime in firejail gvisor; do
             python -m sandbox.cli.doctor --runtime "$runtime" || true
@@ -125,3 +139,109 @@ jobs:
         env:
           SANDBOX_ISOLATION_REQUIRED: "1"
         run: python -m pytest tests/sandbox_isolation --confcutdir=tests/sandbox_isolation -ra
+
+  # The image that the platform ships, started the way the platform's compose file starts it: its
+  # privileges (cap_add, security_opt, devices), its non-root service user and the configuration
+  # that a new installation gets (the .env example). gVisor is the default runtime, so this is
+  # the check that the default works where it will run, not only on a runner with gVisor
+  # installed beside the tests. Docker on the runner applies its AppArmor profile (the runner's
+  # Ubuntu restricts unprivileged user namespaces by default), which is the part a stand-in cannot
+  # show. The first step reports what the host and the container allow; the later steps decide.
+  image:
+    name: sandbox image under the compose file (gvisor by default)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMPOSE_FILE: docker-compose.dev.example.yml
+      COMPOSE_PROJECT_NAME: sbxci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The configuration a new installation gets: the example the platform copies to .env. The
+      # compose file hands the whole file to the sandbox container (env_file).
+      - name: Generate the configuration
+        working-directory: apps/core
+        run: |
+          cp .env.example .env
+          grep -E '^(SANDBOX_RUNTIME|DISABLE_FIREJAIL|SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE)=' .env
+
+      # No build argument: the default image must be the one that has gVisor in it.
+      - name: Build the sandbox image the way the compose file does
+        working-directory: apps/core
+        run: docker compose build sandbox
+
+      - name: Report what the host and the container allow (information, not a gate)
+        continue-on-error: true
+        run: |
+          image="${COMPOSE_PROJECT_NAME}-sandbox"
+          docker run --rm --entrypoint runsc "$image" --version | head -n 1
+          envelope=(--cap-add SYS_ADMIN --security-opt seccomp:unconfined --device /dev/fuse)
+          report() {
+            title="$1"
+            shift
+            echo "::group::doctor under: ${title}"
+            docker run --rm --user sandboxuser "$@" "$image" python -m sandbox.cli.doctor || echo "doctor exit status: $?"
+            echo "::endgroup::"
+          }
+          echo "host apparmor_restrict_unprivileged_userns: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+          report "the compose privileges" "${envelope[@]}"
+          report "the compose privileges and apparmor=unconfined" "${envelope[@]}" --security-opt apparmor=unconfined
+          report "docker's defaults"
+          # The host rule of the runner image; the runner is thrown away after the job.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          report "the compose privileges, host user-namespace restriction off" "${envelope[@]}"
+
+      # The start-up check that the service runs when it starts, under exactly the privileges the
+      # compose file grants, as the user that supervisord runs the service as.
+      - name: The start-up check is ready and the runtime is gVisor
+        working-directory: apps/core
+        run: |
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python sandbox -c '
+          import json
+          from sandbox.services.isolation import startup_check
+          state = startup_check()
+          print(json.dumps(state))
+          assert state["state"] == "ready" and state["runtime"] == "gvisor", state
+          assert state["unsafe"] is False, state
+          '
+
+      # The retired switch chooses nothing, and an unsafe runtime is refused without the
+      # acknowledgement, in the real image and with the generated configuration.
+      - name: DISABLE_FIREJAIL chooses nothing and an unsafe runtime needs the acknowledgement
+        working-directory: apps/core
+        run: |
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python \
+            -e DISABLE_FIREJAIL=true -e SANDBOX_RUNTIME= sandbox -c '
+          from sandbox.services.isolation import resolve_runtime_name
+          assert resolve_runtime_name() == ("gvisor", "default"), resolve_runtime_name()
+          '
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python \
+            -e SANDBOX_RUNTIME=none sandbox -c '
+          from sandbox.services.isolation import startup_check
+          state = startup_check()
+          assert state == {"state": "failed", "reason": "invalid configuration"}, state
+          '
+
+      # The probes, inside the container: hostile programs against the gVisor sandbox that the
+      # service itself starts. pytest is installed at run time as root; the probes run as the
+      # service user.
+      - name: Run the gVisor probes inside the container
+        working-directory: apps/core
+        run: |
+          docker compose run --rm --no-deps -T \
+            --volume "$PWD/tests:/app/tests:ro" \
+            --entrypoint sh sandbox -c '
+            set -eu
+            pip install --quiet --disable-pip-version-check pytest==8.4.2
+            mkdir -p /srv/probe && chown sandboxuser /srv/probe
+            cd /app
+            exec runuser -u sandboxuser -- env \
+              SANDBOX_ISOLATION_REQUIRED=1 SANDBOX_ISOLATION_BASE=/srv/probe \
+              PYTHONDONTWRITEBYTECODE=1 \
+              python -m pytest tests/sandbox_isolation --confcutdir=tests/sandbox_isolation \
+              -p no:cacheprovider -ra -k gvisor
+          '
