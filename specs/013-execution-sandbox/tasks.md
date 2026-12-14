@@ -30,7 +30,7 @@ ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under 
 - [X] T008 Required mutants M-SBX01-01 to M-SBX08-06 and M-PI14-01 to M-PI14-11 (77) in `tests/invariants/mutation/kill_list.yaml`
 - [X] T009 [P] [US4] The benchmark and compatibility harness `tools/sandbox-bench` and its measurements in [benchmarks.md](benchmarks.md)
 - [X] T010 [P] [US5] [research.md](research.md), [threat-model.md](threat-model.md), [control-inventory.md](control-inventory.md), [cost-model.md](cost-model.md), [migration-plan.md](migration-plan.md), [architecture-note.md](architecture-note.md)
-- [X] T011 The workflow `.github/workflows/sandbox-isolation.yml` that runs the real-runtime probes with gVisor and Firejail installed
+- [X] T011 The workflow `.github/workflows/sandbox-isolation.yml` that runs the real-runtime probes with gVisor and Firejail installed [its first run on a GitHub runner (2026-12-14) found a defect that the measuring machine hid: the runtime looked `runsc` up on the service's PATH but started it with the fixed PATH of runsc's own environment, so a `runsc` anywhere but `/usr/local/bin` was found by the start-up check and not by the launch; the Firejail probes passed there (31 passed, 13 expected failures). Fixed by starting runsc by the path that the check found (`GVisorRuntime._command`, three unit tests), and the self-test now reports a `runsc` that cannot be started as unavailable instead of crashing the doctor]
 - [X] T012 Render [contracts/invariants.md](contracts/invariants.md) with `python tests/invariants/render_contracts.py`
 
 **Checkpoint**: 10 invariants proved by 56 test functions, 6 gaps registered (2 closed, 4 open and

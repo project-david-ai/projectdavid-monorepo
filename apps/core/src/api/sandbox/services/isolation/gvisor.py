@@ -522,6 +522,18 @@ class GVisorRuntime(SandboxRuntime):
     def _rootless(self) -> bool:
         return os.geteuid() != 0
 
+    def _command(self, **kwargs: Any) -> list[str]:
+        """The runsc command line, started by the path that the start-up check found.
+
+        A bare name is looked up on the PATH of this process, as ``preflight`` does,
+        and then used as a path: runsc itself is started with a small environment of
+        its own (``host_environment``), whose PATH would not find a binary that lives
+        anywhere else.
+        """
+        command = runsc_command(self.settings, rootless=self._rootless(), **kwargs)
+        command[0] = shutil.which(self.settings.runsc) or self.settings.runsc
+        return command
+
     def _prepare(self, request: LaunchRequest) -> tuple[str, str, list[str]]:
         settings = self.settings
         prepare_state_dir(settings.state_dir)
@@ -555,22 +567,11 @@ class GVisorRuntime(SandboxRuntime):
         except BaseException:
             remove_tree(bundle)
             raise
-        command = runsc_command(
-            settings,
-            bundle=bundle,
-            container_id=container_id,
-            rootless=self._rootless(),
-        )
+        command = self._command(bundle=bundle, container_id=container_id)
         return container_id, bundle, command
 
     async def _delete(self, container_id: str) -> None:
-        command = runsc_command(
-            self.settings,
-            bundle="",
-            container_id=container_id,
-            rootless=self._rootless(),
-            action="delete",
-        )
+        command = self._command(bundle="", container_id=container_id, action="delete")
         try:
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -691,19 +692,24 @@ class GVisorRuntime(SandboxRuntime):
                     )
                 except subprocess.TimeoutExpired as error:
                     raise IsolationUnavailable("gVisor self-test timed out.") from error
+                except OSError as error:
+                    raise IsolationUnavailable(
+                        f"runsc could not be started: {error}"
+                    ) from error
                 finally:
-                    subprocess.run(  # nosec B603
-                        runsc_command(
-                            settings,
-                            bundle=bundle,
-                            container_id=container_id,
-                            rootless=self._rootless(),
-                            action="delete",
-                        ),
-                        capture_output=True,
-                        timeout=30,
-                        env=host_environment(settings),
-                    )
+                    try:
+                        subprocess.run(  # nosec B603
+                            self._command(
+                                bundle=bundle,
+                                container_id=container_id,
+                                action="delete",
+                            ),
+                            capture_output=True,
+                            timeout=30,
+                            env=host_environment(settings),
+                        )
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass  # best effort: the bundle is removed either way
                     remove_tree(bundle)
                 elapsed = time.monotonic() - started
         if result.returncode != 0:

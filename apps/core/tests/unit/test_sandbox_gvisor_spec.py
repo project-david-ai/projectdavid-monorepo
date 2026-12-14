@@ -23,6 +23,7 @@ from sandbox.services.isolation.gvisor import (
     ensure_rootfs,
     guest_environment,
     gvisor_settings_from_env,
+    host_environment,
     interpreter_roots,
     prepare_state_dir,
     read_only_binds,
@@ -423,6 +424,47 @@ def test_preflight_reports_a_missing_runsc_as_unavailable(tmp_path):
     )
     with pytest.raises(IsolationUnavailable, match="not found"):
         runtime.preflight()
+
+
+def test_runsc_is_started_by_the_path_that_the_start_up_check_found(
+    tmp_path, monkeypatch
+):
+    # runsc gets a small environment of its own with a fixed PATH, so a binary that the
+    # service finds elsewhere (a CI runner, a different image) must be started by its path.
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    binary = folder / "fake-runsc"
+    binary.write_text("#!/bin/sh\nexit 0\n")
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    runtime = GVisorRuntime(
+        HARDENED_LIMITS,
+        GVisorSettings(state_dir=str(tmp_path / "state"), runsc="fake-runsc"),
+    )
+    assert str(folder) not in host_environment(runtime.settings)["PATH"]
+    run = runtime._command(bundle="/b", container_id="x")
+    delete = runtime._command(bundle="", container_id="x", action="delete")
+    assert run[0] == delete[0] == str(binary)
+    assert run[-4:] == ["run", "--bundle", "/b", "x"]
+    assert delete[-3:] == ["delete", "--force", "x"]
+
+
+def test_a_runsc_that_is_not_on_the_path_keeps_its_configured_name(tmp_path):
+    runtime = GVisorRuntime(
+        HARDENED_LIMITS,
+        GVisorSettings(state_dir=str(tmp_path), runsc="runsc-does-not-exist"),
+    )
+    assert runtime._command(bundle="/b", container_id="x")[0] == "runsc-does-not-exist"
+
+
+def test_a_runsc_that_cannot_be_started_makes_the_self_test_unavailable(tmp_path):
+    runtime = GVisorRuntime(
+        HARDENED_LIMITS,
+        GVisorSettings(state_dir=str(tmp_path / "state"), runsc="runsc-does-not-exist"),
+    )
+    with pytest.raises(IsolationUnavailable, match="could not be started"):
+        runtime._selftest()
+    assert os.listdir(tmp_path / "state" / "bundles") == []
 
 
 def test_the_self_test_script_is_valid_python():
