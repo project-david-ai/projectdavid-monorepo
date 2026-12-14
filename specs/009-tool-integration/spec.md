@@ -168,3 +168,6 @@ Full model: [data-model.md](data-model.md).
 - The operator allow-list is trusted configuration; tenants cannot change it.
 - Search providers and other outbound integrations that take no tenant- or model-chosen URL are
   out of scope.
+- The code interpreter is not an outbound fetch of the platform: code that a model wrote has no
+  network under an isolating runtime, so it is governed by principle IX and the execution sandbox
+  ([013](../013-execution-sandbox/spec.md)), not by the outbound policy of this context.

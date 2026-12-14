@@ -32,4 +32,4 @@ quality. It does not mean implementation work is complete.
 
 - [x] CHK009 Every invariant of the context is proved by at least one test (`test_registry.py`)
 - [x] CHK010 Every enforced invariant has a required mutant
-- [x] CHK011 The context has no registered gap, so no Convergence task is needed
+- [x] CHK011 The baseline registered no gap for the context; the one registered later (GAP-26) is closed and recorded as T008, and T009 is the open decision for the maintainer

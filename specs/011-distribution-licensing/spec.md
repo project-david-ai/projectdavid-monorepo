@@ -121,3 +121,7 @@ Full model: [data-model.md](data-model.md).
   generated at test time.
 - Licensing protects distribution, not tenant data; it is out of the tenant-isolation scope of
   the constitution's principle I.
+- The sandbox image's optional gVisor binary (build argument `INSTALL_GVISOR=true`) is a
+  third-party binary, pinned in the Dockerfile to a release and a SHA-512 digest. It is not part
+  of the licensed platform package and the license checks of this context do not cover it
+  ([013](../013-execution-sandbox/spec.md)).

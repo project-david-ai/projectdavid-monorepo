@@ -15,7 +15,12 @@ from sandbox.services import core_artifacts
 @pytest.fixture
 def transport(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("DISABLE_FIREJAIL", "true")
+    # These tests cover the transport, NOT isolation: the unsafe runtime, acknowledged.
+    monkeypatch.setenv("SANDBOX_RUNTIME", "none")
+    monkeypatch.setenv(
+        "SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE",
+        "generated-code-can-reach-the-host-and-other-tenants",
+    )
     monkeypatch.setenv("ADMIN_API_KEY", "fake-test-service-secret")
     admissions = []
     uploads = []

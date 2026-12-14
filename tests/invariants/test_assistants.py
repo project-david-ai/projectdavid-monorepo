@@ -260,3 +260,57 @@ def test_a_generic_update_never_alters_or_drops_mcp_managed_tools():
         merge_user_tools_preserving_managed([_ORDINARY], [], managed)
     with pytest.raises(ValueError):  # ambiguous duplicate managed spec
         merge_user_tools_preserving_managed([_MANAGED, _MANAGED], [], managed)
+
+
+@pytest.mark.invariant("INV-AGT-05")
+def test_the_playground_assistant_starts_on_auto_max_tokens(db, make, service):
+    owner = make.user()
+    read = service.bootstrap_playground_assistant(owner.id, "model-x")
+    assert read.id == playground_assistant_id(owner.id)
+    # SQL NULL is Auto. The column's own default (2048) would cap every Playground answer, and a
+    # cap counts the hidden reasoning of a thinking model: a turn could end with nothing to say.
+    assert _stored(db, read.id).max_tokens is None
+    assert read.max_tokens is None
+    # Bootstrapping again returns the same assistant and leaves what is stored alone.
+    again = service.bootstrap_playground_assistant(owner.id, "model-x")
+    assert again.id == read.id and again.max_tokens is None
+    assert _stored(db, read.id).max_tokens is None
+
+
+@pytest.mark.invariant("INV-AGT-05")
+def test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept(
+    db, make, service
+):
+    owner = make.user()
+
+    def create(assistant_id, **fields):
+        return http_status(
+            service.create_assistant,
+            validator.AssistantCreate(
+                id=assistant_id, name="a", model="model-x", **fields
+            ),
+            owner.id,
+        )
+
+    # An assistant created on Auto explicitly stays on Auto; one created with a cap keeps it.
+    assert create("asst_auto_inv", max_tokens=None) is None
+    assert _stored(db, "asst_auto_inv").max_tokens is None
+    assert create("asst_capped_inv", max_tokens=4096) is None
+    assert _stored(db, "asst_capped_inv").max_tokens == 4096
+
+    # The owner of the Playground assistant may set a cap through its protected key, and go back
+    # to Auto.
+    playground = service.bootstrap_playground_assistant(owner.id, "model-x")
+
+    def set_cap(value):
+        return service.update_assistant(
+            playground.id,
+            validator.AssistantUpdate(max_tokens=value),
+            owner.id,
+            is_protected_key=True,
+        )
+
+    assert set_cap(4096).max_tokens == 4096
+    assert _stored(db, playground.id).max_tokens == 4096
+    assert set_cap(None).max_tokens is None
+    assert _stored(db, playground.id).max_tokens is None

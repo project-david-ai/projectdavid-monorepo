@@ -128,6 +128,7 @@ class DockerManager:
         "SMBCLIENT_PORT": ("api", "SMBCLIENT_PORT"),
         "AUTO_MIGRATE": ("api", "AUTO_MIGRATE"),
         "DISABLE_FIREJAIL": ("sandbox", "DISABLE_FIREJAIL"),
+        "SANDBOX_RUNTIME": ("sandbox", "SANDBOX_RUNTIME"),
     }
 
     _GENERATED_SECRETS = [
@@ -196,7 +197,11 @@ class DockerManager:
         "SHELL_SERVER_URL": "ws://sandbox_api:8000/ws/computer",
         "SHELL_SERVER_EXTERNAL_URL": "ws://localhost:8000/ws/computer",
         "CODE_EXECUTION_URL": "ws://sandbox_api:8000/ws/execute",
+        # Computer shell only: it no longer affects the Code Interpreter.
         "DISABLE_FIREJAIL": "true",
+        # Where generated code runs. gVisor separates tenants and hides the host;
+        # "none" and "firejail" need an explicit, loudly named acknowledgement.
+        "SANDBOX_RUNTIME": "gvisor",
         "SHARED_PATH": "./shared_data",
         "AUTO_MIGRATE": "1",
         "MYSQL_HOST": DEFAULT_DB_SERVICE_NAME,
@@ -268,6 +273,7 @@ class DockerManager:
             "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
             "SEARXNG_SECRET_KEY",
             "DISABLE_FIREJAIL",
+            "SANDBOX_RUNTIME",
             "SECRET_KEY",
             "DEFAULT_SECRET_KEY",
             "SHARED_PATH",

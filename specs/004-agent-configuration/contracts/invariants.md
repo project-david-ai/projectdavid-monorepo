@@ -11,10 +11,10 @@ Aggregates: Assistant.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 4 | 0 | 0 | 4 |
-| **all** | 4 | 0 | 0 | 4 |
+| aggregate | 5 | 0 | 0 | 5 |
+| **all** | 5 | 0 | 0 | 5 |
 
-8 test functions prove them, 0 open gaps touch them and 5 mutants are required to be killed.
+10 test functions prove them, 0 open gaps touch them (1 closed) and 7 mutants are required to be killed.
 
 ## Verify
 
@@ -61,9 +61,26 @@ MCP-managed tools change only through their MCP registration; a generic update c
 - Tests: `test_assistants.py::test_a_generic_update_never_alters_or_drops_mcp_managed_tools`
 - Mutants: M-AGT-05
 
+### INV-AGT-05: aggregate Assistant, enforced
+
+Auto max tokens (no cap on a model turn) is stored as SQL NULL and never replaced by the column's default of 2048: the protected Playground assistant starts on Auto, an assistant created on Auto explicitly stays on it, and a cap that the owner sets is kept or cleared as the owner says. A cap counts the hidden reasoning of a thinking model as well, so a default cap can end a turn before its first word (PI-13).
+
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::bootstrap_playground_assistant`, `apps/core/src/api/entities_api/services/assistants_service.py::create_assistant`
+- Tests: `test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept`, `test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens`
+- Closed gaps: GAP-26 (medium)
+- Mutants: M-AGT-06, M-AGT-07
+
 ## Gaps
 
+Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
+
 No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-26 | medium | INV-AGT-05 | The Playground assistant was created with a 2048-token cap that counts hidden reasoning | Closed 2026-12-14: `bootstrap_playground_assistant` creates the row with `max_tokens=null()`, so a new Playground assistant starts on Auto and the provider's own limit applies (the workers send no `max_tokens` for a None cap). The owner can still set a cap, and clear it, through the protected key. It changes new rows only: a Playground assistant that was created before keeps its stored 2048 until its owner clears the cap in the assistant's parameters, and no data migration was made. The Bedrock managed Qwen worker keeps its own default for an assistant on Auto (`min(2048, the model's completion cap)`). | `test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens`, `test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept` |
 
 ## Required mutants
 
@@ -76,3 +93,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AGT-03 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | A user may claim an id in the reserved playground namespace. | `test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved` |
 | M-AGT-04 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | A client-chosen assistant id may collide with an existing one. | `test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved` |
 | M-AGT-05 | INV-AGT-04 | `apps/core/src/api/entities_api/services/mcp_tool_config.py` | A generic assistant update may rewrite an MCP-managed tool. | `test_a_generic_update_never_alters_or_drops_mcp_managed_tools` |
+| M-AGT-06 | INV-AGT-05 | `apps/core/src/api/entities_api/services/assistants_service.py` | The Playground row is created with a plain None, which becomes the column default of 2048, so every Playground answer is capped and a thinking model can spend the cap before its first word. | `test_the_playground_assistant_starts_on_auto_max_tokens` |
+| M-AGT-07 | INV-AGT-05 | `apps/core/src/api/entities_api/services/assistants_service.py` | An assistant created on Auto explicitly is stored with the column default instead, so the cap that its owner declined is back. | `test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept` |

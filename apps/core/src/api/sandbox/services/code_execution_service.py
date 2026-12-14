@@ -2,7 +2,6 @@ import ast
 import asyncio
 import os
 import re
-import shutil
 import tempfile
 import textwrap
 import time
@@ -11,6 +10,21 @@ import traceback
 from dotenv import load_dotenv
 from fastapi import WebSocket
 from sandbox.services.core_artifacts import create_workspace, upload_artifact
+from sandbox.services.isolation import (
+    HARDENED_LIMITS,
+    IsolationConfigError,
+    LaunchRequest,
+    LimitExceeded,
+    ResourceWatchdog,
+    SandboxRuntime,
+    build_child_env,
+    create_runtime,
+    is_unsafe,
+    limit_words,
+    remove_tree,
+)
+from sandbox.services.isolation import status as isolation_status
+from sandbox.services.isolation import terminate_process
 from sandbox.services.logging_service import LoggingUtility
 from sandbox.services.run_workspaces import fingerprint, load_uploads, save_uploads
 
@@ -25,6 +39,7 @@ class StreamingCodeExecutionHandler:
         run_id: str | None = None,
         framed_stdout: bool = False,
         artifact_upload_token: str | None = None,
+        runtime: SandboxRuntime | None = None,
     ):
         self.logging_utility = LoggingUtility()
         self.active_processes = {}
@@ -48,25 +63,21 @@ class StreamingCodeExecutionHandler:
         os.environ["MPLCONFIGDIR"] = self.mpl_cache_dir
         self.last_executed_script_path = None
 
-        # ───────────────────────── FIREJAIL ──────────────────────
-        disable_firejail = os.getenv("DISABLE_FIREJAIL", "false").lower() == "true"
-        self.security_profile = {
-            "firejail_args": (
-                []
-                if os.name == "nt" or disable_firejail
-                else [
-                    f"--private={self.generated_files_dir}",
-                    "--noprofile",
-                    "--nogroups",
-                    "--nosound",
-                    "--notv",
-                    "--seccomp",
-                    "--caps.drop=all",
-                    "--net",
-                    "--env=PYTHONPATH",
-                ]
+        # ───────────────────────── ISOLATION ─────────────────────
+        # The runtime decides how untrusted code is confined. gVisor is the
+        # default; SANDBOX_RUNTIME selects another (see isolation/selection.py).
+        # A configuration the sandbox refuses leaves no runtime at all: the
+        # execution is then refused in fixed words and nothing is started.
+        try:
+            self.runtime = runtime if runtime is not None else create_runtime()
+        except IsolationConfigError as error:
+            self.logging_utility.error(
+                "Sandbox runtime configuration is invalid: %s", error
             )
-        }
+            self.runtime = None
+        self.limits = (
+            self.runtime.limits if self.runtime is not None else HARDENED_LIMITS
+        )
 
         # Standard imports provided to every script
         self.required_imports = (
@@ -126,6 +137,7 @@ class StreamingCodeExecutionHandler:
     ) -> None:
         tmp_path = None
         proc = None
+        launched = None
         try:
             if user_id != self.owner_id:
                 raise ValueError("Sandbox execution owner mismatch.")
@@ -161,53 +173,52 @@ class StreamingCodeExecutionHandler:
 
             self.last_executed_script_path = tmp_path
 
-            cmd = (
-                ["python3", "-u", tmp_path]
-                if (os.name == "nt" or os.getenv("DISABLE_FIREJAIL") == "true")
-                else [
-                    "firejail",
-                    *self.security_profile["firejail_args"],
-                    "python3",
-                    "-u",
-                    tmp_path,
-                ]
-            )
+            state = isolation_status()
+            if self.runtime is None or state.get("state") == "failed":
+                await websocket.send_json(
+                    {"error": "Execution sandbox unavailable. Contact the operator."}
+                )
+                return
+
+            if is_unsafe(self.runtime):
+                self.logging_utility.warning(
+                    "UNSAFE SANDBOX: generated code is running in the %s runtime, "
+                    "which does not separate tenants or hide the host.",
+                    self.runtime.name,
+                )
 
             # Generated Python must not inherit the Sandbox service credentials.
-            child_env = {
-                key: value
-                for key, value in os.environ.items()
-                if key
-                in {
-                    "PATH",
-                    "HOME",
-                    "USER",
-                    "LOGNAME",
-                    "LANG",
-                    "PYTHONPATH",
-                    "MPLCONFIGDIR",
-                    "LD_LIBRARY_PATH",
-                    "SYSTEMROOT",
-                    "WINDIR",
-                    "TEMP",
-                    "TMP",
-                    "TMPDIR",
-                    "VIRTUAL_ENV",
-                    "CONDA_PREFIX",
-                }
-                or key.startswith("LC_")
-            }
-            # Execution
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                cwd=self.generated_files_dir,  # Ensures files save to the right place
-                env=child_env,
+            child_env = build_child_env(os.environ)
+            launched = await self.runtime.launch(
+                LaunchRequest(
+                    workspace=self.generated_files_dir,
+                    script=tmp_path,
+                    env=child_env,
+                    limits=self.limits,
+                )
             )
-
+            proc = launched.process
             self.active_processes[execution_id] = proc
-            exit_code = await self._stream_process_output(proc, websocket, execution_id)
+
+            watchdog = None
+            if launched.accounting_pid is not None:
+                watchdog = ResourceWatchdog(
+                    pid=launched.accounting_pid,
+                    memory_bytes=self.limits.memory_bytes,
+                    workspace=self.generated_files_dir,
+                    workspace_bytes=self.limits.workspace_bytes,
+                    on_violation=lambda _violation: terminate_process(proc),
+                )
+                watchdog.start()
+            try:
+                exit_code = await self._stream_process_output(
+                    proc, websocket, execution_id
+                )
+            finally:
+                if watchdog is not None:
+                    await watchdog.stop()
+            if watchdog is not None and watchdog.violation is not None:
+                raise watchdog.violation
             if exit_code != 0:
                 raise RuntimeError(f"Python execution exited with status {exit_code}.")
 
@@ -227,6 +238,16 @@ class StreamingCodeExecutionHandler:
                     "uploaded_files": uploaded_files,
                 }
             )
+        except LimitExceeded as exceeded:
+            self.logging_utility.warning(
+                "Execution stopped by limit: %s", exceeded.limit
+            )
+            try:
+                await websocket.send_json(
+                    {"error": limit_words(exceeded.limit, exceeded.value)}
+                )
+            except Exception:
+                pass
         except Exception as e:
             self.logging_utility.error("Execution failed: %s", e, exc_info=True)
             try:
@@ -238,11 +259,16 @@ class StreamingCodeExecutionHandler:
         finally:
             # Reap the process before unlocking or disposing its workspace.
             if proc is not None and proc.returncode is None:
+                terminate_process(proc)
                 try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-                await proc.communicate()
+                    await asyncio.wait_for(proc.communicate(), timeout=10)
+                except (asyncio.TimeoutError, OSError):
+                    self.logging_utility.warning("Sandbox process did not exit.")
+            if launched is not None and launched.cleanup is not None:
+                try:
+                    await launched.cleanup()
+                except Exception:
+                    self.logging_utility.warning("Sandbox runtime cleanup failed.")
             # Cleanup
             if tmp_path and os.path.exists(tmp_path):
                 try:
@@ -251,10 +277,11 @@ class StreamingCodeExecutionHandler:
                     pass
             self.last_executed_script_path = None
             if self.run_id is None:
-                try:
-                    shutil.rmtree(self.generated_files_dir)
-                except OSError:
-                    pass
+                if not remove_tree(self.generated_files_dir):
+                    self.logging_utility.warning(
+                        "Sandbox workspace removal incomplete: %s",
+                        self.generated_files_dir,
+                    )
             else:
                 os.utime(
                     os.path.dirname(self.generated_files_dir),
@@ -269,11 +296,33 @@ class StreamingCodeExecutionHandler:
     async def _stream_process_output(
         self, proc, websocket: WebSocket, execution_id: str
     ) -> int:
+        limits = getattr(self, "limits", None)
+        wall = limits.wall_seconds if limits is not None else None
+        cap = limits.output_bytes if limits is not None else None
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wall if wall is not None else None
+        sent = 0
         try:
             while True:
-                line = await asyncio.wait_for(proc.stdout.readline(), timeout=30)
+                timeout = 30
+                if deadline is not None:
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        raise LimitExceeded("wall_seconds", wall)
+                    timeout = min(timeout, remaining)
+                try:
+                    line = await asyncio.wait_for(
+                        proc.stdout.readline(), timeout=timeout
+                    )
+                except asyncio.TimeoutError as exc:
+                    if deadline is not None and loop.time() >= deadline:
+                        raise LimitExceeded("wall_seconds", wall) from exc
+                    raise
                 if not line:
                     break
+                sent += len(line)
+                if cap is not None and sent > cap:
+                    raise LimitExceeded("output_bytes", cap)
                 # Stream logs back to client
                 content = line.decode(errors="replace")
                 if self.framed_stdout:
@@ -316,6 +365,8 @@ class StreamingCodeExecutionHandler:
         for filename in sorted(os.listdir(self.generated_files_dir)):
             path = os.path.join(self.generated_files_dir, filename)
             if path == self.last_executed_script_path:
+                continue
+            if filename in self.runtime.workspace_noise:
                 continue
             if os.path.islink(path) or not os.path.isfile(path):
                 continue

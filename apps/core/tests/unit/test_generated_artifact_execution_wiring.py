@@ -313,7 +313,11 @@ def test_subprocess_environment_and_partial_registration(
 
     monkeypatch.setenv("ADMIN_API_KEY", "never-in-child")
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", "never-in-child")
-    monkeypatch.setenv("DISABLE_FIREJAIL", "true")
+    monkeypatch.setenv("SANDBOX_RUNTIME", "none")
+    monkeypatch.setenv(
+        "SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE",
+        "generated-code-can-reach-the-host-and-other-tenants",
+    )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl_cache"))
     handler = module.StreamingCodeExecutionHandler(

@@ -125,6 +125,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-06 | [Tool integration and outbound network](../../../specs/009-tool-integration/spec.md) | runs, tooling | enforced | none |
 | PI-07 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | identity, runs, ledger | enforced | none |
 | PI-11 | [Client SDK (published language consumer)](../../../specs/012-client-sdk/spec.md) | runs, sdk | enforced | none |
+| PI-14 | [Execution sandbox (Code Interpreter isolation)](../../../specs/013-execution-sandbox/spec.md) | runs, sandbox | enforced | none |
 
 ## Gaps
 
