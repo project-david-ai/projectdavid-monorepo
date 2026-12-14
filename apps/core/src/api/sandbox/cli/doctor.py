@@ -68,9 +68,40 @@ def host_facts() -> dict[str, Any]:
         "apparmor_restricts_userns": _read(
             "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
         ),
+        "security_label": _read("/proc/self/attr/current"),
         "kvm_device": os.path.exists("/dev/kvm"),
         "cgroup_v2": os.path.exists("/sys/fs/cgroup/cgroup.controllers"),
     }
+
+
+def hints(host: Mapping[str, Any]) -> list[str]:
+    """What to change when the container or the host stops runsc, from the facts above.
+
+    Each line names a setting that was measured to stop gVisor in a container (the
+    ``image`` job of the workflow ``sandbox-isolation``), and where the platform's
+    compose file already sets what is needed.
+    """
+    found = []
+    if str(host.get("security_label") or "").startswith("docker-default"):
+        found.append(
+            "the container runs under Docker's default AppArmor profile, which denies "
+            "the mounts that runsc makes: the sandbox service needs security_opt "
+            "apparmor:unconfined (the platform's compose file sets it; a compose "
+            "file from an earlier version does not)."
+        )
+    if str(host.get("seccomp")) == "2":
+        found.append(
+            "the container runs under a seccomp filter, which stops runsc from creating "
+            "a user namespace: the sandbox service needs security_opt seccomp:unconfined."
+        )
+    if str(host.get("apparmor_restricts_userns")) == "1":
+        found.append(
+            "the host lets only programs with an AppArmor profile create user "
+            "namespaces (kernel.apparmor_restrict_unprivileged_userns=1, the default "
+            "on Ubuntu 24.04 and later): set it to 0 on the host, or give runsc a "
+            "profile that allows userns (specs/013-execution-sandbox/migration-plan.md)."
+        )
+    return found
 
 
 #: runsc writes glog lines: a level letter, the date, then the message. It reports its
@@ -177,10 +208,13 @@ def render(report: Mapping[str, Any]) -> str:
         lines.append(f"runsc logs (all of them are in {log['directory']}):")
         for line in log["lines"]:
             lines.append(f"  {line}")
-    elif runtime["name"] == "gvisor" and not report["ready"]:
-        lines.append(
-            "  hint: run it again with --debug to see runsc's own error lines."
-        )
+    if runtime["name"] == "gvisor" and not report["ready"]:
+        for hint in hints(report["host"]):
+            lines.append(f"  hint: {hint}")
+        if "runsc_log" not in report:
+            lines.append(
+                "  hint: run it again with --debug to see runsc's own error lines."
+            )
     limits = report["limits"]
     lines.append("limits:")
     for key, value in limits["configured"].items():

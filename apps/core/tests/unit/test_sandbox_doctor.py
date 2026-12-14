@@ -10,7 +10,7 @@ import logging
 import tempfile
 
 import pytest
-from sandbox.cli.doctor import collect, debug_excerpt, main, render
+from sandbox.cli.doctor import collect, debug_excerpt, hints, main, render
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
     UNSAFE_ACKNOWLEDGEMENT,
@@ -171,6 +171,49 @@ def test_debug_asks_runsc_for_its_logs_and_prints_the_error_lines(
     log = json.loads(capsys.readouterr().out)["runsc_log"]
     assert log["directory"].startswith(str(tmp_path / "runsc-debug-"))
     assert any("mount denied" in line for line in log["lines"])
+
+
+def test_the_doctor_names_the_container_and_host_settings_that_stop_gvisor():
+    stopped = {
+        "security_label": "docker-default (enforce)",
+        "seccomp": "2",
+        "apparmor_restricts_userns": "1",
+    }
+    found = hints(stopped)
+    assert len(found) == 3
+    assert "apparmor:unconfined" in found[0] and "mounts" in found[0]
+    assert "seccomp:unconfined" in found[1]
+    assert "kernel.apparmor_restrict_unprivileged_userns" in found[2]
+    # Nothing to say about a container that is already as the compose file makes it.
+    assert (
+        hints(
+            {
+                "security_label": "unconfined",
+                "seccomp": "0",
+                "apparmor_restricts_userns": "0",
+            }
+        )
+        == []
+    )
+    assert hints({"security_label": None, "seccomp": None}) == []
+
+
+def test_the_hints_are_part_of_a_report_that_says_gvisor_is_not_ready(tmp_path):
+    report = collect(
+        {
+            "SANDBOX_GVISOR_RUNSC": str(tmp_path / "no-such-runsc"),
+            "SANDBOX_GVISOR_STATE_DIR": str(tmp_path / "state"),
+        }
+    )
+    assert report["ready"] is False
+    report["host"] = {**report["host"], "security_label": "docker-default (enforce)"}
+    text = render(report)
+    assert "  hint: the container runs under Docker's default AppArmor profile" in text
+    assert "  hint: run it again with --debug" in text
+    # A runtime that is ready says nothing of the kind.
+    ready = collect({"SANDBOX_RUNTIME": "none", **UNSAFE})
+    ready["host"] = {**ready["host"], "security_label": "docker-default (enforce)"}
+    assert "hint:" not in render(ready)
 
 
 def test_the_doctor_names_limits_that_nothing_enforces():
