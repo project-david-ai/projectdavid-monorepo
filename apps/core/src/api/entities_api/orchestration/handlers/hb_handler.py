@@ -11,6 +11,9 @@ from src.api.entities_api.orchestration.workers.hyperbolic.hb_deepseek import (
 from src.api.entities_api.orchestration.workers.hyperbolic.hb_gpt_oss import (
     HyperbolicGptOssWorker,
 )
+from src.api.entities_api.orchestration.workers.hyperbolic.hb_kimi import (
+    HyperbolicKimiWorker,
+)
 from src.api.entities_api.orchestration.workers.hyperbolic.hb_llama import (
     HyperbolicLlamaWorker,
 )
@@ -38,9 +41,9 @@ class HyperbolicHandler:
         "meta-llama/": HyperbolicLlamaWorker,
         # Qwen family
         "qwen/": HyperbolicQwenWorker,
-        # Kimi family: reuse Qwen-compatible worker.
+        # Kimi family: dedicated Qwen-compatible worker.
         # Matches both 'kimi-k3' and 'moonshotai/kimi-k3'.
-        "kimi": HyperbolicQwenWorker,
+        "kimi": HyperbolicKimiWorker,
         # Specialized handlers
         "gpt-oss": HyperbolicGptOssWorker,
     }

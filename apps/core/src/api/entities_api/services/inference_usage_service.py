@@ -74,6 +74,7 @@ class AttemptOutcome:
     reasoning_output_tokens: int | None = None
     invalid_usage_frames: int = 0
     conflicting_response_ids: bool = False
+    cache_write_input_tokens: int | None = None
 
 
 _TERMINAL = frozenset({"completed", "failed", "incomplete", "cancelled", "closed"})
@@ -83,6 +84,7 @@ _COUNTS = (
     "total_tokens",
     "cached_input_tokens",
     "reasoning_output_tokens",
+    "cache_write_input_tokens",
 )
 _MAX_BIGINT = (1 << 63) - 1
 
@@ -178,7 +180,7 @@ def _validate_outcome(outcome: AttemptOutcome) -> None:
         has_counts or outcome.usage_is_final is True
     ):
         raise UsageValidationError("Conflicting response IDs require quarantined usage")
-    inp, out, total, cached, reasoning = counts
+    inp, out, total, cached, reasoning, cache_write = counts
     if inp is not None and out is not None and total != inp + out:
         raise UsageValidationError("Inconsistent total token count")
     if total is not None and any(
@@ -187,6 +189,9 @@ def _validate_outcome(outcome: AttemptOutcome) -> None:
         raise UsageValidationError("Token component exceeds total")
     if cached is not None and inp is not None and cached > inp:
         raise UsageValidationError("Cached tokens exceed input tokens")
+    if inp is not None and cache_write is not None:
+        if cache_write > inp or (cached is not None and cached + cache_write > inp):
+            raise UsageValidationError("Cache token components exceed input tokens")
     if reasoning is not None and out is not None and reasoning > out:
         raise UsageValidationError("Reasoning tokens exceed output tokens")
 

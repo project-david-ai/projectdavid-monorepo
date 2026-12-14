@@ -151,6 +151,62 @@ class MessageService:
             )
         raise HTTPException(status_code=404, detail="Message not found")
 
+    @staticmethod
+    def _vision_attachment_limits(db, messages, user_id):
+        """Authorize and budget all image occurrences before any storage reads."""
+        from src.api.entities_api.clients.managed_vision import (
+            MAX_IMAGE_BYTES,
+            MAX_IMAGES,
+            MAX_TOTAL_BYTES,
+        )
+
+        limits = {}
+        count = total = 0
+        for message in messages:
+            if message.role in ("assistant", "tool"):
+                continue  # These roles are not hydrated by the formatter.
+            for attachment in message.attachments or []:
+                if attachment.get("type") != "image":
+                    continue
+                count += 1
+                if count > MAX_IMAGES:
+                    raise HTTPException(
+                        status_code=422, detail="Too many images in context."
+                    )
+                file_id = attachment.get("file_id")
+                if message.role != "user" or not user_id or not file_id:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Image attachment unavailable or invalid.",
+                    )
+                if file_id not in limits:
+                    row = (
+                        db.query(File.bytes)
+                        .filter(
+                            File.id == file_id,
+                            File.user_id == user_id,
+                            File.deleted_at.is_(None),
+                        )
+                        .first()
+                    )
+                    size = row[0] if row is not None else None
+                    if (
+                        not isinstance(size, int)
+                        or isinstance(size, bool)
+                        or not 0 < size <= MAX_IMAGE_BYTES
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Image attachment unavailable or invalid.",
+                        )
+                    limits[file_id] = size
+                total += limits[file_id]
+                if total > MAX_TOTAL_BYTES:
+                    raise HTTPException(
+                        status_code=422, detail="Image context exceeds storage limit."
+                    )
+        return limits
+
     def _hydrate_attachments(
         self,
         db: Any,
@@ -158,6 +214,8 @@ class MessageService:
         attachments: List[Dict[str, Any]],
         *,
         user_id: Optional[str],
+        strict_images: bool = False,
+        image_byte_limits: Optional[Dict[str, int]] = None,
     ) -> Any:
         """
         Resolve file_ids → base64 and return a Qwen multimodal content array:
@@ -168,8 +226,8 @@ class MessageService:
                 ...
             ]
 
-        Foreign, missing, deleted or unavailable files are skipped.
-        If no attachment can be resolved, return the original plain text.
+        Strict callers reject missing, foreign or invalid images. Legacy callers
+        retain best-effort hydration; unsupported bytes are never labelled JPEG.
         A thread without an authoritative owner cannot hydrate attachments.
 
         NOTE: called ONLY at LLM consumption time — never when populating Redis.
@@ -177,7 +235,20 @@ class MessageService:
         from src.api.entities_api.services.file_service import FileService
 
         image_attachments = [a for a in (attachments or []) if a.get("type") == "image"]
-        if not image_attachments or not user_id:
+        if not image_attachments:
+            return text_content
+
+        def unavailable():
+            if strict_images:
+                raise HTTPException(
+                    status_code=422, detail="Image attachment unavailable or invalid."
+                )
+            logging_utility.warning(
+                "Image attachment unavailable or invalid; skipping."
+            )
+
+        if not user_id:
+            unavailable()
             return text_content
 
         file_svc = FileService(db)
@@ -186,25 +257,40 @@ class MessageService:
         resolved = 0
         for attachment in image_attachments:
             file_id = attachment.get("file_id")
-            if not file_id:
-                continue
-
-            if not self._owned_attachment_exists(db, file_id, user_id):
+            if not file_id or not self._owned_attachment_exists(db, file_id, user_id):
+                unavailable()
                 continue
 
             try:
-                b64 = file_svc.get_file_as_base64(file_id, user_id=user_id)
+                if strict_images:
+                    from src.api.entities_api.clients.managed_vision import (
+                        MAX_IMAGE_BYTES,
+                    )
+
+                    max_bytes = (
+                        image_byte_limits[file_id]
+                        if image_byte_limits is not None
+                        else MAX_IMAGE_BYTES
+                    )
+                    b64 = file_svc.get_file_as_base64(
+                        file_id, user_id=user_id, max_bytes=max_bytes
+                    )
+                else:
+                    b64 = file_svc.get_file_as_base64(file_id, user_id=user_id)
             except HTTPException:
-                # Preserve the existing best-effort hydration behaviour.
-                logging_utility.warning(
-                    "_hydrate_attachments: authorized file unavailable, skipping."
-                )
+                unavailable()
                 continue
 
-            if b64 is None:
+            if not b64:
+                unavailable()
                 continue
 
-            mime = _detect_mime_from_b64(b64)
+            try:
+                mime = _detect_mime_from_b64(b64)
+            except ValueError:
+                unavailable()
+                continue
+
             content_blocks.append(
                 {"type": "image", "image": f"data:{mime};base64,{b64}"}
             )
@@ -226,6 +312,7 @@ class MessageService:
         db: Any = None,
         *,
         user_id: Optional[str] = None,
+        strict_images: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Shared formatting loop used by all three paths:
@@ -248,10 +335,12 @@ class MessageService:
         )
 
         formatted_messages: List[Dict[str, Any]] = []
+        messages = [m for m in messages if not is_artifact_recovery_message(m)]
+        image_byte_limits = None
+        if hydrate_images and strict_images:
+            image_byte_limits = self._vision_attachment_limits(db, messages, user_id)
 
         for db_message in messages:
-            if is_artifact_recovery_message(db_message):
-                continue
             role = db_message.role
 
             if role == "tool":
@@ -296,7 +385,16 @@ class MessageService:
             if hydrate_images and attachments and db is not None:
                 # LLM path: resolve file_ids → base64 content array
                 content = self._hydrate_attachments(
-                    db, db_message.content, attachments, user_id=user_id
+                    db,
+                    db_message.content,
+                    attachments,
+                    user_id=user_id,
+                    strict_images=strict_images,
+                    **(
+                        {"image_byte_limits": image_byte_limits}
+                        if strict_images
+                        else {}
+                    ),
                 )
                 formatted_messages.append({"role": role, "content": content})
 
@@ -406,6 +504,9 @@ class MessageService:
     def get_formatted_messages_internal(
         self,
         thread_id: str,
+        *,
+        strict_images: bool = False,
+        expected_owner_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Return fully hydrated messages — image attachments resolved to base64.
@@ -415,7 +516,10 @@ class MessageService:
         """
         with SessionLocal() as db:
             db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
-            if not db_thread:
+            if not db_thread or (
+                expected_owner_id is not None
+                and db_thread.owner_id != expected_owner_id
+            ):
                 raise HTTPException(status_code=404, detail="Thread not found")
 
             messages = (
@@ -431,6 +535,7 @@ class MessageService:
                 include_attachments=False,
                 db=db,
                 user_id=db_thread.owner_id,
+                strict_images=strict_images,
             )
 
     def submit_tool_output_internal(
@@ -781,19 +886,26 @@ class MessageService:
 
 
 def _detect_mime_from_b64(b64_string: str) -> str:
-    """Peek at first decoded bytes to detect image MIME type."""
-    import base64 as _base64
+    """Validate base64 syntax and identify supported image signatures.
 
+    This is not a full image decoder. Managed dispatch must additionally validate
+    the image structure and resource limits before contacting the provider.
+    """
+    import base64 as _base64
+    import binascii
+
+    if not isinstance(b64_string, str) or not b64_string:
+        raise ValueError("Invalid image data")
     try:
-        header = _base64.b64decode(b64_string[:16])
-        if header[:2] == b"\xff\xd8":
-            return "image/jpeg"
-        if header[:8] == b"\x89PNG\r\n\x1a\n":
-            return "image/png"
-        if header[:4] == b"RIFF" and header[8:12] == b"WEBP":
-            return "image/webp"
-        if header[:6] in (b"GIF87a", b"GIF89a"):
-            return "image/gif"
-    except Exception:
-        pass
-    return "image/jpeg"
+        raw = _base64.b64decode(b64_string, validate=True)
+    except (ValueError, binascii.Error):
+        raise ValueError("Invalid image data") from None
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    if raw[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    raise ValueError("Unsupported image data")

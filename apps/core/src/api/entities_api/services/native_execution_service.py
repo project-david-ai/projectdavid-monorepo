@@ -228,8 +228,8 @@ class NativeExecutionService:
         """
         Synchronous internal file retrieval — returns a BASE64 string or None.
 
-        Called by MessageService._hydrate_attachments which runs in a sync
-        context inside get_formatted_messages_internal.
+        Not for message attachment hydration; that path must use owner-scoped
+        FileService retrieval through MessageService.
 
         FileService is lazy-imported here to avoid a circular import:
           NativeExecutionService → MessageService → NativeExecutionService
@@ -809,13 +809,19 @@ class NativeExecutionService:
         Output shape for image messages:
             {"role": "user", "content": "...", "attachments": [{"type": "image", "file_id": "..."}]}
 
-        Never pass this output directly to the LLM — call hydrate_messages() first.
+        Never pass this output directly to the LLM — use get_formatted_messages().
         """
         return await run_tracked_sync(
             self.message_svc.get_raw_messages_internal, thread_id
         )
 
-    async def get_formatted_messages(self, thread_id: str) -> list:
+    async def get_formatted_messages(
+        self,
+        thread_id: str,
+        *,
+        strict_images: bool = False,
+        expected_owner_id: Optional[str] = None,
+    ) -> list:
         """
         Fetch fully hydrated messages — image attachments resolved to base64
         Qwen content arrays at call time.
@@ -824,94 +830,49 @@ class NativeExecutionService:
         Do NOT use this to populate Redis — use get_raw_messages() instead.
         """
         return await run_tracked_sync(
-            self.message_svc.get_formatted_messages_internal, thread_id
+            self.message_svc.get_formatted_messages_internal,
+            thread_id,
+            strict_images=strict_images,
+            **(
+                {"expected_owner_id": expected_owner_id}
+                if expected_owner_id is not None
+                else {}
+            ),
         )
 
-    async def hydrate_messages(self, msgs: list) -> list:
+    async def hydrate_messages(
+        self, msgs: list, *, owner_id: Optional[str] = None
+    ) -> list:
+        """Legacy cache adapter. The owner must be resolved by trusted Run code.
+
+        Prefer get_formatted_messages(), which derives the owner from the thread.
+        Never resolve cached attachment IDs through an unscoped file read.
         """
-        Resolve image attachments in a list of lean cache messages to base64
-        Qwen content arrays, in-place.
+        from fastapi import HTTPException
 
-        Called by ContextMixin._set_up_context_window() just before LLM
-        dispatch on the normal (non-force-refresh) hot cache path.
-
-        Messages without attachments pass through unchanged.
-        Expired files are silently skipped — if all attachments on a message
-        expire, its content remains the original plain string.
-
-        Input (from Redis / cache):
-            [
-                {"role": "user", "content": "hello"},
-                {"role": "user", "content": "look at these", "attachments": [{"type": "image", "file_id": "file_xxx"}]},
-            ]
-
-        Output (ready for LLM):
-            [
-                {"role": "user", "content": "hello"},
-                {"role": "user", "content": [
-                    {"type": "text",  "text":  "look at these"},
-                    {"type": "image", "image": "data:image/jpeg;base64,..."},
-                ]},
-            ]
-        """
-        from src.api.entities_api.db.database import SessionLocal
-        from src.api.entities_api.services.file_service import FileService
-        from src.api.entities_api.services.message_service import _detect_mime_from_b64
-
-        def _do_hydrate(msgs):
+        def _do_hydrate():
             hydrated = []
             with SessionLocal() as db:
-                file_svc = FileService(db)
-
                 for msg in msgs:
                     attachments = msg.get("attachments") or []
-                    image_attachments = [
-                        a for a in attachments if a.get("type") == "image"
-                    ]
-
-                    if not image_attachments:
-                        # No images — pass through, strip attachments key if present
-                        clean = {k: v for k, v in msg.items() if k != "attachments"}
-                        hydrated.append(clean)
-                        continue
-
-                    content_blocks = [{"type": "text", "text": msg.get("content", "")}]
-                    resolved = 0
-
-                    for attachment in image_attachments:
-                        file_id = attachment.get("file_id")
-                        if not file_id:
-                            continue
-
-                        b64 = file_svc.get_file_as_base64_internal(file_id)
-                        if b64 is None:
-                            LOG.warning(
-                                "hydrate_messages: file_id=%s expired or missing, skipping.",
-                                file_id,
+                    clean = {k: v for k, v in msg.items() if k != "attachments"}
+                    if any(a.get("type") == "image" for a in attachments):
+                        if not owner_id:
+                            raise HTTPException(
+                                status_code=422,
+                                detail="Image attachment owner unavailable.",
                             )
-                            continue
-
-                        mime = _detect_mime_from_b64(b64)
-                        content_blocks.append(
-                            {"type": "image", "image": f"data:{mime};base64,{b64}"}
+                        clean["content"] = self.message_svc._hydrate_attachments(
+                            db,
+                            msg.get("content", ""),
+                            attachments,
+                            user_id=owner_id,
+                            strict_images=True,
                         )
-                        resolved += 1
-
-                    if resolved == 0:
-                        # All expired — keep plain text, drop attachments key
-                        LOG.warning(
-                            "hydrate_messages: all attachments expired for a message, using plain text."
-                        )
-                        clean = {k: v for k, v in msg.items() if k != "attachments"}
-                        hydrated.append(clean)
-                    else:
-                        hydrated.append(
-                            {"role": msg["role"], "content": content_blocks}
-                        )
-
+                    hydrated.append(clean)
             return hydrated
 
-        return await run_tracked_sync(_do_hydrate, msgs)
+        return await run_tracked_sync(_do_hydrate)
 
     async def submit_tool_output(
         self,

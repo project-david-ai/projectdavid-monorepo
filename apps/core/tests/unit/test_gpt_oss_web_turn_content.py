@@ -83,6 +83,14 @@ def worker_factory():
         (),
         {
             "stream": stream,
+            "MANAGED_BEDROCK": False,
+            "NATIVE_STREAM_ONLY": False,
+            "_prepare_provider_stream": load_method(
+                "workers/base_workers/gpt_oss_base.py",
+                "GptOssBaseWorker",
+                "_prepare_provider_stream",
+                {},
+            ),
             "prepare_native_tool_context": prepare,
             "_handle_chunk_accumulation": accumulate,
             "normalize_structured_function_calls": staticmethod(normalize),

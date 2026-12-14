@@ -112,6 +112,20 @@ class SambaClient:
         except Exception as e:
             raise Exception(f"Failed to download file: {str(e)}")
 
+    def download_file_to_bytes_bounded(
+        self, remote_path: str, *, max_bytes: int
+    ) -> bytes:
+        """Read at most max_bytes + 1; the extra byte detects overflow."""
+        if type(max_bytes) is not int or max_bytes <= 0:
+            raise ValueError("Invalid storage read limit")
+        with io.BytesIO() as file_obj:
+            self.conn.retrieveFileFromOffset(
+                self.share, remote_path, file_obj, offset=0, max_length=max_bytes + 1
+            )
+            if file_obj.tell() > max_bytes:
+                raise ValueError("Storage read exceeds limit")
+            return file_obj.getvalue()
+
     def download_file_to_bytes(self, remote_path: str) -> bytes:
         file_obj = io.BytesIO()
         try:

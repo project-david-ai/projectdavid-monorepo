@@ -36,6 +36,7 @@ class InferenceUsage:
     total_tokens: Optional[int] = None
     cached_input_tokens: Optional[int] = None
     reasoning_output_tokens: Optional[int] = None
+    cache_write_input_tokens: Optional[int] = None
 
     @classmethod
     def from_provider(cls, usage):
@@ -52,6 +53,18 @@ class InferenceUsage:
             raise ValueError("Conflicting cached token counts")
         if cached is None:
             cached = flat_cached
+        cache_write = _optional_count(
+            _details(usage, "prompt_tokens_details"), "cache_write_tokens"
+        )
+        flat_write = _optional_count(usage, "cache_write_tokens")
+        if (
+            cache_write is not None
+            and flat_write is not None
+            and cache_write != flat_write
+        ):
+            raise ValueError("Conflicting cache-write token counts")
+        if cache_write is None:
+            cache_write = flat_write
         reasoning = _optional_count(
             _details(usage, "completion_tokens_details"), "reasoning_tokens"
         )
@@ -65,7 +78,10 @@ class InferenceUsage:
             raise ValueError("Cached tokens exceed input tokens")
         if reasoning is not None and out is not None and reasoning > out:
             raise ValueError("Reasoning tokens exceed output tokens")
-        return cls(inp, out, total, cached, reasoning)
+        if inp is not None and cache_write is not None:
+            if cache_write > inp or (cached is not None and cached + cache_write > inp):
+                raise ValueError("Cache token components exceed input tokens")
+        return cls(inp, out, total, cached, reasoning, cache_write)
 
 
 class InferenceAttemptMeter:
@@ -88,6 +104,11 @@ class InferenceAttemptMeter:
     @property
     def authority(self):
         return "provider_reported" if self.usage is not None else "unavailable"
+
+    @property
+    def usage_is_final(self) -> Optional[bool]:
+        """Generic observations do not establish provider-specific finality."""
+        return None
 
     def begin(self, model):
         if self.status != "pending":
@@ -118,3 +139,55 @@ class InferenceAttemptMeter:
     def finish(self, status):
         if self.status == "streaming":
             self.status = status
+
+
+class ChatCompletionFinalUsageMeter(InferenceAttemptMeter):
+    """Opt-in OpenAI terminal-usage contract; staged for Bedrock validation.
+
+    Only use for a provider whose include_usage contract is verified. A final
+    observation is not proof that optional pricing breakdowns are available.
+    The managed Bedrock transport selects this meter only behind admission.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self._terminal_usage_candidate = False
+        self._invalid_frame_shape = False
+
+    def observe(self, frame):
+        if self.status != "streaming":
+            raise RuntimeError("Inference attempt is not streaming")
+        self._terminal_usage_candidate = False
+        if not isinstance(frame, dict) or frame.get("error"):
+            self._invalid_frame_shape = True
+        invalid_before = self.invalid_usage_frames
+        super().observe(frame)
+        if not isinstance(frame, dict):
+            return
+        raw = frame.get("usage")
+        response_id = frame.get("id")
+        self._terminal_usage_candidate = (
+            isinstance(raw, dict)
+            and frame.get("object") == "chat.completion.chunk"
+            and frame.get("choices") == []
+            and isinstance(response_id, str)
+            and bool(response_id)
+            and response_id == self.provider_response_id
+            and all(
+                raw.get(key) is not None
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+            )
+            and self.invalid_usage_frames == invalid_before
+        )
+
+    @property
+    def usage_is_final(self) -> Optional[bool]:
+        if self.usage is None:
+            return None
+        return (
+            self.status == "completed"
+            and self._terminal_usage_candidate
+            and not self._invalid_frame_shape
+            and not self.invalid_usage_frames
+            and not self.conflicting_response_ids
+        )

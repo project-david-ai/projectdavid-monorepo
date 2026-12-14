@@ -187,6 +187,154 @@ class DeltaNormalizer:
             new_xml,
         )
 
+    # Raw Ergo is opt-in: these spellings in ordinary structured SSE content
+    # are not evidence of control tokens. The caller must supply a decoded
+    # raw assistant continuation with unambiguous control-token boundaries.
+    _ERGO_TAGS = ("<ctrl0>", "<ctrl1>", "<ctrl2>", "<ctrl3>", "<ctrl4>", "<ctrl100>")
+    _ERGO_CONTENT, _ERGO_REASONING, _ERGO_TOOL, _ERGO_DONE = range(4)
+
+    @classmethod
+    def _process_ergo_buffer_py(cls, buffer, state, quote, tool):
+        """Return (events, residual, state, quote, tool); mirrors Rust ABI."""
+        events = []
+        pos = 0
+        while pos < len(buffer):
+            if state == cls._ERGO_DONE:
+                if buffer[pos:].strip(" \t\r\n"):
+                    raise ValueError("Ergo data after end of turn")
+                pos = len(buffer)
+                break
+            if state == cls._ERGO_TOOL and quote:
+                char = buffer[pos]
+                tool += char
+                pos += 1
+                if quote == 2:
+                    quote = 1
+                elif char == "\\":
+                    quote = 2
+                elif char == '"':
+                    quote = 0
+                continue
+            if buffer[pos] == "<":
+                tail = buffer[pos:]
+                tag = next((t for t in cls._ERGO_TAGS if tail.startswith(t)), None)
+                if tag is None and any(t.startswith(tail) for t in cls._ERGO_TAGS):
+                    break
+                if tag is not None:
+                    pos += len(tag)
+                    if state == cls._ERGO_TOOL:
+                        if tag != "<ctrl4>":
+                            raise ValueError("Unexpected Ergo control in tool call")
+                        events.append(("tool_call_raw_ergo", tool))
+                        tool = ""
+                        state = cls._ERGO_CONTENT
+                    elif tag == "<ctrl0>":
+                        pass
+                    elif tag == "<ctrl1>":
+                        state = cls._ERGO_REASONING
+                    elif tag == "<ctrl2>":
+                        state = cls._ERGO_CONTENT
+                    elif tag == "<ctrl3>" and state == cls._ERGO_CONTENT:
+                        state = cls._ERGO_TOOL
+                    elif tag == "<ctrl100>" and state == cls._ERGO_CONTENT:
+                        state = cls._ERGO_DONE
+                    else:
+                        raise ValueError("Unexpected Ergo control token")
+                    continue
+            if state == cls._ERGO_TOOL:
+                char = buffer[pos]
+                tool += char
+                pos += 1
+                if char == '"':
+                    quote = 1
+            else:
+                end = buffer.find("<", pos + 1)
+                if end == -1:
+                    end = len(buffer)
+                kind = "reasoning" if state == cls._ERGO_REASONING else "content"
+                events.append((kind, buffer[pos:end]))
+                pos = end
+        return events, buffer[pos:], state, quote, tool
+
+    @staticmethod
+    def _ergo_tool_payload(text):
+        """Validate the complete envelope, not a JSON substring within it."""
+
+        def unique_pairs(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate Ergo JSON key")
+                result[key] = value
+            return result
+
+        def invalid_constant(_):
+            raise ValueError("Invalid Ergo JSON constant")
+
+        try:
+            value = json.loads(
+                text, object_pairs_hook=unique_pairs, parse_constant=invalid_constant
+            )
+            if (
+                not isinstance(value, dict)
+                or set(value) != {"name", "arguments"}
+                or not isinstance(value["name"], str)
+                or not value["name"].strip()
+                or not isinstance(value["arguments"], dict)
+            ):
+                raise ValueError("Invalid Ergo tool envelope")
+            return {
+                "name": value["name"],
+                "arguments": json.dumps(value["arguments"], allow_nan=False),
+            }
+        except (ValueError, TypeError, RecursionError):
+            raise ValueError("Invalid Ergo tool envelope") from None
+
+    @classmethod
+    async def async_iter_ergo_raw(
+        cls,
+        raw_stream: AsyncGenerator[str, None],
+        run_id: str,
+        *,
+        starts_in_reasoning: bool = True,
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        """Normalize a raw Ergo continuation, never structured Bedrock SSE.
+
+        The prompt normally opens reasoning. A raw source must retain the
+        end-of-turn marker and distinguish actual controls from literal text.
+        Calls are withheld until the entire raw turn validates.
+        """
+        if _RS_AVAILABLE:
+            processor = getattr(_RS, "process_ergo_buffer", None)
+            if processor is None:
+                raise RuntimeError("Rust accelerator lacks raw Ergo support")
+        else:
+            processor = cls._process_ergo_buffer_py
+        state = cls._ERGO_REASONING if starts_in_reasoning else cls._ERGO_CONTENT
+        buffer, tool, quote = "", "", 0
+        calls = []
+        async for segment in raw_stream:
+            if not isinstance(segment, str):
+                raise ValueError("Raw Ergo requires a decoded text stream")
+            events, buffer, state, quote, tool = processor(
+                buffer + segment, state, quote, tool
+            )
+            for kind, value in events:
+                if kind == "tool_call_raw_ergo":
+                    calls.append(cls._ergo_tool_payload(value))
+                    yield {"type": "call_arguments", "content": value, "run_id": run_id}
+                else:
+                    yield {"type": kind, "content": value, "run_id": run_id}
+        if state != cls._ERGO_DONE or buffer or tool or quote:
+            raise ValueError("Incomplete raw Ergo turn")
+        for call in calls:
+            yield {"type": "tool_call", "content": call, "run_id": run_id}
+        yield {
+            "type": "provider_finish",
+            "reason": "tool_calls" if calls else "stop",
+            "run_id": run_id,
+        }
+
     @classmethod
     async def async_iter_deltas(
         cls,
@@ -194,7 +342,10 @@ class DeltaNormalizer:
         run_id: str,
         *,
         strict_native_tool_calls: bool = False,
+        native_only: bool = False,
     ) -> AsyncGenerator[dict[str, Any], None]:
+        # Structured transports have already parsed model control tokens.
+        strict_native_tool_calls = strict_native_tool_calls or native_only
         buffer = ""
         state = "content"
         json_depth = 0
@@ -213,11 +364,15 @@ class DeltaNormalizer:
             delta = {}
             finish_reason = None
 
+            if native_only and not is_dict:
+                raise ValueError("Invalid native inference frame")
             if is_dict:
                 if token.get("_projectdavid_sse_malformed") is True:
                     malformed_frame = True
                     continue
                 if token.get("_projectdavid_sse_done") is True:
+                    if native_only and sse_done:
+                        raise ValueError("Duplicate native transport termination")
                     sse_done = True
                     malformed_frame = malformed_frame or bool(
                         token.get("malformed_frame")
@@ -250,7 +405,18 @@ class DeltaNormalizer:
                     raise RuntimeError(
                         "Provider returned an error in the inference stream"
                     )
-                if "done" in token or "message" in token or "response" in token:
+                if native_only:
+                    choices = token.get("choices")
+                    if sse_done or not isinstance(choices, list):
+                        raise ValueError("Invalid native inference choices")
+                    if not choices:
+                        # Usage-only frames are valid before transport DONE.
+                        continue
+                    if len(choices) != 1 or not isinstance(choices[0], dict):
+                        raise ValueError("Invalid native inference choice")
+                    delta = choices[0].get("delta", {})
+                    finish_reason = choices[0].get("finish_reason")
+                elif "done" in token or "message" in token or "response" in token:
                     if "message" in token:
                         delta = token.get("message", {})
                     else:
@@ -272,6 +438,13 @@ class DeltaNormalizer:
                     finish_reason = getattr(token, "done_reason", "stop")
 
             # 1. Native API fields (reasoning, tool_calls)
+            if native_only and (
+                not is_dict
+                or not isinstance(delta, dict)
+                or last_finish_reason is not None
+                or sse_done
+            ):
+                raise ValueError("Unexpected native inference frame")
             if finish_reason:
                 last_finish_reason = finish_reason
             if isinstance(delta, dict):
@@ -285,11 +458,26 @@ class DeltaNormalizer:
                 t_calls = getattr(delta, "tool_calls", None)
                 seg = getattr(delta, "content", "")
 
+            if native_only and (
+                (r_content is not None and not isinstance(r_content, str))
+                or (seg is not None and not isinstance(seg, str))
+                or (t_calls is not None and not isinstance(t_calls, list))
+            ):
+                raise ValueError("Invalid native inference delta")
+
             if r_content:
                 yield {"type": "reasoning", "content": r_content, "run_id": run_id}
 
             if t_calls:
                 for tc in t_calls:
+                    if native_only and (
+                        not isinstance(tc, dict)
+                        or type(tc.get("index")) is not int  # noqa: E721
+                        or tc["index"] < 0
+                        or not isinstance(tc.get("function", {}), dict)
+                        or tc.get("type", "function") != "function"
+                    ):
+                        raise ValueError("Invalid native tool delta")
                     if isinstance(tc, dict):
                         t_index = tc.get("index", 0)
                         call_id = tc.get("id")
@@ -303,6 +491,17 @@ class DeltaNormalizer:
                         fn_name = getattr(fn, "name", None) if fn else None
                         fn_args = getattr(fn, "arguments", "") if fn else ""
 
+                    if native_only and (
+                        (
+                            call_id is not None
+                            and (not isinstance(call_id, str) or not call_id.strip())
+                        )
+                        or (fn_name is not None and not isinstance(fn_name, str))
+                        or (
+                            fn_args is not None and not isinstance(fn_args, (str, dict))
+                        )
+                    ):
+                        raise ValueError("Invalid native tool fields")
                     if isinstance(fn_args, dict):
                         fn_args = json.dumps(fn_args)
                     elif fn_args is None:
@@ -330,7 +529,7 @@ class DeltaNormalizer:
 
             seg = seg or ""
 
-            if finish_reason == "tool_calls":
+            if finish_reason == "tool_calls" and not native_only:
                 for data in pending_tool_calls.values():
                     name = data["function"]["name"]
                     args = data["function"]["arguments"]
@@ -348,12 +547,21 @@ class DeltaNormalizer:
                             "run_id": run_id,
                         }
                 pending_tool_calls.clear()
-            elif strict_native_tool_calls and pending_tool_calls and finish_reason:
+            elif (
+                strict_native_tool_calls
+                and pending_tool_calls
+                and finish_reason
+                and finish_reason != "tool_calls"
+            ):
                 raise ValueError(
                     "Native tool call stream ended without tool_calls finish"
                 )
 
             if not seg:
+                continue
+
+            if native_only:
+                yield {"type": "content", "content": seg, "run_id": run_id}
                 continue
 
             buffer += seg
@@ -858,6 +1066,36 @@ class DeltaNormalizer:
                     complete = False
                 if complete:
                     effective_finish_reason = "tool_calls"
+
+        if native_only:
+            # The managed transport emits DONE only after accounting finalization.
+            # A complete batch must be validated before publishing any call.
+            if not sse_done or malformed_frame:
+                raise ValueError("Incomplete native inference stream")
+            if effective_finish_reason not in {"stop", "tool_calls"}:
+                raise ValueError("Native inference ended without a complete turn")
+            if bool(pending_tool_calls) != (effective_finish_reason == "tool_calls"):
+                raise ValueError("Native tool calls disagree with finish reason")
+
+            validated = []
+            seen_ids = set()
+            for data in pending_tool_calls.values():
+                name = data["function"]["name"]
+                args = data["function"]["arguments"]
+                call_id = data.get("id")
+                if not name.strip() or not call_id or call_id in seen_ids:
+                    raise ValueError("Invalid native tool identity")
+                # Reuse the complete-envelope JSON validator, including rejection
+                # of duplicate keys, non-object arguments and nonfinite numbers.
+                validated_call = cls._ergo_tool_payload(
+                    '{"name":' + json.dumps(name) + ',"arguments":' + args + "}"
+                )
+                validated_call["id"] = call_id
+                seen_ids.add(call_id)
+                validated.append(validated_call)
+            for call in validated:
+                yield {"type": "tool_call", "content": call, "run_id": run_id}
+            pending_tool_calls.clear()
 
         # ── Flush pending tool calls ──────────────────────────────────────────
         if pending_tool_calls:
