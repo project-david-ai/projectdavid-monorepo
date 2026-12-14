@@ -1,0 +1,2126 @@
+"""Execution sandbox context, INV-SBX-01 to INV-SBX-09 and PI-14: untrusted code runs in a
+disposable sandbox with the least privilege that lets it work.
+
+The Code Interpreter runs Python that a model wrote, for a tenant who may never have read it. The
+code acts on the operating system directly, so none of the service-layer checks of the other
+contexts apply to what it does: only the sandbox keeps it from another tenant's files, from the
+service's credentials and from the host. The sandbox service chooses an isolation runtime (``none``,
+``firejail`` or ``gvisor``, see ``sandbox/services/isolation``), starts one disposable sandbox for
+each execution and disposes of it whichever way the execution ends.
+
+What this suite proves is what can be proved offline and fast, in every CI run:
+
+* the environment, the specification and the command line that each runtime hands to the sandbox,
+  as data (a canary credential in the service's environment never reaches the code);
+* the policy: the choice of runtime, a runtime that cannot start refuses work and never falls back,
+  the limits and their strict parsing;
+* the life of one execution, with a real child process and its own process group under the real
+  execution handler: every way it can end leaves no process, no workspace and no open socket;
+* the disposal of a workspace that the code made hostile (no permission bits, links into other
+  tenants' files, a tree deeper than the interpreter's recursion limit).
+
+What it cannot prove is what a real sandbox does: whether another tenant's file is visible from
+inside gVisor, whether a fork bomb is stopped, how much memory a library stack costs. Those are
+probes against the real runtimes in ``apps/core/tests/sandbox_isolation`` (CI workflow
+``sandbox-isolation``), and the benchmarks in ``specs/013-execution-sandbox/benchmarks.md``. The two
+suites share their vocabulary: the open gaps below (GAP-21 to GAP-24) are the probes that fail
+there for the legacy runtimes.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from invariant_support import gap
+
+from sandbox.services import account_drain, core_artifacts, run_workspaces
+from sandbox.services import code_execution_service as execution
+from sandbox.services.isolation import (
+    HARDENED_LIMITS,
+    RUNTIME_NAMES,
+    IsolationConfigError,
+    IsolationUnavailable,
+    Launched,
+    LaunchRequest,
+    LimitExceeded,
+    ResourceLimits,
+    ResourceWatchdog,
+    SandboxRuntime,
+    build_child_env,
+    create_runtime,
+    gvisor,
+    legacy,
+    limit_words,
+    limits_from_env,
+    remove_tree,
+    resolve_runtime_name,
+    selection,
+    startup_check,
+    watchdog,
+)
+from sandbox.services.isolation.policy import STOPPED_WORDS
+from sandbox.services.isolation.workspace import tree_usage
+
+pytestmark = pytest.mark.skipif(
+    os.name != "posix", reason="the sandbox service runs on Linux"
+)
+
+MIB = 1024 * 1024
+OWNER = "tenant-a"
+UNAVAILABLE = "Execution sandbox unavailable. Contact the operator."
+FAILED = "System Error: the execution failed unexpectedly."
+
+# Names that look like what the sandbox service holds. Both the names and the values must stay
+# out of generated code. The values are canaries, never real credentials.
+CANARIES = {
+    "ADMIN_API_KEY": "canary-admin-3f9a1c",
+    "SANDBOX_AUTH_SECRET": "canary-auth-7b2d90",
+    "ARTIFACT_UPLOAD_TOKEN": "canary-upload-c41e77",
+    "AWS_SECRET_ACCESS_KEY": "canary-aws-58aa02",
+    "DATABASE_URL": "mysql://user:canary-db-1d6e@db/entities",
+    "SERVICE_PRIVATE_KEY": "canary-key-90ab3c",
+}
+# What generated code may inherit from the service: the contract of ``CHILD_ENV_ALLOWLIST``, kept
+# here as its own copy so that widening the list in the code fails a test and not only the review.
+ALLOWED_CHILD_NAMES = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "PYTHONPATH",
+        "MPLCONFIGDIR",
+        "LD_LIBRARY_PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "VIRTUAL_ENV",
+        "CONDA_PREFIX",
+    }
+)
+
+# --- generated programs (the code a model "wrote") -----------------------------------------------
+# Every program that outlives its first line starts a child, which stays in the process group of
+# the program: it is how a process the code started is told from the process the runtime launched.
+# The child's pid is written to PIDFILE (replaced by ``execute``, a path outside the workspace),
+# so a test finds it even when the client never saw the line that names it.
+FORK = (
+    "pid = os.fork()\n"
+    "if pid == 0:\n"
+    "    time.sleep(120)\n"
+    "    os._exit(0)\n"
+    "with open(PIDFILE, 'w') as out:\n"
+    "    out.write(str(pid))\n"
+    "print('child', pid, flush=True)\n"
+)
+HANGS = FORK + "time.sleep(120)\n"
+FLOODS = FORK + "for _ in range(4000):\n    print('x' * 1000)\ntime.sleep(120)\n"
+GROWS = FORK + "data = b'x' * (96 * 1024 * 1024)\ntime.sleep(120)\n"
+FILLS = (
+    FORK
+    + "with open('big.bin', 'wb') as out:\n    out.write(b'x' * (6 * 1024 * 1024))\n"
+    + "time.sleep(120)\n"
+)
+
+
+# --- processes -----------------------------------------------------------------------------------
+
+
+def alive(pid: int) -> bool:
+    """Whether a process still runs. A zombie is dead: its parent has not reaped it yet."""
+    if Path("/proc/self/stat").exists():
+        try:
+            text = Path(f"/proc/{pid}/stat").read_text()
+        except OSError:
+            return False
+        return text.rsplit(")", 1)[1].split()[0] not in {"Z", "X"}
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def gone(pid: int, seconds: float = 5.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not alive(pid):
+            return True
+        time.sleep(0.02)
+    return not alive(pid)
+
+
+@pytest.fixture
+def reaper():
+    """Kill whatever a test started and a failing assertion left running."""
+    started = SimpleNamespace(leaders=[], children=[])
+    yield started
+    for pid in started.children:
+        if alive(pid):
+            os.kill(pid, signal.SIGKILL)
+    for pid in started.leaders:
+        if alive(pid):
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def force_remove(path) -> None:
+    """Remove a tree that code made hostile, without recursion in Python (``chmod``, ``rm``)."""
+    path = str(path)
+    if os.path.lexists(path):
+        subprocess.run(["chmod", "-R", "u+rwx", "--", path], capture_output=True)
+        subprocess.run(["rm", "-rf", "--", path], capture_output=True)
+
+
+@pytest.fixture(autouse=True)
+def leave_no_hostile_tree_behind(request):
+    """Remove what a test, or a mutant of the code under test, left in the test's directory.
+
+    A tree nested deeper than the recursion limit that stays on disk crashes pytest itself the
+    next time it cleans up its old temporary directories, and that would take every later run
+    of the suite on the machine down with it.
+    """
+    yield
+    tmp_path = getattr(request.node, "funcargs", {}).get("tmp_path")
+    if tmp_path is not None:
+        force_remove(tmp_path)
+
+
+class Socket:
+    """The client's websocket: records what it is sent, can walk away, counts its closes."""
+
+    def __init__(self, *, leaves_after: int | None = None, observe=None):
+        self.frames: list = []
+        self.closes = 0
+        self.leaves_after = leaves_after
+        self.observe = observe
+
+    async def send_json(self, frame):
+        if self.leaves_after is not None and len(self.frames) >= self.leaves_after:
+            raise ConnectionError("the client is gone")
+        self.frames.append(frame)
+        if self.observe is not None:
+            self.observe(frame)
+
+    async def send_text(self, text):
+        await self.send_json({"type": "stdout", "content": text})
+
+    async def close(self):
+        self.closes += 1
+
+
+class Spy(SandboxRuntime):
+    """A runtime that starts the script as a real child, the way the legacy runtimes do.
+
+    It adds no isolation. It records what the handler asked of it, so a test can tell what
+    reached the runtime and what was left of the execution once the handler had finished.
+    """
+
+    name = "spy"
+    isolating = True
+    tenant_isolated = True
+    host_isolated = True
+    workspace_noise = frozenset({".bashrc"})
+
+    def __init__(self, reaper, limits=None, *, launch_error=None):
+        super().__init__(limits or ResourceLimits())
+        self.reaper = reaper
+        self.launch_error = launch_error
+        self.requests: list[LaunchRequest] = []
+        self.processes: list = []
+        self.cleaned = 0
+
+    async def launch(self, request):
+        self.requests.append(request)
+        if self.launch_error is not None:
+            raise self.launch_error
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-u",
+            request.script,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            cwd=request.workspace,
+            env=dict(request.env),
+            start_new_session=True,
+        )
+        self.processes.append(process)
+        self.reaper.leaders.append(process.pid)
+
+        async def cleanup():
+            self.cleaned += 1
+
+        return Launched(
+            process=process,
+            runtime=self.name,
+            cleanup=cleanup,
+            accounting_pid=process.pid,
+        )
+
+
+def with_pidfile(code: str) -> tuple[str, Path]:
+    """The program with the place its child's pid goes to, in the service's own directory."""
+    pidfile = Path.cwd() / "child.pid"
+    pidfile.unlink(missing_ok=True)
+    return code.replace("PIDFILE", repr(str(pidfile))), pidfile
+
+
+class Ended:
+    """What is left of one execution once the handler has returned."""
+
+    def __init__(self, handler, socket, runtime, workspace, reaper, pidfile):
+        self.handler = handler
+        self.socket = socket
+        self.runtime = runtime
+        self.workspace = workspace
+        self.frames = socket.frames
+        self.child = int(pidfile.read_text()) if pidfile.exists() else None
+        if self.child is not None:
+            reaper.children.append(self.child)
+
+    @property
+    def errors(self) -> list[str]:
+        return [f["error"] for f in self.frames if "error" in f]
+
+    @property
+    def stdout(self) -> str:
+        return "".join(
+            f.get("content", "") for f in self.frames if f.get("type") == "stdout"
+        )
+
+    @property
+    def final(self):
+        return self.frames[-1] if self.frames else None
+
+
+def execute(
+    runtime,
+    code="print('hello')",
+    *,
+    owner=OWNER,
+    run_id=None,
+    upload_token=None,
+    socket=None,
+    reaper,
+):
+    """Run ``code`` through the real handler and describe what is left."""
+    handler = execution.StreamingCodeExecutionHandler(
+        owner,
+        run_id=run_id,
+        framed_stdout=True,
+        artifact_upload_token=upload_token,
+        runtime=runtime,
+    )
+    socket = socket if socket is not None else Socket()
+    workspace = Path(handler.generated_files_dir)
+    program, pidfile = with_pidfile(code)
+    asyncio.run(handler.execute_code_streaming(socket, program, owner))
+    return Ended(handler, socket, runtime, workspace, reaper, pidfile)
+
+
+def assert_nothing_left(ended, *, launched=True):
+    """The execution is over: no process, no one-off workspace, one cleanup, a closed socket."""
+    assert (
+        not ended.workspace.exists()
+    ), "the workspace of a one-off execution is removed"
+    assert ended.socket.closes == 1, "the client's socket is closed exactly once"
+    spy = ended.runtime
+    assert spy.cleaned == (
+        1 if launched else 0
+    ), "the runtime cleans up what it started"
+    assert bool(spy.processes) is launched
+    for process in spy.processes:
+        assert process.returncode is not None, "the launched process is reaped"
+        assert gone(process.pid)
+    if ended.child is not None:
+        assert gone(ended.child), "a process the code started outlived its execution"
+
+
+def assert_fixed_words(ended, expected: list[str]):
+    """The client is told what the sandbox chose to say, and nothing of the failure itself."""
+    assert ended.errors == expected
+    text = json.dumps(ended.frames)
+    assert str(ended.workspace) not in text
+    assert "Traceback" not in text and "CANARY" not in text
+
+
+@pytest.fixture(autouse=True)
+def sandbox_state():
+    selection.reset_status()
+    yield
+    selection.reset_status()
+
+
+@pytest.fixture
+def service(monkeypatch, tmp_path):
+    """The sandbox service's root directory and environment, with nothing real behind them."""
+    root = tmp_path / "service"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("MPLCONFIGDIR", str(root / "mpl_cache"))
+    for name, value in CANARIES.items():
+        monkeypatch.setenv(name, value)
+    for name in list(os.environ):
+        if name.startswith(("SANDBOX_LIMIT_", "SANDBOX_GVISOR_")):
+            monkeypatch.delenv(name)
+    monkeypatch.delenv("SANDBOX_RUNTIME", raising=False)
+    # The blocklist is not what is under test (it is not a boundary, see INV-SBX-04).
+    monkeypatch.setattr(
+        execution.StreamingCodeExecutionHandler,
+        "_validate_code_security",
+        lambda self, code: True,
+    )
+    uploads: list[tuple[str, str]] = []
+    tokens: list[str | None] = []
+
+    async def upload(owner, filename, path, **kwargs):
+        uploads.append((owner, filename))
+        tokens.append(kwargs.get("upload_token"))
+        return {"id": f"file_{len(uploads)}", "filename": filename}
+
+    monkeypatch.setattr(execution, "upload_artifact", upload)
+    return SimpleNamespace(root=root, uploads=uploads, tokens=tokens)
+
+
+# =================================================================================================
+# INV-SBX-01  Generated code never inherits the service's credentials
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-01")
+def test_the_environment_of_generated_code_is_an_allowlist():
+    environ = {
+        **CANARIES,
+        "PATH": "/usr/bin:/bin",
+        "HOME": "/home/service",
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "MPLCONFIGDIR": "/cache/mpl",
+        "PYTHONPATH": "/service/lib",
+        # Names that merely contain an allowed name are not allowed.
+        "HOME_TOKEN": "canary-home-token",
+        "PATH_SECRET": "canary-path-secret",
+        "XPATH": "canary-xpath",
+    }
+    child = build_child_env(environ)
+    assert set(child) == {
+        "PATH",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "MPLCONFIGDIR",
+        "PYTHONPATH",
+    }
+    leaked = [name for name, value in child.items() if value.startswith("canary-")]
+    assert not leaked, f"credentials reached the child: {leaked}"
+    assert child["PATH"] == "/usr/bin:/bin"
+
+
+@pytest.mark.invariant("INV-SBX-01")
+def test_the_handler_hands_the_runtime_only_the_filtered_environment(service, reaper):
+    spy = Spy(reaper)
+    ended = execute(spy, "print('hello')", reaper=reaper)
+    assert ended.errors == []
+    env = spy.requests[0].env
+    assert set(env) <= ALLOWED_CHILD_NAMES | {n for n in env if n.startswith("LC_")}
+    assert not [
+        name for name in env if name in CANARIES
+    ], "a credential name reached it"
+    values = set(CANARIES.values())
+    assert not [name for name, value in env.items() if value in values]
+    assert env["PATH"] == os.environ["PATH"], "the code still has the PATH it needs"
+
+
+@pytest.mark.invariant("INV-SBX-01")
+@pytest.mark.parametrize("runtime_name", ["none", "firejail"])
+def test_the_legacy_runtimes_start_the_code_with_exactly_the_environment_they_were_given(
+    runtime_name, tmp_path, monkeypatch
+):
+    calls = []
+
+    async def exec_(*argv, **kwargs):
+        calls.append((argv, kwargs))
+        return SimpleNamespace(pid=None)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_)
+    runtime = create_runtime({"SANDBOX_RUNTIME": runtime_name})
+    given = {"PATH": "/usr/bin", "MPLCONFIGDIR": "/cache"}
+    request = LaunchRequest(
+        workspace=str(tmp_path),
+        script=str(tmp_path / "s.py"),
+        env=given,
+        limits=runtime.limits,
+    )
+    asyncio.run(runtime.launch(request))
+    argv, kwargs = calls[0]
+    assert kwargs["env"] == given and kwargs["env"] is not os.environ
+    assert kwargs["cwd"] == str(tmp_path)
+    assert kwargs["start_new_session"] is True, "one process group per execution"
+    assert argv[-3:] == ("python3", "-u", str(tmp_path / "s.py"))
+
+
+@pytest.mark.invariant("INV-SBX-01")
+def test_the_gvisor_guest_environment_adds_nothing_from_the_host(monkeypatch):
+    host = {
+        **CANARIES,
+        "PATH": "/opt/py/bin:/usr/bin",
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "LD_LIBRARY_PATH": "/opt/py/lib",
+        "VIRTUAL_ENV": "/opt/py",
+        "HOME": "/home/service",
+        "PYTHONPATH": "/service/lib",
+        "MPLCONFIGDIR": "/service/mpl_cache",
+        "TMPDIR": "/var/tmp/service",
+    }
+    guest = gvisor.guest_environment(host)
+    assert set(guest) == {
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "LD_LIBRARY_PATH",
+        "VIRTUAL_ENV",
+        "HOME",
+        "PWD",
+        "TMPDIR",
+        "MPLCONFIGDIR",
+        "PYTHONDONTWRITEBYTECODE",
+    }
+    # The guest's own places, never the host's.
+    assert guest["HOME"] == guest["PWD"] == "/workspace"
+    assert guest["TMPDIR"] == "/tmp" and guest["MPLCONFIGDIR"] == "/tmp/matplotlib"
+    assert not [n for n, v in guest.items() if v.startswith("canary-")]
+    assert (
+        gvisor.guest_environment(host, pythonpath="/opt/libs")["PYTHONPATH"]
+        == "/opt/libs"
+    )
+
+
+@pytest.mark.invariant("INV-SBX-01")
+def test_runsc_itself_starts_with_a_small_environment_of_its_own(monkeypatch, tmp_path):
+    for name, value in CANARIES.items():
+        monkeypatch.setenv(name, value)
+    settings = gvisor.GVisorSettings(state_dir=str(tmp_path / "state"))
+    env = gvisor.host_environment(settings)
+    assert set(env) == {"PATH", "HOME", "TMPDIR"}
+    assert env["HOME"] == settings.state_dir
+    assert not [name for name in env if name in CANARIES]
+
+
+# =================================================================================================
+# INV-SBX-02  The runtime is chosen explicitly, and an unusable runtime refuses work
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-02")
+@pytest.mark.parametrize(
+    "environ,os_name,expected",
+    [
+        ({}, "posix", ("firejail", "default")),
+        ({"DISABLE_FIREJAIL": "true"}, "posix", ("none", "DISABLE_FIREJAIL")),
+        ({"DISABLE_FIREJAIL": "TRUE"}, "posix", ("none", "DISABLE_FIREJAIL")),
+        ({"DISABLE_FIREJAIL": "false"}, "posix", ("firejail", "default")),
+        ({}, "nt", ("none", "DISABLE_FIREJAIL")),
+        ({"SANDBOX_RUNTIME": "gvisor"}, "posix", ("gvisor", "SANDBOX_RUNTIME")),
+        ({"SANDBOX_RUNTIME": " GVisor "}, "posix", ("gvisor", "SANDBOX_RUNTIME")),
+        ({"SANDBOX_RUNTIME": "none"}, "posix", ("none", "SANDBOX_RUNTIME")),
+        ({"SANDBOX_RUNTIME": ""}, "posix", ("firejail", "default")),
+        # An explicit choice wins over the legacy switch, in both directions.
+        (
+            {"SANDBOX_RUNTIME": "firejail", "DISABLE_FIREJAIL": "true"},
+            "posix",
+            ("firejail", "SANDBOX_RUNTIME"),
+        ),
+        (
+            {"SANDBOX_RUNTIME": "gvisor", "DISABLE_FIREJAIL": "true"},
+            "posix",
+            ("gvisor", "SANDBOX_RUNTIME"),
+        ),
+    ],
+)
+def test_the_runtime_is_chosen_by_the_documented_table(environ, os_name, expected):
+    assert resolve_runtime_name(environ, os_name) == expected
+    runtime = create_runtime(environ, os_name)
+    assert (runtime.name, runtime.isolating) == (
+        expected[0],
+        expected[0] != "none",
+    )
+
+
+@pytest.mark.invariant("INV-SBX-02")
+@pytest.mark.parametrize("name", ["kata", "firecracker", "docker", "gvisor2", "off"])
+def test_an_unknown_runtime_is_an_error_and_not_a_fallback(name):
+    with pytest.raises(IsolationConfigError):
+        resolve_runtime_name({"SANDBOX_RUNTIME": name}, "posix")
+    with pytest.raises(IsolationConfigError):
+        create_runtime({"SANDBOX_RUNTIME": name})
+    state = startup_check({"SANDBOX_RUNTIME": name})
+    assert state == {"state": "failed", "reason": selection.FAILED_CONFIGURATION}
+    assert state["state"] == selection.status()["state"]
+
+
+@pytest.mark.invariant("INV-SBX-02")
+def test_a_runtime_that_cannot_start_refuses_every_execution(
+    service, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("SANDBOX_RUNTIME", "gvisor")
+    monkeypatch.setenv("SANDBOX_GVISOR_RUNSC", str(tmp_path / "no-such-runsc"))
+    monkeypatch.setenv("SANDBOX_GVISOR_STATE_DIR", str(tmp_path / "state"))
+    state = startup_check()
+    assert state["state"] == "failed" and state["runtime"] == "gvisor"
+
+    async def no_process(*argv, **kwargs):
+        raise AssertionError(
+            "a process was started although the sandbox is unavailable"
+        )
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", no_process)
+    socket = Socket()
+    handler = execution.StreamingCodeExecutionHandler(OWNER, framed_stdout=True)
+    assert handler.runtime.name == "gvisor", "the choice is not weakened by the failure"
+    asyncio.run(handler.execute_code_streaming(socket, "print('hello')", OWNER))
+    assert socket.frames == [{"error": UNAVAILABLE}]
+    assert socket.closes == 1
+    assert not Path(handler.generated_files_dir).exists()
+
+
+class Broken(SandboxRuntime):
+    """A runtime whose start-up check fails with the error it is given."""
+
+    name = "broken"
+    isolating = True
+
+    def __init__(self, error):
+        super().__init__(ResourceLimits())
+        self.error = error
+
+    def preflight(self):
+        raise self.error
+
+    async def launch(self, request):
+        raise AssertionError("a start-up check launches nothing")
+
+
+@pytest.mark.invariant("INV-SBX-02")
+def test_a_failed_runtime_is_recorded_in_fixed_words_and_its_text_goes_to_the_log(
+    monkeypatch, caplog
+):
+    # The status is what the rest of the service reads; the text of a failure (a path, what a
+    # binary printed, a crash) is the operator's and is in the log, never in the status.
+    with caplog.at_level("ERROR"):
+        state = startup_check({"SANDBOX_RUNTIME": "CANARY-no-such-runtime"})
+    assert state == {"state": "failed", "reason": selection.FAILED_CONFIGURATION}
+    assert "SANDBOX_RUNTIME" in caplog.text
+    cases = [
+        (
+            IsolationUnavailable("CANARY the binary said /srv/secret/path"),
+            selection.FAILED_UNAVAILABLE,
+        ),
+        (
+            RuntimeError("CANARY crashed at /srv/secret/path"),
+            selection.FAILED_PREFLIGHT,
+        ),
+    ]
+    for error, reason in cases:
+        monkeypatch.setattr(
+            selection, "create_runtime", lambda environ=None, e=error: Broken(e)
+        )
+        caplog.clear()
+        with caplog.at_level("ERROR"):
+            state = startup_check()
+        assert state == {"state": "failed", "runtime": "broken", "reason": reason}
+        assert "CANARY" not in json.dumps(selection.status())
+        assert "CANARY" in caplog.text, "the operator reads the failure in the log"
+
+
+@pytest.mark.invariant("INV-SBX-02")
+def test_a_runtime_that_starts_is_ready(monkeypatch, tmp_path):
+    state = startup_check({"SANDBOX_RUNTIME": "none"})
+    assert state["state"] == "ready" and state["runtime"] == "none"
+    assert selection.status()["state"] == "ready"
+    # A binary that is there but is not what it claims to be is not ready either.
+    fake = tmp_path / "runsc"
+    fake.write_text("#!/bin/sh\nexit 3\n")
+    fake.chmod(0o755)
+    environ = {
+        "SANDBOX_RUNTIME": "gvisor",
+        "SANDBOX_GVISOR_RUNSC": str(fake),
+        "SANDBOX_GVISOR_STATE_DIR": str(tmp_path / "state"),
+    }
+    assert startup_check(environ)["state"] == "failed"
+
+
+# =================================================================================================
+# INV-SBX-03  The gVisor sandbox is closed by construction
+# =================================================================================================
+
+
+def specification(**changes):
+    """The OCI specification of one execution, as the runtime builds it."""
+    arguments = dict(
+        rootfs="/state/rootfs/abc",
+        workspace="/data/tenant/execution-1",
+        script_name="script.py",
+        python="/usr/bin/python3",
+        guest_env={"PATH": "/usr/bin"},
+        limits=HARDENED_LIMITS,
+        binds=[
+            gvisor.Bind("/usr", "dir"),
+            gvisor.Bind("/etc/ld.so.cache", "file"),
+            gvisor.Bind("/opt/venv", "dir"),
+        ],
+    )
+    arguments.update(changes)
+    return gvisor.build_oci_spec(**arguments)
+
+
+@pytest.mark.invariant("INV-SBX-03")
+def test_the_specification_mounts_only_what_the_code_needs():
+    spec = specification()
+    mounts = {m["destination"]: m for m in spec["mounts"]}
+    assert len(mounts) == len(spec["mounts"]), "a destination is mounted twice"
+    # Read-only host files at their own path, plus the one workspace the code may write to.
+    binds = {d: m for d, m in mounts.items() if m["type"] == "bind"}
+    assert set(binds) == {"/usr", "/etc/ld.so.cache", "/opt/venv", "/workspace"}
+    for destination, mount in binds.items():
+        if destination == "/workspace":
+            assert mount["source"] == "/data/tenant/execution-1"
+            assert "rw" in mount["options"] and "ro" not in mount["options"]
+        else:
+            assert mount["source"] == destination
+            assert "ro" in mount["options"] and "rw" not in mount["options"]
+        assert {"nosuid", "nodev"} <= set(mount["options"])
+    # Everything else is the sandbox's own memory.
+    assert mounts["/proc"]["type"] == "proc" and mounts["/proc"]["source"] == "proc"
+    for destination in ("/dev", "/dev/shm", "/tmp"):
+        assert mounts[destination]["type"] == "tmpfs"
+        assert mounts[destination]["source"] == "tmpfs"
+    assert "noexec" in mounts["/dev/shm"]["options"]
+    assert f"size={HARDENED_LIMITS.tmp_bytes}" in mounts["/tmp"]["options"]
+    # No part of the service, the host's configuration or another tenant is mounted.
+    for forbidden in gvisor.FORBIDDEN_RO_ROOTS:
+        if forbidden not in ("/dev", "/proc", "/tmp", "/workspace"):
+            assert forbidden not in mounts
+    assert spec["root"] == {"path": "/state/rootfs/abc", "readonly": True}
+
+
+@pytest.mark.invariant("INV-SBX-03")
+def test_the_guest_holds_no_privilege_and_has_no_network():
+    spec = specification()
+    process = spec["process"]
+    assert process["noNewPrivileges"] is True
+    assert process["terminal"] is False
+    assert process["capabilities"] == {
+        kind: []
+        for kind in ("bounding", "effective", "inheritable", "permitted", "ambient")
+    }
+    namespaces = {n["type"] for n in spec["linux"]["namespaces"]}
+    assert namespaces == {"pid", "ipc", "uts", "mount", "network"}
+    settings = gvisor.GVisorSettings(state_dir="/state")
+    for rootless in (False, True):
+        command = gvisor.runsc_command(
+            settings, bundle="/state/bundles/x", container_id="x", rootless=rootless
+        )
+        assert command[:2] == ["runsc", "--root"]
+        assert "--network=none" in command, "the sandbox has no network"
+        assert ("--rootless" in command) is rootless
+        assert command[-4:] == ["run", "--bundle", "/state/bundles/x", "x"]
+    delete = gvisor.runsc_command(
+        settings, bundle="", container_id="x", rootless=True, action="delete"
+    )
+    assert delete[-3:] == ["delete", "--force", "x"] and "--network=none" in delete
+
+
+@pytest.mark.invariant("INV-SBX-03")
+def test_an_operator_cannot_mount_the_service_or_other_tenants_into_the_guest(tmp_path):
+    roots = [
+        r
+        for r in ("/etc", "/proc", "/var", "/root", "/home", "/sys", "/run")
+        if os.path.exists(r)
+    ]
+    assert len(roots) >= 4, "the host's own directories were not found"
+    for root in roots:
+        with pytest.raises(IsolationConfigError):
+            gvisor.validate_ro_path(root)
+        try:
+            below = next(
+                (e.path for e in os.scandir(root) if e.is_dir(follow_symlinks=False)),
+                None,
+            )
+        except OSError:
+            below = None  # a directory this user may not list, such as /root
+        if below is not None:
+            with pytest.raises(IsolationConfigError):
+                gvisor.validate_ro_path(below)
+    # A scratch directory under /tmp is forbidden too: it is where other tenants' work may be.
+    scratch = tempfile.mkdtemp(dir="/tmp")
+    try:
+        with pytest.raises(IsolationConfigError):
+            gvisor.validate_ro_path(scratch)
+    finally:
+        os.rmdir(scratch)
+    with pytest.raises(IsolationConfigError):
+        gvisor.validate_ro_path("/")
+    with pytest.raises(IsolationConfigError):
+        gvisor.validate_ro_path("usr/share")
+    with pytest.raises(IsolationConfigError):
+        gvisor.validate_ro_path("/usr/share/no-such-directory-0f3a")
+    assert gvisor.validate_ro_path("/usr/share") == "/usr/share"
+    with pytest.raises(IsolationConfigError):
+        gvisor.gvisor_settings_from_env({"SANDBOX_GVISOR_RO_PATHS": "/usr/share:/etc"})
+    with pytest.raises(IsolationConfigError):
+        gvisor.gvisor_settings_from_env({"SANDBOX_GVISOR_PLATFORM": "kvmm"})
+    assert gvisor.gvisor_settings_from_env(
+        {"SANDBOX_GVISOR_RO_PATHS": "/usr/share"}
+    ).extra_ro_paths == ("/usr/share",)
+
+
+@pytest.mark.invariant("INV-SBX-03")
+def test_the_root_skeleton_holds_no_host_data(tmp_path):
+    root = tmp_path / "rootfs"
+    root.mkdir()
+    binds = [gvisor.Bind("/usr", "dir"), gvisor.Bind("/etc/ld.so.cache", "file")]
+    gvisor.create_rootfs(str(root), binds, {"bin": "usr/bin"})
+    files = sorted(
+        str(p.relative_to(root))
+        for p in root.rglob("*")
+        if p.is_file() and not p.is_symlink()
+    )
+    assert files == [
+        "etc/group",
+        "etc/hosts",
+        "etc/ld.so.cache",
+        "etc/nsswitch.conf",
+        "etc/passwd",
+    ]
+    assert (
+        root / "etc" / "ld.so.cache"
+    ).stat().st_size == 0, "a mount point, not a copy"
+    users = {
+        line.split(":")[0]
+        for line in (root / "etc" / "passwd").read_text().splitlines()
+    }
+    assert users == {"root", "nobody"}
+    assert os.readlink(root / "bin") == "usr/bin"
+
+
+@pytest.mark.invariant("INV-SBX-03")
+def test_the_default_mounts_are_the_interpreter_and_its_libraries_and_none_of_the_host(
+    tmp_path,
+):
+    # A host with a merged /usr (bin and sbin are links), a real /lib, no /lib64, a fonts
+    # directory and a linker cache in /etc, next to files that must never become visible.
+    base = tmp_path.resolve()
+    host = base / "host"
+    (host / "usr").mkdir(parents=True)
+    (host / "bin").symlink_to("usr/bin")
+    (host / "sbin").symlink_to("usr/sbin")
+    (host / "lib").mkdir()
+    (host / "etc" / "fonts").mkdir(parents=True)
+    (host / "etc" / "ld.so.cache").write_text("")
+    for name in ("shadow", "passwd", "ssl"):
+        (host / "etc" / name).write_text("host data")
+    # A virtualenv whose interpreter lives in a base installation, and an operator's path.
+    install = base / "install"
+    (install / "bin").mkdir(parents=True)
+    interpreter = install / "bin" / "python3"
+    interpreter.write_text("#!/bin/sh\n")
+    venv = base / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = install\n")
+    (venv / "bin" / "python3").symlink_to(interpreter)
+    wheels = base / "wheelhouse"
+    wheels.mkdir()
+    settings = gvisor.GVisorSettings(
+        state_dir=str(base / "state"), extra_ro_paths=(str(wheels),)
+    )
+
+    binds = gvisor.read_only_binds(
+        settings, str(venv / "bin" / "python3"), {}, host_root=str(host)
+    )
+
+    assert {(bind.path, bind.kind) for bind in binds} == {
+        ("/usr", "dir"),
+        ("/lib", "dir"),
+        ("/etc/fonts", "dir"),
+        ("/etc/ld.so.cache", "file"),
+        (str(venv), "dir"),
+        (str(install), "dir"),
+        (str(wheels), "dir"),
+    }
+    paths = [bind.path for bind in binds]
+    assert len(paths) == len(set(paths)), "a path is mounted twice"
+    assert not set(paths) & set(gvisor.FORBIDDEN_RO_ROOTS)
+
+
+class GVisorRig:
+    """The gVisor runtime with ``runsc`` replaced by a recorder.
+
+    Everything the runtime prepares on disk is real (the root skeleton, the bundle, the
+    specification); only the process it would start is not.
+    """
+
+    def __init__(self, tmp_path, monkeypatch, limits=None):
+        self.tmp_path = tmp_path
+        self.prefix = (tmp_path / "python-prefix").resolve()
+        (self.prefix / "bin").mkdir(parents=True)
+        python = self.prefix / "bin" / "python3"
+        python.write_text("#!/bin/sh\n")
+        python.chmod(0o755)
+        monkeypatch.setattr(gvisor, "find_python", lambda env: str(python))
+        self.calls = []
+
+        async def exec_(*argv, **kwargs):
+            self.calls.append((list(argv), kwargs))
+
+            async def wait():
+                return 0
+
+            return SimpleNamespace(pid=4242, stdout=None, wait=wait, returncode=0)
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_)
+        settings = gvisor.GVisorSettings(state_dir=str(tmp_path / "gvisor-state"))
+        self.runtime = gvisor.GVisorRuntime(limits or HARDENED_LIMITS, settings)
+
+    def launch(self, workspace_name="execution-1"):
+        workspace = self.tmp_path / "tenants" / workspace_name
+        workspace.mkdir(parents=True)
+        script = workspace / "script.py"
+        script.write_text("print(1)\n")
+        request = LaunchRequest(
+            workspace=str(workspace),
+            script=str(script),
+            env={"PATH": str(self.prefix / "bin")},
+            limits=self.runtime.limits,
+        )
+        launched = asyncio.run(self.runtime.launch(request))
+        argv, kwargs = self.calls[-1]
+        bundle = Path(argv[argv.index("--bundle") + 1])
+        return SimpleNamespace(
+            launched=launched,
+            argv=argv,
+            kwargs=kwargs,
+            bundle=bundle,
+            spec=json.loads((bundle / "config.json").read_text()),
+            workspace=workspace.resolve(),
+        )
+
+
+@pytest.mark.invariant("INV-SBX-01", "INV-SBX-03", "INV-SBX-04")
+def test_a_launch_gives_runsc_a_private_bundle_and_a_small_environment(
+    tmp_path, monkeypatch
+):
+    for name, value in CANARIES.items():
+        monkeypatch.setenv(name, value)
+    rig = GVisorRig(tmp_path, monkeypatch)
+    run = rig.launch()
+    # runsc's own environment and process group.
+    assert run.kwargs["env"] == gvisor.host_environment(rig.runtime.settings)
+    assert run.kwargs["start_new_session"] is True
+    assert run.kwargs["cwd"] == str(run.bundle)
+    assert run.launched.accounting_pid == 4242
+    # The bundle and the specification are private to the service user.
+    assert stat.S_IMODE(run.bundle.stat().st_mode) & 0o077 == 0
+    assert stat.S_IMODE((run.bundle / "config.json").stat().st_mode) == 0o600
+    # The specification mounts this execution's workspace and nothing of the host's data.
+    writable = [
+        m for m in run.spec["mounts"] if m["type"] == "bind" and "rw" in m["options"]
+    ]
+    assert [(m["destination"], m["source"]) for m in writable] == [
+        ("/workspace", str(run.workspace))
+    ]
+    guest_env = dict(item.split("=", 1) for item in run.spec["process"]["env"])
+    assert not [name for name in guest_env if name in CANARIES]
+    assert guest_env["HOME"] == "/workspace"
+    assert str(rig.prefix) in {
+        m["source"] for m in run.spec["mounts"]
+    }, "the interpreter's files"
+    # Ending it deletes the sandbox and removes everything the runtime wrote for it.
+    asyncio.run(run.launched.cleanup())
+    assert not run.bundle.exists()
+    assert rig.calls[1][0][-3:] == [
+        "delete",
+        "--force",
+        run.launched.notes["container_id"],
+    ]
+
+
+@pytest.mark.invariant("INV-SBX-03")
+def test_a_script_outside_the_workspace_is_not_started(tmp_path, monkeypatch):
+    prefix = tmp_path / "python-prefix"
+    (prefix / "bin").mkdir(parents=True)
+    python = prefix / "bin" / "python3"
+    python.write_text("#!/bin/sh\n")
+    python.chmod(0o755)
+    monkeypatch.setattr(gvisor, "find_python", lambda env: str(python))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    elsewhere = tmp_path / "elsewhere.py"
+    elsewhere.write_text("print(1)\n")
+    runtime = gvisor.GVisorRuntime(
+        HARDENED_LIMITS, gvisor.GVisorSettings(state_dir=str(tmp_path / "state"))
+    )
+    request = LaunchRequest(
+        workspace=str(workspace),
+        script=str(elsewhere),
+        env={"PATH": "/usr/bin"},
+        limits=HARDENED_LIMITS,
+    )
+    with pytest.raises(IsolationUnavailable):
+        asyncio.run(runtime.launch(request))
+    bundles = tmp_path / "state" / "bundles"
+    assert not bundles.exists() or list(bundles.iterdir()) == []
+
+
+# =================================================================================================
+# INV-SBX-04  Tenants are separated from each other and from the host
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-04")
+def test_two_executions_share_no_writable_path(tmp_path, monkeypatch):
+    rig = GVisorRig(tmp_path, monkeypatch)
+    first = rig.launch("tenant-a-execution")
+    second = rig.launch("tenant-b-execution")
+
+    def writable(run):
+        return {
+            m["source"]
+            for m in run.spec["mounts"]
+            if m["type"] == "bind" and "rw" in m["options"]
+        }
+
+    assert writable(first) == {str(first.workspace)}
+    assert writable(second) == {str(second.workspace)}
+    assert not writable(first) & writable(second)
+    # Scratch space is each sandbox's own memory, and the root is read-only for both.
+    for run in (first, second):
+        scratch = [
+            m for m in run.spec["mounts"] if m["destination"] in ("/tmp", "/dev/shm")
+        ]
+        assert {m["type"] for m in scratch} == {"tmpfs"}
+        assert run.spec["root"]["readonly"] is True
+    assert first.bundle != second.bundle
+    assert first.launched.notes["container_id"] != second.launched.notes["container_id"]
+
+
+@pytest.mark.invariant("INV-SBX-04")
+def test_the_workspaces_of_different_owners_and_runs_are_disjoint(tmp_path):
+    base = tmp_path / "account_executions"
+    one_off_a = Path(core_artifacts.create_workspace(str(base), "tenant-a"))
+    one_off_a2 = Path(core_artifacts.create_workspace(str(base), "tenant-a"))
+    one_off_b = Path(core_artifacts.create_workspace(str(base), "tenant-b"))
+    run_a1 = Path(
+        core_artifacts.create_workspace(str(base), "tenant-a", run_id="run-1")
+    )
+    run_a2 = Path(
+        core_artifacts.create_workspace(str(base), "tenant-a", run_id="run-2")
+    )
+    run_b1 = Path(
+        core_artifacts.create_workspace(str(base), "tenant-b", run_id="run-1")
+    )
+    paths = [one_off_a, one_off_a2, one_off_b, run_a1, run_a2, run_b1]
+    assert len(set(paths)) == len(paths)
+    for left in paths:
+        for right in paths:
+            if left != right:
+                assert right not in left.parents, f"{right} is inside {left}"
+    owner_a = hashlib.sha256(b"tenant-a").hexdigest()
+    owner_b = hashlib.sha256(b"tenant-b").hexdigest()
+    assert one_off_a.parent == base / owner_a and one_off_b.parent == base / owner_b
+    assert run_a1.parent.parent == base / owner_a and run_a1.name == "files"
+    assert run_a1.parent.name != run_a2.parent.name
+    assert run_a1.parent.parent != run_b1.parent.parent, "the same run id of two owners"
+    for path in paths + [base / owner_a, base / owner_b]:
+        assert "tenant-" not in str(
+            path.relative_to(base)
+        ), "the owner's id is in the path"
+        assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0, f"{path} is not private"
+    with pytest.raises(RuntimeError):
+        core_artifacts.create_workspace(str(base), "")
+
+
+@pytest.mark.invariant("INV-SBX-04")
+def test_a_runtime_never_claims_more_isolation_than_it_has():
+    flags = {
+        name: (
+            runtime.isolating,
+            runtime.tenant_isolated,
+            runtime.host_isolated,
+        )
+        for name in RUNTIME_NAMES
+        for runtime in [create_runtime({"SANDBOX_RUNTIME": name})]
+    }
+    # ``none`` is the development mode. Firejail as it is used here applies a seccomp filter and
+    # drops capabilities, but runs every tenant as the service user, in the host's filesystem
+    # view (measured, specs/013-execution-sandbox/threat-model.md). gVisor is the only runtime
+    # that gives a tenant a sandbox of its own.
+    assert flags == {
+        "none": (False, False, False),
+        "firejail": (True, False, False),
+        "gvisor": (True, True, True),
+    }
+
+
+@gap(
+    "GAP-22",
+    "the runtimes an operator can select besides gVisor run every tenant as one user",
+)
+@pytest.mark.invariant("INV-SBX-04")
+def test_every_runtime_an_operator_can_select_separates_tenants():
+    shared = [
+        name
+        for name in RUNTIME_NAMES
+        if not create_runtime({"SANDBOX_RUNTIME": name}).tenant_isolated
+    ]
+    assert (
+        not shared
+    ), f"these runtimes let one tenant's code read another's files: {shared}"
+
+
+@gap(
+    "GAP-23",
+    "the legacy runtimes show the host's files, processes and environment to the code",
+)
+@pytest.mark.invariant("INV-SBX-04")
+def test_every_runtime_an_operator_can_select_hides_the_host_from_the_code():
+    open_host = [
+        name
+        for name in RUNTIME_NAMES
+        if not create_runtime({"SANDBOX_RUNTIME": name}).host_isolated
+    ]
+    assert not open_host, f"these runtimes show the host to the code: {open_host}"
+
+
+# =================================================================================================
+# INV-SBX-05  Limits are explicit, strict and hardened by default where the runtime is
+# =================================================================================================
+
+KNOBS = {
+    "SANDBOX_LIMIT_WALL_SECONDS": ("wall_seconds", 1),
+    "SANDBOX_LIMIT_CPU_SECONDS": ("cpu_seconds", 1),
+    "SANDBOX_LIMIT_MEMORY_MB": ("memory_bytes", MIB),
+    "SANDBOX_LIMIT_PROCESSES": ("processes", 1),
+    "SANDBOX_LIMIT_FILE_SIZE_MB": ("file_size_bytes", MIB),
+    "SANDBOX_LIMIT_OPEN_FILES": ("open_files", 1),
+    "SANDBOX_LIMIT_TMP_MB": ("tmp_bytes", MIB),
+    "SANDBOX_LIMIT_WORKSPACE_MB": ("workspace_bytes", MIB),
+    "SANDBOX_LIMIT_OUTPUT_MB": ("output_bytes", MIB),
+}
+
+
+@pytest.mark.invariant("INV-SBX-05")
+def test_the_hardened_runtime_starts_from_the_hardened_limits():
+    limits = create_runtime({"SANDBOX_RUNTIME": "gvisor"}).limits
+    assert limits == HARDENED_LIMITS
+    assert limits.describe() == {
+        "wall_seconds": 300,
+        "cpu_seconds": 300,
+        "memory_bytes": 1024 * MIB,
+        "processes": 256,
+        "file_size_bytes": 256 * MIB,
+        "open_files": 1024,
+        "tmp_bytes": 256 * MIB,
+        "workspace_bytes": 1024 * MIB,
+        "output_bytes": 16 * MIB,
+    }
+
+
+@pytest.mark.invariant("INV-SBX-05")
+@pytest.mark.parametrize("variable", sorted(KNOBS))
+def test_a_limit_variable_replaces_its_limit_and_zero_removes_it(variable):
+    field, factor = KNOBS[variable]
+    others = {k: v for k, v in HARDENED_LIMITS.describe().items() if k != field}
+    for raw, expected in (
+        ("7", 7 * factor),
+        (" 12 ", 12 * factor),
+        ("0", None),
+        ("unlimited", None),
+        ("NONE", None),
+    ):
+        limits = limits_from_env({variable: raw}, HARDENED_LIMITS)
+        assert getattr(limits, field) == expected, f"{variable}={raw!r}"
+        assert {k: v for k, v in limits.describe().items() if k != field} == others
+    # A blank value is no value: the default stays.
+    assert limits_from_env({variable: "  "}, HARDENED_LIMITS) == HARDENED_LIMITS
+
+
+@pytest.mark.invariant("INV-SBX-05", "INV-SBX-02")
+@pytest.mark.parametrize("raw", ["abc", "-5", "1.5", "10MB", "1e3", "0x10", "512 MB"])
+def test_a_malformed_limit_is_an_error_and_never_an_unlimited_sandbox(raw):
+    for variable in KNOBS:
+        with pytest.raises(IsolationConfigError):
+            limits_from_env({variable: raw}, HARDENED_LIMITS)
+    environ = {"SANDBOX_RUNTIME": "gvisor", "SANDBOX_LIMIT_MEMORY_MB": raw}
+    with pytest.raises(IsolationConfigError):
+        create_runtime(environ)
+    assert (
+        startup_check(environ)["state"] == "failed"
+    ), "a typo must not start an open sandbox"
+
+
+@pytest.mark.invariant("INV-SBX-05")
+def test_a_limit_the_runtime_cannot_enforce_itself_is_reported():
+    none = create_runtime(
+        {
+            "SANDBOX_RUNTIME": "none",
+            "SANDBOX_LIMIT_PROCESSES": "8",
+            "SANDBOX_LIMIT_MEMORY_MB": "64",
+        }
+    )
+    # Memory is judged by the host's watchdog even without a runtime; a process cap needs an
+    # rlimit that only a runtime can set.
+    assert selection.unenforced_limits(none) == ["processes"]
+    firejail = create_runtime(
+        {
+            "SANDBOX_RUNTIME": "firejail",
+            "SANDBOX_LIMIT_MEMORY_MB": "64",
+            "SANDBOX_LIMIT_TMP_MB": "16",
+        }
+    )
+    assert selection.unenforced_limits(firejail) == ["tmp_bytes"]
+    assert (
+        selection.unenforced_limits(create_runtime({"SANDBOX_RUNTIME": "gvisor"})) == []
+    )
+    assert (
+        selection.unenforced_limits(create_runtime({"SANDBOX_RUNTIME": "none"})) == []
+    )
+
+
+@pytest.mark.invariant("INV-SBX-05")
+def test_the_limits_reach_the_sandbox_the_runtime_starts():
+    spec = specification()
+    rlimits = {r["type"]: (r["soft"], r["hard"]) for r in spec["process"]["rlimits"]}
+    assert rlimits["RLIMIT_CORE"] == (0, 0), "no core dumps"
+    for kind, value in (
+        ("RLIMIT_NOFILE", HARDENED_LIMITS.open_files),
+        ("RLIMIT_NPROC", HARDENED_LIMITS.processes),
+        ("RLIMIT_FSIZE", HARDENED_LIMITS.file_size_bytes),
+        ("RLIMIT_CPU", HARDENED_LIMITS.cpu_seconds),
+    ):
+        assert rlimits[kind] == (value, value)
+    assert (
+        rlimits["RLIMIT_AS"][0] >= HARDENED_LIMITS.memory_bytes
+    ), "room for what is allowed"
+    # A limit that is not set is not made up.
+    bare = {
+        r["type"] for r in specification(limits=ResourceLimits())["process"]["rlimits"]
+    }
+    assert bare == {"RLIMIT_CORE"}
+    small = specification(limits=ResourceLimits(tmp_bytes=4 * MIB))
+    sizes = {m["destination"]: m.get("options", []) for m in small["mounts"]}
+    assert f"size={4 * MIB}" in sizes["/tmp"]
+
+
+@pytest.mark.invariant("INV-SBX-05")
+def test_the_limits_reach_firejail_and_none_is_made_up():
+    limits = ResourceLimits(
+        memory_bytes=512 * MIB,
+        cpu_seconds=7,
+        processes=8,
+        file_size_bytes=4096,
+        open_files=16,
+    )
+
+    def rlimits(options):
+        return {
+            option.split("=")[0]: int(option.split("=")[1])
+            for option in options
+            if option.startswith("--rlimit-")
+        }
+
+    set_by_firejail = rlimits(legacy.firejail_options("/workspace", limits))
+    assert set_by_firejail["--rlimit-cpu"] == 7
+    assert set_by_firejail["--rlimit-nproc"] == 8
+    assert set_by_firejail["--rlimit-fsize"] == 4096
+    assert set_by_firejail["--rlimit-nofile"] == 16
+    assert set_by_firejail["--rlimit-as"] >= 512 * MIB, "room for what is allowed"
+    assert not rlimits(
+        legacy.firejail_options("/workspace", ResourceLimits())
+    ), "a limit that is not set is not made up"
+
+
+@gap("GAP-24", "the legacy runtimes start with no limits at all")
+@pytest.mark.invariant("INV-SBX-05")
+def test_the_default_configuration_of_every_runtime_is_limited():
+    unlimited = {}
+    for name in RUNTIME_NAMES:
+        limits = create_runtime({"SANDBOX_RUNTIME": name}).limits
+        missing = [k for k, v in limits.describe().items() if v is None]
+        if missing:
+            unlimited[name] = missing
+    assert not unlimited, f"limits that nothing sets by default: {unlimited}"
+
+
+# =================================================================================================
+# INV-SBX-06  An execution that passes a limit is stopped, and the client is told in fixed words
+# =================================================================================================
+
+
+def streaming(limits, readline):
+    """The handler's output loop over a fake process, without a workspace or a sandbox."""
+    handler = execution.StreamingCodeExecutionHandler.__new__(
+        execution.StreamingCodeExecutionHandler
+    )
+    handler.framed_stdout = True
+    handler.active_processes = {}
+    handler.limits = limits
+    sent = []
+
+    async def wait():
+        return 0
+
+    async def send_json(frame):
+        sent.append(frame)
+
+    async def send_text(text):
+        sent.append(text)
+
+    process = SimpleNamespace(stdout=SimpleNamespace(readline=readline), wait=wait)
+    socket = SimpleNamespace(send_json=send_json, send_text=send_text)
+    return handler, process, socket, sent
+
+
+def stream(handler, process, socket, seconds=10):
+    async def run():
+        return await asyncio.wait_for(
+            handler._stream_process_output(process, socket, "execution"), seconds
+        )
+
+    return asyncio.run(run())
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_output_past_the_cap_stops_the_stream():
+    # Ten lines of 600 kB: a stream with no cap delivers all of them and ends, and the test
+    # fails on that instead of running out of memory.
+    lines = iter([b"x" * 600_000 + b"\n"] * 10 + [b""])
+
+    async def flood():
+        return next(lines)
+
+    handler, process, socket, sent = streaming(ResourceLimits(output_bytes=MIB), flood)
+    with pytest.raises(LimitExceeded) as stopped:
+        stream(handler, process, socket)
+    assert stopped.value.limit == "output_bytes"
+    assert stopped.value.message == "Execution stopped: it printed more than 1 MiB."
+    assert len(sent) == 1, "the output under the cap was delivered, nothing past it"
+    # Exactly at the cap is allowed.
+    lines = iter([b"x" * (MIB // 2 - 1) + b"\n"] * 2 + [b""])
+
+    async def exact():
+        return next(lines)
+
+    handler, process, socket, sent = streaming(ResourceLimits(output_bytes=MIB), exact)
+    assert stream(handler, process, socket) == 0
+    assert len(sent) == 3 and sent[-1]["status"] == "process_complete"
+
+
+@pytest.mark.invariant("INV-SBX-06")
+@pytest.mark.parametrize("behaviour", ["chatty", "silent"])
+def test_a_run_past_its_wall_time_is_stopped_whatever_it_prints(behaviour):
+    async def readline():
+        await asyncio.sleep(0.05 if behaviour == "chatty" else 3600)
+        return b"tick\n"
+
+    handler, process, socket, sent = streaming(
+        ResourceLimits(wall_seconds=0.3), readline
+    )
+    started = time.monotonic()
+    with pytest.raises(LimitExceeded) as stopped:
+        stream(handler, process, socket, seconds=5)
+    assert stopped.value.limit == "wall_seconds"
+    assert stopped.value.message == "Execution stopped: it ran longer than 0.3 seconds."
+    assert time.monotonic() - started < 3, "the wall time is not the 30 s idle limit"
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_the_words_of_a_limit_come_from_a_fixed_table():
+    assert limit_words("wall_seconds", 300) == (
+        "Execution stopped: it ran longer than 300 seconds."
+    )
+    assert limit_words("wall_seconds", 0.3) == (
+        "Execution stopped: it ran longer than 0.3 seconds."
+    )
+    assert limit_words("output_bytes", 16 * MIB) == (
+        "Execution stopped: it printed more than 16 MiB."
+    )
+    assert limit_words("memory_bytes", 1024 * MIB) == (
+        "Execution stopped: it used more than 1024 MiB of memory."
+    )
+    assert limit_words("workspace_bytes", 2 * MIB) == (
+        "Execution stopped: its files grew past 2 MiB."
+    )
+    # A name or a number that is not the sandbox's own gets the generic sentence and none of
+    # the text it came with.
+    for limit, value in (
+        ("/srv/secret/path", 1),
+        ("memory_bytes", "CANARY /srv/secret"),
+        ("wall_seconds", "CANARY /srv/secret"),
+        ("memory_bytes", True),
+        ("memory_bytes", None),
+    ):
+        assert limit_words(limit, value) == STOPPED_WORDS
+    stopped = LimitExceeded("workspace_bytes", 2 * MIB)
+    assert (stopped.limit, stopped.value) == ("workspace_bytes", 2 * MIB)
+    assert stopped.message == str(stopped) == limit_words("workspace_bytes", 2 * MIB)
+
+
+@pytest.mark.invariant("INV-SBX-06", "PI-14")
+def test_the_client_reads_the_words_of_the_limit_and_never_the_text_of_the_exception(
+    service, reaper, monkeypatch
+):
+    class Forged(LimitExceeded):
+        def __init__(self):
+            super().__init__("memory_bytes", 2 * MIB)
+            self.message = "CANARY detail at /srv/secret/path"
+            self.args = (self.message,)
+
+    async def stopped(self, process, websocket, execution_id):
+        raise Forged()
+
+    monkeypatch.setattr(
+        execution.StreamingCodeExecutionHandler, "_stream_process_output", stopped
+    )
+    ended = execute(Spy(reaper), "print('hello')", reaper=reaper)
+    assert_fixed_words(ended, [limit_words("memory_bytes", 2 * MIB)])
+    assert "secret" not in json.dumps(ended.frames)
+    assert_nothing_left(ended)
+
+
+def write_proc(root: Path, pid: int, *, children=(), smaps=None, statm=None):
+    task = root / str(pid) / "task" / str(pid)
+    task.mkdir(parents=True)
+    (task / "children").write_text(" ".join(str(c) for c in children))
+    if smaps is not None:
+        (root / str(pid) / "smaps_rollup").write_text(smaps)
+    if statm is not None:
+        (root / str(pid) / "statm").write_text(statm)
+
+
+def rollup(rss, pss, anon=None, shmem=None):
+    """A ``smaps_rollup`` file; sizes in MiB."""
+    lines = ["00400000-7ffc00000000 ---p 00000000 00:00 0   [rollup]"]
+    lines.append(f"Rss:            {rss * 1024} kB")
+    lines.append(f"Pss:            {pss * 1024} kB")
+    if anon is not None:
+        lines.append(f"Pss_Anon:       {anon * 1024} kB")
+    if shmem is not None:
+        lines.append(f"Pss_Shmem:      {shmem * 1024} kB")
+    return "\n".join(lines) + "\n"
+
+
+def pages(mib):
+    return f"0 {mib * MIB // watchdog.PAGE_SIZE} 0 0 0 0 0\n"
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once(tmp_path):
+    # A sandbox is several host processes that map the same 600 MiB memory file: each one
+    # reports it as resident, and each one's proportional share is a quarter of it.
+    proc = tmp_path / "proc"
+    tree = {100: (101, 102), 101: (103,), 102: (), 103: ()}
+    for pid, children in tree.items():
+        write_proc(
+            proc,
+            pid,
+            children=children,
+            smaps=rollup(rss=610, pss=170, anon=10, shmem=150),
+            statm=pages(610),
+        )
+    assert sorted(watchdog.process_tree(100, proc)) == [100, 101, 102, 103]
+    assert watchdog.tree_charged_bytes(100, proc) == 4 * 160 * MIB
+    assert (
+        watchdog.tree_resident_bytes(100, proc) == 4 * 610 * MIB
+    ), "what would be wrongly summed"
+    # Hosts without the anonymous and shared fields charge the proportional size, and hosts
+    # without smaps_rollup charge what is resident.
+    write_proc(proc, 200, smaps=rollup(rss=300, pss=120), statm=pages(300))
+    assert watchdog.tree_charged_bytes(200, proc) == 120 * MIB
+    write_proc(proc, 300, statm=pages(300))
+    assert watchdog.charged_bytes(300, proc) == 300 * MIB
+    assert (
+        watchdog.charged_bytes(999, proc) == 0
+    ), "a process that is gone is charged nothing"
+
+    # The watchdog stops a sandbox for what it is charged, not for what its processes show.
+    def watch(limit):
+        return ResourceWatchdog(
+            pid=100,
+            on_violation=lambda violation: None,
+            memory_bytes=limit,
+            proc_root=proc,
+        ).check_once()
+
+    assert watch(4 * 160 * MIB) is None, "a sandbox within its limit is left alone"
+    assert watch(4 * 160 * MIB - 1).limit == "memory_bytes"
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit(tmp_path):
+    proc = tmp_path / "proc"
+    write_proc(proc, 100, smaps=rollup(rss=700, pss=700, anon=640, shmem=0))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "data.bin").write_bytes(b"x" * (3 * MIB))
+
+    def watch(memory=None, files=None):
+        return ResourceWatchdog(
+            pid=100,
+            on_violation=lambda violation: None,
+            memory_bytes=memory,
+            workspace=str(workspace),
+            workspace_bytes=files,
+            proc_root=proc,
+        ).check_once()
+
+    assert watch() is None
+    assert watch(memory=640 * MIB) is None, "exactly at the limit is within it"
+    over = watch(memory=640 * MIB - 1)
+    assert over.limit == "memory_bytes"
+    assert over.message == "Execution stopped: it used more than 639 MiB of memory."
+    assert watch(files=3 * MIB + 4096) is None
+    over = watch(files=2 * MIB)
+    assert over.limit == "workspace_bytes"
+    assert over.message == "Execution stopped: its files grew past 2 MiB."
+    assert tree_usage(str(workspace)) >= 3 * MIB
+
+
+@pytest.mark.invariant("INV-SBX-06", "INV-SBX-07")
+def test_a_link_in_the_workspace_is_never_followed_when_its_size_is_measured(tmp_path):
+    big = tmp_path / "elsewhere"
+    big.mkdir()
+    (big / "data.bin").write_bytes(b"x" * (3 * MIB))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "to-big-dir").symlink_to(big, target_is_directory=True)
+    (workspace / "to-big-file").symlink_to(big / "data.bin")
+    (workspace / "loop").symlink_to(".")
+    assert tree_usage(str(workspace)) < MIB
+    check = ResourceWatchdog(
+        pid=os.getpid(),
+        on_violation=lambda violation: None,
+        workspace=str(workspace),
+        workspace_bytes=MIB,
+    )
+    assert check.check_once() is None
+
+
+# =================================================================================================
+# INV-SBX-07  A workspace is disposed of completely, whatever the code left in it
+# =================================================================================================
+
+
+def hostile_tree(root: Path, victim: Path):
+    """What code can leave behind: a directory with no permission bits, links into another
+    tenant's files, a link loop, and a tree deeper than the interpreter's recursion limit.
+    """
+    root.mkdir(parents=True)
+    locked = root / "locked"
+    locked.mkdir()
+    (locked / "inner.txt").write_text("x")
+    locked.chmod(0)
+    (root / "to-victim-dir").symlink_to(victim, target_is_directory=True)
+    (root / "to-victim-file").symlink_to(victim / "secret.txt")
+    (root / "dangling").symlink_to("missing-target")
+    (root / "loop").symlink_to(".")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for _ in range(sys.getrecursionlimit() + 200):
+            os.mkdir("d", dir_fd=fd)
+            deeper = os.open("d", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = deeper
+    finally:
+        os.close(fd)
+
+
+@pytest.fixture
+def victim(tmp_path):
+    """Another tenant's workspace, which nothing that is removed may touch."""
+    path = tmp_path / "other-tenant" / "execution-victim"
+    path.mkdir(parents=True)
+    (path / "secret.txt").write_text("TENANT-B-SECRET")
+    return path
+
+
+def assert_untouched(victim: Path):
+    assert victim.is_dir()
+    assert (victim / "secret.txt").read_text() == "TENANT-B-SECRET"
+
+
+@pytest.mark.invariant("INV-SBX-07")
+def test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched(
+    tmp_path, victim
+):
+    tree = tmp_path / "workspace"
+    hostile_tree(tree, victim)
+    assert remove_tree(tree) is True
+    assert not tree.exists() and not os.path.lexists(tree)
+    assert_untouched(victim)
+
+
+@pytest.mark.invariant("INV-SBX-07")
+def test_a_link_in_place_of_a_workspace_is_removed_and_not_followed(tmp_path, victim):
+    link = tmp_path / "workspace-link"
+    link.symlink_to(victim, target_is_directory=True)
+    assert remove_tree(link) is True
+    assert not os.path.lexists(link)
+    assert_untouched(victim)
+    assert remove_tree(tmp_path / "never-existed") is True, "gone is gone"
+
+
+@pytest.mark.invariant("INV-SBX-07")
+def test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised(
+    tmp_path, monkeypatch
+):
+    tree = tmp_path / "workspace"
+    (tree / "stuck").mkdir(parents=True)
+    (tree / "stuck" / "inner.txt").write_text("x")
+    real_rmdir = os.rmdir
+
+    def refusing(path, *args, **kwargs):
+        if os.fspath(path) == "stuck":
+            raise PermissionError(1, "the directory cannot be removed")
+        return real_rmdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", refusing)
+    assert remove_tree(tree) is False
+    assert (tree / "stuck").is_dir(), "what could not be removed is still there"
+
+
+@pytest.mark.invariant("INV-SBX-07")
+def test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest(
+    tmp_path, monkeypatch, victim
+):
+    monkeypatch.setattr(run_workspaces, "namespace_idle", lambda: True)
+    if not shutil.rmtree.avoids_symlink_attacks:
+        pytest.skip("this platform cannot remove trees without following links")
+    base = tmp_path / "account_executions"
+    owner = base / hashlib.sha256(b"tenant-a").hexdigest()
+    old_run = owner / ("run-" + hashlib.sha256(b"old").hexdigest())
+    new_run = owner / ("run-" + hashlib.sha256(b"new").hexdigest())
+    old_execution = owner / "execution-old"
+    new_execution = owner / "execution-new"
+    hostile_tree(old_run / "files", victim)
+    hostile_tree(old_execution, victim)
+    (new_run / "files").mkdir(parents=True)
+    new_execution.mkdir()
+    now = time.time()
+    long_ago = now - run_workspaces.RETENTION_SECONDS - 3600
+    os.utime(old_run, (long_ago, long_ago), follow_symlinks=False)
+    os.utime(old_execution, (now - 7200, now - 7200), follow_symlinks=False)
+    assert run_workspaces.sweep_idle_workspaces(base, now=now) == 1
+    assert not old_run.exists() and new_run.exists()
+    assert run_workspaces.sweep_leftover_executions(base, now=now) == 1
+    assert not old_execution.exists() and new_execution.exists()
+    assert_untouched(victim)
+    # A removal that fails is not counted, and what is left is found again by the next sweep.
+    stuck = owner / "execution-stuck"
+    (stuck / "locked").mkdir(parents=True)
+    os.utime(stuck, (now - 7200, now - 7200), follow_symlinks=False)
+    real_rmdir = os.rmdir
+
+    def refusing(path, *args, **kwargs):
+        if os.fspath(path) == "locked":
+            raise PermissionError(1, "refused")
+        return real_rmdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", refusing)
+    assert run_workspaces.sweep_leftover_executions(base, now=now) == 0
+    assert stuck.exists()
+    monkeypatch.setattr(os, "rmdir", real_rmdir)
+    os.utime(stuck, (now - 7200, now - 7200), follow_symlinks=False)
+    assert run_workspaces.sweep_leftover_executions(base, now=now) == 1
+    assert not stuck.exists()
+
+
+@pytest.mark.invariant("INV-SBX-07")
+def test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot(
+    tmp_path, monkeypatch, victim
+):
+    monkeypatch.setattr(account_drain, "namespace_idle", lambda *a, **k: True)
+    if not shutil.rmtree.avoids_symlink_attacks:
+        pytest.skip("this platform cannot remove trees without following links")
+    digest = hashlib.sha256(b"tenant-a").hexdigest()
+    executions, sessions = tmp_path / "account_executions", tmp_path / "sessions"
+    hostile_tree(executions / digest / "run-x" / "files", victim)
+    hostile_tree(sessions / digest, victim)
+    unrelated = executions / hashlib.sha256(b"tenant-b").hexdigest()
+    unrelated.mkdir()
+    account_drain.drain_account("tenant-a", roots=(executions, sessions))
+    assert not (executions / digest).exists() and not (sessions / digest).exists()
+    assert unrelated.is_dir(), "another account's workspace is not drained"
+    assert_untouched(victim)
+    # An account whose workspace cannot be removed is not reported as drained.
+    (executions / digest / "stuck").mkdir(parents=True)
+    real_rmdir = os.rmdir
+
+    def refusing(path, *args, **kwargs):
+        if os.fspath(path) == "stuck":
+            raise PermissionError(1, "refused")
+        return real_rmdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", refusing)
+    with pytest.raises(account_drain.DrainBlocked):
+        account_drain.drain_account("tenant-a", roots=(executions, sessions))
+
+
+# =================================================================================================
+# INV-SBX-08  Firejail starts only with options the installed Firejail accepts
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-08")
+def test_the_firejail_options_never_use_the_forms_firejail_rejects(tmp_path):
+    options = legacy.firejail_options(str(tmp_path), ResourceLimits())
+    # Firejail 0.9.72 answers a bare `--net` with "invalid --net command line option" and a bare
+    # `--env=NAME` with "invalid --env setting": the argument list of GAP-20 could not start code.
+    assert "--net" not in options
+    assert not [option for option in options if re.fullmatch(r"--env=[^=]*", option)]
+    assert "--net=none" in options, "no network"
+    assert options[:3] == ["--quiet", f"--private={tmp_path}", "--noprofile"]
+    assert {"--seccomp", "--caps.drop=all", "--nogroups"} <= set(options)
+    assert not [option for option in options if option.startswith("--rlimit")]
+    limited = legacy.firejail_options(
+        str(tmp_path),
+        ResourceLimits(
+            memory_bytes=100,
+            cpu_seconds=7,
+            processes=9,
+            file_size_bytes=11,
+            open_files=13,
+        ),
+    )
+    assert "--rlimit-cpu=7" in limited and "--rlimit-nproc=9" in limited
+    assert "--rlimit-fsize=11" in limited and "--rlimit-nofile=13" in limited
+    assert any(option.startswith("--rlimit-as=") for option in limited)
+    argv = legacy.firejail_argv(
+        str(tmp_path), ["python3", "-u", "s.py"], ResourceLimits()
+    )
+    assert argv[0] == "firejail" and argv[-3:] == ["python3", "-u", "s.py"]
+
+
+@pytest.mark.invariant("INV-SBX-08")
+def test_a_firejail_that_rejects_its_options_makes_the_runtime_unavailable(monkeypatch):
+    runs = []
+
+    def run(argv, **kwargs):
+        runs.append((list(argv), kwargs))
+        if "--version" in argv:
+            return SimpleNamespace(
+                stdout="firejail version 0.9.72\n", stderr="", returncode=0
+            )
+        return SimpleNamespace(
+            stdout="", stderr="Error: invalid --net command line option\n", returncode=1
+        )
+
+    monkeypatch.setattr(legacy.shutil, "which", lambda name: "/usr/bin/firejail")
+    monkeypatch.setattr(legacy.subprocess, "run", run)
+    runtime = create_runtime({"SANDBOX_RUNTIME": "firejail"})
+    with pytest.raises(IsolationUnavailable, match="rejected its launch options"):
+        runtime.preflight()
+    launch_options = runs[1][0]
+    assert "--net=none" in launch_options and launch_options[-1] == "true"
+    # The same check, at startup, refuses the executions instead of running them unsandboxed.
+    assert startup_check({"SANDBOX_RUNTIME": "firejail"})["state"] == "failed"
+
+    def accepting(argv, **kwargs):
+        return SimpleNamespace(
+            stdout="firejail version 0.9.72\n", stderr="", returncode=0
+        )
+
+    monkeypatch.setattr(legacy.subprocess, "run", accepting)
+    report = runtime.preflight()
+    assert (
+        report["runtime"] == "firejail"
+        and report["version"] == "firejail version 0.9.72"
+    )
+    assert startup_check({"SANDBOX_RUNTIME": "firejail"})["state"] == "ready"
+    monkeypatch.setattr(legacy.shutil, "which", lambda name: None)
+    with pytest.raises(IsolationUnavailable):
+        runtime.preflight()
+    assert startup_check({"SANDBOX_RUNTIME": "firejail"})["state"] == "failed"
+
+
+@pytest.mark.invariant("INV-SBX-08")
+def test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list(
+    tmp_path, monkeypatch
+):
+    calls = []
+
+    async def exec_(*argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(pid=None)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_)
+    runtime = create_runtime({"SANDBOX_RUNTIME": "firejail"})
+    request = LaunchRequest(
+        workspace=str(tmp_path),
+        script=str(tmp_path / "s.py"),
+        env={},
+        limits=runtime.limits,
+    )
+    asyncio.run(runtime.launch(request))
+    assert list(calls[0]) == legacy.firejail_argv(
+        str(tmp_path), ["python3", "-u", str(tmp_path / "s.py")], runtime.limits
+    )
+
+
+# =================================================================================================
+# INV-SBX-09  The configuration the platform generates selects an isolating runtime
+# =================================================================================================
+
+SANDBOX_SETTINGS = ("DISABLE_FIREJAIL", "SANDBOX_RUNTIME")
+GENERATED = {
+    "apps/core/.env.example": "env",
+    "apps/core/env.example": "env",
+    "packages/platform/projectdavid_platform/.env.example": "env",
+    "apps/core/src/api/entities_api/cli/docker_manager.py": "python",
+    "packages/platform/projectdavid_platform/start_orchestration.py": "python",
+}
+
+
+def env_assignments(path: Path) -> dict[str, str]:
+    found = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            name, _, value = line.partition("=")
+            if name.strip() in SANDBOX_SETTINGS:
+                found[name.strip()] = value.split("#")[0].strip().strip("\"'")
+    return found
+
+
+def python_defaults(path: Path) -> dict[str, str]:
+    found = {}
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values):
+            if (
+                isinstance(key, ast.Constant)
+                and key.value in SANDBOX_SETTINGS
+                and isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+            ):
+                found[key.value] = value.value
+    return found
+
+
+@gap(
+    "GAP-21",
+    "the configuration the platform generates runs generated code without isolation",
+)
+@pytest.mark.invariant("INV-SBX-09")
+def test_the_configuration_the_platform_generates_selects_an_isolating_runtime(
+    code_root,
+):
+    checked, weak = [], []
+    for relative, kind in GENERATED.items():
+        path = code_root / relative
+        if not path.is_file():
+            continue  # a mutant copy carries only the code trees, not the example files
+        settings = (env_assignments if kind == "env" else python_defaults)(path)
+        runtime = create_runtime(settings, "posix")
+        checked.append(relative)
+        if not (
+            runtime.isolating and runtime.tenant_isolated and runtime.host_isolated
+        ):
+            weak.append(f"{relative} selects {runtime.name}")
+    if len(checked) < 3:
+        pytest.fail(f"the generated configurations were not found: {checked}")
+    assert not weak, "; ".join(weak)
+
+
+# =================================================================================================
+# PI-14  One execution is one disposable sandbox, whichever way it ends
+# =================================================================================================
+
+
+@pytest.mark.invariant("PI-14")
+def test_an_execution_that_finishes_leaves_nothing_behind(service, reaper):
+    spy = Spy(reaper)
+    ended = execute(spy, "print('hello')", reaper=reaper)
+    assert_fixed_words(ended, [])
+    assert "hello" in ended.stdout
+    assert [f.get("status") for f in ended.frames if "status" in f] == [
+        "process_complete",
+        "complete",
+    ]
+    assert ended.final["uploaded_files"] == []
+    assert spy.processes[0].returncode == 0
+    assert_nothing_left(ended)
+
+
+@pytest.mark.invariant("PI-14")
+def test_an_execution_that_fails_answers_in_fixed_words_and_leaves_nothing_behind(
+    service, reaper
+):
+    spy = Spy(reaper)
+    ended = execute(spy, "raise SystemExit(3)", reaper=reaper)
+    assert_fixed_words(ended, [FAILED])
+    assert spy.processes[0].returncode == 3
+    assert_nothing_left(ended)
+
+
+LIMIT_CASES = {
+    "output": (
+        ResourceLimits(output_bytes=1 * MIB),
+        FLOODS,
+        "Execution stopped: it printed more than 1 MiB.",
+    ),
+    "wall": (
+        ResourceLimits(wall_seconds=1),
+        HANGS,
+        "Execution stopped: it ran longer than 1 seconds.",
+    ),
+    "memory": (
+        ResourceLimits(memory_bytes=32 * MIB),
+        GROWS,
+        "Execution stopped: it used more than 32 MiB of memory.",
+    ),
+    "workspace": (
+        ResourceLimits(workspace_bytes=2 * MIB),
+        FILLS,
+        "Execution stopped: its files grew past 2 MiB.",
+    ),
+}
+
+
+@pytest.mark.invariant("PI-14", "INV-SBX-06")
+@pytest.mark.parametrize(
+    "case",
+    [
+        "output",
+        "wall",
+        pytest.param(
+            "memory",
+            marks=pytest.mark.skipif(
+                not Path("/proc/self/smaps_rollup").exists(),
+                reason="the memory of a process tree is read from /proc",
+            ),
+        ),
+        "workspace",
+    ],
+)
+def test_an_execution_stopped_by_a_limit_is_killed_with_everything_it_started(
+    case, service, reaper
+):
+    limits, code, says = LIMIT_CASES[case]
+    spy = Spy(reaper, limits)
+    ended = execute(spy, code, reaper=reaper)
+    assert_fixed_words(ended, [says])
+    assert ended.child is not None, "the program started a child before it was stopped"
+    assert_nothing_left(ended)
+    assert [f for f in ended.frames if f.get("status") == "complete"] == []
+
+
+@pytest.mark.invariant("PI-14")
+def test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started(
+    service, reaper
+):
+    spy = Spy(reaper)
+    ended = execute(spy, HANGS, socket=Socket(leaves_after=0), reaper=reaper)
+    assert ended.frames == [], "nothing reached the client that had left"
+    assert ended.child is not None, "the program had started its child"
+    assert_nothing_left(ended)
+
+
+@pytest.mark.invariant("PI-14")
+def test_an_execution_that_is_cancelled_is_killed_with_everything_it_started(
+    service, reaper
+):
+    spy = Spy(reaper)
+    handler = execution.StreamingCodeExecutionHandler(
+        OWNER, framed_stdout=True, runtime=spy
+    )
+    socket = Socket()
+    workspace = Path(handler.generated_files_dir)
+    program, pidfile = with_pidfile(HANGS)
+
+    async def scenario():
+        started = asyncio.Event()
+        socket.observe = lambda frame: (
+            started.set() if frame.get("type") == "stdout" else None
+        )
+        task = asyncio.ensure_future(
+            handler.execute_code_streaming(socket, program, OWNER)
+        )
+        await asyncio.wait_for(started.wait(), 10)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    ended = Ended(handler, socket, spy, workspace, reaper, pidfile)
+    assert ended.child is not None
+    assert_nothing_left(ended)
+    assert ended.errors == []
+
+
+@pytest.mark.invariant("PI-14")
+def test_an_execution_that_cannot_start_tells_the_client_nothing_about_why(
+    service, reaper
+):
+    spy = Spy(
+        reaper, launch_error=RuntimeError("CANARY internal detail at /srv/secret/path")
+    )
+    ended = execute(spy, "print('hello')", reaper=reaper)
+    assert_fixed_words(ended, [FAILED])
+    assert "secret" not in json.dumps(ended.frames)
+    assert_nothing_left(ended, launched=False)
+
+
+@pytest.mark.invariant("PI-14", "INV-SBX-02")
+def test_an_execution_refused_by_an_unavailable_sandbox_leaves_nothing_behind(
+    service, reaper, monkeypatch
+):
+    monkeypatch.setattr(
+        selection,
+        "_status",
+        {"state": "failed", "runtime": "spy", "reason": "no runsc"},
+    )
+    spy = Spy(reaper)
+    ended = execute(spy, "print('hello')", reaper=reaper)
+    assert_fixed_words(ended, [UNAVAILABLE])
+    assert ended.frames == [
+        {"error": UNAVAILABLE}
+    ], "the reason is the operator's, not the client's"
+    assert_nothing_left(ended, launched=False)
+    assert spy.requests == []
+
+
+@pytest.mark.invariant("PI-14")
+def test_the_workspace_of_a_run_is_kept_for_its_run_and_nothing_else_is(
+    service, reaper
+):
+    spy = Spy(reaper)
+    first = execute(
+        spy,
+        "with open('state.txt', 'w') as out:\n    out.write('kept')\n",
+        run_id="run-1",
+        reaper=reaper,
+    )
+    assert first.errors == []
+    assert (
+        first.workspace.is_dir()
+        and (first.workspace / "state.txt").read_text() == "kept"
+    )
+    assert [
+        p.name for p in first.workspace.iterdir() if p.suffix == ".py"
+    ] == [], "the script goes"
+    assert first.socket.closes == 1 and spy.cleaned == 1
+    # The same run finds its files again; another owner's run does not.
+    second = execute(
+        spy, "print(open('state.txt').read())", run_id="run-1", reaper=reaper
+    )
+    assert second.workspace == first.workspace and "kept" in second.stdout
+    other = execute(
+        Spy(reaper), "print('x')", owner="tenant-b", run_id="run-1", reaper=reaper
+    )
+    assert other.workspace != first.workspace
+    assert not (other.workspace / "state.txt").exists()
+
+
+@pytest.mark.invariant("PI-14", "INV-SBX-07")
+def test_a_workspace_a_hostile_program_leaves_is_disposed_of(service, reaper, victim):
+    program = (
+        "os.mkdir('locked')\n"
+        "open('locked/inner.txt', 'w').write('x')\n"
+        "os.chmod('locked', 0)\n"
+        f"os.symlink({str(victim)!r}, 'to-victim-dir')\n"
+        f"os.symlink({str(victim / 'secret.txt')!r}, 'to-victim-file')\n"
+        "os.symlink('.', 'loop')\n"
+        "fd = os.open('.', os.O_RDONLY)\n"
+        "for _ in range(1200):\n"
+        "    os.mkdir('d', dir_fd=fd)\n"
+        "    deeper = os.open('d', os.O_RDONLY, dir_fd=fd)\n"
+        "    os.close(fd)\n"
+        "    fd = deeper\n"
+        "print('done')\n"
+    )
+    spy = Spy(reaper)
+    ended = execute(spy, program, reaper=reaper)
+    assert ended.errors == [] and "done" in ended.stdout
+    assert_nothing_left(ended)
+    assert_untouched(victim)
+
+
+@pytest.mark.invariant("PI-14", "INV-SBX-07")
+def test_a_workspace_that_cannot_be_removed_does_not_break_the_execution(
+    service, reaper, monkeypatch
+):
+    real_rmdir = os.rmdir
+
+    def refusing(path, *args, **kwargs):
+        if os.fspath(path).startswith("execution-"):
+            raise PermissionError(1, "refused")
+        return real_rmdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", refusing)
+    spy = Spy(reaper)
+    ended = execute(spy, "print('hello')", reaper=reaper)
+    assert_fixed_words(ended, [])
+    assert ended.final["status"] == "complete" and ended.socket.closes == 1
+    assert ended.workspace.is_dir(), "what could not be removed is left to the sweeper"
+    monkeypatch.setattr(os, "rmdir", real_rmdir)
+    monkeypatch.setattr(run_workspaces, "namespace_idle", lambda: True)
+    base = service.root / "account_executions"
+    assert run_workspaces.sweep_leftover_executions(base, now=time.time() + 3600) == 1
+    assert not ended.workspace.exists()
+
+
+@pytest.mark.invariant("PI-14")
+def test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner(
+    service, reaper, tmp_path
+):
+    outside = tmp_path / "outside-secret.txt"
+    outside.write_text("not the tenant's")
+    program = (
+        "open('result.csv', 'w').write('a,b\\n1,2\\n')\n"
+        f"os.symlink({str(outside)!r}, 'link.txt')\n"
+        "os.mkdir('sub')\n"
+        "open('sub/inner.txt', 'w').write('x')\n"
+        "os.mkfifo('pipe')\n"
+        "open('.bashrc', 'w').write('written by the runtime')\n"
+    )
+    spy = Spy(reaper)
+    ended = execute(spy, program, reaper=reaper)
+    assert ended.errors == []
+    assert service.uploads == [(OWNER, "result.csv")]
+    assert [f["filename"] for f in ended.final["uploaded_files"]] == ["result.csv"]
+    assert_nothing_left(ended)
+    # An execution of a run uploads for the same owner, with the scoped token it was given.
+    scoped = execute(
+        Spy(reaper),
+        "open('result.csv', 'w').write('a,b\\n1,2\\n')\n",
+        run_id="run-1",
+        upload_token="canary-scoped-token",
+        reaper=reaper,
+    )
+    assert scoped.errors == []
+    assert service.uploads[-1] == (OWNER, "result.csv")
+    assert service.tokens == [None, "canary-scoped-token"]

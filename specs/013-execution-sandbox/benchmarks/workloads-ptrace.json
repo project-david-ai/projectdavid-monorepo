@@ -1,0 +1,167 @@
+{
+  "environment": {
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "date_utc": "2026-12-14T05:36Z",
+    "firejail": [
+      "firejail version 0.9.72"
+    ],
+    "kernel": "6.18.44-fc-v1607",
+    "kvm_available": false,
+    "memory_gib": 15.7,
+    "note": "Measured on this machine only. Not production hardware.",
+    "python": "3.11.18",
+    "runsc": [
+      "runsc version release-20261207.4"
+    ],
+    "user_uid": 30033,
+    "vcpus": 4
+  },
+  "runtimes": {
+    "gvisor": {
+      "platform": "ptrace",
+      "preflight": {
+        "cgroups": false,
+        "platform": "ptrace",
+        "rootless": true,
+        "runsc": "/usr/local/bin/runsc",
+        "runtime": "gvisor",
+        "selftest": {
+          "host_file_visible": false,
+          "host_listener_reachable": false,
+          "pids": 1,
+          "seconds": 0.152,
+          "secret_in_environment": false
+        },
+        "state_dir": "/srv/sbx-bench/gvisor-ptrace/state",
+        "version": "runsc version release-20261207.4"
+      },
+      "workloads": {
+        "cpu_numpy": {
+          "inner": {
+            "seconds": 0.13
+          },
+          "total_s": {
+            "max": 0.6696,
+            "mean": 0.6377,
+            "min": 0.617,
+            "n": 3,
+            "p50": 0.6264,
+            "p95": 0.6696,
+            "p99": 0.6696
+          }
+        },
+        "cpu_python": {
+          "inner": {
+            "seconds": 1.117
+          },
+          "total_s": {
+            "max": 1.267,
+            "mean": 1.2499,
+            "min": 1.2313,
+            "n": 3,
+            "p50": 1.2515,
+            "p95": 1.267,
+            "p99": 1.267
+          }
+        },
+        "file_sequential": {
+          "inner": {
+            "read_mb_s": 4597,
+            "write_mb_s": 3268
+          },
+          "total_s": {
+            "max": 0.3139,
+            "mean": 0.2914,
+            "min": 0.275,
+            "n": 3,
+            "p50": 0.2854,
+            "p95": 0.3139,
+            "p99": 0.3139
+          }
+        },
+        "files_small": {
+          "inner": {
+            "seconds": 1.544
+          },
+          "total_s": {
+            "max": 1.6954,
+            "mean": 1.6871,
+            "min": 1.6759,
+            "n": 3,
+            "p50": 1.6901,
+            "p95": 1.6954,
+            "p99": 1.6954
+          }
+        },
+        "import_stack": {
+          "inner": {
+            "import_s": 3.953
+          },
+          "total_s": {
+            "max": 4.8204,
+            "mean": 4.4895,
+            "min": 4.3004,
+            "n": 3,
+            "p50": 4.3477,
+            "p95": 4.8204,
+            "p99": 4.8204
+          }
+        },
+        "process_spawn": {
+          "inner": {
+            "seconds": 1.634
+          },
+          "total_s": {
+            "max": 1.7976,
+            "mean": 1.784,
+            "min": 1.7681,
+            "n": 3,
+            "p50": 1.7863,
+            "p95": 1.7976,
+            "p99": 1.7976
+          }
+        },
+        "startup_trivial": {
+          "inner": {},
+          "total_s": {
+            "max": 0.0982,
+            "mean": 0.0951,
+            "min": 0.0931,
+            "n": 3,
+            "p50": 0.094,
+            "p95": 0.0982,
+            "p99": 0.0982
+          }
+        },
+        "stdout_lines": {
+          "inner": {
+            "seconds": 21.69
+          },
+          "total_s": {
+            "max": 22.0147,
+            "mean": 21.862,
+            "min": 21.7498,
+            "n": 3,
+            "p50": 21.8217,
+            "p95": 22.0147,
+            "p99": 22.0147
+          }
+        },
+        "syscalls_stat": {
+          "inner": {
+            "seconds": 9.331
+          },
+          "total_s": {
+            "max": 9.6564,
+            "mean": 9.4041,
+            "min": 9.095,
+            "n": 3,
+            "p50": 9.4608,
+            "p95": 9.6564,
+            "p99": 9.6564
+          }
+        }
+      }
+    }
+  }
+}

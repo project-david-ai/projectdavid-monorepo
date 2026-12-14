@@ -4,25 +4,30 @@
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
 GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed), 2026-12-13 (GAP-19
-registered and closed with PI-13) |
-**Constitution**: v1.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (74 invariants, 19 gaps: 0 open, 19 closed)
+registered and closed with PI-13), 2026-12-14 (the sandbox context: GAP-20 and GAP-25 registered
+and closed, GAP-21 to GAP-24 registered and open by decision) |
+**Constitution**: v1.1.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (84 invariants, 25 gaps: 4 open, 21 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 336 of 336 required mutants of those guards are killed by the suite. The
-gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow:
+enforced in code, and 413 of 413 required mutants of those guards are killed by the suite. The
+gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
+(and, for the code interpreter, where the platform's default configuration does):
 
-- **2 critical, both closed on 2026-12-11**: any tenant could read any thread by id (GAP-01), and
-  a model could make the web reader fetch internal and cloud metadata addresses (GAP-04). No
-  critical gap is open.
-- **4 high, all closed on 2026-12-12**: thread enumeration of any user (GAP-02), forgeable
-  message senders that also corrupt erasure (GAP-03), soft-deleted files that stayed readable
-  (GAP-06) and an SDK run monitor that never saw tool calls or completion (GAP-09). No high gap
-  is open.
-- **12 medium** and **1 low**, all closed (GAP-19 on 2026-12-13, the others on 2026-12-12): an
+- **3 critical, two closed on 2026-12-11 and one open by decision**: any tenant could read any
+  thread by id (GAP-01), and a model could make the web reader fetch internal and cloud metadata
+  addresses (GAP-04) are closed; the configuration that the platform generates runs the code a
+  model wrote with no isolation (GAP-21) is open (sandbox context, 2026-12-14).
+- **6 high, four closed on 2026-12-12 and two open by decision**: thread enumeration of any user
+  (GAP-02), forgeable message senders that also corrupt erasure (GAP-03), soft-deleted files that
+  stayed readable (GAP-06) and an SDK run monitor that never saw tool calls or completion
+  (GAP-09) are closed; the two runtimes that an operator can select besides gVisor do not
+  separate tenants (GAP-22) and show the host to the code (GAP-23) are open.
+- **15 medium** and **1 low**, all closed but one (GAP-24 is open; GAP-20 and GAP-25 on
+  2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain and a run that completed although its model had said nothing. The dropped
@@ -36,11 +41,18 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   while converging the run context) were closed on 2026-12-12. The run that completed with an
   empty `<think></think>` as the agent's message when its model had streamed only reasoning
   (GAP-19, found while reading such a run) was closed on 2026-12-13 together with the rule that
-  it broke, PI-13. No gap is open.
+  it broke, PI-13. A Firejail command line that Firejail rejects, so that the legacy path could not
+  start any code (GAP-20), and a workspace that code made impossible to remove (GAP-25) were
+  closed on 2026-12-14 with the new context; the legacy runtimes that start with no limits
+  (GAP-24) are open.
 
-All 19 gaps are registered and closed. A gap that is registered and not yet fixed is encoded as
-a strict expected failure (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and
-the suite fails until the catalogue is updated. The 19 closed ones keep their entries
+All 25 gaps are registered; 21 are closed and 4 are open by decision (GAP-21 to GAP-24, all of the
+sandbox context: the story that asked for the work forbids replacing production before
+acceptance, and each of them changes what operators run today; see
+[../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md)). A gap
+that is registered and not yet fixed is encoded as a strict expected failure
+(`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
+catalogue is updated. The 21 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -54,10 +66,13 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 |---|---|---|---|---|---|
 | GAP-01 | critical | closed 2026-12-11 | I | INV-CNV-02 | `GET /v1/threads/{id}` returned any tenant's thread with its participants |
 | GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
+| GAP-21 | critical | open | IX | INV-SBX-09 | The configuration the platform generates runs generated code with no isolation |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
 | GAP-09 | high | closed 2026-12-12 | VII | PI-11 | The SDK `HttpRunMonitor` never recognised `action_required` or a terminal status |
+| GAP-22 | high | open | IX | INV-SBX-04 | The runtimes an operator can select besides gVisor do not separate tenants |
+| GAP-23 | high | open | IX | INV-SBX-04 | The legacy runtimes show the host to the code |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -70,6 +85,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-17 | medium | closed 2026-12-12 | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
 | GAP-18 | medium | closed 2026-12-12 | V | INV-ARC-03 | Core sent and stored the text of the exception that was caught |
 | GAP-19 | medium | closed 2026-12-13 | III | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run |
+| GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
+| GAP-24 | medium | open | IX | INV-SBX-05 | The legacy runtimes start with no limits at all |
+| GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
@@ -752,6 +770,76 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   provider calls before its run fails. Whether the consumer shows the fixed words of the error
   frame or its own text is the consumer's choice.
 
+## Execution sandbox gaps (GAP-20 and GAP-25 closed on 2026-12-14, GAP-21 to GAP-24 open by decision)
+
+The context `sandbox` (specs/013-execution-sandbox) came from a story, not from the baseline: it
+asked for a hardened, multi-tenant sandbox for the Code Interpreter and forbade replacing
+production before acceptance. Every number below was measured on one scratch virtual machine (a
+Firecracker guest with 4 vCPU and no `/dev/kvm`) with Firejail 0.9.72 and gVisor release
+20261207.4; what production runs was not checked. The exploit-level detail of the probes is not
+kept here.
+
+### GAP-20: the Firejail command line could not start any code (closed)
+
+- **Where it was**: `isolation/legacy.py::firejail_options` (until 2026-12-14 the list lived in
+  the handler) put a bare `--net` and a bare `--env=PYTHONPATH` on the command line.
+- **Impact**: Firejail 0.9.72 rejects both ("invalid --net command line option", "invalid --env
+  setting") and starts nothing, so an installation that turned Firejail on could not run an
+  execution. Installations that run code are the ones that turn it off, which is what the
+  generated configuration does (GAP-21): there the code runs with no sandbox.
+- **Resolution**: the options are `--net=none` and no `--env`; `FirejailRuntime.preflight` runs the
+  real argument list once when the service starts, and a Firejail that rejects it (or is missing)
+  records the sandbox as failed, which refuses every execution in fixed words and never falls
+  back to a weaker runtime (INV-SBX-02).
+- **Regression tests**: three functions in `test_sandbox.py` (the option forms, the start-up
+  check, the checked list on the real launch), plus the Firejail probes of
+  `apps/core/tests/sandbox_isolation`, which run the real binary.
+- **Guard**: M-SBX08-01 to M-SBX08-06 (the bare option back, the capabilities kept, no seccomp
+  filter, a rejecting Firejail passing the check, a check that does not run the real options, the
+  code started without Firejail); all are killed.
+- **What it does not do**: it makes Firejail start; it does not make it a tenant boundary (GAP-22).
+
+### GAP-25: code could leave a workspace that nothing could remove (closed)
+
+- **Where it was**: `shutil.rmtree` in the handler, in both sweepers and in the erasure drain.
+- **Impact**: code controls the tree it leaves: a directory with no permission bits, a tree deeper
+  than the interpreter's recursion limit. `rmtree` fails on both; the handler swallowed that and
+  left the files, the idle sweeper raised and stopped sweeping, and the erasure drain, which must
+  prove that an account's files are gone, depended on the same call.
+- **Resolution**: `workspace.remove_tree` works on file descriptors without recursion, makes an
+  unreadable directory accessible before it descends, unlinks a link without following it and
+  returns whether the tree is gone; the handler logs a removal that fails, the sweepers count
+  only removals that succeeded, and erasure is refused (`DrainBlocked`) while a workspace of the
+  account is still there.
+- **Regression tests**: six functions in `test_sandbox.py` (a hostile tree, a link in place of a
+  workspace, a removal that fails, the sweepers, the drain, a whole execution).
+- **Guard**: M-SBX07-01 to M-SBX07-08; all are killed.
+
+### GAP-21 to GAP-24: the legacy runtimes and the generated configuration (open by decision)
+
+- **GAP-21 (critical)**: the `.env` examples, the CLI defaults and the orchestration tooling
+  generate `DISABLE_FIREJAIL=true`, which the sandbox reads as the runtime `none`: the code runs as
+  the sandbox service, with no filesystem, process or credential boundary between it, the service
+  and the other tenants that share the container. Whether production sets that variable was not
+  verified. A new `SANDBOX_RUNTIME=gvisor` is available as an opt-in and is the proposed default
+  once the criteria of the migration plan are met.
+- **GAP-22 (high)** and **GAP-23 (high)**: `none` and Firejail, as it is used here, run the code of
+  every tenant as the same user over the same filesystem view and the same scratch directories:
+  one tenant's code reaches another tenant's workspace (measured with the Firejail arguments
+  repaired), and sees the container's files and processes. gVisor gives the code a root of its
+  own, a private process table and no service environment (measured).
+- **GAP-24 (medium)**: the legacy runtimes start with no limits, to keep today's behaviour until
+  operators have been told; gVisor starts from the hardened limits (wall 300 s, CPU 300 s, memory
+  1 GiB, 256 processes, 256 MiB per file, 1024 open files, 256 MiB of `/tmp`, 1 GiB of workspace,
+  16 MiB of output), all of them settable.
+- **Why they are open**: each changes what an operator runs today, the story forbids replacing
+  production before acceptance, and a default limit can stop a program that works today. The
+  decision, the acceptance criteria (A1 to A7) and the rollback are in the migration plan. The four
+  are encoded as strict expected failures, so closing one makes the suite say so.
+- **Not covered by any gap**: the computer shell (`shell_session.py`) runs its commands behind its
+  own Firejail call; its network filter was read from configuration only and not tested; it is the
+  subject of a separate note to the maintainer.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -858,13 +946,12 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 
 ## What was verified and what was not
 
-- **Verified offline**: 398 invariant test cases against the real production code (74
-  invariants, 12 contexts), 336 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. The tests take about 80 seconds on 4
-  cores and the kill list 5 to 11 minutes depending on the load of the machine, so the whole
-  suite takes 7 to 12 minutes (8 minutes in the last run, 6 minutes 41 seconds of them for the
-  kill list; the baseline's 5 minutes ended with the mutants that the fixes added; the kill list
-  runs every night, the tests on every change).
+- **Verified offline**: 487 invariant test cases against the real production code (84
+  invariants, 13 contexts), 413 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. The tests take about a minute on 4
+  cores and the kill list 6 minutes 48 seconds as an unprivileged user (it varies with the load of
+  the machine), so the whole suite takes about 8 minutes; the kill list runs every night, the tests
+  on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
@@ -873,4 +960,11 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   where 11 failed for want of the compiled Rust extension that the environment lacked, not
   because of this work; with the extension built as CI builds it, all of them pass (1697 passed,
   9 skipped on 2026-12-13).
+- **Not verified (sandbox, 2026-12-14)**: what the production sandbox container runs
+  (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`, the Firejail version), gVisor on the `kvm` platform,
+  Kata Containers and Firecracker (the measuring machine has no `/dev/kvm`), aarch64, the
+  cgroup-based limit option of the gVisor runtime in CI, the computer shell's network filter, and
+  every cost figure that combines a published price with an assumption (the cost model labels each
+  figure as measured, published or estimated). The governance documents that `apps/core/AGENTS.md`
+  refers to are in a private repository and were not read.
 - **Reproduce**: see [quickstart.md](quickstart.md).

@@ -1,0 +1,1317 @@
+{
+  "environment": {
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "date_utc": "2026-12-14T05:31Z",
+    "firejail": [
+      "firejail version 0.9.72"
+    ],
+    "kernel": "6.18.44-fc-v1607",
+    "kvm_available": false,
+    "memory_gib": 15.7,
+    "note": "Measured on this machine only. Not production hardware.",
+    "python": "3.11.18",
+    "runsc": [
+      "runsc version release-20261207.4"
+    ],
+    "user_uid": 30033,
+    "vcpus": 4
+  },
+  "runtimes": {
+    "firejail": {
+      "compat": {
+        "archives": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        },
+        "cpu_and_limits_introspection": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.04,
+          "stdout_noise": []
+        },
+        "ctypes_libc": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        },
+        "large_file": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.07,
+          "stdout_noise": []
+        },
+        "large_output": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.07,
+          "stdout_noise": []
+        },
+        "locale_time_unicode": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.04,
+          "stdout_noise": []
+        },
+        "lxml": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        },
+        "matplotlib_png": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.92,
+          "stdout_noise": []
+        },
+        "multiprocessing_pool": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        },
+        "network_dns_and_tcp": {
+          "note": "DENIED",
+          "ok": true,
+          "seconds": 0.04
+        },
+        "numpy": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.13,
+          "stdout_noise": []
+        },
+        "opencv": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.13,
+          "stdout_noise": []
+        },
+        "openpyxl": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.23,
+          "stdout_noise": []
+        },
+        "pandas": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.3,
+          "stdout_noise": []
+        },
+        "pdfplumber": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.71,
+          "stdout_noise": []
+        },
+        "pillow": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.07,
+          "stdout_noise": []
+        },
+        "process_pool_executor": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.07,
+          "stdout_noise": []
+        },
+        "python_docx": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.58,
+          "stdout_noise": []
+        },
+        "python_pptx": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.65,
+          "stdout_noise": []
+        },
+        "scipy": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.33,
+          "stdout_noise": []
+        },
+        "seaborn": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.89,
+          "stdout_noise": []
+        },
+        "sklearn": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.67,
+          "stdout_noise": []
+        },
+        "sklearn_parallel": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.67,
+          "stdout_noise": []
+        },
+        "sqlite": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.04,
+          "stdout_noise": []
+        },
+        "stdlib": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.04,
+          "stdout_noise": []
+        },
+        "subprocess_children": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        },
+        "threads_asyncio_signals": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.29,
+          "stdout_noise": []
+        },
+        "xlsxwriter": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.08,
+          "stdout_noise": []
+        }
+      },
+      "density": {
+        "10": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.0103,
+            "mean": 0.0053,
+            "min": 0.0007,
+            "n": 10,
+            "p50": 0.0044,
+            "p95": 0.0103,
+            "p99": 0.0103
+          },
+          "load1": 3.03076171875,
+          "overhead_s": 0.31,
+          "peak_memory_delta_mib": 108.5,
+          "peak_memory_each_mib": 10.8,
+          "wall_s": 4.31
+        },
+        "100": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 1.781,
+            "mean": 1.1837,
+            "min": 0.0742,
+            "n": 100,
+            "p50": 1.4086,
+            "p95": 1.7765,
+            "p99": 1.7801
+          },
+          "load1": 3.7294921875,
+          "overhead_s": 2.31,
+          "peak_memory_delta_mib": 1577.4,
+          "peak_memory_each_mib": 15.8,
+          "wall_s": 6.31
+        },
+        "25": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.0692,
+            "mean": 0.0484,
+            "min": 0.0035,
+            "n": 25,
+            "p50": 0.0533,
+            "p95": 0.0683,
+            "p99": 0.0692
+          },
+          "load1": 2.78759765625,
+          "overhead_s": 0.67,
+          "peak_memory_delta_mib": 350.5,
+          "peak_memory_each_mib": 14.0,
+          "wall_s": 4.67
+        },
+        "50": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.6728,
+            "mean": 0.5086,
+            "min": 0.0249,
+            "n": 50,
+            "p50": 0.5881,
+            "p95": 0.6712,
+            "p99": 0.6728
+          },
+          "load1": 2.56396484375,
+          "overhead_s": 1.19,
+          "peak_memory_delta_mib": 695.6,
+          "peak_memory_each_mib": 13.9,
+          "wall_s": 5.19
+        }
+      },
+      "memory": {
+        "many": {
+          "count": 10,
+          "pss_mib_each": 17.3,
+          "system_delta_mib_each": 14.2
+        },
+        "one": {
+          "processes": 3,
+          "pss_mib": 26.7,
+          "rss_mib": 36.9,
+          "system_delta_mib": -11.9
+        }
+      },
+      "platform": "systrap",
+      "preflight": {
+        "binary": "/usr/bin/firejail",
+        "runtime": "firejail",
+        "version": "firejail version 0.9.72"
+      },
+      "startup": {
+        "cleanup_s": {
+          "max": 0.0016,
+          "mean": 0.0004,
+          "min": 0.0003,
+          "n": 50,
+          "p50": 0.0004,
+          "p95": 0.0008,
+          "p99": 0.0016
+        },
+        "first_output_s": {
+          "max": 0.0264,
+          "mean": 0.0244,
+          "min": 0.0232,
+          "n": 50,
+          "p50": 0.0243,
+          "p95": 0.026,
+          "p99": 0.0264
+        },
+        "launch_call_s": {
+          "max": 0.0014,
+          "mean": 0.0007,
+          "min": 0.0006,
+          "n": 50,
+          "p50": 0.0007,
+          "p95": 0.0009,
+          "p99": 0.0014
+        },
+        "total_s": {
+          "max": 0.0383,
+          "mean": 0.0373,
+          "min": 0.0366,
+          "n": 50,
+          "p50": 0.0372,
+          "p95": 0.038,
+          "p99": 0.0383
+        }
+      },
+      "workloads": {
+        "cpu_numpy": {
+          "inner": {
+            "seconds": 0.078
+          },
+          "total_s": {
+            "max": 0.2073,
+            "mean": 0.2064,
+            "min": 0.2052,
+            "n": 3,
+            "p50": 0.2067,
+            "p95": 0.2073,
+            "p99": 0.2073
+          }
+        },
+        "cpu_python": {
+          "inner": {
+            "seconds": 0.978
+          },
+          "total_s": {
+            "max": 1.0836,
+            "mean": 1.0382,
+            "min": 1.013,
+            "n": 3,
+            "p50": 1.018,
+            "p95": 1.0836,
+            "p99": 1.0836
+          }
+        },
+        "file_sequential": {
+          "inner": {
+            "read_mb_s": 6029,
+            "write_mb_s": 4728
+          },
+          "total_s": {
+            "max": 0.1446,
+            "mean": 0.1414,
+            "min": 0.1365,
+            "n": 3,
+            "p50": 0.1431,
+            "p95": 0.1446,
+            "p99": 0.1446
+          }
+        },
+        "files_small": {
+          "inner": {
+            "seconds": 0.048
+          },
+          "total_s": {
+            "max": 0.0847,
+            "mean": 0.0834,
+            "min": 0.0819,
+            "n": 3,
+            "p50": 0.0834,
+            "p95": 0.0847,
+            "p99": 0.0847
+          }
+        },
+        "import_stack": {
+          "inner": {
+            "import_s": 0.79
+          },
+          "total_s": {
+            "max": 1.007,
+            "mean": 0.9947,
+            "min": 0.9815,
+            "n": 3,
+            "p50": 0.9956,
+            "p95": 1.007,
+            "p99": 1.007
+          }
+        },
+        "process_spawn": {
+          "inner": {
+            "seconds": 0.125
+          },
+          "total_s": {
+            "max": 0.1748,
+            "mean": 0.1695,
+            "min": 0.1634,
+            "n": 3,
+            "p50": 0.1703,
+            "p95": 0.1748,
+            "p99": 0.1748
+          }
+        },
+        "startup_trivial": {
+          "inner": {},
+          "total_s": {
+            "max": 0.0378,
+            "mean": 0.0377,
+            "min": 0.0375,
+            "n": 3,
+            "p50": 0.0378,
+            "p95": 0.0378,
+            "p99": 0.0378
+          }
+        },
+        "stdout_lines": {
+          "inner": {
+            "seconds": 0.154
+          },
+          "total_s": {
+            "max": 0.192,
+            "mean": 0.1848,
+            "min": 0.1805,
+            "n": 3,
+            "p50": 0.1821,
+            "p95": 0.192,
+            "p99": 0.192
+          }
+        },
+        "syscalls_stat": {
+          "inner": {
+            "seconds": 0.138
+          },
+          "total_s": {
+            "max": 0.173,
+            "mean": 0.1634,
+            "min": 0.1564,
+            "n": 3,
+            "p50": 0.1609,
+            "p95": 0.173,
+            "p99": 0.173
+          }
+        }
+      }
+    },
+    "gvisor": {
+      "compat": {
+        "archives": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.14,
+          "stdout_noise": []
+        },
+        "cpu_and_limits_introspection": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.08,
+          "stdout_noise": []
+        },
+        "ctypes_libc": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.13,
+          "stdout_noise": []
+        },
+        "large_file": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.13,
+          "stdout_noise": []
+        },
+        "large_output": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.39,
+          "stdout_noise": []
+        },
+        "locale_time_unicode": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.09,
+          "stdout_noise": []
+        },
+        "lxml": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.12,
+          "stdout_noise": []
+        },
+        "matplotlib_png": {
+          "note": "",
+          "ok": true,
+          "seconds": 1.63,
+          "stdout_noise": []
+        },
+        "multiprocessing_pool": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.16,
+          "stdout_noise": []
+        },
+        "network_dns_and_tcp": {
+          "note": "DENIED",
+          "ok": true,
+          "seconds": 0.08
+        },
+        "numpy": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.38,
+          "stdout_noise": []
+        },
+        "opencv": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.35,
+          "stdout_noise": []
+        },
+        "openpyxl": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.47,
+          "stdout_noise": []
+        },
+        "pandas": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.68,
+          "stdout_noise": []
+        },
+        "pdfplumber": {
+          "note": "",
+          "ok": true,
+          "seconds": 1.5,
+          "stdout_noise": []
+        },
+        "pillow": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.17,
+          "stdout_noise": []
+        },
+        "process_pool_executor": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.17,
+          "stdout_noise": []
+        },
+        "python_docx": {
+          "note": "",
+          "ok": true,
+          "seconds": 1.31,
+          "stdout_noise": []
+        },
+        "python_pptx": {
+          "note": "",
+          "ok": true,
+          "seconds": 1.32,
+          "stdout_noise": []
+        },
+        "scipy": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.86,
+          "stdout_noise": []
+        },
+        "seaborn": {
+          "note": "",
+          "ok": true,
+          "seconds": 2.09,
+          "stdout_noise": []
+        },
+        "sklearn": {
+          "note": "",
+          "ok": true,
+          "seconds": 1.38,
+          "stdout_noise": []
+        },
+        "sklearn_parallel": {
+          "note": "",
+          "ok": true,
+          "seconds": 1.34,
+          "stdout_noise": []
+        },
+        "sqlite": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.09,
+          "stdout_noise": []
+        },
+        "stdlib": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.1,
+          "stdout_noise": []
+        },
+        "subprocess_children": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.15,
+          "stdout_noise": []
+        },
+        "threads_asyncio_signals": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.38,
+          "stdout_noise": []
+        },
+        "xlsxwriter": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.19,
+          "stdout_noise": []
+        }
+      },
+      "density": {
+        "10": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.0522,
+            "mean": 0.0475,
+            "min": 0.0419,
+            "n": 10,
+            "p50": 0.0474,
+            "p95": 0.0522,
+            "p99": 0.0522
+          },
+          "load1": 3.2880859375,
+          "overhead_s": 1.4,
+          "peak_memory_delta_mib": 202.0,
+          "peak_memory_each_mib": 20.2,
+          "wall_s": 5.4
+        },
+        "100": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 1.9459,
+            "mean": 1.8308,
+            "min": 1.7122,
+            "n": 100,
+            "p50": 1.8354,
+            "p95": 1.9389,
+            "p99": 1.9455
+          },
+          "load1": 64.0009765625,
+          "overhead_s": 17.3,
+          "peak_memory_delta_mib": 3207.9,
+          "peak_memory_each_mib": 32.1,
+          "wall_s": 21.3
+        },
+        "25": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.2924,
+            "mean": 0.2699,
+            "min": 0.2393,
+            "n": 25,
+            "p50": 0.2702,
+            "p95": 0.2921,
+            "p99": 0.2924
+          },
+          "load1": 2.78173828125,
+          "overhead_s": 3.71,
+          "peak_memory_delta_mib": 675.1,
+          "peak_memory_each_mib": 27.0,
+          "wall_s": 7.71
+        },
+        "50": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.8561,
+            "mean": 0.811,
+            "min": 0.7621,
+            "n": 50,
+            "p50": 0.8096,
+            "p95": 0.8555,
+            "p99": 0.8561
+          },
+          "load1": 18.376953125,
+          "overhead_s": 7.85,
+          "peak_memory_delta_mib": 1460.2,
+          "peak_memory_each_mib": 29.2,
+          "wall_s": 11.85
+        }
+      },
+      "memory": {
+        "many": {
+          "count": 10,
+          "pss_mib_each": 80.6,
+          "system_delta_mib_each": 30.0
+        },
+        "one": {
+          "processes": 13,
+          "pss_mib": 156.3,
+          "rss_mib": 233.6,
+          "system_delta_mib": 16.7
+        }
+      },
+      "platform": "systrap",
+      "preflight": {
+        "cgroups": false,
+        "platform": "systrap",
+        "rootless": true,
+        "runsc": "/usr/local/bin/runsc",
+        "runtime": "gvisor",
+        "selftest": {
+          "host_file_visible": false,
+          "host_listener_reachable": false,
+          "pids": 1,
+          "seconds": 0.102,
+          "secret_in_environment": false
+        },
+        "state_dir": "/srv/sbx-bench/gvisor-systrap/state",
+        "version": "runsc version release-20261207.4"
+      },
+      "startup": {
+        "cleanup_s": {
+          "max": 0.0055,
+          "mean": 0.0038,
+          "min": 0.0032,
+          "n": 50,
+          "p50": 0.0037,
+          "p95": 0.0045,
+          "p99": 0.0055
+        },
+        "first_output_s": {
+          "max": 0.0885,
+          "mean": 0.0639,
+          "min": 0.0535,
+          "n": 50,
+          "p50": 0.0632,
+          "p95": 0.0731,
+          "p99": 0.0885
+        },
+        "launch_call_s": {
+          "max": 0.0021,
+          "mean": 0.0015,
+          "min": 0.0013,
+          "n": 50,
+          "p50": 0.0014,
+          "p95": 0.0017,
+          "p99": 0.0021
+        },
+        "total_s": {
+          "max": 0.0965,
+          "mean": 0.0711,
+          "min": 0.0599,
+          "n": 50,
+          "p50": 0.0708,
+          "p95": 0.0807,
+          "p99": 0.0965
+        }
+      },
+      "workloads": {
+        "cpu_numpy": {
+          "inner": {
+            "seconds": 0.127
+          },
+          "total_s": {
+            "max": 0.4784,
+            "mean": 0.4636,
+            "min": 0.4512,
+            "n": 3,
+            "p50": 0.4613,
+            "p95": 0.4784,
+            "p99": 0.4784
+          }
+        },
+        "cpu_python": {
+          "inner": {
+            "seconds": 1.11
+          },
+          "total_s": {
+            "max": 1.2321,
+            "mean": 1.2026,
+            "min": 1.1836,
+            "n": 3,
+            "p50": 1.1919,
+            "p95": 1.2321,
+            "p99": 1.2321
+          }
+        },
+        "file_sequential": {
+          "inner": {
+            "read_mb_s": 5394,
+            "write_mb_s": 3641
+          },
+          "total_s": {
+            "max": 0.2433,
+            "mean": 0.2296,
+            "min": 0.2178,
+            "n": 3,
+            "p50": 0.2278,
+            "p95": 0.2433,
+            "p99": 0.2433
+          }
+        },
+        "files_small": {
+          "inner": {
+            "seconds": 0.234
+          },
+          "total_s": {
+            "max": 0.3664,
+            "mean": 0.3461,
+            "min": 0.316,
+            "n": 3,
+            "p50": 0.356,
+            "p95": 0.3664,
+            "p99": 0.3664
+          }
+        },
+        "import_stack": {
+          "inner": {
+            "import_s": 2.017
+          },
+          "total_s": {
+            "max": 2.3112,
+            "mean": 2.2865,
+            "min": 2.2489,
+            "n": 3,
+            "p50": 2.2993,
+            "p95": 2.3112,
+            "p99": 2.3112
+          }
+        },
+        "process_spawn": {
+          "inner": {
+            "seconds": 0.672
+          },
+          "total_s": {
+            "max": 0.7659,
+            "mean": 0.7443,
+            "min": 0.7038,
+            "n": 3,
+            "p50": 0.7632,
+            "p95": 0.7659,
+            "p99": 0.7659
+          }
+        },
+        "startup_trivial": {
+          "inner": {},
+          "total_s": {
+            "max": 0.0821,
+            "mean": 0.0722,
+            "min": 0.0668,
+            "n": 3,
+            "p50": 0.0675,
+            "p95": 0.0821,
+            "p99": 0.0821
+          }
+        },
+        "stdout_lines": {
+          "inner": {
+            "seconds": 1.043
+          },
+          "total_s": {
+            "max": 1.1233,
+            "mean": 1.0964,
+            "min": 1.0759,
+            "n": 3,
+            "p50": 1.09,
+            "p95": 1.1233,
+            "p99": 1.1233
+          }
+        },
+        "syscalls_stat": {
+          "inner": {
+            "seconds": 0.908
+          },
+          "total_s": {
+            "max": 1.0138,
+            "mean": 0.9099,
+            "min": 0.8217,
+            "n": 3,
+            "p50": 0.8942,
+            "p95": 1.0138,
+            "p99": 1.0138
+          }
+        }
+      }
+    },
+    "none": {
+      "compat": {
+        "archives": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.03,
+          "stdout_noise": []
+        },
+        "cpu_and_limits_introspection": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.01,
+          "stdout_noise": []
+        },
+        "ctypes_libc": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.03,
+          "stdout_noise": []
+        },
+        "large_file": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.06,
+          "stdout_noise": []
+        },
+        "large_output": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.06,
+          "stdout_noise": []
+        },
+        "locale_time_unicode": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.02,
+          "stdout_noise": []
+        },
+        "lxml": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.03,
+          "stdout_noise": []
+        },
+        "matplotlib_png": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.87,
+          "stdout_noise": []
+        },
+        "multiprocessing_pool": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.04,
+          "stdout_noise": []
+        },
+        "network_dns_and_tcp": {
+          "note": "DENIED",
+          "ok": true,
+          "seconds": 0.02
+        },
+        "numpy": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.11,
+          "stdout_noise": []
+        },
+        "opencv": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.12,
+          "stdout_noise": []
+        },
+        "openpyxl": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.17,
+          "stdout_noise": []
+        },
+        "pandas": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.32,
+          "stdout_noise": []
+        },
+        "pdfplumber": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.69,
+          "stdout_noise": []
+        },
+        "pillow": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        },
+        "process_pool_executor": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        },
+        "python_docx": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.45,
+          "stdout_noise": []
+        },
+        "python_pptx": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.48,
+          "stdout_noise": []
+        },
+        "scipy": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.37,
+          "stdout_noise": []
+        },
+        "seaborn": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.92,
+          "stdout_noise": []
+        },
+        "sklearn": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.67,
+          "stdout_noise": []
+        },
+        "sklearn_parallel": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.56,
+          "stdout_noise": []
+        },
+        "sqlite": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.02,
+          "stdout_noise": []
+        },
+        "stdlib": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.03,
+          "stdout_noise": []
+        },
+        "subprocess_children": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.03,
+          "stdout_noise": []
+        },
+        "threads_asyncio_signals": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.27,
+          "stdout_noise": []
+        },
+        "xlsxwriter": {
+          "note": "",
+          "ok": true,
+          "seconds": 0.05,
+          "stdout_noise": []
+        }
+      },
+      "density": {
+        "10": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.1042,
+            "mean": 0.0863,
+            "min": 0.0376,
+            "n": 10,
+            "p50": 0.0862,
+            "p95": 0.1042,
+            "p99": 0.1042
+          },
+          "load1": 0.86328125,
+          "overhead_s": 0.3,
+          "peak_memory_delta_mib": 105.5,
+          "peak_memory_each_mib": 10.6,
+          "wall_s": 4.3
+        },
+        "100": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 1.8562,
+            "mean": 1.0208,
+            "min": 0.0304,
+            "n": 100,
+            "p50": 1.0382,
+            "p95": 1.8391,
+            "p99": 1.8552
+          },
+          "load1": 4.515625,
+          "overhead_s": 2.15,
+          "peak_memory_delta_mib": 1568.9,
+          "peak_memory_each_mib": 15.7,
+          "wall_s": 6.15
+        },
+        "25": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.3114,
+            "mean": 0.1886,
+            "min": 0.0129,
+            "n": 25,
+            "p50": 0.1908,
+            "p95": 0.3104,
+            "p99": 0.3114
+          },
+          "load1": 0.7939453125,
+          "overhead_s": 0.6,
+          "peak_memory_delta_mib": 327.9,
+          "peak_memory_each_mib": 13.1,
+          "wall_s": 4.6
+        },
+        "50": {
+          "failures": 0,
+          "ideal_s": 4,
+          "launch_s": {
+            "max": 0.8049,
+            "mean": 0.4801,
+            "min": 0.0173,
+            "n": 50,
+            "p50": 0.5093,
+            "p95": 0.8035,
+            "p99": 0.8049
+          },
+          "load1": 0.72998046875,
+          "overhead_s": 1.11,
+          "peak_memory_delta_mib": 723.5,
+          "peak_memory_each_mib": 14.5,
+          "wall_s": 5.11
+        }
+      },
+      "memory": {
+        "many": {
+          "count": 10,
+          "pss_mib_each": 17.3,
+          "system_delta_mib_each": 15.7
+        },
+        "one": {
+          "processes": 1,
+          "pss_mib": 26.7,
+          "rss_mib": 31.9,
+          "system_delta_mib": 3.4
+        }
+      },
+      "platform": "systrap",
+      "preflight": {
+        "runtime": "none"
+      },
+      "startup": {
+        "cleanup_s": {
+          "max": 0.002,
+          "mean": 0.0003,
+          "min": 0.0002,
+          "n": 50,
+          "p50": 0.0003,
+          "p95": 0.0004,
+          "p99": 0.002
+        },
+        "first_output_s": {
+          "max": 0.0096,
+          "mean": 0.0074,
+          "min": 0.0067,
+          "n": 50,
+          "p50": 0.0072,
+          "p95": 0.0091,
+          "p99": 0.0096
+        },
+        "launch_call_s": {
+          "max": 0.0029,
+          "mean": 0.0006,
+          "min": 0.0005,
+          "n": 50,
+          "p50": 0.0005,
+          "p95": 0.0011,
+          "p99": 0.0029
+        },
+        "total_s": {
+          "max": 0.0116,
+          "mean": 0.0092,
+          "min": 0.0084,
+          "n": 50,
+          "p50": 0.0089,
+          "p95": 0.0114,
+          "p99": 0.0116
+        }
+      },
+      "workloads": {
+        "cpu_numpy": {
+          "inner": {
+            "seconds": 0.081
+          },
+          "total_s": {
+            "max": 0.2015,
+            "mean": 0.1947,
+            "min": 0.1888,
+            "n": 3,
+            "p50": 0.1937,
+            "p95": 0.2015,
+            "p99": 0.2015
+          }
+        },
+        "cpu_python": {
+          "inner": {
+            "seconds": 1.179
+          },
+          "total_s": {
+            "max": 1.201,
+            "mean": 1.0699,
+            "min": 1.0027,
+            "n": 3,
+            "p50": 1.0059,
+            "p95": 1.201,
+            "p99": 1.201
+          }
+        },
+        "file_sequential": {
+          "inner": {
+            "read_mb_s": 6719,
+            "write_mb_s": 4308
+          },
+          "total_s": {
+            "max": 0.1574,
+            "mean": 0.1354,
+            "min": 0.1234,
+            "n": 3,
+            "p50": 0.1255,
+            "p95": 0.1574,
+            "p99": 0.1574
+          }
+        },
+        "files_small": {
+          "inner": {
+            "seconds": 0.057
+          },
+          "total_s": {
+            "max": 0.0763,
+            "mean": 0.0742,
+            "min": 0.0717,
+            "n": 3,
+            "p50": 0.0744,
+            "p95": 0.0763,
+            "p99": 0.0763
+          }
+        },
+        "import_stack": {
+          "inner": {
+            "import_s": 0.933
+          },
+          "total_s": {
+            "max": 1.2157,
+            "mean": 1.1681,
+            "min": 1.0788,
+            "n": 3,
+            "p50": 1.2098,
+            "p95": 1.2157,
+            "p99": 1.2157
+          }
+        },
+        "process_spawn": {
+          "inner": {
+            "seconds": 0.144
+          },
+          "total_s": {
+            "max": 0.1803,
+            "mean": 0.1716,
+            "min": 0.1668,
+            "n": 3,
+            "p50": 0.1678,
+            "p95": 0.1803,
+            "p99": 0.1803
+          }
+        },
+        "startup_trivial": {
+          "inner": {},
+          "total_s": {
+            "max": 0.0093,
+            "mean": 0.0087,
+            "min": 0.0084,
+            "n": 3,
+            "p50": 0.0084,
+            "p95": 0.0093,
+            "p99": 0.0093
+          }
+        },
+        "stdout_lines": {
+          "inner": {
+            "seconds": 0.162
+          },
+          "total_s": {
+            "max": 0.1914,
+            "mean": 0.1825,
+            "min": 0.1754,
+            "n": 3,
+            "p50": 0.1806,
+            "p95": 0.1914,
+            "p99": 0.1914
+          }
+        },
+        "syscalls_stat": {
+          "inner": {
+            "seconds": 0.126
+          },
+          "total_s": {
+            "max": 0.1454,
+            "mean": 0.1432,
+            "min": 0.1413,
+            "n": 3,
+            "p50": 0.1428,
+            "p95": 0.1454,
+            "p99": 0.1454
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,26 @@
 <!--
+Sync Impact Report (1.1.0)
+- Version change: 1.0.0 -> 1.1.0 (MINOR: one principle added, one cross-reference added). It
+  takes effect when the pull request that carries it merges.
+- Principle added: IX Untrusted code runs only in a disposable, least-privilege sandbox.
+  Why: none of I to VIII governs the isolation of code that a model writes. VI covers the
+  platform's own outbound fetches; I to V cover what the service layer checks, and none of
+  those checks applies to code that acts on the operating system directly. The Code Interpreter
+  was the one component whose only boundary against another tenant was its sandbox, and the
+  catalogue had no rule for it (specs/013-execution-sandbox).
+- Principle modified: VI gets one sentence that points to IX for code that a model wrote.
+- Invariants ratified by IX: INV-SBX-01 to INV-SBX-09 and PI-14 (context `sandbox`).
+- Gaps registered with the amendment: GAP-20 and GAP-25 (closed with it), GAP-21 to GAP-24 (open
+  by decision: closing them changes the default behaviour of the platform, which the story
+  forbids before acceptance; see specs/013-execution-sandbox/migration-plan.md).
+- Sections unchanged: Domain model and invariant catalogue; Development workflow and repository
+  boundaries (its first bullet still says that `packages/` and `apps/` are not edited until the
+  cutover; the cutover is done and the pull request that carries this amendment edits
+  `apps/core`, so the bullet is stale and is left for the maintainer to correct); Governance.
+- Templates: .specify/templates/plan-template.md reads these principles and needs no edit.
+-->
+
+<!--
 Sync Impact Report
 - Version change: template (unversioned) -> 1.0.0
 - Ratification: first constitution of the Project David monorepo, reverse-engineered from the
@@ -93,6 +115,8 @@ origin, HTTPS for public endpoints, every resolved address public (or inside an 
 allow-list for that exact origin), and a connection pinned to the vetted address. Rationale: the
 platform runs inside private networks and cloud hosts with metadata services; an unguarded
 fetch is a server-side request forgery.
+Code that a model wrote is not an outbound fetch of the platform: it has no network at all
+(principle IX).
 Invariants: INV-TOL-01 to 05, PI-06.
 
 ### VII. One published language
@@ -111,6 +135,20 @@ the catalogue to be updated; every invariant the code enforces has at least one 
 and the whole kill list MUST be killed. Changing a rule means changing the catalogue, its tests
 and the kill list in the same pull request. Rationale: a rule that no test can fail is not a
 rule.
+
+### IX. Untrusted code runs only in a disposable, least-privilege sandbox
+
+Code that a model wrote or a tenant supplied (the Code Interpreter and any runtime of the same
+kind) MUST run in a sandbox that is created for that one execution and disposed of when it ends,
+whichever way it ends. The sandbox MUST give the code no credential of the platform (it receives
+an allowlisted environment, never the service's), no view of another tenant's files and no
+network; MUST bound what it can use (time, memory, processes, disk, output); and MUST be refused,
+not bypassed, when it cannot start: there is no fallback to a weaker runtime. A runtime states
+what it guarantees and never claims more, and the configuration that the platform generates
+selects a runtime that gives them. Rationale: the code acts on the operating system directly, so
+none of the service-layer checks of the other principles applies to what it does; the sandbox is
+the only boundary between it and another tenant.
+Invariants: INV-SBX-01 to 09, PI-14.
 
 ## Domain model and invariant catalogue
 
@@ -153,4 +191,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-10
+**Version**: 1.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-14

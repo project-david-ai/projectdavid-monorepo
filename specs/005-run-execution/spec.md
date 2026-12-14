@@ -296,4 +296,8 @@ Full model: [data-model.md](data-model.md).
   the run aggregate's rules and the purge, and of model output only whether a turn gave anything
   at all (PI-13), not what it said.
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,
-  PI-06, PI-07, PI-11) are specified by their owners and listed in the contract.
+  PI-06, PI-07, PI-11, PI-14) are specified by their owners and listed in the contract.
+- The code that a model wrote through the code interpreter tool runs in the execution sandbox
+  ([013](../013-execution-sandbox/spec.md)): a run owns the workspace of its code (kept for that
+  run and swept after a day without use), the sandbox owns how the code is isolated and how an
+  execution ends (PI-14). This spec does not cover what the code does.

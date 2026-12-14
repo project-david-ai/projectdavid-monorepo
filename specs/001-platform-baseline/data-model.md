@@ -22,6 +22,7 @@ published request and response language), `apps/core` (the services that enforce
 | Training | TrainingJob | `apps/core/src/api/training/services/training_service.py` | Customer of identity | [010](../010-training/spec.md) |
 | Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
 | Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
+| Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py` | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
@@ -109,6 +110,21 @@ several contexts at once.
   `origin()`, which rejects ambiguity (INV-TOL-02). Public addresses: INV-TOL-01.
 - **McpConnection** (session): one authorised origin, one pinned address (INV-TOL-05).
 
+### Execution sandbox
+
+- **ExecutionSandbox** (root): one code execution, its own workspace directory, one isolation
+  runtime (`none`, `firejail` or `gvisor`), an allow-listed environment, nine limits, one
+  ending (finished, timed out, limit exceeded, refused). The workspace and every process of the
+  execution are gone when it ends (INV-SBX-01 to 03, INV-SBX-06, INV-SBX-08).
+- **SandboxWorkspace** (entity): a directory of one run or one one-off execution, owned by one
+  tenant, removed without following links (INV-SBX-02, INV-SBX-07).
+- **IsolationPolicy** (value object): the nine limits (wall time, CPU time, memory, processes,
+  file size, open files, temporary space, workspace, output), network denied (INV-SBX-04,
+  INV-SBX-05).
+- Default state: the runtime choice follows the legacy rule (`DISABLE_FIREJAIL`) until the
+  maintainer flips it; `SANDBOX_RUNTIME` is the opt-in. Control inventory, threat model and the
+  four open gaps are in [013](../013-execution-sandbox/spec.md).
+
 ### Training, distribution, SDK
 
 - **TrainingJob** (root): owner, status, cancellation (INV-TRN-01, INV-TRN-02).
@@ -133,6 +149,7 @@ several contexts at once.
 | PI-11 | The SDK monitor recognises every published status | runs, sdk | enforced (GAP-09 closed) |
 | PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
 | PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
+| PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 and GAP-25 closed; the runtime default, GAP-21 to GAP-24, is a decision for the maintainer) |
 
 ## Lock order (reviewed, not tested)
 

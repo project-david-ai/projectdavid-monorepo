@@ -38,6 +38,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01, INV-TRN-02 | none |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
+| [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter isolation) | INV-SBX-01 to INV-SBX-09, PI-14 | GAP-21, GAP-22, GAP-23 and GAP-24 open by decision (GAP-20 and GAP-25 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
@@ -125,7 +126,7 @@ DNS answer says.
 **Why this priority**: server-side request forgery reaches cloud metadata and internal services
 of every tenant.
 
-**Independent Test**: `pytest test_tooling.py`.
+**Independent Test**: `pytest test_tooling.py test_sandbox.py`.
 
 **Acceptance Scenarios**:
 
@@ -133,6 +134,10 @@ of every tenant.
    connected, **Then** the connection is refused.
 2. **Given** a model-directed web read of a loopback, private or metadata URL, **When** the
    reader runs, **Then** the request never leaves the platform.
+3. **Given** code that a model wrote, **When** the code interpreter runs it, **Then** it runs in a
+   disposable sandbox of its own with an allow-listed environment (never the service's
+   credentials), no network under an isolating runtime, and its workspace and processes are gone
+   when it ends (context [013](../013-execution-sandbox/spec.md)).
 
 ---
 
@@ -258,16 +263,18 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (74) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (84) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (336) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (413) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (19) is either open, and then encoded as a strict expected
-  failure (0 today), or closed (19), and then guarded by its regression tests and at least one
-  required mutant; fixing an open gap is detected automatically.
-- **SC-004**: After remediation, zero critical and zero high gaps remain (at baseline: 2
-  critical, 4 high; today: 0 critical, 0 high, after GAP-01 and GAP-04 closed on 2026-12-11 and
-  GAP-02, GAP-03, GAP-06 and GAP-09 on 2026-12-12; no gap of any severity is open).
+- **SC-003**: Every registered gap (25) is either open, and then encoded as a strict expected
+  failure (4 today: GAP-21 to GAP-24), or closed (21), and then guarded by its regression tests
+  and at least one required mutant; fixing an open gap is detected automatically.
+- **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
+  (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
+  GAP-06 and GAP-09 on 2026-12-12). The execution sandbox context registered on 2026-12-14 adds
+  one critical gap (GAP-21) and two high gaps (GAP-22, GAP-23), open by decision (its migration
+  plan says what the maintainer decides): today 1 critical, 2 high and 1 medium gap are open.
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in under 2 minutes and the
   whole suite, kill list included, in under 15 minutes (the baseline's 5 minutes ended with the
   mutants that the fixes added).

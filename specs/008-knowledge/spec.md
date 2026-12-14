@@ -201,6 +201,10 @@ Full model: [data-model.md](data-model.md).
   remediated in this monorepo after the cutover (2026-12-12).
 - Samba storage and the Qdrant vector database are infrastructure; the suite replaces them with
   in-process stand-ins, so server-side filters inside Qdrant are reviewed, not tested.
+- Files that the code interpreter produces reach their owner through this context's file service:
+  the sandbox uploads only the regular files of an execution's workspace, as the owner of the run
+  (PI-14, [013](../013-execution-sandbox/spec.md)); this spec's rules for a stored file apply to
+  them from then on.
 - The lifetime bound is 86,400 seconds (a day), not the 3,600 the gap report suggested, so that
   no plausible client breaks. It is one constant, `MAX_SIGNED_URL_LIFETIME_SECONDS`, in Core's
   files router and another in the services file service; a tighter bound changes both, and

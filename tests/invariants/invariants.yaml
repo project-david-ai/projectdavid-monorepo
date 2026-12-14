@@ -69,6 +69,10 @@ contexts:
     name: Client SDK (published language consumer)
     aggregates: [RunMonitor]
     spec: specs/012-client-sdk
+  sandbox:
+    name: Execution sandbox (Code Interpreter isolation)
+    aggregates: [ExecutionSandbox, SandboxWorkspace, IsolationPolicy]
+    spec: specs/013-execution-sandbox
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -849,6 +853,194 @@ invariants:
     status: enforced
     code:
       - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
+  # ------------------------------------------------------------------ sandbox
+  - id: INV-SBX-01
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      Generated code never inherits the sandbox service's credentials. The environment a runtime
+      is given is an allowlist of fifteen names and the locale variables, never the service's own
+      environment, and a runtime starts the code with exactly that environment. The gVisor guest
+      gets an environment of its own (its own home, scratch and cache directories) and `runsc`
+      itself a small one.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/isolation/environment.py::build_child_env
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::_spawn
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::guest_environment
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::host_environment
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+  - id: INV-SBX-02
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      The isolation runtime is chosen by configuration and is never weakened silently.
+      SANDBOX_RUNTIME names it (none, firejail or gvisor). When it is unset the legacy rule
+      applies (DISABLE_FIREJAIL=true, or Windows, selects none; anything else selects firejail)
+      and an explicit name always wins. An unknown name, a malformed limit or a runtime that
+      cannot start here is recorded at startup as failed, and while it is failed every execution
+      is refused in fixed words and starts nothing: there is no fallback to a weaker runtime.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/isolation/selection.py::resolve_runtime_name
+      - apps/core/src/api/sandbox/services/isolation/selection.py::create_runtime
+      - apps/core/src/api/sandbox/services/isolation/selection.py::startup_check
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+  - id: INV-SBX-03
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      The gVisor sandbox is closed by construction. Its specification mounts a read-only skeleton
+      root, the interpreter's read-only files, memory-backed scratch space for /tmp, /dev and
+      /dev/shm, and the execution's own workspace as the only writable host path. The process has
+      no capabilities and cannot gain any, and runs in its own pid, ipc, uts, mount and network
+      namespaces under `runsc --network=none`. An operator can add read-only paths but never one
+      that exposes the service or other tenants (the forbidden roots and everything below them),
+      a launch writes its state in a private bundle that the end of the execution removes, and a
+      script outside the workspace is not started.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::runsc_command
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::validate_ro_path
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::gvisor_settings_from_env
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::create_rootfs
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
+  - id: INV-SBX-04
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      Tenants are separated from each other and from the host. Each execution has its own
+      workspace under a per-owner hashed path, its own scratch memory and its own bundle, and no
+      writable path is shared between two executions. The code cannot see the host's files, the
+      host's processes or the service's environment. A runtime declares what it guarantees
+      (`tenant_isolated`, `host_isolated`) and never claims more than it has: gVisor separates
+      tenants and hides the host; Firejail as it is used here applies a seccomp filter and drops
+      capabilities but runs every tenant as the service user over the host's filesystem view;
+      `none` is no isolation. The legacy runtimes that an operator can still select do not give
+      the rest (GAP-22, GAP-23).
+    status: partial
+    gaps: [GAP-22, GAP-23]
+    code:
+      - apps/core/src/api/sandbox/services/isolation/base.py::SandboxRuntime
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::NoIsolationRuntime
+      - apps/core/src/api/sandbox/services/core_artifacts.py::create_workspace
+  - id: INV-SBX-05
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      Limits are explicit, strict and hardened by default where the runtime is. There are nine
+      (wall time, CPU time, memory, processes, file size, open files, /tmp, workspace, output).
+      gVisor starts from the hardened defaults. Every limit is overridden by its SANDBOX_LIMIT_*
+      variable, where 0 or `unlimited` removes it on purpose, and anything else that is not a
+      positive integer is a configuration error, never an unlimited sandbox. A limit that a
+      runtime cannot enforce itself is reported at startup. The legacy runtimes still start with
+      no limits at all (GAP-24).
+    status: partial
+    gaps: [GAP-24]
+    code:
+      - apps/core/src/api/sandbox/services/isolation/policy.py::ResourceLimits
+      - apps/core/src/api/sandbox/services/isolation/policy.py::HARDENED_LIMITS
+      - apps/core/src/api/sandbox/services/isolation/policy.py::limits_from_env
+      - apps/core/src/api/sandbox/services/isolation/policy.py::_parse
+      - apps/core/src/api/sandbox/services/isolation/selection.py::unenforced_limits
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec
+  - id: INV-SBX-06
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      An execution that passes a limit is stopped and the client is told in fixed words. Wall time
+      and output size are enforced by the execution service for every runtime, and the wall limit
+      holds while the code keeps printing. Memory and workspace size are enforced by a host
+      watchdog for every runtime that exposes a process to account. Memory is charged by
+      proportional share (the anonymous and shared pages of the whole process tree, each counted
+      once), so the processes of one sandbox that map the same memory are not charged for it
+      several times, and a link in a workspace is never followed when its size is measured.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::ResourceWatchdog
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::charged_bytes
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::tree_charged_bytes
+      - apps/core/src/api/sandbox/services/isolation/workspace.py::tree_usage
+      - apps/core/src/api/sandbox/services/isolation/policy.py::LimitExceeded
+  - id: INV-SBX-07
+    kind: aggregate
+    context: sandbox
+    aggregate: SandboxWorkspace
+    rule: >-
+      A workspace is disposed of completely, whatever the code left in it. Directories with no
+      permission bits, links (never followed, including links into another tenant's workspace)
+      and trees deeper than the interpreter's recursion limit are removed. A removal that fails is
+      reported and never swallowed or raised into the request, and what it leaves is found again
+      by the sweepers. The end of an execution, the idle sweepers and the account erasure drain
+      use the same removal, and erasure is refused while any workspace of the account is left.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree
+      - apps/core/src/api/sandbox/services/isolation/workspace.py::sweep_stale_executions
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions
+      - apps/core/src/api/sandbox/services/account_drain.py::drain_account
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+  - id: INV-SBX-08
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      The Firejail runtime starts only with options the installed Firejail accepts. It denies the
+      network with `--net=none`, drops all capabilities, applies a seccomp filter and uses no bare
+      `--net` or `--env=NAME`. At startup it runs its real launch options once: a Firejail that
+      rejects them, or is missing, makes the runtime unavailable, so executions are refused and
+      never run unsandboxed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::firejail_options
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::firejail_argv
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
+  - id: INV-SBX-09
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      The configuration that the platform generates for a new installation (the .env examples and
+      the defaults of the CLI and of the orchestration tooling) selects an isolating runtime that
+      separates tenants and hides the host.
+    status: violated
+    gaps: [GAP-21]
+    code:
+      - packages/platform/projectdavid_platform/start_orchestration.py
+      - apps/core/src/api/entities_api/cli/docker_manager.py
+      - packages/platform/projectdavid_platform/.env.example
+      - apps/core/.env.example
+      - apps/core/env.example
+  - id: PI-14
+    kind: process
+    context: sandbox
+    spans: [runs, sandbox]
+    rule: >-
+      One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed,
+      a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is
+      unavailable) the process the runtime launched is killed together with its process group
+      while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and
+      not at all when nothing started), the one-off workspace is removed (the workspace of a run
+      is kept for that run), only regular files of the workspace are uploaded and as the owner,
+      the client is told in fixed words (never the text of a failure, a path or a traceback), and
+      the client's socket is closed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+      - apps/core/src/api/sandbox/services/isolation/base.py::terminate_process
+      - apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree
+      - apps/core/src/api/sandbox/services/core_artifacts.py::create_workspace
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture
@@ -1460,3 +1652,147 @@ gaps:
       - test_run_completion.py::test_a_second_try_that_answers_completes_the_run
       - test_run_completion.py::test_each_turn_has_its_own_second_try
       - test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran
+  - id: GAP-20
+    severity: medium
+    status: closed
+    title: The Firejail command line of the Code Interpreter could not start any code
+    invariants: [INV-SBX-08]
+    observed:
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::firejail_options
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
+    impact: >-
+      The option list put a bare `--net` and a bare `--env=PYTHONPATH` on the Firejail command
+      line. Firejail 0.9.72, the version of the sandbox image's base distribution, rejects both
+      ("invalid --net command line option", "invalid --env setting") and starts nothing, so an
+      installation that enabled Firejail could not run an execution at all. The installations that
+      run code are the ones that switch Firejail off (`DISABLE_FIREJAIL=true`, the generated
+      default, see GAP-21), where the code runs with no sandbox. Measured on Firejail 0.9.72 in a
+      scratch environment; the version running in production was not checked.
+    remediation: >-
+      Use options Firejail accepts, run the real argument list once at startup, and refuse
+      executions when that check fails.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-14: `firejail_options` denies the network with `--net=none` and passes no
+      `--env`; `FirejailRuntime.preflight` runs the real argument list once when the service
+      starts, and a Firejail that rejects it (or is missing) records the sandbox as failed, which
+      refuses every execution in fixed words. The default selection is unchanged: Firejail where
+      `DISABLE_FIREJAIL` is not true. Firejail still runs every tenant as one user (GAP-22).
+    regression_tests:
+      - test_sandbox.py::test_the_firejail_options_never_use_the_forms_firejail_rejects
+      - test_sandbox.py::test_a_firejail_that_rejects_its_options_makes_the_runtime_unavailable
+      - test_sandbox.py::test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list
+  - id: GAP-21
+    severity: critical
+    title: The configuration the platform generates runs generated code with no isolation
+    invariants: [INV-SBX-09]
+    observed:
+      - packages/platform/projectdavid_platform/start_orchestration.py
+      - apps/core/src/api/entities_api/cli/docker_manager.py
+      - packages/platform/projectdavid_platform/.env.example
+      - apps/core/.env.example
+      - apps/core/env.example
+      - apps/core/src/api/sandbox/services/isolation/selection.py::resolve_runtime_name
+    impact: >-
+      Every installation set up with the platform tooling (the CLI, the orchestration script, the
+      .env examples) gets `DISABLE_FIREJAIL=true`, which the sandbox reads as the `none` runtime:
+      generated code runs as the sandbox service itself, with no filesystem, process or credential
+      boundary between it, the service and the other tenants that share the container. The
+      Firejail alternative could not start any code until GAP-20 was fixed. Whether the production
+      deployment sets `DISABLE_FIREJAIL` or `SANDBOX_RUNTIME` was not verified.
+    remediation: >-
+      Generate `SANDBOX_RUNTIME=gvisor` (or make gVisor the default) once the acceptance criteria
+      of specs/013-execution-sandbox/migration-plan.md are met, keep `none` for local development
+      only, and keep the startup warning that says so.
+    encoded_by:
+      - test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime
+  - id: GAP-22
+    severity: high
+    title: The runtimes an operator can select besides gVisor do not separate tenants
+    invariants: [INV-SBX-04]
+    observed:
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::NoIsolationRuntime
+      - apps/core/src/api/sandbox/services/isolation/base.py::SandboxRuntime
+    impact: >-
+      `none` and `firejail` run the code of every tenant as the same user, in the same filesystem
+      view and with the same scratch directories. Firejail's `--private=<workspace>` replaces the
+      home directory only. Measured on Firejail 0.9.72 with its argument list repaired: one
+      tenant's code reaches another tenant's workspace and the scratch space that executions
+      share (probes in apps/core/tests/sandbox_isolation). The hashed workspace paths keep tenants
+      from meeting by accident, not from looking.
+    remediation: >-
+      Select gVisor (opt-in today) and, once the migration plan's criteria are met, retire the
+      legacy runtimes for any deployment with more than one tenant.
+    encoded_by:
+      - test_sandbox.py::test_every_runtime_an_operator_can_select_separates_tenants
+  - id: GAP-23
+    severity: high
+    title: The legacy runtimes show the host to the code
+    invariants: [INV-SBX-04]
+    observed:
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::NoIsolationRuntime
+    impact: >-
+      Under `none` the code sees the service's files, processes and environment. Under Firejail
+      as it is used here (`--noprofile`, `--private=<workspace>` only) it sees the container's
+      filesystem and process table. The seccomp filter and the dropped capabilities narrow what it
+      can do with them; they do not hide them. gVisor shows the code a root of its own, a private
+      process table and no service environment (probes in
+      apps/core/tests/sandbox_isolation).
+    remediation: >-
+      The same as GAP-22: select gVisor, and retire the legacy runtimes for multi-tenant
+      deployments.
+    encoded_by:
+      - test_sandbox.py::test_every_runtime_an_operator_can_select_hides_the_host_from_the_code
+  - id: GAP-24
+    severity: medium
+    title: The legacy runtimes start with no limits at all
+    invariants: [INV-SBX-05]
+    observed:
+      - apps/core/src/api/sandbox/services/isolation/policy.py::LEGACY_LIMITS
+      - apps/core/src/api/sandbox/services/isolation/selection.py::create_runtime
+    impact: >-
+      Under `none` and `firejail` nothing bounds wall time, CPU time, memory, processes, file size
+      or disk unless an operator sets a SANDBOX_LIMIT_* variable, so one tenant's code can starve
+      the others that share the sandbox container. Only the 30 s idle limit on a silent stream
+      applies. The legacy limits are unset on purpose, to keep today's behaviour until operators
+      have been told; gVisor starts from the hardened limits.
+    remediation: >-
+      Give the legacy runtimes the hardened limits by default after a release note, or retire them
+      (GAP-22).
+    encoded_by:
+      - test_sandbox.py::test_the_default_configuration_of_every_runtime_is_limited
+  - id: GAP-25
+    severity: medium
+    status: closed
+    title: Code could leave a workspace that the request, the sweeper and the erasure drain could not remove
+    invariants: [INV-SBX-07]
+    observed:
+      - apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces
+      - apps/core/src/api/sandbox/services/account_drain.py::drain_account
+    impact: >-
+      Code controls the tree it leaves behind: a directory with no permission bits, a tree deeper
+      than the interpreter's recursion limit. `shutil.rmtree` fails on both. The handler swallowed
+      that failure and left the files on disk without a word, the idle sweeper raised on the same
+      tree and stopped sweeping, and the erasure drain, which must prove that an account's files
+      are gone, depended on the same call.
+    remediation: >-
+      One removal that handles such trees, never follows a link, and reports failure instead of
+      hiding or raising it; the callers act on the report.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-14: `remove_tree` works on file descriptors without recursion, makes an
+      unreadable directory accessible before it descends, unlinks every link without following it
+      and returns whether the tree is gone. The handler logs a removal that fails (with the
+      path) and leaves it to the sweeper, the sweepers count only removals that succeeded, and the
+      erasure drain refuses with `DrainBlocked` while the account's workspace is still there.
+    regression_tests:
+      - test_sandbox.py::test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched
+      - test_sandbox.py::test_a_link_in_place_of_a_workspace_is_removed_and_not_followed
+      - test_sandbox.py::test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised
+      - test_sandbox.py::test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest
+      - test_sandbox.py::test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot
+      - test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of

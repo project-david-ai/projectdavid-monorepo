@@ -8,8 +8,9 @@
 
 **Organization**: Phases 1 to 8 record the baseline that this branch delivered (done). The
 Convergence phases list the work that makes the code meet the constitution: one task per gap
-(Phase 9), then what the later convergence passes found (Phase 10) and a defect that a fix found
-outside the passes (Phase 11). The baseline planned each
+(Phase 9), then what the later convergence passes found (Phase 10), a defect that a fix found
+outside the passes (Phase 11) and a context that the maintainer's story added (Phase 12). The
+baseline planned each
 remediation task for a legacy repository, because AGENTS.md forbade edits under `packages/` and
 `apps/` until the cutover. The cutover is done and the legacy repositories are archived, and
 Core, the services and the SDK release from this monorepo, so the maintainer had the two critical
@@ -191,6 +192,10 @@ training image's import boundary). No gap remains open.
   history made stale.
 - Phase 11 (T050) came after the final pass, from a run that was read for another reason
   (2026-12-13): GAP-19 was registered and closed in the same change.
+- Phase 12 (T051 to T056) is a new context, `sandbox` (2026-12-14), from the story "Code
+  Interpreter - Hardened Multi-Tenant Execution Sandbox": GAP-20 and GAP-25 were registered and
+  closed in the same change; GAP-21 to GAP-24 stay open by decision because the story forbids
+  replacing production before acceptance (T054).
 
 ## Phase 10: Convergence
 
@@ -221,3 +226,20 @@ catalogue had no invariant for when a model turn finishes a run. The Llama, Herm
 Ollama and vLLM workers and the legacy NVIDIA and ServiceNow workers keep their behaviour (a turn
 with nothing in it still completes the run there). The counts are 74 invariants, 398 invariant
 test cases, 640 without the mutants, 976 collected, 336 mutants and 19 gaps, all closed.
+
+## Phase 12: Execution sandbox (a new context from a story)
+
+- [X] T051 HIGH [US4] Catalogue the context `sandbox`: INV-SBX-01 to INV-SBX-09 and PI-14, the proofs in `tests/invariants/test_sandbox.py` (56 test functions, 89 cases), 77 required mutants (M-SBX01-01 to M-SBX08-06, M-PI14-01 to M-PI14-11), `specs/013-execution-sandbox`, and constitution v1.1.0 (principle IX, untrusted code runs only in a disposable, least-privilege sandbox) [done 2026-12-14: the runtime seam in `apps/core/src/api/sandbox/services/isolation/` (none, Firejail, gVisor, chosen by `SANDBOX_RUNTIME`, no fallback to a weaker one), the allow-listed environment, nine limits with a host watchdog, fd-based workspace disposal, the handler's one ending for every outcome, the gVisor install as an opt-in build argument] (INV-SBX-01 to INV-SBX-09, PI-14) [context tasks: 013: T001 to T012]
+- [X] T052 MEDIUM [US4] GAP-20: make the Firejail option list start (`--net=none`, no `--env`) and refuse executions when the installed Firejail rejects it [done in `apps/core`, 2026-12-14: the list that the code used until then (a bare `--net`, `--env=NAME`) is rejected by Firejail 0.9.72, so the legacy path could not start any code; M-SBX08-01 to M-SBX08-06] (INV-SBX-08) [context tasks: 013: T013]
+- [X] T053 MEDIUM [US4] GAP-25: remove a workspace that code made hostile (no permission bits, links, a tree deeper than the recursion limit) in the handler, the sweepers and the erasure drain, and report a removal that fails [done in `apps/core`, 2026-12-14: `workspace.remove_tree`, M-SBX07-01 to M-SBX07-08] (INV-SBX-07) [context tasks: 013: T014]
+- [ ] T054 CRITICAL [US4] GAP-21 to GAP-24: make an isolating runtime the generated default and keep `none` for local development (GAP-21, critical), stop the legacy runtimes from sharing one user, one `/tmp` and every tenant's workspace (GAP-22, high), keep the host's files, processes and the service's environment from the code under them (GAP-23, high) and start them with the hardened limits (GAP-24, medium) [open by decision: the story forbids replacing production before acceptance, a default flip changes what operators run, and the acceptance criteria, the rollback and a first step that changes no default (check what production runs) are in `specs/013-execution-sandbox/migration-plan.md`; the four gaps are encoded as strict expected failures] (INV-SBX-04, INV-SBX-05, INV-SBX-09) [context tasks: 013: T015 to T018]
+- [X] T055 LOW [US4] Run the real runtimes in CI: `.github/workflows/sandbox-isolation.yml` installs the pinned gVisor release (SHA-512 checked) and Firejail and runs `apps/core/tests/sandbox_isolation` with the isolation required, so a runner that cannot run them fails the job instead of skipping [done 2026-12-14; a separate workflow, so `ci.yml` and the package CI are untouched] [context tasks: 013: T011]
+- [X] T056 LOW Bring the hand-written baseline documents in line with the new context: the context map, the sandbox aggregates and PI-14 in `data-model.md`, the counts in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, GAP-20 to GAP-25 in `gap-report.md`, and the references from the specs of identity (erasure drains the sandbox workspaces), runs, knowledge, tool integration and distribution [done 2026-12-14]
+
+**Checkpoint (2026-12-14, execution sandbox)**: the context `sandbox` is catalogued and proved:
+INV-SBX-01 to INV-SBX-03, INV-SBX-06 to INV-SBX-08 and PI-14 are enforced, INV-SBX-04 and
+INV-SBX-05 are partial (the legacy runtimes) and INV-SBX-09 is violated (the generated
+configuration); GAP-20 and GAP-25 are closed with their regression tests and 413 of 413 mutants are
+killed (the 77 new ones). Four gaps are open by decision (GAP-21 to GAP-24, T054). The counts are
+84 invariants, 487 invariant test cases, 772 without the mutants, 1185 collected, 413 mutants and
+25 gaps (4 open, 21 closed).
