@@ -88,7 +88,11 @@ COPY docker/sandbox/computer_shell_netfilter.conf /app/computer_shell_netfilter.
 # and says why in the log; `python -m sandbox.cli.doctor` in the container reports the same.
 # Build with --build-arg INSTALL_GVISOR=false only for an image that will run with
 # SANDBOX_RUNTIME=none or firejail and the acknowledgement of an unsafe runtime (local development).
-# The container needs the privileges rootless runsc uses (the platform compose files grant them).
+# The container needs what rootless runsc uses, measured in this image on an Ubuntu 24.04 runner:
+# seccomp:unconfined and apparmor:unconfined (Docker's default profile denies runsc's mounts),
+# which the platform compose files set, and, on a host that restricts user namespaces, the
+# profile in apparmor/sandbox-runsc installed on the host. AppArmor attaches that profile by the
+# real path below (/opt/gvisor/runsc), not by the link in the PATH.
 # The digests are the ones the vendor publishes next to each bundle
 # (storage.googleapis.com/gvisor/releases/release/<release>/<arch>/gvisor.tar.bz2.sha512).
 # Only the x86_64 bundle has been run by the authors; aarch64 is untested.
