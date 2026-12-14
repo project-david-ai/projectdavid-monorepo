@@ -278,6 +278,8 @@ jobs:
             report "no SYS_ADMIN and no /dev/fuse" --security-opt seccomp:unconfined --security-opt apparmor=unconfined
             report "SYS_ADMIN and Docker's default seccomp filter" --cap-add SYS_ADMIN --security-opt apparmor=unconfined
             report "apparmor=unconfined alone" --security-opt apparmor=unconfined
+            report "systempaths=unconfined instead of apparmor=unconfined" --cap-add SYS_ADMIN --security-opt seccomp:unconfined --security-opt systempaths=unconfined --device /dev/fuse
+            report "privileged" --privileged
           }
           sudo apparmor_parser -r -W /etc/apparmor.d/sandbox-runsc
           echo "--- the shipped profile loaded, host restriction: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) ---"
