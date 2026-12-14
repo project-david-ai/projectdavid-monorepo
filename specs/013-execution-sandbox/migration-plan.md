@@ -26,6 +26,15 @@ code with no isolation (GAP-21 as it was). Deploying the new image is what chang
 | No limits for `none` and Firejail | The hardened limits apply to every runtime: 300 s wall time, 300 s CPU, 1 GiB memory, 256 processes, 256 MiB per written file, 1024 open files, 256 MiB `/tmp`, 1 GiB workspace, 16 MiB output. The service's existing 30 s limit on silent output is unchanged. A program that needs more raises the matching `SANDBOX_LIMIT_*` |
 | Docker Desktop on Windows or macOS | The question is the kernel of Docker's VM: run the doctor (section 2.5) |
 
+**An installation that keeps its old `.env`** (`DISABLE_FIREJAIL=true`, no `SANDBOX_RUNTIME`) and pulls
+the new image gets gVisor without any edit to the file. The line may stay: it now chooses only how the
+computer shell runs, and the sandbox log says that it no longer turns the sandbox off for generated
+code. The Code Interpreter then runs in gVisor if the container's and the host's settings allow it
+(sections 2.3 and 2.4). If they do not, **every execution is refused** with the fixed sentence of
+section 4 until they do; it never falls back to running without isolation. The compose file of an
+existing installation is its own and does not change by itself, so apply those settings and run the
+doctor (section 2.5) **before** the new image replaces the old one on a host that serves tenants.
+
 The WebSocket protocol, the database and the tenants' data do not change. There is no data
 migration.
 
