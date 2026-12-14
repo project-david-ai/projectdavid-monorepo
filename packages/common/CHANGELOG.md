@@ -34,6 +34,15 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.83.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.82.0...common-v0.83.0) (2026-12-14)
+
+
+### Features
+
+* **accounting:** expose cache-write usage in attempt retrieval contract ([612d59c](https://github.com/project-david-ai/projectdavid-monorepo/commit/612d59c70a730783c97c2c73dca71efff24c3239))
+* **bedrock:** implement Ergo inference and durable cache-write accounting ([1c3da68](https://github.com/project-david-ai/projectdavid-monorepo/commit/1c3da683436d8ebe378a41ebde73932e4cbc3636))
+* managed inference and secure multimodal execution ([a07ccfe](https://github.com/project-david-ai/projectdavid-monorepo/commit/a07ccfe25c53326642c9f8fa44576f0dc19801d8))
+
 ## [0.77.1](https://github.com/project-david-ai/entities-common/compare/v0.77.0...v0.77.1) (2026-11-12)
 
 
