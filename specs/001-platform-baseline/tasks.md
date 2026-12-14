@@ -9,8 +9,8 @@
 **Organization**: Phases 1 to 8 record the baseline that this branch delivered (done). The
 Convergence phases list the work that makes the code meet the constitution: one task per gap
 (Phase 9), then what the later convergence passes found (Phase 10), a defect that a fix found
-outside the passes (Phase 11) and a context that the maintainer's story added (Phase 12). The
-baseline planned each
+outside the passes (Phase 11), a context that the maintainer's story added (Phase 12) and a
+default that the log of failed runs showed (Phase 13). The baseline planned each
 remediation task for a legacy repository, because AGENTS.md forbade edits under `packages/` and
 `apps/` until the cutover. The cutover is done and the legacy repositories are archived, and
 Core, the services and the SDK release from this monorepo, so the maintainer had the two critical
@@ -196,6 +196,9 @@ training image's import boundary). No gap remains open.
   Interpreter - Hardened Multi-Tenant Execution Sandbox": GAP-20 and GAP-25 were registered and
   closed in the same change; GAP-21 to GAP-24 stay open by decision because the story forbids
   replacing production before acceptance (T054).
+- Phase 13 (T057) came from the Core log of three failed DeepSeek Playground runs
+  (2026-12-14): GAP-26 was registered and closed in the same change, in a commit of its own on
+  the branch of the sandbox change.
 
 ## Phase 10: Convergence
 
@@ -243,3 +246,17 @@ configuration); GAP-20 and GAP-25 are closed with their regression tests and 413
 killed (the 77 new ones). Four gaps are open by decision (GAP-21 to GAP-24, T054). The counts are
 84 invariants, 487 invariant test cases, 772 without the mutants, 1185 collected, 413 mutants and
 25 gaps (4 open, 21 closed).
+
+## Phase 13: Convergence (a default that the log of failed runs showed)
+
+- [X] T057 MEDIUM [US5] GAP-26: create the Playground assistant on Auto max tokens (`null()`), so that it carries no cap of its own for a thinking model's hidden reasoning to spend [done in `apps/core`, 2026-12-14: `bootstrap_playground_assistant` passed `max_tokens=None`, which SQLAlchemy replaces with the column's default of 2048, the value that `create_assistant` already guards against for an explicit Auto; two new proofs in `test_assistants.py`, the first of which fails on the code from before the fix, and M-AGT-06 and M-AGT-07] (INV-AGT-05) [context tasks: 004: T008]
+
+**Checkpoint (2026-12-14, Auto max tokens)**: GAP-26 is closed with its regression tests and 415 of
+415 mutants are killed (M-AGT-06 and M-AGT-07 are new). The Core log of three failed Playground
+runs showed it: every model call carried `max_tokens=2048`, most ended with the finish reason
+`length`, and most of those had said nothing, which PI-13 turns into a failed run. That the
+tokens went on hidden reasoning is inferred (Core logs no token counts). Only new rows change: a
+Playground assistant that was created before keeps its 2048 until its owner clears the cap, and
+whether a data migration should move those rows is open ([004 tasks](../004-agent-configuration/tasks.md),
+T009). The counts are 85 invariants, 489 invariant test cases, 777 without the mutants, 1192
+collected, 415 mutants and 26 gaps (4 open, 22 closed).

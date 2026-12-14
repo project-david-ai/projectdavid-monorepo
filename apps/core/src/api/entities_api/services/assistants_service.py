@@ -481,7 +481,12 @@ class AssistantService:
                 top_p=1.0,
                 temperature=1.0,
                 response_format="auto",
-                max_tokens=None,
+                # Auto, not a number. SQLAlchemy replaces a plain None with the column's
+                # default (2048) on INSERT, which capped every Playground answer, and a cap
+                # counts the hidden reasoning of a thinking model too: it could be spent
+                # before the first word of the answer (INV-AGT-05, PI-13). An explicit SQL
+                # NULL starts the assistant on Auto; the owner can still set a cap.
+                max_tokens=null(),
                 max_turns=1,
                 agent_mode=False,
                 web_access=False,

@@ -739,6 +739,24 @@ mutants:
     tests: [test_assistants.py::test_a_generic_update_never_alters_or_drops_mcp_managed_tools]
     rationale: A generic assistant update may rewrite an MCP-managed tool.
 
+  - id: M-AGT-06
+    invariant: INV-AGT-05
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                max_tokens=null(),\n"
+        replace: "                max_tokens=None,\n"
+    tests: [test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens]
+    rationale: The Playground row is created with a plain None, which becomes the column default of 2048, so every Playground answer is capped and a thinking model can spend the cap before its first word.
+
+  - id: M-AGT-07
+    invariant: INV-AGT-05
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                    null()\n                    if assistant.max_tokens is None\n"
+        replace: "                    None\n                    if assistant.max_tokens is None\n"
+    tests: [test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept]
+    rationale: An assistant created on Auto explicitly is stored with the column default instead, so the cap that its owner declined is back.
+
   # ---------------------------------------------------------------- runs
   - id: M-RUN-01
     invariant: INV-RUN-01

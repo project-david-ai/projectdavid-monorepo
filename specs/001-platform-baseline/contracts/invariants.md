@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 64 | 2 | 1 | 67 |
+| aggregate | 65 | 2 | 1 | 68 |
 | process | 14 | 0 | 0 | 14 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 81 | 2 | 1 | 84 |
+| **all** | 82 | 2 | 1 | 85 |
 
-231 test functions prove them, 25 gaps are registered (4 open, 21 closed) and 413 mutants are required to be killed.
+233 test functions prove them, 26 gaps are registered (4 open, 22 closed) and 415 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -227,6 +227,15 @@ MCP-managed tools change only through their MCP registration; a generic update c
 - Code: `apps/core/src/api/entities_api/services/mcp_tool_config.py::merge_user_tools_preserving_managed`
 - Tests: `test_assistants.py::test_a_generic_update_never_alters_or_drops_mcp_managed_tools`
 - Mutants: M-AGT-05
+
+### INV-AGT-05: aggregate Assistant, enforced
+
+Auto max tokens (no cap on a model turn) is stored as SQL NULL and never replaced by the column's default of 2048: the protected Playground assistant starts on Auto, an assistant created on Auto explicitly stays on it, and a cap that the owner sets is kept or cleared as the owner says. A cap counts the hidden reasoning of a thinking model as well, so a default cap can end a turn before its first word (PI-13).
+
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::bootstrap_playground_assistant`, `apps/core/src/api/entities_api/services/assistants_service.py::create_assistant`
+- Tests: `test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept`, `test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens`
+- Closed gaps: GAP-26 (medium)
+- Mutants: M-AGT-06, M-AGT-07
 
 ## Run execution (`runs`)
 
@@ -825,3 +834,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-19 | medium | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run | Closed 2026-12-13: the three workers that save what a model said (DeepSeek, Qwen and the default worker, which serve the DeepSeek models, the Qwen and Kimi models, and the models that have no worker of their own) ask `_flag_empty_turn` once their stream has ended, with the visible reply of the turn and the tool calls they parsed. A turn with neither (reasoning only, a stream with nothing in it, white space, a plan with no answer or call) saves nothing, so nothing reaches the thread or its history, writes no status and sends no `complete` frame; the `EMPTY_TURN` line of the log names the run, the model and why the provider stopped. The engine asks the model once more (`EMPTY_TURN_RETRIES`; a turn of the same run, in the same context, because nothing was saved) and, when that turn ends the same way, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the fixed words in `last_error`, moves the run to `failed` and streams them in the error frame. A turn that gave something earns the next empty one its own second try, a turn with a reply or a tool call is saved and ends as it always did, and a research role is still judged by the research branch of the engine. The fix has limits. The Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the visible reply, so they never saved the wrapper, but a turn with nothing in it still completes the run there, and the NVIDIA and ServiceNow workers, which run through the legacy SDK, keep their behaviour. A model that ends every turn empty now costs two provider calls before its run fails. | `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran` |
 | GAP-20 | medium | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code | Closed 2026-12-14: `firejail_options` denies the network with `--net=none` and passes no `--env`; `FirejailRuntime.preflight` runs the real argument list once when the service starts, and a Firejail that rejects it (or is missing) records the sandbox as failed, which refuses every execution in fixed words. The default selection is unchanged: Firejail where `DISABLE_FIREJAIL` is not true. Firejail still runs every tenant as one user (GAP-22). | `test_sandbox.py::test_the_firejail_options_never_use_the_forms_firejail_rejects`, `test_sandbox.py::test_a_firejail_that_rejects_its_options_makes_the_runtime_unavailable`, `test_sandbox.py::test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list` |
 | GAP-25 | medium | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove | Closed 2026-12-14: `remove_tree` works on file descriptors without recursion, makes an unreadable directory accessible before it descends, unlinks every link without following it and returns whether the tree is gone. The handler logs a removal that fails (with the path) and leaves it to the sweeper, the sweepers count only removals that succeeded, and the erasure drain refuses with `DrainBlocked` while the account's workspace is still there. | `test_sandbox.py::test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched`, `test_sandbox.py::test_a_link_in_place_of_a_workspace_is_removed_and_not_followed`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised`, `test_sandbox.py::test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest`, `test_sandbox.py::test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot`, `test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of` |
+| GAP-26 | medium | INV-AGT-05 | The Playground assistant was created with a 2048-token cap that counts hidden reasoning | Closed 2026-12-14: `bootstrap_playground_assistant` creates the row with `max_tokens=null()`, so a new Playground assistant starts on Auto and the provider's own limit applies (the workers send no `max_tokens` for a None cap). The owner can still set a cap, and clear it, through the protected key. It changes new rows only: a Playground assistant that was created before keeps its stored 2048 until its owner clears the cap in the assistant's parameters, and no data migration was made. The Bedrock managed Qwen worker keeps its own default for an assistant on Auto (`min(2048, the model's completion cap)`). | `test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens`, `test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept` |

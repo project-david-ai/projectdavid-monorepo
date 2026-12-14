@@ -5,15 +5,16 @@ closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
 GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed), 2026-12-13 (GAP-19
 registered and closed with PI-13), 2026-12-14 (the sandbox context: GAP-20 and GAP-25 registered
-and closed, GAP-21 to GAP-24 registered and open by decision) |
+and closed, GAP-21 to GAP-24 registered and open by decision; GAP-26 registered and closed with
+INV-AGT-05) |
 **Constitution**: v1.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (84 invariants, 25 gaps: 4 open, 21 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (85 invariants, 26 gaps: 4 open, 22 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 413 of 413 required mutants of those guards are killed by the suite. The
+enforced in code, and 415 of 415 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -26,11 +27,12 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   stayed readable (GAP-06) and an SDK run monitor that never saw tool calls or completion
   (GAP-09) are closed; the two runtimes that an operator can select besides gVisor do not
   separate tenants (GAP-22) and show the host to the code (GAP-23) are open.
-- **15 medium** and **1 low**, all closed but one (GAP-24 is open; GAP-20 and GAP-25 on
+- **16 medium** and **1 low**, all closed but one (GAP-24 is open; GAP-20, GAP-25 and GAP-26 on
   2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
-  hash chain and a run that completed although its model had said nothing. The dropped
+  hash chain, a run that completed although its model had said nothing and a default token
+  cap that a thinking model spent before its first word. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -44,15 +46,18 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   it broke, PI-13. A Firejail command line that Firejail rejects, so that the legacy path could not
   start any code (GAP-20), and a workspace that code made impossible to remove (GAP-25) were
   closed on 2026-12-14 with the new context; the legacy runtimes that start with no limits
-  (GAP-24) are open.
+  (GAP-24) are open. The Playground assistant that was created with a 2048-token cap (GAP-26),
+  which a model that thinks spends on its reasoning before it says a word, was closed on
+  2026-12-14 in a commit of its own; the Core log of three failed runs showed it, and PI-13 had
+  already turned the empty turns it caused into failed runs.
 
-All 25 gaps are registered; 21 are closed and 4 are open by decision (GAP-21 to GAP-24, all of the
+All 26 gaps are registered; 22 are closed and 4 are open by decision (GAP-21 to GAP-24, all of the
 sandbox context: the story that asked for the work forbids replacing production before
 acceptance, and each of them changes what operators run today; see
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md)). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 21 closed ones keep their entries
+catalogue is updated. The 22 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -88,6 +93,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | open | IX | INV-SBX-05 | The legacy runtimes start with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
+| GAP-26 | medium | closed 2026-12-14 | III | INV-AGT-05 | The Playground assistant was created with a 2048-token cap that counts a thinking model's hidden reasoning |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
@@ -840,6 +846,42 @@ kept here.
   own Firejail call; its network filter was read from configuration only and not tested; it is the
   subject of a separate note to the maintainer.
 
+## Agent configuration gap (closed on 2026-12-14)
+
+### GAP-26: the Playground assistant started with a token cap that a thinking model spends (closed)
+
+- **Where it was**: `assistants_service.py::bootstrap_playground_assistant` created the protected
+  Playground row with `max_tokens=None`. SQLAlchemy replaces a plain `None` with the column's
+  default on INSERT (`models.py`: `default=2048, server_default="2048"`), so the stored value was
+  2048 and not NULL. `create_assistant` already stored an explicit Auto as SQL NULL (`null()`),
+  which is how the trap was known; the bootstrap path had not been given the same treatment.
+- **Impact**: the DeepSeek and Qwen workers send the stored cap as `max_tokens` and send none when
+  the value is NULL. The cap counts the hidden reasoning of a thinking model, so a prompt that
+  made the model think for long ended its turn with the finish reason `length` and nothing to
+  read. Core's log of 2026-12-14 (seven runs, eleven model calls) shows `max_tokens=2048` on all
+  eleven, `length` on nine, and no visible text on seven of those nine: the engine asked once
+  more (PI-13), the second turn was empty too, and three runs failed; two answers that the cap
+  had cut off were saved and completed. That the tokens went on hidden reasoning is inferred:
+  Core logs no token counts, so the stored value, the finish reasons and the request parameter
+  are what the log shows. An assistant created before the fix keeps its stored 2048.
+- **Resolution**: the bootstrap creates the row with `max_tokens=null()`, so a new Playground
+  assistant starts on Auto: no cap is sent and the provider's own limit applies. The owner can
+  still set a cap and clear it through the protected key. It changes new rows only; no data
+  migration was made, and whether to move the stored rows is a decision for the maintainer
+  ([004 tasks](../004-agent-configuration/tasks.md), T009).
+- **Regression tests**: two functions in `test_assistants.py`: a bootstrapped assistant is stored
+  as NULL and read back as Auto, and a second bootstrap changes nothing (it fails on the code from
+  before the fix, where the stored value is 2048); an explicit Auto is stored as NULL, a cap that
+  the owner sets is kept, and the protected key can set a cap and go back to Auto (passes on both).
+- **Guard**: M-AGT-06 (the bootstrap passes a plain `None` again) and M-AGT-07 (`create_assistant`
+  stops guarding an explicit Auto); both are killed.
+- **What it does not do**: it does not rescue a run whose owner chose a cap that is too small for
+  the model's reasoning: that run still ends in the failed run of PI-13, and the log line
+  `EMPTY_TURN` says why. The Bedrock managed Qwen worker keeps its own default for an assistant on
+  Auto (`min(2048, the model's completion cap)`). Two changes that were proposed with this one
+  are not part of it, because the maintainer has not approved them: no second identical request
+  when the finish reason is `length`, and an error text that names the cap.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -946,12 +988,12 @@ kept here.
 
 ## What was verified and what was not
 
-- **Verified offline**: 487 invariant test cases against the real production code (84
-  invariants, 13 contexts), 413 required mutants (all killed), registry checks for catalogue,
+- **Verified offline**: 489 invariant test cases against the real production code (85
+  invariants, 13 contexts), 415 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. The tests take about a minute on 4
-  cores and the kill list 6 minutes 48 seconds as an unprivileged user (it varies with the load of
-  the machine), so the whole suite takes about 8 minutes; the kill list runs every night, the tests
-  on every change.
+  cores and the kill list 6 to 7 minutes as an unprivileged user (6 minutes 0 seconds for the 415
+  mutants on 2026-12-14; it varies with the load of the machine), so the whole suite takes 7 to 8
+  minutes; the kill list runs every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

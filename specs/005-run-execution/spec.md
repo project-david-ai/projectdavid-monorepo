@@ -301,3 +301,10 @@ Full model: [data-model.md](data-model.md).
   ([013](../013-execution-sandbox/spec.md)): a run owns the workspace of its code (kept for that
   run and swept after a day without use), the sandbox owns how the code is isolated and how an
   execution ends (PI-14). This spec does not cover what the code does.
+- An empty turn that comes from a cap is still an empty turn (PI-13): a model that spends the
+  assistant's `max_tokens` on hidden reasoning ends with the finish reason `length` and nothing to
+  say, the engine asks once more with the same request, and the run then fails in fixed words. The
+  playground assistant now starts on Auto, so it has no cap of its own to spend
+  ([004](../004-agent-configuration/spec.md), INV-AGT-05, GAP-26); an owner who sets a cap that is
+  too small for the model's reasoning still gets the failed run, and the log line `EMPTY_TURN`
+  names why.

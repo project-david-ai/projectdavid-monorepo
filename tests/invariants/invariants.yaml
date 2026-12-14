@@ -334,6 +334,20 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/mcp_tool_config.py::merge_user_tools_preserving_managed
+  - id: INV-AGT-05
+    kind: aggregate
+    context: agent
+    aggregate: Assistant
+    rule: >-
+      Auto max tokens (no cap on a model turn) is stored as SQL NULL and never replaced by the
+      column's default of 2048: the protected Playground assistant starts on Auto, an assistant
+      created on Auto explicitly stays on it, and a cap that the owner sets is kept or cleared
+      as the owner says. A cap counts the hidden reasoning of a thinking model as well, so a
+      default cap can end a turn before its first word (PI-13).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/assistants_service.py::bootstrap_playground_assistant
+      - apps/core/src/api/entities_api/services/assistants_service.py::create_assistant
   # ------------------------------------------------------------------ runs
   - id: INV-RUN-01
     kind: aggregate
@@ -1796,3 +1810,38 @@ gaps:
       - test_sandbox.py::test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest
       - test_sandbox.py::test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot
       - test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of
+  - id: GAP-26
+    severity: medium
+    status: closed
+    title: The Playground assistant was created with a 2048-token cap that counts hidden reasoning
+    invariants: [INV-AGT-05]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::bootstrap_playground_assistant
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::Assistant
+    impact: >-
+      The Playground row was created with `max_tokens=None`, and SQLAlchemy replaces a plain None
+      with the column's default of 2048 on INSERT, so every Playground assistant carried a cap of
+      2048 tokens that its owner never chose. The cap counts the hidden reasoning of a thinking
+      model too. In Core's log of 2026-12-14 every model call of the affected Playground runs
+      carried `max_tokens=2048`, most of them ended with the finish reason `length`, and most of
+      those had no visible text: the turn was empty, the engine asked once more (PI-13), the
+      second turn was empty too and the run failed; two cut-off answers were saved as finished.
+      That the 2048 tokens went on reasoning is inferred (Core logs no token counts); the stored
+      value, the finish reasons and the request parameter are what the log shows. The same code
+      already guarded the other creation path (`create_assistant` stores an explicit Auto as SQL
+      NULL), which is how the trap was known.
+    remediation: >-
+      Create the Playground row with an explicit SQL NULL, as `create_assistant` does for an
+      explicit Auto.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-14: `bootstrap_playground_assistant` creates the row with `max_tokens=null()`,
+      so a new Playground assistant starts on Auto and the provider's own limit applies (the
+      workers send no `max_tokens` for a None cap). The owner can still set a cap, and clear it,
+      through the protected key. It changes new rows only: a Playground assistant that was
+      created before keeps its stored 2048 until its owner clears the cap in the assistant's
+      parameters, and no data migration was made. The Bedrock managed Qwen worker keeps its own
+      default for an assistant on Auto (`min(2048, the model's completion cap)`).
+    regression_tests:
+      - test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens
+      - test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept

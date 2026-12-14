@@ -56,7 +56,9 @@ several contexts at once.
 ### Agent configuration
 
 - **Assistant** (root): owner, shares (users), model, tools, MCP-managed tools, `is_protected`
-  (playground), soft deletion. Invariants: INV-AGT-01 to 04.
+  (playground), `max_tokens` (a cap on one model turn that counts a thinking model's hidden
+  reasoning; SQL NULL is Auto and the playground assistant starts on it), soft deletion.
+  Invariants: INV-AGT-01 to 05.
 
 ### Run execution
 

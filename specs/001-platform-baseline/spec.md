@@ -29,7 +29,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 |---|---|---|---|
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-09, PI-02 | none (GAP-05 and GAP-10 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
-| [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-04 | none |
+| [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
 | [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13 | none (GAP-13 and GAP-19 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | none (GAP-17 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-07, PI-03, PI-04, PI-09 | none |
@@ -209,7 +209,9 @@ The platform CLI validates an offline license signed by Project David.
   cannot forge reserved metadata and keep persistence order; one scratchpad per thread.
   Invariants: INV-CNV-04 to 06, INV-CNV-08, INV-CNV-09.
 - **FR-007** (assistants): Assistant ids are unique, the playground namespace and protected
-  assistants are reserved, MCP-managed tools change only through MCP. Invariants: INV-AGT-02 to 04.
+  assistants are reserved, MCP-managed tools change only through MCP, and Auto max tokens is
+  stored as NULL and never replaced by the column's default (the playground assistant starts
+  on Auto). Invariants: INV-AGT-02 to 05.
 - **FR-008** (run lifecycle): One active run per thread, a resolved non-blank model, coherent
   status and timestamps, final terminal states, read-only usage, admin-only status writes, and
   (in the workers that save what a model said) no completed run for a model turn that had
@@ -263,12 +265,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (84) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (85) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (413) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (415) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (25) is either open, and then encoded as a strict expected
-  failure (4 today: GAP-21 to GAP-24), or closed (21), and then guarded by its regression tests
+- **SC-003**: Every registered gap (26) is either open, and then encoded as a strict expected
+  failure (4 today: GAP-21 to GAP-24), or closed (22), and then guarded by its regression tests
   and at least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -289,7 +291,10 @@ Full model: [data-model.md](data-model.md).
   GAP-03, GAP-11, GAP-12, GAP-06, GAP-07, GAP-14, GAP-16, GAP-09, GAP-05 and GAP-13) on
   2026-12-12 by the convergence of 003, 008, 012, 002 and 005. The licensing, import root,
   ledger anchor, non-disclosure and error text gaps (GAP-08, GAP-15, GAP-17, GAP-10 and GAP-18)
-  followed the same day, by the convergence of 011, this spec, 006, 002 and 005.
+  followed the same day, by the convergence of 011, this spec, 006, 002 and 005. Later gaps
+  did not come from a convergence pass: GAP-19 (an empty model turn, 2026-12-13) and GAP-26 (the
+  playground assistant's token cap, 2026-12-14) from a run that was read, and GAP-20 to GAP-25
+  (2026-12-14) from the sandbox story.
 - Owner-scoped 404 for foreign ids is the intended contract: the services package's own
   docstring promises non-disclosure and the training context already behaves that way.
 - Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process

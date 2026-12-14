@@ -15,6 +15,7 @@ refer to [contracts/invariants.md](contracts/invariants.md).
 | shares (`user_assistants`) | users the owner shared it with | use, never management (INV-AGT-01) |
 | `is_protected` | the owner's playground assistant | only with the owner's derived id and protected key (INV-AGT-02) |
 | `deleted_at` | soft deletion | a soft-deleted assistant answers 404 everywhere (INV-AGT-01) |
+| `max_tokens` | cap on one model turn, hidden reasoning included; SQL NULL is Auto (the provider's own limit) | the playground assistant starts on Auto; an explicit Auto is stored as NULL, never as the column default of 2048; a cap the owner sets is kept (INV-AGT-05) |
 | `tool_configs`, `tool_resources` | ordinary tools and resources | replaced by generic updates |
 | `name`, `description`, `model`, `instructions`, generation settings, agent mode flags, `meta_data` | configuration | owner-editable |
 
@@ -28,7 +29,7 @@ update (INV-AGT-04).
 `playground_assistant_id(user_id) = "asst_playground_" + sha256(user_id)[:48]`. The protected
 assistant of a user must carry exactly this id; any other protected assistant answers 404 on
 the protected path (INV-AGT-02). Bootstrapping returns the existing playground assistant when
-there is one.
+there is one, and creates a new one on Auto max tokens (INV-AGT-05).
 
 ## Relationships to other contexts
 

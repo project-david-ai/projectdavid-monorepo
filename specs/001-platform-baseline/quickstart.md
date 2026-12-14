@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 1 min)
-python -m pytest                       # everything, including the 413 required mutants (about 7 min on 4 cores)
+python -m pytest                       # everything, including the 415 required mutants (about 7 min on 4 cores)
 ```
 
 Run it as a normal user, as CI does: the sandbox proofs include directories without permission
