@@ -6,47 +6,6 @@
 ARG TORCH_CHANNEL=cpu
 
 
-# === Stage 0: base layer ===============================================================
-FROM python:3.11-slim-bookworm AS base
-WORKDIR /install
-
-ARG TORCH_CHANNEL
-ENV PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/${TORCH_CHANNEL}
-
-RUN pip install --upgrade pip setuptools wheel
-
-
-# === Stage 1: install UNHASHED packages ===============================================
-FROM base AS unhashed_builder
-ARG TORCH_CHANNEL
-
-COPY api_unhashed_reqs.txt .
-
-RUN echo "opencv-python-headless" >> api_unhashed_reqs.txt
-
-RUN pip install \
-    --prefix=/install/packages \
-    --no-cache-dir \
-    --default-timeout=100 \
-    --retries 10 \
-    -r api_unhashed_reqs.txt
-
-
-# === Stage 2: install HASHED stable trusted packages ===================================
-FROM base AS hashed_builder
-ARG TORCH_CHANNEL
-
-COPY api_reqs_hashed.txt .
-
-RUN pip install \
-    --prefix=/install/packages \
-    --require-hashes \
-    --no-cache-dir \
-    --default-timeout=100 \
-    --retries 10 \
-    -r api_reqs_hashed.txt
-
-
 # === Stage R: build Rust extensions ====================================================
 FROM python:3.11-slim-bookworm AS rust_builder
 
@@ -111,22 +70,34 @@ deb http://security.debian.org/debian-security bookworm-security main contrib no
     rm -rf /var/lib/apt/lists/*
 
 
-COPY --from=unhashed_builder /install/packages /usr/local
-COPY --from=hashed_builder   /install/packages /usr/local
+# Install both requirement sets into one Python environment. The hashed lock
+# owns overlapping dependencies; pip resolves the remainder against those pins.
+# Never merge independently populated site-packages directories.
+ARG TORCH_CHANNEL
+COPY api_reqs_hashed.txt api_unhashed_reqs.txt /tmp/api-dependencies/
+RUN python -c "from pathlib import Path; p = Path('/tmp/api-dependencies/api_reqs_hashed.txt'); p.with_name('constraints.txt').write_text(chr(10).join(line.rstrip().removesuffix(chr(92)).rstrip() for line in p.read_text().splitlines() if line and not line[0].isspace() and not line.startswith('#')) + chr(10))" && \
+    export PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/${TORCH_CHANNEL} && \
+    python -m pip install --require-hashes --no-cache-dir --default-timeout=100 --retries 10 \
+        -r /tmp/api-dependencies/api_reqs_hashed.txt && \
+    python -m pip install --no-cache-dir --default-timeout=100 --retries 10 \
+        -c /tmp/api-dependencies/constraints.txt \
+        -r /tmp/api-dependencies/api_unhashed_reqs.txt opencv-python-headless
 
-RUN pip install --force-reinstall --no-cache-dir charset-normalizer
-
-RUN pip install --no-cache-dir html2text playwright && \
-    playwright install --with-deps chromium
+# html2text and playwright are already installed by api_unhashed_reqs.txt.
+RUN playwright install --with-deps chromium
 
 # Install all Rust-compiled extensions
 COPY --from=rust_builder /build/delta_normalizer/target/wheels/ /tmp/rs_wheels/
 COPY --from=rust_builder /build/request_router/target/wheels/   /tmp/rs_wheels/
 COPY --from=rust_builder /build/fc_parser/target/wheels/        /tmp/rs_wheels/
-RUN pip install --no-cache-dir /tmp/rs_wheels/*.whl && \
-    rm -rf /tmp/rs_wheels
+RUN python -m pip install --no-cache-dir -c /tmp/api-dependencies/constraints.txt /tmp/rs_wheels/*.whl && \
+    rm -rf /tmp/rs_wheels /tmp/api-dependencies
 
-RUN python -m pip check
+# Validate the installed distributions, not just the checked-out source.
+RUN python -m pip check && \
+    python -c "from importlib.metadata import version; from fastapi import FastAPI; from fastapi.routing import APIRoute; assert version('fastapi') == '0.115.5'; assert version('starlette') == '0.41.2'; assert version('projectdavid-common') == '0.83.0'; FastAPI()" && \
+    python -c "from projectdavid_common.schemas.usage_schema import UsageAttempt; field = UsageAttempt.model_fields['cache_write_input_tokens']; assert field.default is None and not field.is_required(); assert UsageAttempt.model_construct().cache_write_input_tokens is None; assert UsageAttempt.model_construct(cache_write_input_tokens=0).model_dump(include={'cache_write_input_tokens'}) == {'cache_write_input_tokens': 0}" && \
+    python -c "from projectdavid_common.constants.ai_model_map import translate_model_id; models = ('global.amazon.ergo-1.0', 'openai.gpt-oss-120b-1:0', 'openai.gpt-oss-20b-1:0', 'global.moonshotai.kimi-k3.1', 'global.moonshotai.kimi-k3', 'qwen.qwen3-next-80b-a3b', 'qwen.qwen3-coder-next', 'qwen.qwen3-vl-235b-a22b'); assert all(translate_model_id('bedrock/' + model) == model for model in models)"
 
 COPY src /app/src
 COPY docker/api/init_and_run_api.sh /app/init_and_run_api.sh

@@ -34,10 +34,10 @@ dependencies = [
   "uvicorn[standard]",
   "pysmb",
   "typer>=0.9.0",
-  "click==8.1.7",
+  "click==8.1.8",
   "PyYAML>=6.0",
   "pymysql",
-  "projectdavid-common>=0.82.0",
+  "projectdavid-common>=0.83.0",
   "projectdavid-orm>=1.21.0"
 ]
 
