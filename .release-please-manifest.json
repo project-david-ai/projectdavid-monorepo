@@ -3,6 +3,6 @@
   "packages/common": "0.83.0",
   "packages/services": "1.4.0",
   "packages/sdk": "1.125.0",
-  "packages/platform": "1.49.4",
-  "apps/core": "1.72.0"
+  "packages/platform": "1.50.0",
+  "apps/core": "1.73.0"
 }

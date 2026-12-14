@@ -30,6 +30,34 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.73.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.72.0...core-v1.73.0) (2026-12-14)
+
+
+### Features
+
+* **core:** isolation doctor, tenant flag and a memory metric that does not count shared pages twice ([b3a3490](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3a3490d2c31a3c6e98e8770db25346d31cdb323))
+* **core:** let the sandbox doctor keep and show runsc's own logs ([aa4e267](https://github.com/project-david-ai/projectdavid-monorepo/commit/aa4e26789eba52caa344af5f61c2d1a4f0dd1688))
+* **core:** make gVisor the default Code Interpreter runtime and close the sandbox gaps ([2dcbe35](https://github.com/project-david-ai/projectdavid-monorepo/commit/2dcbe353a8103ce6914a25364fea612489aae93a))
+* **core:** name the container and host settings that stop gVisor in the doctor ([7fa9b6c](https://github.com/project-david-ai/projectdavid-monorepo/commit/7fa9b6c85e6126f4724055dcfe03686c33e639f9))
+* **core:** opt-in gVisor install, settings in the env examples, corrected sandbox security notes ([cbf657e](https://github.com/project-david-ai/projectdavid-monorepo/commit/cbf657e7226733b9a481ae4ca77648832e82cda9))
+* **core:** pluggable isolation runtime for the code interpreter sandbox ([6083838](https://github.com/project-david-ai/projectdavid-monorepo/commit/6083838873ddef5f633c0433089bfb131772dbb8))
+* **core:** run generated code in gVisor by default and refuse runtimes that do not isolate ([90bd558](https://github.com/project-david-ai/projectdavid-monorepo/commit/90bd5582ccb3cb506ee59cd76904fa03ee1e7d6f))
+* **core:** say which runtimes hide the host, clean up a failed bundle, format with the pinned black ([eedaf93](https://github.com/project-david-ai/projectdavid-monorepo/commit/eedaf93848e7b48c0b78bcadcb97f99727db2a99))
+* **core:** ship the AppArmor profile that lets runsc create user namespaces ([10d4d1f](https://github.com/project-david-ai/projectdavid-monorepo/commit/10d4d1f3a34f26c83dbb895ede87002b2a933600))
+
+
+### Bug Fixes
+
+* **core:** send fixed words for sandbox limits and failures, move the doctor under cli ([f068ae6](https://github.com/project-david-ai/projectdavid-monorepo/commit/f068ae6d61f4f84eefd92ef9c613bbc0e693700c))
+* **core:** start gVisor's runsc by the path that the start-up check found ([a8a8181](https://github.com/project-david-ai/projectdavid-monorepo/commit/a8a8181ec7078f8ff41368049a050e0d1ef683c6))
+* **core:** start the Playground assistant on Auto max tokens ([291e3d9](https://github.com/project-david-ai/projectdavid-monorepo/commit/291e3d9a20d3dbc0d41c3baf3cab9ec4fee851db))
+* **core:** start the sandbox container without Docker's AppArmor profile, which stops gVisor ([d5c5f4b](https://github.com/project-david-ai/projectdavid-monorepo/commit/d5c5f4bc92f9af6feeb3aae58231599c0e21c93d))
+
+
+### Documentation
+
+* **core:** say what gVisor needs from the host and the container where deployers read ([d866026](https://github.com/project-david-ai/projectdavid-monorepo/commit/d866026e98a991001df30c9466b415575723ee99))
+
 ## [1.72.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.71.1...core-v1.72.0) (2026-12-14)
 
 
