@@ -53,7 +53,7 @@ mutants killed, registry green.
 - [ ] T019 The computer shell (`shell_session.py`) wraps its commands in its own Firejail call that still reads `DISABLE_FIREJAIL`; bring it behind the same seam. Until then the generated configuration keeps `DISABLE_FIREJAIL=true` for it, with a comment that says so
 - [ ] T020 Measure the KVM-based options (gVisor on the `kvm` platform, Kata Containers, Firecracker) on a host with `/dev/kvm`, for the long-lived tier described in [architecture-note.md](architecture-note.md)
 - [ ] T021 Check what the production sandbox container runs (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`), what its host kernel and user-namespace policy allow (run the doctor there before the upgrade), and, if it ran `none` until now, plan the credential rotation that the exposure calls for
-- [ ] T022 Release ordering: the platform's compose file pins a published sandbox image (`1.72`) that was built before this change and holds no `runsc`. A deployment that takes the new `.env` defaults and keeps that image refuses every execution (by design, and the doctor says why). The release that carries this change must publish a sandbox image built from it and move the pin in the same release
+- [ ] T022 Release ordering, a check at the release: the platform's compose files pin the rolling minor tag of the sandbox image (`1.72`), built before this change (no `runsc`, none of the new code). The release flow moves that pin and publishes the image in one candidate, and publishes the platform package only after every image tag is verified (read in `tools/release/` and `.github/workflows/release.yml`; the dry run `pin_core_images.py --version 1.73.0 --check` moves `:1.72` to `:1.73` in both base compose files); nothing for this change to hand-edit. At the release, confirm that the candidate shows the pin move and that `core-verified` finds the new sandbox image before `publish-python` runs. A deployment with its own compose file moves its own tag (T021)
 - [ ] T023 Run the real-image check (CI job `image`) where the x86_64 Ubuntu 24.04 GitHub-hosted runner does not reach: an `aarch64` runner (the digest is pinned, nothing was run), an SELinux host, rootless Docker, Docker Desktop
 - [ ] T024 Trim the sandbox container: gVisor needs `seccomp:unconfined` and `apparmor:unconfined` and neither `SYS_ADMIN` nor `/dev/fuse` (measured by the `image` job); once T019 separates the computer shell, drop the two, and replace the two `unconfined` settings by profiles derived from Docker's defaults that allow what rootless runsc needs (INV-SBX-09 pins the settings, so the change is one catalogue entry and one test)
 
@@ -64,5 +64,5 @@ is encoded as an expected failure. The remaining work is the follow-ups above.
 
 - T013 to T018 are done. T015 to T018 were one decision (what the legacy runtimes become) and were
   made together.
-- T019 to T024 are independent of the gaps. T022 gates the release of this change, T021 gates its
+- T019 to T024 are independent of the gaps. T022 is a check at the release of this change, T021 gates its
   rollout to a deployment. T024 follows T019.
