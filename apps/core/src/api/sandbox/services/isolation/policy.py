@@ -13,6 +13,7 @@ silently unlimited sandbox.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from typing import Mapping
 
@@ -64,15 +65,22 @@ class ResourceLimits:
 
 #: ``RLIMIT_AS`` counts reserved address space, not resident memory. Shared
 #: libraries and BLAS thread arenas reserve several times what they touch, so
-#: the address space cap is a multiple of the memory limit. The real memory cap
-#: is the host-side watchdog (see ``watchdog.py``).
+#: the address space cap is a multiple of the memory limit plus an allowance
+#: for every CPU (each BLAS thread reserved about 80 MiB on the measuring host;
+#: see ``specs/013-execution-sandbox/benchmarks.md``). The real memory cap is
+#: the host-side watchdog (see ``watchdog.py``).
 ADDRESS_SPACE_FACTOR = 4
+ADDRESS_SPACE_PER_CPU = 96 * MIB
 
 
-def address_space_bytes(limits: "ResourceLimits") -> int | None:
+def address_space_bytes(
+    limits: "ResourceLimits", cpus: int | None = None
+) -> int | None:
     if limits.memory_bytes is None:
         return None
-    return limits.memory_bytes * ADDRESS_SPACE_FACTOR
+    if cpus is None:
+        cpus = os.cpu_count() or 1
+    return limits.memory_bytes * ADDRESS_SPACE_FACTOR + ADDRESS_SPACE_PER_CPU * cpus
 
 
 #: Limits applied to the hardened runtime unless an operator overrides them.

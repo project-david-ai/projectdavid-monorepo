@@ -30,23 +30,26 @@ RUNTIME_NAMES = ("none", "firejail", "gvisor")
 #: What each runtime enforces by itself. Wall time and output size are always
 #: enforced by the execution service, so they are not listed here.
 ENFORCEMENT = {
-    "none": {"workspace_bytes": "soft"},
+    "none": {
+        "memory_bytes": "host watchdog (soft)",
+        "workspace_bytes": "host watchdog (soft)",
+    },
     "firejail": {
-        "memory_bytes": "address space (RLIMIT_AS)",
+        "memory_bytes": "address space (RLIMIT_AS) plus host watchdog (soft)",
         "cpu_seconds": "RLIMIT_CPU",
         "processes": "RLIMIT_NPROC",
         "file_size_bytes": "RLIMIT_FSIZE",
         "open_files": "RLIMIT_NOFILE",
-        "workspace_bytes": "soft",
+        "workspace_bytes": "host watchdog (soft)",
     },
     "gvisor": {
-        "memory_bytes": "address space (RLIMIT_AS) plus a host RSS watchdog",
+        "memory_bytes": "address space (RLIMIT_AS) plus host watchdog (soft)",
         "cpu_seconds": "RLIMIT_CPU in the sentry",
         "processes": "RLIMIT_NPROC in the sentry",
         "file_size_bytes": "RLIMIT_FSIZE in the sentry",
         "open_files": "RLIMIT_NOFILE in the sentry",
         "tmp_bytes": "tmpfs size",
-        "workspace_bytes": "soft",
+        "workspace_bytes": "host watchdog (soft)",
     },
 }
 
@@ -136,6 +139,12 @@ def startup_check(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         logger.warning(
             "Sandbox runtime 'none': generated code runs with the sandbox "
             "service's own privileges. This is not isolation."
+        )
+    elif not runtime.tenant_isolated:
+        logger.warning(
+            "Sandbox runtime %s does not separate tenants from each other or "
+            "from the host's files; SANDBOX_RUNTIME=gvisor does.",
+            runtime.name,
         )
     skipped = unenforced_limits(runtime)
     if skipped:

@@ -36,6 +36,7 @@ from sandbox.services.isolation.policy import (
     IsolationConfigError,
     IsolationUnavailable,
     ResourceLimits,
+    address_space_bytes,
 )
 
 ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
@@ -126,7 +127,8 @@ def test_limits_become_rlimits_and_unset_limits_are_absent():
     assert rlimits["RLIMIT_FSIZE"] == HARDENED_LIMITS.file_size_bytes
     assert rlimits["RLIMIT_NOFILE"] == HARDENED_LIMITS.open_files
     assert rlimits["RLIMIT_CPU"] == HARDENED_LIMITS.cpu_seconds
-    assert rlimits["RLIMIT_AS"] == HARDENED_LIMITS.memory_bytes * 4
+    assert rlimits["RLIMIT_AS"] == address_space_bytes(HARDENED_LIMITS)
+    assert rlimits["RLIMIT_AS"] >= HARDENED_LIMITS.memory_bytes * 4
     bare = {r["type"] for r in spec(ResourceLimits())["process"]["rlimits"]}
     assert bare == {"RLIMIT_CORE"}
 

@@ -506,6 +506,7 @@ def _tail(path: str, limit: int = 600) -> str:
 class GVisorRuntime(SandboxRuntime):
     name = "gvisor"
     isolating = True
+    tenant_isolated = True
 
     def __init__(self, limits: ResourceLimits, settings: GVisorSettings | None = None):
         super().__init__(limits)

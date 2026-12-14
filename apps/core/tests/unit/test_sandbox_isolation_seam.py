@@ -30,7 +30,11 @@ from sandbox.services.isolation.legacy import (
     NoIsolationRuntime,
     firejail_options,
 )
-from sandbox.services.isolation.policy import MIB, address_space_bytes
+from sandbox.services.isolation.policy import (
+    ADDRESS_SPACE_PER_CPU,
+    MIB,
+    address_space_bytes,
+)
 
 # ───────────────────────────── runtime selection ─────────────────────────────
 
@@ -108,16 +112,29 @@ def test_a_malformed_limit_is_an_error_not_unlimited(value):
         limits_from_env({"SANDBOX_LIMIT_MEMORY_MB": value}, HARDENED_LIMITS)
 
 
-def test_address_space_is_a_multiple_of_memory():
+def test_address_space_is_a_multiple_of_memory_plus_a_share_per_cpu():
     assert address_space_bytes(ResourceLimits()) is None
-    assert address_space_bytes(ResourceLimits(memory_bytes=100)) == 400
+    assert address_space_bytes(ResourceLimits(memory_bytes=100), cpus=0) == 400
+    assert (
+        address_space_bytes(ResourceLimits(memory_bytes=100), cpus=8)
+        == 400 + 8 * ADDRESS_SPACE_PER_CPU
+    )
+    assert address_space_bytes(ResourceLimits(memory_bytes=100)) >= 400 + (
+        ADDRESS_SPACE_PER_CPU
+    )
 
 
 def test_unenforced_limits_are_reported_not_ignored():
     runtime = create_runtime(
-        {"DISABLE_FIREJAIL": "true", "SANDBOX_LIMIT_MEMORY_MB": "256"}
+        {
+            "DISABLE_FIREJAIL": "true",
+            "SANDBOX_LIMIT_MEMORY_MB": "256",
+            "SANDBOX_LIMIT_PROCESSES": "8",
+        }
     )
-    assert selection.unenforced_limits(runtime) == ["memory_bytes"]
+    # Memory is judged by the host watchdog even without a runtime to help;
+    # a process cap needs an rlimit that only a runtime can set.
+    assert selection.unenforced_limits(runtime) == ["processes"]
     firejail = create_runtime(
         {"SANDBOX_LIMIT_MEMORY_MB": "256", "SANDBOX_LIMIT_TMP_MB": "16"}
     )
@@ -153,7 +170,10 @@ def test_firejail_applies_rlimits_only_for_limits_that_are_set():
             open_files=13,
         ),
     )
-    assert "--rlimit-as=400" in options
+    assert (
+        f"--rlimit-as={address_space_bytes(ResourceLimits(memory_bytes=100))}"
+        in options
+    )
     assert "--rlimit-cpu=7" in options
     assert "--rlimit-nproc=9" in options
     assert "--rlimit-fsize=11" in options

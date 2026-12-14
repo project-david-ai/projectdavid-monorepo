@@ -18,8 +18,10 @@ from sandbox.services.isolation import ResourceWatchdog, remove_tree
 from sandbox.services.isolation.policy import LimitExceeded
 from sandbox.services.isolation.watchdog import (
     PAGE_SIZE,
+    charged_bytes,
     process_tree,
     resident_bytes,
+    tree_charged_bytes,
     tree_resident_bytes,
 )
 from sandbox.services.isolation.workspace import sweep_stale_executions, tree_usage
@@ -222,13 +224,52 @@ def test_resident_memory_sums_the_tree_and_tolerates_missing_processes(tmp_path)
     assert resident_bytes(os.getpid()) > 0
 
 
+def write_rollup(proc: Path, pid: int, **kib: int) -> None:
+    lines = [f"{name}:   {value} kB" for name, value in kib.items()]
+    (proc / str(pid) / "smaps_rollup").write_text("\n".join(lines) + "\n")
+
+
+def test_memory_is_charged_by_proportional_share_not_resident_size(tmp_path):
+    """The gVisor tree maps one memory file from many processes."""
+    proc = fake_proc(tmp_path, {10: [11], 11: []}, {10: 500, 11: 500})
+    write_rollup(proc, 10, Rss=600, Pss=300, Pss_Anon=100, Pss_File=150, Pss_Shmem=50)
+    write_rollup(proc, 11, Rss=600, Pss=300, Pss_Anon=10, Pss_File=100, Pss_Shmem=190)
+    assert charged_bytes(10, proc) == 150 * 1024
+    assert tree_charged_bytes(10, proc) == 350 * 1024
+    assert tree_resident_bytes(10, proc) == 1000 * PAGE_SIZE
+
+
+def test_charged_memory_falls_back_when_the_kernel_has_no_breakdown(tmp_path):
+    proc = fake_proc(tmp_path, {10: [11, 12], 11: [], 12: []}, {10: 7, 11: 5, 12: 3})
+    write_rollup(proc, 10, Rss=900, Pss=400)
+    (proc / "11" / "smaps_rollup").write_text("garbage without a colon\nPss: lots kB\n")
+    assert charged_bytes(10, proc) == 400 * 1024
+    assert charged_bytes(11, proc) == 5 * PAGE_SIZE
+    assert charged_bytes(12, proc) == 3 * PAGE_SIZE
+    assert charged_bytes(99, proc) == 0
+
+
+def test_the_watchdog_judges_the_charged_memory(tmp_path):
+    proc = fake_proc(tmp_path, {10: [11], 11: []}, {10: 5000, 11: 5000})
+    write_rollup(proc, 10, Pss_Anon=100, Pss_Shmem=0)
+    write_rollup(proc, 11, Pss_Anon=0, Pss_Shmem=100)
+    watch = ResourceWatchdog(
+        pid=10, memory_bytes=300 * 1024, on_violation=lambda _v: None, proc_root=proc
+    )
+    assert watch.check_once() is None and watch.peak_charged_bytes == 200 * 1024
+    tight = ResourceWatchdog(
+        pid=10, memory_bytes=150 * 1024, on_violation=lambda _v: None, proc_root=proc
+    )
+    assert tight.check_once().limit == "memory_bytes"
+
+
 def test_memory_limit_is_a_violation_with_a_safe_message(tmp_path):
     proc = fake_proc(tmp_path, {10: [11], 11: []}, {10: 100, 11: 100})
     seen = []
     quiet = ResourceWatchdog(
         pid=10, memory_bytes=300 * PAGE_SIZE, on_violation=seen.append, proc_root=proc
     )
-    assert quiet.check_once() is None and quiet.peak_resident_bytes == 200 * PAGE_SIZE
+    assert quiet.check_once() is None and quiet.peak_charged_bytes == 200 * PAGE_SIZE
     loud = ResourceWatchdog(
         pid=10, memory_bytes=100 * PAGE_SIZE, on_violation=seen.append, proc_root=proc
     )
