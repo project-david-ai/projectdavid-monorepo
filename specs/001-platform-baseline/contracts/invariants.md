@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 3 | 0 | 0 | 3 |
 | **all** | 85 | 0 | 0 | 85 |
 
-242 test functions prove them, 26 gaps are registered (0 open, 26 closed) and 433 mutants are required to be killed.
+242 test functions prove them, 26 gaps are registered (0 open, 26 closed) and 434 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -759,7 +759,7 @@ The configuration and the image that the platform ships for a new installation r
 - Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`
 - Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical)
-- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08
+- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09
 
 ### PI-14: process across runs, sandbox, enforced
 

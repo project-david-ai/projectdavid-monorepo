@@ -2119,10 +2119,12 @@ def sandbox_service(path: Path, kind: str) -> dict:
 
 #: What the sandbox container is given, and what the real-image job of the workflow
 #: ``sandbox-isolation`` runs the image with. gVisor runs rootless inside it, as the service
-#: user, which needs user namespaces and mounts that Docker's default profile refuses.
+#: user, which needs user namespaces and mounts: Docker's default seccomp filter refuses the
+#: first and its default AppArmor profile (``deny mount``) the second, measured on a runner
+#: (the job prints the failing runsc stage for each setting that was tried).
 SANDBOX_PRIVILEGES = {
     "cap_add": {"SYS_ADMIN"},
-    "security_opt": {"seccomp:unconfined"},
+    "security_opt": {"seccomp:unconfined", "apparmor:unconfined"},
     "devices": {"/dev/fuse"},
 }
 

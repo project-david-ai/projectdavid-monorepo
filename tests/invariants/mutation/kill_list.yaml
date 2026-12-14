@@ -3783,6 +3783,15 @@ mutants:
     tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
     rationale: The sandbox container is made fully privileged to make the runtime start, which widens what an escape reaches.
 
+  - id: M-SBX09-09
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - apparmor:unconfined\n"
+        replace: ""
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: The generated compose file leaves Docker's AppArmor profile on the sandbox container, whose denied mounts stop gVisor, so every execution is refused on a new installation.
+
   - id: M-PI14-01
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py

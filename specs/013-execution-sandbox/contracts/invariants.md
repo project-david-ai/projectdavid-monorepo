@@ -15,7 +15,7 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 10 | 0 | 0 | 10 |
 
-65 test functions prove them, 0 open gaps touch them (6 closed) and 95 mutants are required to be killed.
+65 test functions prove them, 0 open gaps touch them (6 closed) and 96 mutants are required to be killed.
 
 ## Verify
 
@@ -106,7 +106,7 @@ The configuration and the image that the platform ships for a new installation r
 - Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`
 - Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical)
-- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08
+- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -223,6 +223,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX09-06 | INV-SBX-09 | `apps/core/docker/sandbox/Dockerfile` | The image unpacks a runtime that nothing checked against its pinned digest. | `test_the_sandbox_image_installs_the_runtime_that_the_default_selects` |
 | M-SBX09-07 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated compose file drops a privilege that the default runtime needs, so it cannot start on a new installation. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | M-SBX09-08 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The sandbox container is made fully privileged to make the runtime start, which widens what an escape reaches. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
+| M-SBX09-09 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated compose file leaves Docker's AppArmor profile on the sandbox container, whose denied mounts stop gVisor, so every execution is refused on a new installation. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | M-PI14-01 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | An execution that ends early leaves its process running. | `test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started`, `test_an_execution_that_is_cancelled_is_killed_with_everything_it_started` |
 | M-PI14-02 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The runtime's own state (bundle, container) is never cleaned up. | `test_an_execution_that_finishes_leaves_nothing_behind` |
 | M-PI14-03 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The one-off workspace is left on disk. | `test_an_execution_that_finishes_leaves_nothing_behind` |
