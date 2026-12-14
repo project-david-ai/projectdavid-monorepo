@@ -51,10 +51,14 @@ class SandboxRuntime(abc.ABC):
     name: str = ""
     #: Whether the runtime applies any process, filesystem or network boundary.
     isolating: bool = False
-    #: Whether one tenant's code is kept from the other tenants' files, the
-    #: shared scratch space and the host filesystem. Firejail as used here is
-    #: not: it shares the service's uid, /tmp and the host's readable files.
+    #: Whether one tenant's code is kept from the other tenants' files and from
+    #: the scratch space they share. Firejail as used here is not: it shares the
+    #: service's uid, /tmp and the workspaces of every tenant.
     tenant_isolated: bool = False
+    #: Whether the code is kept from the host: its files, its process table and
+    #: the service's own environment. ``none`` runs as the service user and
+    #: Firejail as used here shares the host's filesystem view.
+    host_isolated: bool = False
     #: Files the runtime itself writes into the workspace. They are not output
     #: of the code, so they are never uploaded as artifacts.
     workspace_noise: frozenset[str] = frozenset()

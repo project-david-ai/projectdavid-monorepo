@@ -140,10 +140,11 @@ def startup_check(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
             "Sandbox runtime 'none': generated code runs with the sandbox "
             "service's own privileges. This is not isolation."
         )
-    elif not runtime.tenant_isolated:
+    elif not (runtime.tenant_isolated and runtime.host_isolated):
         logger.warning(
             "Sandbox runtime %s does not separate tenants from each other or "
-            "from the host's files; SANDBOX_RUNTIME=gvisor does.",
+            "hide the host's files and the service's environment from the "
+            "code; SANDBOX_RUNTIME=gvisor does.",
             runtime.name,
         )
     skipped = unenforced_limits(runtime)

@@ -74,6 +74,7 @@ def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         "chosen_by": source,
         "isolating": runtime.isolating,
         "tenant_isolated": runtime.tenant_isolated,
+        "host_isolated": runtime.host_isolated,
     }
     report["limits"] = {
         "configured": runtime.limits.describe(),
@@ -97,7 +98,9 @@ def render(report: Mapping[str, Any]) -> str:
     runtime = report["runtime"]
     lines.append(
         f"runtime: {runtime['name']} (chosen by {runtime['chosen_by']}); "
-        f"isolating={runtime['isolating']}, tenant_isolated={runtime['tenant_isolated']}"
+        f"isolating={runtime['isolating']}, "
+        f"tenant_isolated={runtime['tenant_isolated']}, "
+        f"host_isolated={runtime['host_isolated']}"
     )
     lines.append("ready: " + ("yes" if report["ready"] else "NO"))
     for key, value in report["preflight"].items():

@@ -507,6 +507,7 @@ class GVisorRuntime(SandboxRuntime):
     name = "gvisor"
     isolating = True
     tenant_isolated = True
+    host_isolated = True
 
     def __init__(self, limits: ResourceLimits, settings: GVisorSettings | None = None):
         super().__init__(limits)
@@ -534,20 +535,26 @@ class GVisorRuntime(SandboxRuntime):
         container_id = "sbx-" + secrets.token_hex(8)
         bundle = os.path.join(settings.state_dir, "bundles", container_id)
         os.makedirs(bundle, mode=0o700)
-        spec = build_oci_spec(
-            rootfs=rootfs,
-            workspace=workspace,
-            script_name=os.path.basename(script),
-            python=python,
-            guest_env=guest_environment(request.env, pythonpath=settings.pythonpath),
-            limits=request.limits,
-            binds=binds,
-            use_cgroups=settings.use_cgroups,
-        )
-        config = os.path.join(bundle, "config.json")
-        descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w") as handle:
-            json.dump(spec, handle)
+        try:
+            spec = build_oci_spec(
+                rootfs=rootfs,
+                workspace=workspace,
+                script_name=os.path.basename(script),
+                python=python,
+                guest_env=guest_environment(
+                    request.env, pythonpath=settings.pythonpath
+                ),
+                limits=request.limits,
+                binds=binds,
+                use_cgroups=settings.use_cgroups,
+            )
+            config = os.path.join(bundle, "config.json")
+            descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w") as handle:
+                json.dump(spec, handle)
+        except BaseException:
+            remove_tree(bundle)
+            raise
         command = runsc_command(
             settings,
             bundle=bundle,

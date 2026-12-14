@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 import pytest
+from sandbox.services.isolation import create_runtime
 
 from .conftest import CANARY_ENV, CANARY_VALUE, RUNTIMES, probe
 
@@ -161,6 +162,27 @@ PROBES = [
         skip_on=("none",),
     ),
 ]
+
+
+def test_the_declared_flags_agree_with_the_probes_that_still_fail():
+    """What a runtime says about itself must match what the probes show.
+
+    ``tenant_isolated`` and ``host_isolated`` decide the startup warning and the
+    doctor report. A runtime that is known to be open on a probe cannot claim
+    the matching flag, and one that is closed on all of them must claim it.
+    """
+    for name in RUNTIMES:
+        runtime = create_runtime({"SANDBOX_RUNTIME": name})
+        open_on = {
+            gap
+            for item in PROBES
+            for runtime_name, gap in item.open_on.items()
+            if runtime_name == name
+        }
+        assert runtime.tenant_isolated == (GAP_TENANTS not in open_on), name
+        assert runtime.host_isolated == (
+            {GAP_UNJAILED, GAP_HOST_FS}.isdisjoint(open_on)
+        ), name
 
 
 def _id(item) -> str:

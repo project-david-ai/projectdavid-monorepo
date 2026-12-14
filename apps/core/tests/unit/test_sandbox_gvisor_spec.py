@@ -372,6 +372,31 @@ def test_prepare_writes_a_private_bundle_and_never_the_service_environment(tmp_p
     assert argv[-1] == container_id and container_id.startswith("sbx-")
 
 
+def test_a_preparation_that_fails_leaves_no_bundle_behind(tmp_path, monkeypatch):
+    from sandbox.services.isolation import gvisor
+
+    def broken(**_kwargs):
+        raise RuntimeError("the specification could not be built")
+
+    monkeypatch.setattr(gvisor, "build_oci_spec", broken)
+    runtime = GVisorRuntime(
+        HARDENED_LIMITS, GVisorSettings(state_dir=str(tmp_path / "state"))
+    )
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    script = workspace / "tmp1.py"
+    script.write_text("print(1)")
+    request = LaunchRequest(
+        workspace=str(workspace),
+        script=str(script),
+        env={"PATH": os.environ["PATH"]},
+        limits=HARDENED_LIMITS,
+    )
+    with pytest.raises(RuntimeError):
+        runtime._prepare(request)
+    assert os.listdir(tmp_path / "state" / "bundles") == []
+
+
 def test_a_script_outside_the_workspace_is_refused(tmp_path):
     runtime = GVisorRuntime(
         HARDENED_LIMITS, GVisorSettings(state_dir=str(tmp_path / "state"))

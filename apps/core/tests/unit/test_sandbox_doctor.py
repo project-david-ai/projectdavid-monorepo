@@ -19,12 +19,21 @@ def fresh_status():
     selection.reset_status()
 
 
-def test_flags_say_which_runtime_separates_tenants():
-    assert create_runtime({"SANDBOX_RUNTIME": "none"}).tenant_isolated is False
-    assert create_runtime({"SANDBOX_RUNTIME": "firejail"}).tenant_isolated is False
-    assert create_runtime({"SANDBOX_RUNTIME": "gvisor"}).tenant_isolated is True
-    assert create_runtime({"SANDBOX_RUNTIME": "none"}).isolating is False
-    assert create_runtime({"SANDBOX_RUNTIME": "firejail"}).isolating is True
+def test_flags_say_which_runtime_separates_tenants_and_hides_the_host():
+    flags = {
+        name: (
+            runtime.isolating,
+            runtime.tenant_isolated,
+            runtime.host_isolated,
+        )
+        for name in ("none", "firejail", "gvisor")
+        for runtime in [create_runtime({"SANDBOX_RUNTIME": name})]
+    }
+    assert flags == {
+        "none": (False, False, False),
+        "firejail": (True, False, False),
+        "gvisor": (True, True, True),
+    }
 
 
 def test_the_doctor_reports_the_runtime_the_service_would_pick():
@@ -33,6 +42,8 @@ def test_the_doctor_reports_the_runtime_the_service_would_pick():
     assert report["runtime"]["name"] == "none"
     assert report["runtime"]["chosen_by"] == "DISABLE_FIREJAIL"
     assert report["runtime"]["isolating"] is False
+    assert report["runtime"]["tenant_isolated"] is False
+    assert report["runtime"]["host_isolated"] is False
     assert all(value is None for value in report["limits"]["configured"].values())
 
 
