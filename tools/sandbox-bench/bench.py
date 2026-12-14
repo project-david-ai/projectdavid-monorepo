@@ -423,7 +423,7 @@ def main() -> None:
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     name = f"{args.command}-{args.platform}{('-' + args.tag) if args.tag else ''}.json"
-    (out_dir / name).write_text(json.dumps(result, indent=2, sort_keys=True))
+    (out_dir / name).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"wrote {out_dir / name}", file=sys.stderr)
 
 
