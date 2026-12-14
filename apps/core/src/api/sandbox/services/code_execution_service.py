@@ -17,6 +17,7 @@ from sandbox.services.isolation import (
     SandboxRuntime,
     build_child_env,
     create_runtime,
+    limit_words,
     remove_tree,
 )
 from sandbox.services.isolation import status as isolation_status
@@ -223,7 +224,9 @@ class StreamingCodeExecutionHandler:
                 "Execution stopped by limit: %s", exceeded.limit
             )
             try:
-                await websocket.send_json({"error": exceeded.message})
+                await websocket.send_json(
+                    {"error": limit_words(exceeded.limit, exceeded.value)}
+                )
             except Exception:
                 pass
         except Exception as e:
@@ -286,10 +289,7 @@ class StreamingCodeExecutionHandler:
                 if deadline is not None:
                     remaining = deadline - loop.time()
                     if remaining <= 0:
-                        raise LimitExceeded(
-                            "wall_seconds",
-                            f"Execution stopped: it ran longer than {wall} seconds.",
-                        )
+                        raise LimitExceeded("wall_seconds", wall)
                     timeout = min(timeout, remaining)
                 try:
                     line = await asyncio.wait_for(
@@ -297,20 +297,13 @@ class StreamingCodeExecutionHandler:
                     )
                 except asyncio.TimeoutError as exc:
                     if deadline is not None and loop.time() >= deadline:
-                        raise LimitExceeded(
-                            "wall_seconds",
-                            f"Execution stopped: it ran longer than {wall} seconds.",
-                        ) from exc
+                        raise LimitExceeded("wall_seconds", wall) from exc
                     raise
                 if not line:
                     break
                 sent += len(line)
                 if cap is not None and sent > cap:
-                    raise LimitExceeded(
-                        "output_bytes",
-                        "Execution stopped: it printed more than "
-                        f"{cap // (1024 * 1024)} MiB.",
-                    )
+                    raise LimitExceeded("output_bytes", cap)
                 # Stream logs back to client
                 content = line.decode(errors="replace")
                 if self.framed_stdout:

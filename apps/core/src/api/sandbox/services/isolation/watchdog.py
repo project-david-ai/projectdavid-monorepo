@@ -143,19 +143,11 @@ class ResourceWatchdog:
             used = tree_charged_bytes(self.pid, self.proc_root)
             self.peak_charged_bytes = max(self.peak_charged_bytes, used)
             if used > self.memory_bytes:
-                return LimitExceeded(
-                    "memory_bytes",
-                    "Execution stopped: it used more than "
-                    f"{self.memory_bytes // (1024 * 1024)} MiB of memory.",
-                )
+                return LimitExceeded("memory_bytes", self.memory_bytes)
         if self.workspace is not None and self.workspace_bytes is not None:
             used = tree_usage(self.workspace, limit_bytes=self.workspace_bytes)
             if used > self.workspace_bytes:
-                return LimitExceeded(
-                    "workspace_bytes",
-                    "Execution stopped: its files grew past "
-                    f"{self.workspace_bytes // (1024 * 1024)} MiB.",
-                )
+                return LimitExceeded("workspace_bytes", self.workspace_bytes)
         return None
 
     async def _run(self) -> None:

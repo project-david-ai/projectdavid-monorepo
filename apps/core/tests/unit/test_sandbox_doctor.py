@@ -8,8 +8,8 @@ import json
 import logging
 
 import pytest
+from sandbox.cli.doctor import collect, main, render
 from sandbox.services.isolation import create_runtime, selection
-from sandbox.services.isolation.doctor import collect, main, render
 
 
 @pytest.fixture(autouse=True)

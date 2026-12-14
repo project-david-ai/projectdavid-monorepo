@@ -108,6 +108,12 @@ def unenforced_limits(runtime: SandboxRuntime) -> list[str]:
     )
 
 
+# Why the runtime failed, in fixed words. The text of the failure goes to the log,
+# where an operator reads it: the status is never built from an exception's text.
+FAILED_CONFIGURATION = "invalid configuration"
+FAILED_UNAVAILABLE = "runtime unavailable"
+FAILED_PREFLIGHT = "preflight failed"
+
 _status: dict[str, Any] = {"state": "unchecked"}
 
 
@@ -123,17 +129,25 @@ def startup_check(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         runtime = create_runtime(environ)
     except IsolationConfigError as error:
         logger.error("Sandbox runtime configuration is invalid: %s", error)
-        _status = {"state": "failed", "reason": str(error)}
+        _status = {"state": "failed", "reason": FAILED_CONFIGURATION}
         return _status
     try:
         report = runtime.preflight()
     except IsolationUnavailable as error:
         logger.error("Sandbox runtime %s is unavailable: %s", runtime.name, error)
-        _status = {"state": "failed", "runtime": runtime.name, "reason": str(error)}
+        _status = {
+            "state": "failed",
+            "runtime": runtime.name,
+            "reason": FAILED_UNAVAILABLE,
+        }
         return _status
     except Exception as error:  # preflight must never crash startup
         logger.error("Sandbox runtime %s preflight crashed: %s", runtime.name, error)
-        _status = {"state": "failed", "runtime": runtime.name, "reason": str(error)}
+        _status = {
+            "state": "failed",
+            "runtime": runtime.name,
+            "reason": FAILED_PREFLIGHT,
+        }
         return _status
     if not runtime.isolating:
         logger.warning(

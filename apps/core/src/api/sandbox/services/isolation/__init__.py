@@ -15,6 +15,7 @@ from .policy import (
     IsolationUnavailable,
     LimitExceeded,
     ResourceLimits,
+    limit_words,
     limits_from_env,
 )
 from .selection import (
@@ -43,6 +44,7 @@ __all__ = [
     "SandboxRuntime",
     "build_child_env",
     "create_runtime",
+    "limit_words",
     "limits_from_env",
     "remove_tree",
     "resolve_runtime_name",

@@ -229,24 +229,51 @@ class Stub(SandboxRuntime):
         self.cleaned = True
 
 
-def test_startup_check_records_ready_and_failed(monkeypatch):
+def test_startup_check_records_ready_and_failed(monkeypatch, caplog):
     monkeypatch.setattr(selection, "create_runtime", lambda environ=None: Stub())
     assert selection.startup_check()["state"] == "ready"
     monkeypatch.setattr(
         selection, "create_runtime", lambda environ=None: Stub(fail="no runsc")
     )
-    state = selection.startup_check()
-    assert state["state"] == "failed" and "no runsc" in state["reason"]
+    with caplog.at_level("ERROR"):
+        state = selection.startup_check()
+    # The status says why in fixed words; the text of the failure is the operator's, in the log.
+    assert state == {
+        "state": "failed",
+        "runtime": "stub",
+        "reason": selection.FAILED_UNAVAILABLE,
+    }
+    assert "no runsc" in caplog.text
     assert selection.status()["state"] == "failed"
     selection.reset_status()
 
 
-def test_startup_check_records_a_bad_configuration(monkeypatch):
+def test_startup_check_records_a_bad_configuration(monkeypatch, caplog):
     def broken(environ=None):
         raise IsolationConfigError("SANDBOX_RUNTIME must be one of")
 
     monkeypatch.setattr(selection, "create_runtime", broken)
-    assert selection.startup_check()["state"] == "failed"
+    with caplog.at_level("ERROR"):
+        state = selection.startup_check()
+    assert state == {"state": "failed", "reason": selection.FAILED_CONFIGURATION}
+    assert "SANDBOX_RUNTIME must be one of" in caplog.text
+    selection.reset_status()
+
+
+def test_startup_check_never_keeps_the_text_of_an_unexpected_failure(
+    monkeypatch, caplog
+):
+    class Crashing(Stub):
+        def preflight(self):
+            raise RuntimeError("/srv/secret-path exploded")
+
+    monkeypatch.setattr(selection, "create_runtime", lambda environ=None: Crashing())
+    with caplog.at_level("ERROR"):
+        state = selection.startup_check()
+    assert state["state"] == "failed"
+    assert state["reason"] == selection.FAILED_PREFLIGHT
+    assert "secret-path" not in str(state)
+    assert "secret-path" in caplog.text
     selection.reset_status()
 
 

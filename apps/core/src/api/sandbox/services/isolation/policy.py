@@ -33,13 +33,42 @@ class IsolationUnavailable(IsolationError):
     """The selected runtime cannot start code here. Never fall back silently."""
 
 
-class LimitExceeded(IsolationError):
-    """A resource limit stopped an execution. ``message`` is safe to show."""
+#: What a client reads when a limit stops an execution: one sentence per limit
+#: and the configured number (seconds, or MiB for the byte limits). The words
+#: come from this table and never from a caught exception, so they cannot carry
+#: a path, a host or a traceback (INV-ARC-03, INV-SBX-06).
+_LIMIT_WORDS = {
+    "wall_seconds": "Execution stopped: it ran longer than {} seconds.",
+    "output_bytes": "Execution stopped: it printed more than {} MiB.",
+    "memory_bytes": "Execution stopped: it used more than {} MiB of memory.",
+    "workspace_bytes": "Execution stopped: its files grew past {} MiB.",
+}
+STOPPED_WORDS = "Execution stopped: it passed a resource limit."
 
-    def __init__(self, limit: str, message: str):
-        super().__init__(message)
+
+def limit_words(limit: str, value: float) -> str:
+    """The fixed words for ``limit``, or a generic sentence for anything else."""
+    template = _LIMIT_WORDS.get(limit)
+    if template is None or isinstance(value, bool):
+        return STOPPED_WORDS
+    if not isinstance(value, (int, float)):
+        return STOPPED_WORDS
+    number = value if limit == "wall_seconds" else int(value) // MIB
+    return template.format(number)
+
+
+class LimitExceeded(IsolationError):
+    """A resource limit stopped an execution.
+
+    ``limit`` names it and ``value`` is the configured number. ``message`` is
+    what the client reads (see ``limit_words``).
+    """
+
+    def __init__(self, limit: str, value: float):
         self.limit = limit
-        self.message = message
+        self.value = value
+        self.message = limit_words(limit, value)
+        super().__init__(self.message)
 
 
 @dataclass(frozen=True)

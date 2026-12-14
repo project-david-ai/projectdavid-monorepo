@@ -1,10 +1,13 @@
 """Report what the selected isolation runtime can and cannot do on this host.
 
-    python -m sandbox.services.isolation.doctor [--json] [--runtime gvisor]
+    python -m sandbox.cli.doctor [--json] [--runtime gvisor]
 
 Run it in the sandbox container (or on a candidate host) before switching
 ``SANDBOX_RUNTIME``. It never changes anything except starting one throwaway
 sandbox for the runtime's self-test. Exit status 0 means the runtime is ready.
+
+An operator tool: the failures it reports (including the text of a rejected
+launch) go to the terminal of the person who runs it, so it lives under ``cli``.
 """
 
 from __future__ import annotations
@@ -17,8 +20,8 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping
 
-from .policy import IsolationError
-from .selection import (
+from sandbox.services.isolation.policy import IsolationError
+from sandbox.services.isolation.selection import (
     ENFORCEMENT,
     RUNTIME_NAMES,
     create_runtime,

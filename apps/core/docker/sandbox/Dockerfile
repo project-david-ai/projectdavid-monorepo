@@ -87,7 +87,7 @@ COPY docker/sandbox/computer_shell_netfilter.conf /app/computer_shell_netfilter.
 #   --build-arg INSTALL_GVISOR=true
 # to add the pinned release below, then set SANDBOX_RUNTIME=gvisor at run time.
 # The container needs the privileges rootless runsc uses (the platform compose file already
-# grants them); `python -m sandbox.services.isolation.doctor` says whether this host works.
+# grants them); `python -m sandbox.cli.doctor` says whether this host works.
 # The digests are the ones the vendor publishes next to each bundle
 # (storage.googleapis.com/gvisor/releases/release/<release>/<arch>/gvisor.tar.bz2.sha512).
 # Only the x86_64 bundle has been run by the authors; aarch64 is untested.
