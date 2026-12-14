@@ -5,6 +5,14 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.4.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.3.1...services-v1.4.0) (2026-12-14)
+
+
+### Features
+
+* integrate managed Qwen inference and secure multimodal execution ([0b13904](https://github.com/project-david-ai/projectdavid-monorepo/commit/0b139045a6136848dc26e91c10bdc6d07d601b90))
+* managed inference and secure multimodal execution ([a07ccfe](https://github.com/project-david-ai/projectdavid-monorepo/commit/a07ccfe25c53326642c9f8fa44576f0dc19801d8))
+
 ## [1.3.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.3.0...services-v1.3.1) (2026-12-12)
 
 

@@ -331,7 +331,9 @@ class LlamaBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning("STREAM ▸ Could not resolve run_user_id: %s", e)
+                LOG.warning(
+                    "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
+                )
 
             # ------------------------------------------------------------------
             # 5. IDENTITY SWAP (Supervisor roles only)
@@ -392,9 +394,7 @@ class LlamaBaseWorker(
                 )
                 ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
 
-            LOG.info(
-                f"\nRAW_CTX_DUMP_QUEN:\n{json.dumps(ctx, indent=2, ensure_ascii=False)}"
-            )
+            LOG.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 7b. NATIVE TOOL EXTRACTION
@@ -409,9 +409,8 @@ class LlamaBaseWorker(
                 ctx, native_tools = self.prepare_native_tool_context(ctx)
                 if native_tools:
                     LOG.info(
-                        "NATIVE TOOLS ▸ Extracted %d tool(s) for native dispatch: %s",
+                        "NATIVE TOOLS ▸ Extracted %d tool(s) for native dispatch",
                         len(native_tools),
-                        [t.get("function", {}).get("name") for t in native_tools],
                     )
                 else:
                     LOG.warning(
@@ -448,7 +447,6 @@ class LlamaBaseWorker(
             async for chunk in DeltaNormalizer.async_iter_deltas(raw_stream, run_id):
                 if stop_event.is_set():
                     break
-                LOG.debug("PRE_ACCUM chunk: %s", json.dumps(chunk)[:150])
 
                 (
                     current_block,
@@ -463,7 +461,6 @@ class LlamaBaseWorker(
                     assistant_reply,
                     decision_buffer,
                 )
-                LOG.warning("PRE_ACCUM chunk: %s", json.dumps(chunk)[:150])
                 LOG.warning(
                     "POST_ACCUM skip=%s reply_len=%d", should_skip, len(assistant_reply)
                 )
@@ -483,9 +480,7 @@ class LlamaBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning(
-                        f"Failed to parse decision buffer: {decision_buffer[:50]}..."
-                    )
+                    LOG.warning("Failed to parse decision buffer")
 
             tool_calls_batch = self.parse_and_set_function_calls(
                 accumulated, assistant_reply
@@ -537,7 +532,7 @@ class LlamaBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
             yield json.dumps(
                 {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
             )

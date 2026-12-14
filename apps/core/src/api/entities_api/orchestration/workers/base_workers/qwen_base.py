@@ -1,4 +1,4 @@
-﻿# src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+# src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
 from __future__ import annotations
 
 import asyncio
@@ -17,6 +17,7 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.clients.multimodal_utils import (
@@ -75,6 +76,8 @@ class QwenBaseWorker(
     # True  = extract tools from system message and pass natively (default).
     # False = leave tools embedded in system prompt text.
     USE_NATIVE_TOOLS: bool = True
+    MANAGED_BEDROCK = False
+    NATIVE_STREAM_ONLY = False
 
     def __init__(
         self,
@@ -150,6 +153,13 @@ class QwenBaseWorker(
     def _get_client_instance(self, api_key: str):
         pass
 
+    def _managed_request_options(self, model, max_tokens):
+        raise RuntimeError("Managed inference unavailable.")
+
+    def _normalize_byok_top_p(self, model, top_p):
+        """Provider-specific sampling hook; default preserves the request."""
+        return top_p
+
     async def stream(
         self,
         thread_id: str,
@@ -194,6 +204,10 @@ class QwenBaseWorker(
         self._run_user_id = None
         self.ephemeral_supervisor_id = None
         self._scratch_pad_thread = None
+        # Managed credentials and accounting must validate before role side effects.
+        managed_client = (
+            self._get_client_instance(api_key=api_key) if self.MANAGED_BEDROCK else None
+        )
         stop_event = self.start_cancellation_monitor(run_id)
 
         # Capture original assistant_id BEFORE any identity swap
@@ -321,6 +335,9 @@ class QwenBaseWorker(
             try:
                 run = await self._native_exec.retrieve_run(run_id)
                 self._run_user_id = run.user_id
+                if self.MANAGED_BEDROCK and is_managed_vision_model(pre_mapped_model):
+                    if not self._run_user_id or run.thread_id != thread_id:
+                        raise RuntimeError("Vision Run context unavailable")
 
                 meta = run.meta_data or {}
 
@@ -341,7 +358,11 @@ class QwenBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning("STREAM  Could not resolve run_user_id: %s", e)
+                if self.MANAGED_BEDROCK:
+                    raise RuntimeError("Unable to resolve Run owner") from None
+                LOG.warning(
+                    "STREAM  Could not resolve run_user_id: %s", type(e).__name__
+                )
 
             # ------------------------------------------------------------------
             # 5. IDENTITY SWAP (Supervisor roles only)
@@ -373,6 +394,14 @@ class QwenBaseWorker(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
                 trunk=True,
+                **(
+                    {
+                        "structured_tool_call": True,
+                        "native_research_tool_protocol": True,
+                    }
+                    if self.MANAGED_BEDROCK
+                    else {}
+                ),
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,
                 decision_telemetry=decision_telemetry,
@@ -383,28 +412,37 @@ class QwenBaseWorker(
                 junior_engineer=junior_engineer_setting,
             )
 
-            if not api_key:
+            if not api_key and not self.MANAGED_BEDROCK:
                 yield json.dumps({"type": "error", "content": "Missing API key."})
                 return
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
-            client = self._get_client_instance(api_key=api_key)
+            client = (
+                managed_client
+                if self.MANAGED_BEDROCK
+                else self._get_client_instance(api_key=api_key)
+            )
 
             # ------------------------------------------------------------------
             # 7. MULTIMODAL NORMALISATION
             # ------------------------------------------------------------------
             if is_multimodal(ctx):
-                LOG.info(
-                    "QwenBaseWorker  multimodal context detected  normalising to OpenAI "
-                    "image_url format (max_images=%s).",
-                    self.VISION_MAX_IMAGES,
-                )
-                ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
+                if self.MANAGED_BEDROCK:
+                    if not is_managed_vision_model(pre_mapped_model):
+                        raise ValueError("This managed model supports text input only")
+                    # The shared transport validates and normalizes the complete
+                    # request after native tool extraction, before admission.
+                else:
+                    LOG.info(
+                        "QwenBaseWorker  multimodal context detected  normalising to OpenAI "
+                        "image_url format (max_images=%s).",
+                        self.VISION_MAX_IMAGES,
+                    )
+                    ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
 
-            LOG.info(
-                f"\nRAW_CTX_DUMP_QUEN:\n{json.dumps(ctx, indent=2, ensure_ascii=False)}"
-            )
+            if not self.MANAGED_BEDROCK:
+                LOG.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 7b. NATIVE TOOL EXTRACTION
@@ -419,9 +457,8 @@ class QwenBaseWorker(
                 ctx, native_tools = self.prepare_native_tool_context(ctx)
                 if native_tools:
                     LOG.info(
-                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch: %s",
+                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch",
                         len(native_tools),
-                        [t.get("function", {}).get("name") for t in native_tools],
                     )
                 else:
                     LOG.warning(
@@ -437,6 +474,8 @@ class QwenBaseWorker(
                 "temperature", kwargs.get("temperature", 0.6)
             )
             _top_p = self.assistant_config.get("top_p", None)
+            if not self.MANAGED_BEDROCK:
+                _top_p = self._normalize_byok_top_p(model, _top_p)
 
             LOG.info(
                 "INFERENCE PARAMS  max_tokens=%s | temperature=%s | top_p=%s",
@@ -445,22 +484,35 @@ class QwenBaseWorker(
                 _top_p,
             )
 
+            if self.MANAGED_BEDROCK:
+                request_options = self._managed_request_options(model, _max_tokens)
+            else:
+                request_options = {
+                    **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
+                    **({"top_p": _top_p} if _top_p is not None else {}),
+                    "temperature": _temperature,
+                    "stream": True,
+                }
             raw_stream = client.stream_chat_completion(
                 messages=ctx,
                 model=model,
                 **({"tools": native_tools} if native_tools else {}),
-                **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
-                **({"top_p": _top_p} if _top_p is not None else {}),
-                temperature=_temperature,
-                stream=True,
+                **request_options,
             )
 
+            # Native Kimi can emit prose before deciding to call a tool.
+            # Hold ordinary managed tool-enabled answers until persistence;
+            # research output is owned by the core, not this worker.
+            defer_managed_content = bool(
+                self.MANAGED_BEDROCK
+                and native_tools
+                and not getattr(self, "_research_output_role", None)
+            )
             structured_tool_calls: list[Dict[str, Any]] = []
 
             async for chunk in self._provider_deltas(raw_stream, run_id):
                 if stop_event.is_set():
                     raise asyncio.CancelledError()
-                LOG.debug("PRE_ACCUM chunk: %s", json.dumps(chunk)[:150])
 
                 if chunk.get("type") == "tool_call":
                     structured_call = chunk.get("content")
@@ -480,11 +532,15 @@ class QwenBaseWorker(
                     assistant_reply,
                     decision_buffer,
                 )
-                LOG.warning("PRE_ACCUM chunk: %s", json.dumps(chunk)[:150])
-                LOG.warning(
-                    "POST_ACCUM skip=%s reply_len=%d", should_skip, len(assistant_reply)
-                )
-                if should_skip:
+                if not self.MANAGED_BEDROCK:
+                    LOG.warning(
+                        "POST_ACCUM skip=%s reply_len=%d",
+                        should_skip,
+                        len(assistant_reply),
+                    )
+                if should_skip or (
+                    defer_managed_content and chunk.get("type") == "content"
+                ):
                     continue
 
                 yield json.dumps(chunk)
@@ -500,9 +556,10 @@ class QwenBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning(
-                        f"Failed to parse decision buffer: {decision_buffer[:50]}..."
-                    )
+                    if self.MANAGED_BEDROCK:
+                        LOG.warning("Failed to parse managed decision buffer")
+                    else:
+                        LOG.warning("Failed to parse decision buffer")
 
             tool_calls_batch = []
 
@@ -511,7 +568,12 @@ class QwenBaseWorker(
                     structured_tool_calls
                 )
 
-            if not tool_calls_batch:
+            if self.NATIVE_STREAM_ONLY and len(tool_calls_batch) != len(
+                structured_tool_calls
+            ):
+                raise ValueError("Native tool routing lost a validated call")
+
+            if not tool_calls_batch and not self.NATIVE_STREAM_ONLY:
                 tool_calls_batch = self.parse_and_set_function_calls(
                     accumulated, assistant_reply
                 )
@@ -552,6 +614,9 @@ class QwenBaseWorker(
             defer_research_final = bool(
                 getattr(self, "_research_output_role", None) and not tool_calls_batch
             )
+            if defer_managed_content and stop_event.is_set():
+                raise asyncio.CancelledError()
+
             # No reply and no tool call: save nothing and leave the run open; the
             # engine asks again.
             empty_turn = self._flag_empty_turn(
@@ -566,12 +631,26 @@ class QwenBaseWorker(
                 await self._native_exec.update_run_status(run_id, final_status)
 
             if not tool_calls_batch and not defer_research_final and not empty_turn:
+                if defer_managed_content:
+                    if stop_event.is_set():
+                        raise asyncio.CancelledError()
+                    if assistant_reply:
+                        yield json.dumps(
+                            {
+                                "type": "content",
+                                "content": assistant_reply,
+                                "run_id": run_id,
+                            }
+                        )
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
-            LOG.error(f"Stream Exception: {exc}")
+            if self.MANAGED_BEDROCK:
+                LOG.error("Managed stream failed: %s", type(exc).__name__)
+            else:
+                LOG.error("Stream failed: %s", type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

@@ -1,6 +1,6 @@
 # src/api/entities_api/orchestration/workers/togeterai/together_handler.py
 
-from typing import Any, AsyncGenerator, Generator, Optional, Type
+from typing import Any, AsyncGenerator, Optional, Type
 
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
@@ -17,6 +17,9 @@ from src.api.entities_api.orchestration.workers.togeterai.together_gpt_oss impor
 from src.api.entities_api.orchestration.workers.togeterai.together_hermes_default import (
     TogetherHermesDefaultWorker,
 )
+from src.api.entities_api.orchestration.workers.togeterai.together_kimi import (
+    TogetherKimiWorker,
+)
 from src.api.entities_api.orchestration.workers.togeterai.together_llama import (
     TogetherLlamaWorker,
 )
@@ -25,7 +28,7 @@ from src.api.entities_api.orchestration.workers.togeterai.together_llama import 
 from src.api.entities_api.orchestration.workers.togeterai.together_nvidia import (
     TogetherNvidiaWorker,
 )
-from src.api.entities_api.orchestration.workers.togeterai.together_quen import (
+from src.api.entities_api.orchestration.workers.togeterai.together_qwen import (
     TogetherQwenWorker,
 )
 from src.api.entities_api.orchestration.workers.togeterai.together_service_now import (
@@ -59,7 +62,7 @@ class TogetherAIHandler:
         # --- Default routes  ---
         # "deepcogito": TogetherDefaultWorker,
         "zai-org": TogetherHermesDefaultWorker,
-        "moonshotai": TogetherQwenWorker,
+        "moonshotai": TogetherKimiWorker,
         "mistralai/Ministral-3-14B-Instruct-2512": TogetherHermesDefaultWorker,
         "mistralai/Mistral-7B-Instruct-v0.2": TogetherHermesDefaultWorker,
         "mistralai/Mistral-7B-Instruct-v0.3": TogetherHermesDefaultWorker,

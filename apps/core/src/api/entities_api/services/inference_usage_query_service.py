@@ -302,6 +302,10 @@ def summarize_usage(
     }
 
 
+# Attempt-level billing evidence is additive; aggregate coverage is unchanged.
+_ATTEMPT_TOKEN_FIELDS = (*TOKEN_FIELDS, "cache_write_input_tokens")
+
+
 # Explicit public projection: never serialize the ORM object or credential
 # material. Conflicted identities cannot expose quarantined measurements.
 _ATTEMPT_FIELDS = (
@@ -325,7 +329,7 @@ _ATTEMPT_FIELDS = (
     "authority",
     "usage_is_final",
     "estimator",
-    *TOKEN_FIELDS,
+    *_ATTEMPT_TOKEN_FIELDS,
     "invalid_usage_frames",
     "conflicting_response_ids",
 )
@@ -338,7 +342,7 @@ def _attempt_columns():
 def _project_attempt(row):
     result = dict(row)
     if result["conflicting_response_ids"]:
-        result.update(dict.fromkeys(TOKEN_FIELDS))
+        result.update(dict.fromkeys(_ATTEMPT_TOKEN_FIELDS))
         result.update(authority="unavailable", usage_is_final=None, estimator=None)
     return result
 

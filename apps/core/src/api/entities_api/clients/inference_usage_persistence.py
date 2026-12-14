@@ -38,11 +38,15 @@ def _outcome(meter):
         or meter.conflicting_response_ids
     ):
         response_id = None
+    finality = meter.usage_is_final if counts else None
+    # Do not assert finality if the provider response cannot be identified.
+    if finality is True and response_id is None:
+        finality = False
     return AttemptOutcome(
         transport_status=meter.status,
         authority="provider_reported" if counts else "unavailable",
         provider_response_id=response_id,
-        usage_is_final=None,
+        usage_is_final=finality,
         invalid_usage_frames=min(invalid, _MAX_BIGINT),
         conflicting_response_ids=meter.conflicting_response_ids,
         **counts,

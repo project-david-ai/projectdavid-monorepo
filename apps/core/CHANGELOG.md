@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.72.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.71.1...core-v1.72.0) (2026-12-14)
+
+
+### Features
+
+* integrate managed Qwen inference and secure multimodal execution ([0b13904](https://github.com/project-david-ai/projectdavid-monorepo/commit/0b139045a6136848dc26e91c10bdc6d07d601b90))
+* managed inference and secure multimodal execution ([a07ccfe](https://github.com/project-david-ai/projectdavid-monorepo/commit/a07ccfe25c53326642c9f8fa44576f0dc19801d8))
+
 ## [1.71.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.71.0...core-v1.71.1) (2026-12-13)
 
 

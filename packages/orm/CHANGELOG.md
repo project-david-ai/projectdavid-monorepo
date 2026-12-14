@@ -55,6 +55,13 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.23.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.22.0...orm-v1.23.0) (2026-12-14)
+
+
+### Features
+
+* **bedrock:** implement Ergo inference and durable cache-write accounting ([1c3da68](https://github.com/project-david-ai/projectdavid-monorepo/commit/1c3da683436d8ebe378a41ebde73932e4cbc3636))
+
 ## [1.22.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.21.0...orm-v1.22.0) (2026-12-12)
 
 

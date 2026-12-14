@@ -53,6 +53,14 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.125.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.124.1...sdk-v1.125.0) (2026-12-14)
+
+
+### Features
+
+* **accounting:** expose cache-write usage in attempt retrieval contract ([612d59c](https://github.com/project-david-ai/projectdavid-monorepo/commit/612d59c70a730783c97c2c73dca71efff24c3239))
+* managed inference and secure multimodal execution ([a07ccfe](https://github.com/project-david-ai/projectdavid-monorepo/commit/a07ccfe25c53326642c9f8fa44576f0dc19801d8))
+
 ## [1.124.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.124.0...sdk-v1.124.1) (2026-12-12)
 
 

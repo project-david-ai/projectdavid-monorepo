@@ -70,6 +70,8 @@ class GptOssBaseWorker(
     CAPTURE_RESEARCH_WIRE: bool = False
     EXPLICIT_HARMONY_STOP: bool = False
     RECOVER_TOGETHER_WIRE: bool = False
+    MANAGED_BEDROCK: bool = False
+    NATIVE_STREAM_ONLY: bool = False
 
     def __init__(
         self,
@@ -140,6 +142,12 @@ class GptOssBaseWorker(
     @abstractmethod
     def _get_client_instance(self, api_key: str):
         pass
+
+    def _managed_request_options(self, model, max_tokens):
+        raise RuntimeError("Managed inference unavailable.")
+
+    def _prepare_provider_stream(self, raw_stream):
+        return raw_stream
 
     async def stream(
         self,
@@ -286,7 +294,9 @@ class GptOssBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning("STREAM ▸ Could not resolve run_user_id: %s", e)
+                LOG.warning(
+                    "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
+                )
 
             # ------------------------------------------------------------------
             # 5. IDENTITY SWAP & RELOAD
@@ -337,9 +347,8 @@ class GptOssBaseWorker(
                 cleaned_ctx, extracted_tools = self.prepare_native_tool_context(raw_ctx)
                 if extracted_tools:
                     LOG.info(
-                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch: %s",
+                        "NATIVE TOOLS  Extracted %d tool(s) for native dispatch",
                         len(extracted_tools),
-                        [t.get("function", {}).get("name") for t in extracted_tools],
                     )
                 else:
                     LOG.warning("NATIVE TOOLS  No tools extracted from system message.")
@@ -353,6 +362,8 @@ class GptOssBaseWorker(
             # Plain text contexts pass through untouched.
             # ------------------------------------------------------------------
             if is_multimodal(cleaned_ctx):
+                if self.MANAGED_BEDROCK:
+                    raise ValueError("This managed model supports text input only")
                 LOG.info(
                     "GptOssBaseWorker ▸ multimodal context detected — normalising to OpenAI "
                     "image_url format (max_images=%s).",
@@ -362,14 +373,13 @@ class GptOssBaseWorker(
                     cleaned_ctx, max_images=self.VISION_MAX_IMAGES
                 )
 
-            if not api_key:
+            if not api_key and not self.MANAGED_BEDROCK:
                 raise RuntimeError("Missing API key.")
 
             client = self._get_client_instance(api_key=api_key)
 
-            LOG.info(
-                f"\nRAW_CTX_DUMP:\n{json.dumps(cleaned_ctx, indent=2, ensure_ascii=False)}"
-            )
+            if not self.MANAGED_BEDROCK:
+                LOG.info("Inference context: %d messages", len(cleaned_ctx))
 
             _max_tokens = self.assistant_config.get("max_tokens", None)
             _temperature = self.assistant_config.get(
@@ -418,15 +428,23 @@ class GptOssBaseWorker(
             if harmony_stop:
                 LOG.info("OSS_HARMONY_STOP_REQUEST run=%s model=%s", run_id, model)
 
-            raw_stream = client.stream_chat_completion(
-                messages=cleaned_ctx,
-                model=model,
-                **stop_kwargs,
-                **({"tools": extracted_tools} if extracted_tools else {}),
-                **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
-                **({"top_p": _top_p} if _top_p is not None else {}),
-                temperature=_temperature,
-                stream=True,
+            if self.MANAGED_BEDROCK:
+                request_options = self._managed_request_options(model, _max_tokens)
+            else:
+                request_options = {
+                    **stop_kwargs,
+                    **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
+                    **({"top_p": _top_p} if _top_p is not None else {}),
+                    "stream": True,
+                }
+            raw_stream = self._prepare_provider_stream(
+                client.stream_chat_completion(
+                    messages=cleaned_ctx,
+                    model=model,
+                    **({"tools": extracted_tools} if extracted_tools else {}),
+                    temperature=_temperature,
+                    **request_options,
+                )
             )
 
             wire_capture = None
@@ -482,9 +500,9 @@ class GptOssBaseWorker(
             if decision_buffer:
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
-                    LOG.info(f"Decision payload validated: {self._decision_payload}")
+                    LOG.info("Decision payload validated")
                 except Exception as e:
-                    LOG.error(f"Failed to parse decision payload: {e}")
+                    LOG.error("Failed to parse decision payload: %s", type(e).__name__)
 
             yield json.dumps(
                 {"type": "status", "status": "processing", "run_id": run_id}
@@ -517,8 +535,15 @@ class GptOssBaseWorker(
                     structured_tool_calls
                 )
 
-            if not recovered_wire and (
-                not tool_calls_batch or wire_capture is not None
+            if self.NATIVE_STREAM_ONLY and len(tool_calls_batch) != len(
+                structured_tool_calls
+            ):
+                raise ValueError("Native tool routing lost a validated call")
+
+            if (
+                not self.NATIVE_STREAM_ONLY
+                and not recovered_wire
+                and (not tool_calls_batch or wire_capture is not None)
             ):
                 # GPT-OSS specific: sanitize malformed <fc> tags
                 if "<fc>" in accumulated:
@@ -555,7 +580,9 @@ class GptOssBaseWorker(
                                 except Exception:
                                     pass
                     except Exception as e:
-                        LOG.error(f"Error during tool call sanitization: {e}")
+                        LOG.error(
+                            "Error during tool call sanitization: %s", type(e).__name__
+                        )
 
                 legacy_calls = self.parse_and_set_function_calls(
                     accumulated, assistant_reply
@@ -632,10 +659,6 @@ class GptOssBaseWorker(
                 LOG.info(
                     f"\n🚀[L3 AGENT MANIFEST] Turn 1 Batch of {len(tool_calls_structure)}"
                 )
-                for item in tool_calls_structure:
-                    LOG.info(
-                        f"   ▸ Tool: {item['function']['name']} | ID: {item['id']}"
-                    )
 
             defer_research_final = bool(
                 getattr(self, "_research_output_role", None) and not tool_calls_batch
@@ -668,7 +691,7 @@ class GptOssBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error(f"DEBUG: Stream Exception: {exc}")
+            LOG.error("Stream failed: %s", type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

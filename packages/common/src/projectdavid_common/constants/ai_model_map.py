@@ -29,6 +29,7 @@ MODEL_PROVIDER_PREFIXES = (
     "deepseek-ai/",
     "ollama/",
     "vllm/",
+    "bedrock/",
 )
 
 

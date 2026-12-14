@@ -135,12 +135,19 @@ class StreamingMixin:
             if self._research_finalizing:
                 deadline = min(deadline, time.time() + 120)
         self._provider_finish_reason = None
+        normalizer_options = (
+            {"native_only": True} if getattr(self, "NATIVE_STREAM_ONLY", False) else {}
+        )
         async with aclosing(raw_stream):
             async with asyncio.timeout(
                 max(0, deadline - time.time()) if deadline else None
             ):
                 async with aclosing(
-                    DeltaNormalizer.async_iter_deltas(raw_stream, run_id)
+                    DeltaNormalizer.async_iter_deltas(
+                        raw_stream,
+                        run_id,
+                        **normalizer_options,
+                    )
                 ) as normalized:
                     async for chunk in normalized:
                         if chunk.get("type") == "provider_finish":
