@@ -1,0 +1,78 @@
+{
+  "environment": {
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "date_utc": "2026-12-14T05:36Z",
+    "firejail": [
+      "firejail version 0.9.72"
+    ],
+    "kernel": "6.18.44-fc-v1607",
+    "kvm_available": false,
+    "memory_gib": 15.7,
+    "note": "Measured on this machine only. Not production hardware.",
+    "python": "3.11.18",
+    "runsc": [
+      "runsc version release-20261207.4"
+    ],
+    "user_uid": 30033,
+    "vcpus": 4
+  },
+  "runtimes": {
+    "gvisor": {
+      "platform": "ptrace",
+      "preflight": {
+        "cgroups": false,
+        "platform": "ptrace",
+        "rootless": true,
+        "runsc": "/usr/local/bin/runsc",
+        "runtime": "gvisor",
+        "selftest": {
+          "host_file_visible": false,
+          "host_listener_reachable": false,
+          "pids": 1,
+          "seconds": 0.183,
+          "secret_in_environment": false
+        },
+        "state_dir": "/srv/sbx-bench/gvisor-ptrace/state",
+        "version": "runsc version release-20261207.4"
+      },
+      "startup": {
+        "cleanup_s": {
+          "max": 0.0047,
+          "mean": 0.0036,
+          "min": 0.0029,
+          "n": 50,
+          "p50": 0.0036,
+          "p95": 0.0044,
+          "p99": 0.0047
+        },
+        "first_output_s": {
+          "max": 0.1139,
+          "mean": 0.0849,
+          "min": 0.0684,
+          "n": 50,
+          "p50": 0.084,
+          "p95": 0.0964,
+          "p99": 0.1139
+        },
+        "launch_call_s": {
+          "max": 0.0023,
+          "mean": 0.0015,
+          "min": 0.0012,
+          "n": 50,
+          "p50": 0.0015,
+          "p95": 0.0019,
+          "p99": 0.0023
+        },
+        "total_s": {
+          "max": 0.1227,
+          "mean": 0.0921,
+          "min": 0.075,
+          "n": 50,
+          "p50": 0.0909,
+          "p95": 0.1039,
+          "p99": 0.1227
+        }
+      }
+    }
+  }
+}

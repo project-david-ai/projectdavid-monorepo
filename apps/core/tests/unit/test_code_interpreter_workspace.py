@@ -13,8 +13,12 @@ def sandbox_modules(monkeypatch, tmp_path):
     source = Path(__file__).resolve().parents[2] / "src/api"
     monkeypatch.syspath_prepend(str(source))
     monkeypatch.chdir(tmp_path)
-    # These tests cover filesystem lifecycle, NOT Firejail containment.
-    monkeypatch.setenv("DISABLE_FIREJAIL", "true")
+    # These tests cover filesystem lifecycle, NOT isolation: the unsafe runtime, acknowledged.
+    monkeypatch.setenv("SANDBOX_RUNTIME", "none")
+    monkeypatch.setenv(
+        "SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE",
+        "generated-code-can-reach-the-host-and-other-tenants",
+    )
     service = importlib.import_module("sandbox.services.code_execution_service")
     workspaces = importlib.import_module("sandbox.services.run_workspaces")
     return service, workspaces

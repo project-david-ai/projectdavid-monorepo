@@ -4,6 +4,30 @@
 
 * **platform:** pin Core images to :1.72 (Core 1.72.0)
 
+## [1.50.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.49.4...platform-v1.50.0) (2026-12-14)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.73 (Core 1.73.0)
+
+
+### Features
+
+* **core:** make gVisor the default Code Interpreter runtime and close the sandbox gaps ([2dcbe35](https://github.com/project-david-ai/projectdavid-monorepo/commit/2dcbe353a8103ce6914a25364fea612489aae93a))
+* **core:** opt-in gVisor install, settings in the env examples, corrected sandbox security notes ([cbf657e](https://github.com/project-david-ai/projectdavid-monorepo/commit/cbf657e7226733b9a481ae4ca77648832e82cda9))
+* **core:** run generated code in gVisor by default and refuse runtimes that do not isolate ([90bd558](https://github.com/project-david-ai/projectdavid-monorepo/commit/90bd5582ccb3cb506ee59cd76904fa03ee1e7d6f))
+
+
+### Bug Fixes
+
+* **core:** send fixed words for sandbox limits and failures, move the doctor under cli ([f068ae6](https://github.com/project-david-ai/projectdavid-monorepo/commit/f068ae6d61f4f84eefd92ef9c613bbc0e693700c))
+* **core:** start the sandbox container without Docker's AppArmor profile, which stops gVisor ([d5c5f4b](https://github.com/project-david-ai/projectdavid-monorepo/commit/d5c5f4bc92f9af6feeb3aae58231599c0e21c93d))
+
+
+### Documentation
+
+* **core:** say what gVisor needs from the host and the container where deployers read ([d866026](https://github.com/project-david-ai/projectdavid-monorepo/commit/d866026e98a991001df30c9466b415575723ee99))
+
 ## [1.49.2](https://github.com/project-david-ai/projectdavid-platform/compare/v1.49.1...v1.49.2) (2026-12-08)
 
 
