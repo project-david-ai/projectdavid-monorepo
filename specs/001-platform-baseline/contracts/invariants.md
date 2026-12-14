@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 3 | 0 | 0 | 3 |
 | **all** | 85 | 0 | 0 | 85 |
 
-242 test functions prove them, 26 gaps are registered (0 open, 26 closed) and 434 mutants are required to be killed.
+243 test functions prove them, 26 gaps are registered (0 open, 26 closed) and 436 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -754,12 +754,12 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
-The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it and nothing wider (not privileged, no host namespaces, no container-engine socket).
+The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
 
-- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`
-- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`
+- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical)
-- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09
+- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09, M-SBX09-10, M-SBX09-11
 
 ### PI-14: process across runs, sandbox, enforced
 

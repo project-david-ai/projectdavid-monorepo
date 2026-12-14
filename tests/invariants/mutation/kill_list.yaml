@@ -3792,6 +3792,24 @@ mutants:
     tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
     rationale: The generated compose file leaves Docker's AppArmor profile on the sandbox container, whose denied mounts stop gVisor, so every execution is refused on a new installation.
 
+  - id: M-SBX09-10
+    invariant: INV-SBX-09
+    file: apps/core/docker/sandbox/apparmor/sandbox-runsc
+    edits:
+      - find: "profile sandbox-runsc /opt/gvisor/runsc flags=(unconfined) {\n"
+        replace: "profile sandbox-runsc /usr/local/bin/runsc flags=(unconfined) {\n"
+    tests: [test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs]
+    rationale: The profile names the link in the PATH instead of the binary that the image installs, so AppArmor never attaches it and a host that restricts user namespaces refuses every execution.
+
+  - id: M-SBX09-11
+    invariant: INV-SBX-09
+    file: apps/core/docker/sandbox/apparmor/sandbox-runsc
+    edits:
+      - find: "  userns,\n}\n"
+        replace: "  userns,\n  capability,\n}\n"
+    tests: [test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs]
+    rationale: The profile grants more than the user namespace that runsc needs.
+
   - id: M-PI14-01
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py

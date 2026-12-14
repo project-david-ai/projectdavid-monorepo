@@ -2152,6 +2152,35 @@ def test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were
         assert not [v for v in sources if v in {"/", "/var/run/docker.sock"}], relative
 
 
+APPARMOR_PROFILE = "apps/core/docker/sandbox/apparmor/sandbox-runsc"
+
+
+@pytest.mark.invariant("INV-SBX-09")
+def test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs(
+    code_root,
+):
+    # A host that restricts user namespaces (Ubuntu 24.04 and later) starts gVisor in the
+    # container only for a program that has a profile allowing them. AppArmor attaches a profile
+    # by the real path of the executable: the image links /usr/local/bin/runsc to the binary, and
+    # a profile that names the link never applies (measured, then fixed).
+    dockerfile = (code_root / "apps/core/docker/sandbox/Dockerfile").read_text("utf-8")
+    link = re.search(r"ln -s (\S+/runsc) /usr/local/bin/runsc", dockerfile)
+    assert link, "the image no longer links runsc into the PATH"
+    lines = [
+        line.strip()
+        for line in (code_root / APPARMOR_PROFILE).read_text("utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    headers = [line for line in lines if line.startswith("profile ")]
+    assert len(headers) == 1, "one profile, for one binary"
+    parts = headers[0].split()
+    assert parts[2] == link.group(1), "the profile must attach to the real binary"
+    assert "flags=(unconfined)" in parts and parts[-1] == "{"
+    # It allows what runsc needs and nothing else: no capability, file or network rule.
+    inside = [line for line in lines[lines.index(headers[0]) + 1 :] if line != "}"]
+    assert inside == ["userns,"]
+
+
 # =================================================================================================
 # PI-14  One execution is one disposable sandbox, whichever way it ends
 # =================================================================================================

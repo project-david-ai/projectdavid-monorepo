@@ -1,0 +1,27 @@
+# AppArmor profile for the gVisor binary that the sandbox image installs
+# (apps/core/docker/sandbox/Dockerfile: /opt/gvisor/runsc).
+#
+# Hosts that restrict unprivileged user namespaces (Ubuntu 24.04 and later:
+# kernel.apparmor_restrict_unprivileged_userns=1) let only programs that have an AppArmor profile
+# create a usable one. The sandbox container runs rootless runsc as an unprivileged user, and
+# runsc creates a user namespace for every execution, so without this profile (or the value 0 for
+# the whole host) gVisor does not start and every execution is refused.
+#
+# The profile allows exactly that, for this one binary, and confines nothing else
+# (flags=(unconfined)). AppArmor attaches by the real path of the executable, not by a symlink:
+# /usr/local/bin/runsc in the image is a link to the path below, and a profile for the link
+# never applies. Measured on a GitHub-hosted Ubuntu 24.04 runner: the doctor reports ready with
+# this profile loaded and fails without it
+# (specs/013-execution-sandbox/migration-plan.md, section 2.4).
+#
+# Install on the host of the sandbox container (the path inside the container is what counts, so
+# the host needs no /opt/gvisor), then check it with the doctor:
+#   sudo install -m 0644 sandbox-runsc /etc/apparmor.d/sandbox-runsc
+#   sudo apparmor_parser -r -W /etc/apparmor.d/sandbox-runsc
+#   docker exec --user sandboxuser sandbox_api python -m sandbox.cli.doctor
+abi <abi/4.0>,
+include <tunables/global>
+
+profile sandbox-runsc /opt/gvisor/runsc flags=(unconfined) {
+  userns,
+}

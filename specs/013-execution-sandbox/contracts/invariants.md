@@ -15,7 +15,7 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 10 | 0 | 0 | 10 |
 
-65 test functions prove them, 0 open gaps touch them (6 closed) and 96 mutants are required to be killed.
+66 test functions prove them, 0 open gaps touch them (6 closed) and 98 mutants are required to be killed.
 
 ## Verify
 
@@ -101,12 +101,12 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
-The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it and nothing wider (not privileged, no host namespaces, no container-engine socket).
+The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
 
-- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`
-- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`
+- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical)
-- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09
+- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09, M-SBX09-10, M-SBX09-11
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -224,6 +224,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX09-07 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated compose file drops a privilege that the default runtime needs, so it cannot start on a new installation. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | M-SBX09-08 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The sandbox container is made fully privileged to make the runtime start, which widens what an escape reaches. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | M-SBX09-09 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated compose file leaves Docker's AppArmor profile on the sandbox container, whose denied mounts stop gVisor, so every execution is refused on a new installation. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
+| M-SBX09-10 | INV-SBX-09 | `apps/core/docker/sandbox/apparmor/sandbox-runsc` | The profile names the link in the PATH instead of the binary that the image installs, so AppArmor never attaches it and a host that restricts user namespaces refuses every execution. | `test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs` |
+| M-SBX09-11 | INV-SBX-09 | `apps/core/docker/sandbox/apparmor/sandbox-runsc` | The profile grants more than the user namespace that runsc needs. | `test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs` |
 | M-PI14-01 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | An execution that ends early leaves its process running. | `test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started`, `test_an_execution_that_is_cancelled_is_killed_with_everything_it_started` |
 | M-PI14-02 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The runtime's own state (bundle, container) is never cleaned up. | `test_an_execution_that_finishes_leaves_nothing_behind` |
 | M-PI14-03 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The one-off workspace is left on disk. | `test_an_execution_that_finishes_leaves_nothing_behind` |

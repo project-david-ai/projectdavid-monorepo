@@ -98,8 +98,9 @@ def hints(host: Mapping[str, Any]) -> list[str]:
         found.append(
             "the host lets only programs with an AppArmor profile create user "
             "namespaces (kernel.apparmor_restrict_unprivileged_userns=1, the default "
-            "on Ubuntu 24.04 and later): set it to 0 on the host, or give runsc a "
-            "profile that allows userns (specs/013-execution-sandbox/migration-plan.md)."
+            "on Ubuntu 24.04 and later): load the profile that lets runsc create them "
+            "(apps/core/docker/sandbox/apparmor/sandbox-runsc), or set the value to 0 "
+            "on the host (specs/013-execution-sandbox/migration-plan.md, section 2.4)."
         )
     return found
 
