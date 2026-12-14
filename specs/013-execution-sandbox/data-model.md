@@ -13,12 +13,12 @@ One disposable sandbox for one execution of one script. Started by an isolation 
 
 | Part | Meaning | Rule |
 |---|---|---|
-| runtime | `none`, `firejail` or `gvisor` | chosen by configuration; an unavailable one refuses every execution (INV-SBX-02) |
+| runtime | `gvisor` (the default), or `none` and `firejail`, which are selectable only behind the acknowledgement | chosen by configuration; one that is refused or unavailable leaves no runtime, and every execution is refused (INV-SBX-02) |
 | environment | the variables the code can read | an allowlist of fifteen names and `LC_*`; for gVisor a guest environment of its own; `runsc` itself gets three variables (INV-SBX-01) |
 | launched process | the front-end process in its own session and process group | killed with its group on every end while it still runs, reaped, its runtime state cleaned once (PI-14) |
 | limits | the nine limits of the execution | see IsolationPolicy (INV-SBX-05, INV-SBX-06) |
 | specification (gVisor) | an OCI bundle written to a private directory `bundles/sbx-<random>` (0700, `config.json` 0600) | read-only skeleton root, read-only interpreter files, `/proc`, tmpfs `/dev`, `/dev/shm`, `/tmp`, the workspace read-write; no capability, no new privilege, own pid, ipc, uts, mount and network namespaces, `runsc --network=none` (INV-SBX-03) |
-| declared guarantees | `isolating`, `tenant_isolated`, `host_isolated` | never more than the runtime gives: gVisor `T,T,T`, Firejail `T,F,F`, `none` `F,F,F` (INV-SBX-04) |
+| declared guarantees | `isolating`, `tenant_isolated`, `host_isolated` | never more than the runtime gives: gVisor `T,T,T`, Firejail `T,F,F`, `none` `F,F,F`; a runtime that is not `tenant_isolated` and `host_isolated` is unsafe and says so in the log at start-up and for every execution (INV-SBX-04) |
 
 Lifecycle: `prepared` (script written into the workspace) to `running` (launched, watchdog polling,
 output streamed) to `ended` (killed if still running, reaped, runtime state cleaned, workspace
@@ -44,14 +44,17 @@ service when it starts.
 
 | Setting | Meaning | Rule |
 |---|---|---|
-| `SANDBOX_RUNTIME` | `none`, `firejail` or `gvisor` | unset: `DISABLE_FIREJAIL=true` or Windows selects `none`, anything else `firejail`; an explicit name wins; an unknown name is a configuration error (INV-SBX-02) |
+| `SANDBOX_RUNTIME` | `gvisor`, `none` or `firejail` | unset or blank: `gvisor`; an explicit name wins; an unknown name is a configuration error (INV-SBX-02) |
+| `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` | the acknowledgement, for local development only | `none` and `firejail` are refused (a configuration error, so every execution is refused) unless this holds exactly `generated-code-can-reach-the-host-and-other-tenants` after trimming and lowercasing; `true`, `1`, a partial sentence and `DISABLE_FIREJAIL` do not count, and no generated configuration sets it (INV-SBX-02, INV-SBX-04, INV-SBX-09) |
+| `DISABLE_FIREJAIL` | retired for the Code Interpreter | selects nothing; when it is `true` the start-up log and the doctor say what it no longer does. The computer shell, a separate surface, still reads it |
 | `SANDBOX_LIMIT_*` | one variable per limit | a positive integer replaces the limit, `0`, `unlimited` or `none` removes it on purpose, blank is ignored, anything else is a configuration error, never an unlimited sandbox (INV-SBX-05) |
-| `SANDBOX_GVISOR_PLATFORM` | `systrap` (default) or `ptrace` | other values are a configuration error |
+| `SANDBOX_GVISOR_PLATFORM` | `systrap` (default), `ptrace` or `kvm` | other values are a configuration error. `kvm` needs `/dev/kvm` and was not run (T020) |
+| `SANDBOX_GVISOR_DEBUG_LOG` | an absolute directory | off by default (the logs are large). When set, runsc writes its own debug logs there; `python -m sandbox.cli.doctor --debug` sets it for one self-test and prints the error lines of every stage. A relative path is a configuration error |
 | `SANDBOX_GVISOR_RUNSC`, `_STATE_DIR`, `_CGROUPS`, `_RO_PATHS`, `_PYTHONPATH` | the binary, a private state directory owned by the service user, whether the host delegates a cgroup, extra read-only paths, the guest's `PYTHONPATH` | read-only paths must be absolute, exist, and not expose a forbidden root or anything below it (INV-SBX-03) |
 
 Limits, their hardened defaults (gVisor) and what enforces each:
 
-| Limit | Variable | Hardened default | `none` | Firejail | gVisor |
+| Limit | Variable | Default (every runtime) | `none` | Firejail | gVisor |
 |---|---|---|---|---|---|
 | Wall time | `SANDBOX_LIMIT_WALL_SECONDS` | 300 s | handler | handler | handler |
 | CPU time | `SANDBOX_LIMIT_CPU_SECONDS` | 300 s | not enforced | `RLIMIT_CPU` | `RLIMIT_CPU` in the sentry |
@@ -63,10 +66,13 @@ Limits, their hardened defaults (gVisor) and what enforces each:
 | Workspace | `SANDBOX_LIMIT_WORKSPACE_MB` | 1 GiB | watchdog (soft) | watchdog (soft) | watchdog (soft) |
 | Output | `SANDBOX_LIMIT_OUTPUT_MB` | 16 MiB | handler | handler | handler |
 
-The legacy runtimes start with no limit at all (GAP-24); a limit that a runtime cannot enforce
-itself is named in the startup log (INV-SBX-05). Memory is charged by proportional share of the
-anonymous and shared pages of the whole process tree (INV-SBX-06). The "soft" limits are polled
-every half second.
+Every runtime starts from these defaults (GAP-24 closed; the former unlimited defaults of the
+legacy runtimes no longer exist), and an operator can still raise or remove a limit with its
+variable. A limit that a runtime cannot enforce itself is named in the startup log (INV-SBX-05):
+for `none` they are CPU time, processes, file size, open files and scratch space, for Firejail
+scratch space, for gVisor none. Memory is charged by proportional share of the anonymous and
+shared pages of the whole process tree (INV-SBX-06). The "soft" limits are polled every half
+second.
 
 ## What the client is told
 
@@ -76,7 +82,7 @@ failure, a path or a traceback):
 
 | Situation | Message |
 |---|---|
-| The sandbox is failed (INV-SBX-02, PI-14) | `Execution sandbox unavailable. Contact the operator.` |
+| The sandbox is failed or refused: an unavailable runtime, an unacknowledged unsafe runtime, an unknown name, a malformed limit (INV-SBX-02, PI-14) | `Execution sandbox unavailable. Contact the operator.` |
 | A limit stopped the execution (INV-SBX-06) | `Execution stopped: it ran longer than N seconds.` / `... it printed more than N MiB.` / `... it used more than N MiB of memory.` / `... its files grew past N MiB.` |
 | Anything else that went wrong (PI-14) | `System Error: the execution failed unexpectedly.` |
 | An artifact could not be uploaded | `Artifact upload failed: <file names>` |
@@ -93,4 +99,5 @@ failure, a path or a traceback):
 - [009 tool integration](../009-tool-integration/spec.md): generated code has no network; the
   outbound policy of principle VI governs the platform's own fetches, not this code.
 - [011 distribution](../011-distribution-licensing/spec.md): the image installs the gVisor binary
-  only with `INSTALL_GVISOR=true`, pinned by release and SHA-512.
+  by default (`INSTALL_GVISOR=true`), pinned by release and SHA-512; an image built with
+  `INSTALL_GVISOR=false` has no `runsc` and refuses executions under the default configuration.

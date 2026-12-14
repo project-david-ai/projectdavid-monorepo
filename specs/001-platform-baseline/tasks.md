@@ -194,8 +194,9 @@ training image's import boundary). No gap remains open.
   (2026-12-13): GAP-19 was registered and closed in the same change.
 - Phase 12 (T051 to T056) is a new context, `sandbox` (2026-12-14), from the story "Code
   Interpreter - Hardened Multi-Tenant Execution Sandbox": GAP-20 and GAP-25 were registered and
-  closed in the same change; GAP-21 to GAP-24 stay open by decision because the story forbids
-  replacing production before acceptance (T054).
+  closed in the same change; GAP-21 to GAP-24 were first left open by decision because the story
+  forbids replacing production before acceptance, and were closed later the same day, when the
+  maintainer decided that gVisor becomes the default (T054, T058).
 - Phase 13 (T057) came from the Core log of three failed DeepSeek Playground runs
   (2026-12-14): GAP-26 was registered and closed in the same change, in a commit of its own on
   the branch of the sandbox change.
@@ -232,10 +233,10 @@ test cases, 640 without the mutants, 976 collected, 336 mutants and 19 gaps, all
 
 ## Phase 12: Execution sandbox (a new context from a story)
 
-- [X] T051 HIGH [US4] Catalogue the context `sandbox`: INV-SBX-01 to INV-SBX-09 and PI-14, the proofs in `tests/invariants/test_sandbox.py` (56 test functions, 89 cases), 77 required mutants (M-SBX01-01 to M-SBX08-06, M-PI14-01 to M-PI14-11), `specs/013-execution-sandbox`, and constitution v1.1.0 (principle IX, untrusted code runs only in a disposable, least-privilege sandbox) [done 2026-12-14: the runtime seam in `apps/core/src/api/sandbox/services/isolation/` (none, Firejail, gVisor, chosen by `SANDBOX_RUNTIME`, no fallback to a weaker one), the allow-listed environment, nine limits with a host watchdog, fd-based workspace disposal, the handler's one ending for every outcome, the gVisor install as an opt-in build argument] (INV-SBX-01 to INV-SBX-09, PI-14) [context tasks: 013: T001 to T012]
+- [X] T051 HIGH [US4] Catalogue the context `sandbox`: INV-SBX-01 to INV-SBX-09 and PI-14, the proofs in `tests/invariants/test_sandbox.py` (56 test functions, 89 cases), 77 required mutants (M-SBX01-01 to M-SBX08-06, M-PI14-01 to M-PI14-11), `specs/013-execution-sandbox`, and constitution v1.1.0 (principle IX, untrusted code runs only in a disposable, least-privilege sandbox) [done 2026-12-14: the runtime seam in `apps/core/src/api/sandbox/services/isolation/` (none, Firejail, gVisor, chosen by `SANDBOX_RUNTIME`, no fallback to a weaker one), the allow-listed environment, nine limits with a host watchdog, fd-based workspace disposal, the handler's one ending for every outcome, the gVisor install as an opt-in build argument, on by default since T054] (INV-SBX-01 to INV-SBX-09, PI-14) [context tasks: 013: T001 to T012; after T054 the context has 65 test functions (129 cases) and 95 required mutants]
 - [X] T052 MEDIUM [US4] GAP-20: make the Firejail option list start (`--net=none`, no `--env`) and refuse executions when the installed Firejail rejects it [done in `apps/core`, 2026-12-14: the list that the code used until then (a bare `--net`, `--env=NAME`) is rejected by Firejail 0.9.72, so the legacy path could not start any code; M-SBX08-01 to M-SBX08-06] (INV-SBX-08) [context tasks: 013: T013]
 - [X] T053 MEDIUM [US4] GAP-25: remove a workspace that code made hostile (no permission bits, links, a tree deeper than the recursion limit) in the handler, the sweepers and the erasure drain, and report a removal that fails [done in `apps/core`, 2026-12-14: `workspace.remove_tree`, M-SBX07-01 to M-SBX07-08] (INV-SBX-07) [context tasks: 013: T014]
-- [ ] T054 CRITICAL [US4] GAP-21 to GAP-24: make an isolating runtime the generated default and keep `none` for local development (GAP-21, critical), stop the legacy runtimes from sharing one user, one `/tmp` and every tenant's workspace (GAP-22, high), keep the host's files, processes and the service's environment from the code under them (GAP-23, high) and start them with the hardened limits (GAP-24, medium) [open by decision: the story forbids replacing production before acceptance, a default flip changes what operators run, and the acceptance criteria, the rollback and a first step that changes no default (check what production runs) are in `specs/013-execution-sandbox/migration-plan.md`; the four gaps are encoded as strict expected failures] (INV-SBX-04, INV-SBX-05, INV-SBX-09) [context tasks: 013: T015 to T018]
+- [X] T054 CRITICAL [US4] GAP-21 to GAP-24: make an isolating runtime the generated default and keep `none` for local development (GAP-21, critical), stop the legacy runtimes from sharing one user, one `/tmp` and every tenant's workspace (GAP-22, high), keep the host's files, processes and the service's environment from the code under them (GAP-23, high) and start them with the hardened limits (GAP-24, medium) [first left open by decision (the story forbids replacing production before acceptance); done in `apps/core` and `packages/platform`, 2026-12-14, after the maintainer decided that open gaps of that severity made no sense and that gVisor becomes the default: `SANDBOX_RUNTIME` unset selects gVisor, the retired `DISABLE_FIREJAIL` and the operating system choose nothing, `none` and Firejail are refused unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds its full sentence, every runtime starts from the hardened limits, the generated configuration and the sandbox image carry gVisor, and a CI job builds the image and starts it as generated; M-SBX02-01 to M-SBX02-03, M-SBX02-10 to M-SBX02-13, M-SBX04-06 to M-SBX04-09, M-SBX05-09, M-SBX05-10 and M-SBX09-01 to M-SBX09-08; the deployer's steps and the rollback are in `specs/013-execution-sandbox/migration-plan.md`] (INV-SBX-02, INV-SBX-04, INV-SBX-05, INV-SBX-09) [context tasks: 013: T015 to T018]
 - [X] T055 LOW [US4] Run the real runtimes in CI: `.github/workflows/sandbox-isolation.yml` installs the pinned gVisor release (SHA-512 checked) and Firejail and runs `apps/core/tests/sandbox_isolation` with the isolation required, so a runner that cannot run them fails the job instead of skipping [done 2026-12-14; a separate workflow, so `ci.yml` and the package CI are untouched] [context tasks: 013: T011]
 - [X] T056 LOW Bring the hand-written baseline documents in line with the new context: the context map, the sandbox aggregates and PI-14 in `data-model.md`, the counts in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, GAP-20 to GAP-25 in `gap-report.md`, and the references from the specs of identity (erasure drains the sandbox workspaces), runs, knowledge, tool integration and distribution [done 2026-12-14]
 
@@ -260,3 +261,21 @@ Playground assistant that was created before keeps its 2048 until its owner clea
 whether a data migration should move those rows is open ([004 tasks](../004-agent-configuration/tasks.md),
 T009). The counts are 85 invariants, 489 invariant test cases, 777 without the mutants, 1192
 collected, 415 mutants and 26 gaps (4 open, 22 closed).
+
+## Phase 14: Documents that the default flip made stale
+
+- [X] T058 LOW Bring the hand-written documents in line with GAP-21 to GAP-24 closed: constitution v1.2.0 (principle IX, Sync Impact Report), `specs/013-execution-sandbox` (spec, plan, data model, research D12, threat model, control inventory, tasks, quickstart, the migration plan rewritten as the deployer's upgrade guide), the counts and the gap table of this baseline, `tests/invariants/README.md`, the sandbox sections of the two `SECURITY.md`, the `.env` examples and the Dockerfile comments, and the pull request description [done 2026-12-14]
+
+**Checkpoint (2026-12-14, gVisor by default)**: GAP-21 to GAP-24 are closed with their regression
+tests and 436 of 436 mutants are killed (21 are new). All ten invariants of the sandbox context are
+enforced and none is encoded as an expected failure; no gap of any severity is open. The change
+alters what a deployer runs (gVisor, or a refusal where the host cannot run it), which is why the
+migration plan is an upgrade guide and why the follow-ups T019 to T024 of the sandbox context stay
+open (the computer shell, the KVM options, what production runs, the release ordering of the
+image pin, a real-image check on `aarch64`, SELinux, rootless Docker and Docker Desktop hosts, and
+the trimming of the sandbox container). Running the default in the real image on an Ubuntu 24.04
+runner found that Docker's AppArmor profile and seccomp filter and a host's restriction on user
+namespaces each stopped gVisor; the compose files, a shipped AppArmor profile and the doctor now
+deal with them, and the CI job `image` checks the result.
+The counts are 85 invariants, 530 invariant test cases, 825 without the mutants, 1261 collected,
+436 mutants and 26 gaps (0 open, 26 closed).

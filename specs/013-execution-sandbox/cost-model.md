@@ -66,7 +66,7 @@ For 1 000 customers at 1 000 executions a month each (1 million a month):
 2. **gVisor roughly doubles the compute** of a library-heavy workload compared with Firejail
    (2.4 times the CPU of the set, measured), and adds 62 ms to a trivial execution. At these prices
    the extra compute is a few thousandths of a cent per execution; it matters when the fleet is
-   sized, not on the invoice of one execution.
+   sized, not on the invoice of one execution. It is the price of making gVisor the default.
 3. **At low volume the fixed fleet dominates.** With two hosts as the floor, managed execution is
    cheaper on compute alone below about 1.6 million executions a month (the fixed $294 divided by
    $0.00018), and shared hosts are cheaper above it. That crossover moves with the assumed

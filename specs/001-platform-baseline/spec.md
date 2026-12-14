@@ -38,7 +38,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01, INV-TRN-02 | none |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
-| [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter isolation) | INV-SBX-01 to INV-SBX-09, PI-14 | GAP-21, GAP-22, GAP-23 and GAP-24 open by decision (GAP-20 and GAP-25 closed) |
+| [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter isolation) | INV-SBX-01 to INV-SBX-09, PI-14 | none (GAP-20 to GAP-25 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
@@ -267,16 +267,17 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (85) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (415) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (436) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (26) is either open, and then encoded as a strict expected
-  failure (4 today: GAP-21 to GAP-24), or closed (22), and then guarded by its regression tests
-  and at least one required mutant; fixing an open gap is detected automatically.
+  failure (none today), or closed (26), and then guarded by its regression tests and at least one
+  required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
-  GAP-06 and GAP-09 on 2026-12-12). The execution sandbox context registered on 2026-12-14 adds
-  one critical gap (GAP-21) and two high gaps (GAP-22, GAP-23), open by decision (its migration
-  plan says what the maintainer decides): today 1 critical, 2 high and 1 medium gap are open.
+  GAP-06 and GAP-09 on 2026-12-12). The execution sandbox context registered on 2026-12-14 added
+  one critical gap (GAP-21) and two high gaps (GAP-22, GAP-23), first left open by decision and
+  then closed the same day when the maintainer decided that gVisor becomes the default (its
+  migration plan says what a deployer does): no gap of any severity is open.
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in under 2 minutes and the
   whole suite, kill list included, in under 15 minutes (the baseline's 5 minutes ended with the
   mutants that the fixes added).

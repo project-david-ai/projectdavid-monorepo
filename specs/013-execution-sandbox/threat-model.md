@@ -3,10 +3,10 @@
 Scope: the code that a model writes for a tenant and the sandbox service that runs it
 ([spec.md](spec.md)). It states what the platform assumes about that code, which boundaries it
 relies on, which threats were considered, which control answers each, and what is **not** covered.
-It describes controls, not ways around them: where a runtime is open, the gap says which control is
-missing and the probes in `apps/core/tests/sandbox_isolation` demonstrate it in a test environment.
-The statuses come from those probes and from the invariants; where a status was not tested it says
-so.
+It describes controls, not ways around them: where a runtime lacks a control, the probes in
+`apps/core/tests/sandbox_isolation` demonstrate it in a test environment, and the registered gap
+(now closed) records how the platform answers it. The statuses come from those probes and from the
+invariants; where a status was not tested it says so.
 
 ## Assumptions
 
@@ -36,33 +36,39 @@ so.
    contexts; this context receives an owner id and a run id it did not choose.
 2. **The sandbox service to the generated code**: the boundary this context exists for.
 3. The generated code to the other tenants' workspaces: a directory convention under `none` and
-   Firejail, a mount boundary under gVisor.
+   Firejail (runtimes that run only behind the acknowledgement), a mount boundary under gVisor.
 4. The sandbox container to its host and network: the code reaches it only through whatever the
    runtime lets through.
 
 ## Threats and controls
 
-Status per runtime, from the invariants and the real-runtime probes: closed, **open** (a registered
-gap) or not tested.
+Status per runtime, from the invariants and the real-runtime probes: closed (the runtime provides the
+control), **not provided** (the runtime lacks it) or not tested. `none` and Firejail lack several
+controls by design; the platform's answer is that they do not run generated code unless the
+operator states the acknowledgement (INV-SBX-02), which closed GAP-21 to GAP-24, so a **not
+provided** cell is a property of a development runtime and no longer a registered shortfall.
 
 | # | Threat | Control | `none` | Firejail | gVisor | Proof |
 |---|---|---|---|---|---|---|
 | T1 | The code reads the service's credentials from its own environment | allowlisted environment; `runsc` gets its own | closed | closed | closed | INV-SBX-01 |
-| T2 | The code reads credentials from the service's other processes or files | a separate process table and filesystem | **open** | closed (processes) | closed | INV-SBX-04; GAP-23 |
-| T3 | One tenant reads or changes another tenant's workspace or shared scratch space | per-owner private mounts and private scratch memory | **open** | **open** | closed | INV-SBX-04; GAP-22 |
-| T4 | The code reads the host's files | a skeleton root with only the interpreter, read-only | **open** | **open** | closed | INV-SBX-03, INV-SBX-04; GAP-23 |
-| T5 | The code reaches local services or the network, including the cloud metadata service | no network inside the sandbox (`--net=none`, no network namespace sharing, `runsc --network=none`) | **open** | closed | closed | INV-SBX-03, INV-SBX-08; GAP-21 |
-| T6 | The code gains privileges (capabilities, mounts, setuid) | no capabilities, no new privileges, seccomp | **open** | closed | closed | INV-SBX-03, INV-SBX-08 |
+| T2 | The code reads credentials from the service's other processes or files | a separate process table and filesystem | **not provided** | closed (processes) | closed | INV-SBX-04; GAP-23 closed |
+| T3 | One tenant reads or changes another tenant's workspace or shared scratch space | per-owner private mounts and private scratch memory | **not provided** | **not provided** | closed | INV-SBX-04; GAP-22 closed |
+| T4 | The code reads the host's files | a skeleton root with only the interpreter, read-only | **not provided** | **not provided** | closed | INV-SBX-03, INV-SBX-04; GAP-23 closed |
+| T5 | The code reaches local services or the network, including the cloud metadata service | no network inside the sandbox (`--net=none`, no network namespace sharing, `runsc --network=none`) | **not provided** | closed | closed | INV-SBX-03, INV-SBX-08; GAP-21 closed |
+| T6 | The code gains privileges (capabilities, mounts, setuid) | no capabilities, no new privileges, seccomp | **not provided** | closed | closed | INV-SBX-03, INV-SBX-08 |
 | T7 | An operator misconfiguration exposes the service or tenants to the guest | refusal of read-only mounts of the forbidden roots and below | n/a | n/a | closed | INV-SBX-03 |
 | T8 | A configuration typo silently removes isolation or a limit | strict parsing, fail closed, start-up check, no fallback | closed | closed | closed | INV-SBX-02, INV-SBX-05, INV-SBX-08 |
-| T9 | The platform's own tooling generates an unisolated configuration | selection of an isolating runtime in generated files | **open** | n/a | n/a | INV-SBX-09; GAP-21 |
-| T10 | The code exhausts CPU, memory, processes, disk or output | nine limits, a host watchdog, a stream cap | **open** (no default limits) | **open** (no default limits) | closed (hardened defaults) | INV-SBX-05, INV-SBX-06; GAP-24 |
+| T9 | The platform's own tooling generates an unisolated configuration | selection of an isolating runtime in every generated file, the runtime in the image, the privileges of the compose files checked | n/a | n/a | closed | INV-SBX-09; GAP-21 closed |
+| T10 | The code exhausts CPU, memory, processes, disk or output | nine limits with hardened defaults for every runtime, a host watchdog, a stream cap | partial (wall time, output, memory and workspace; the other five are named at start-up as not enforced) | closed (all but the size of `/tmp`, named at start-up) | closed | INV-SBX-05, INV-SBX-06; GAP-24 closed |
 | T11 | The code leaves processes, files or runtime state after it ends | one ending for every outcome, kill of the process group, disposal | partial (a detached process survives, R4) | partial (held until the idle timeout, then killed) | closed | PI-14, INV-SBX-07 |
 | T12 | The code leaves a tree that cannot be removed (permissions, links, depth) so data stays after erasure or fills the disk | non-recursive descriptor-based removal in the handler, the sweepers and the drain | closed | closed | closed | INV-SBX-07; GAP-25 closed |
 | T13 | A link in the workspace is uploaded or measured as the tenant's file | regular, non-link files only; links are never followed | closed | closed | closed | PI-14, INV-SBX-06 |
 | T14 | A failure message tells the client or the model about the host, a path or a credential | fixed words for every outcome | closed | closed | closed | PI-14 |
 | T15 | The Firejail wrapper cannot start the code, so operators switch it off | the real option list run at start-up; refusal when rejected | n/a | closed | n/a | INV-SBX-08; GAP-20 closed |
 | T16 | Another tenant's artifact is published or an artifact is published as another owner | uploads use the owner id the service was given, regular files only | closed | closed | closed | PI-14 |
+| T17 | An operator selects a runtime that does not isolate, by mistake or by copying an old file (`DISABLE_FIREJAIL=true`, `SANDBOX_RUNTIME=none`) | refusal unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds its full sentence; the retired switch chooses nothing; `UNSAFE SANDBOX` in the log at start-up and for every execution | closed | closed | n/a | INV-SBX-02, INV-SBX-04; GAP-21 to GAP-23 closed |
+| T18 | The image carries no runtime, or one that nothing checked | the pinned `runsc` release is installed by default and its SHA-512 is checked before it is unpacked; the start-up check refuses executions when it is missing | n/a | n/a | closed | INV-SBX-09, INV-SBX-02 |
+| T19 | The container's or the host's settings stop gVisor, so a new installation refuses every execution (availability; isolation is not weakened, there is no fallback) | the compose files set what was measured to start it (`apparmor:unconfined`, `seccomp:unconfined`); the repository ships the AppArmor profile that lets runsc create user namespaces on a restricting host; the doctor names the setting that applies and `--debug` shows runsc's own error lines; the real-image job runs the start-up check under those settings and expects a refusal without the profile | n/a | n/a | closed | INV-SBX-09, INV-SBX-02; R3 |
 
 ## Not covered, and residual risks
 
@@ -73,15 +79,37 @@ gap) or not tested.
   outside this model. gVisor narrows the host's attack surface compared with a shared kernel, which
   is the reason it was chosen; a microVM (Kata, Firecracker) narrows it further at the price of
   KVM ([research.md](research.md) D2).
-- **R3 Host configuration.** Rootless gVisor needs unprivileged user namespaces; some hosts restrict
-  them (the doctor reports it). Docker's own AppArmor or SELinux profile was not exercised.
+- **R3 Host configuration.** Rootless gVisor needs unprivileged user namespaces and the mounts that
+  runsc makes. On an Ubuntu 24.04 runner, in the real image, Docker's default AppArmor profile denied
+  the mounts, Docker's default seccomp filter refused the namespace, and the host's restriction on
+  user namespaces (the default `1`) refused it to an unconfined container; each stopped gVisor and
+  every execution would have been refused. The compose files now set `apparmor:unconfined` and
+  `seccomp:unconfined`, and the repository ships an AppArmor profile that lets runsc, and nothing
+  else, create user namespaces on a restricting host ([migration-plan.md](migration-plan.md), section
+  2.4); the doctor names each of the three settings when gVisor is not ready. SELinux hosts, rootless
+  Docker and Docker Desktop were not exercised.
+- **R12 The container around gVisor is wider than gVisor needs.** The sandbox container runs without
+  Docker's AppArmor profile and seccomp filter and with `SYS_ADMIN` and `/dev/fuse`, which the
+  computer shell's Firejail still needs (T019). gVisor needs only the first two (measured). The service
+  and runsc run as an unprivileged user, so the capabilities in the bounding set are not effective for
+  them, but an escape from gVisor lands in a container that has fewer protections than Docker's
+  defaults. INV-SBX-09 pins the settings and forbids anything wider (privileged, host namespaces, the
+  engine socket); trimming them is T019.
 - **R4 A detached process under `none`.** A background process that detaches from the program
   survives the end of an execution under `none` (measured). Firejail holds the execution until its
   idle timeout and then kills the group; gVisor tears everything down. The remedy is to stop using
   `none` outside development; adding a kill after the leader is reaped would race with pid reuse
   (D11).
-- **R5 The legacy runtimes remain selectable** and share one uid and the host's filesystem view
-  (GAP-22, GAP-23); they have no default limits (GAP-24).
+- **R5 The unsafe runtimes remain selectable behind the acknowledgement.** `none` and Firejail share
+  one uid and the host's filesystem view, and `none` enforces only some limits. They run generated
+  code only when the operator sets `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` to its full sentence, which
+  no generated file contains, and they say so in the log at start-up and for every execution. An
+  operator who sets it on a shared deployment accepts what the sentence says.
+- **R11 The default changed.** An installation whose generated configuration selected `none` ran
+  generated code with the privileges of the service until now; after the upgrade it runs gVisor, or
+  refuses executions on a host that cannot run it ([migration-plan.md](migration-plan.md)). If such
+  an installation served untrusted tenants, the credentials in the service's environment should be
+  treated as exposed (T021).
 - **R6 The computer shell** (`shell_session.py`) is a separate way to run commands with its own
   Firejail wrapper that still reads `DISABLE_FIREJAIL`. It is outside this seam and is listed as
   follow-up T019. Its network filter was read from configuration only and not tested; it is the
@@ -94,5 +122,6 @@ gap) or not tested.
 - **R9 The regex blocklist** in the handler is not a control (D10).
 - **R10 Rate and abuse.** How many executions a tenant may start, and what they may cost, is an
   application-level policy outside this context.
-- **Unverified here:** what the production sandbox container runs today; Docker profile
-  interactions; aarch64.
+- **Unverified here:** what the production sandbox container runs today and what its host allows
+  (T021); aarch64; SELinux hosts; rootless Docker; Docker Desktop; kernels and Docker versions other
+  than the CI runner's.

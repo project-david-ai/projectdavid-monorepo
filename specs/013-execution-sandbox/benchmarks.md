@@ -18,7 +18,7 @@ What was **not** measured, and why:
 | gVisor on the `kvm` platform, Kata Containers, Firecracker microVMs started by the platform | the benchmark machine has no `/dev/kvm` (it is itself a microVM without nested virtualization) | vendor documentation only, see [research.md](research.md) |
 | AgentCore Runtime / Code Interpreter latency | no AWS execution was made for this work | vendor-published: microVM start under 2 s at P75, see [architecture-note.md](architecture-note.md) |
 | aarch64 gVisor | no aarch64 host; the Dockerfile pins the aarch64 digest but it was never run | none |
-| Docker's own AppArmor or SELinux profile, cgroup delegation, a production container | the benchmark ran outside the platform's container | none; the CI workflow `sandbox-isolation` runs the probes on a standard runner |
+| The figures inside the platform's container, under Docker's AppArmor and seccomp settings, an SELinux host, cgroup delegation, a production container | the benchmark ran outside the platform's container | none. The CI job `image` of the workflow `sandbox-isolation` runs the start-up check and the probes inside the image (pass or fail, not latency); which container and host settings gVisor starts under is in [migration-plan.md](migration-plan.md), section 2.3 |
 
 ## Startup latency (50 runs of one trivial program, first output and total)
 
@@ -106,10 +106,14 @@ density is bounded by the 4 vCPUs well before it is by the 15.7 GiB.
 
 ## What this means
 
-* gVisor is **usable as the opt-in runtime**: nothing in the compatibility set fails, a trivial
+* gVisor is **usable as the default runtime**: nothing in the compatibility set fails, a trivial
   execution costs 71 ms instead of 9 ms, and a library-heavy one costs about 2.4 times the CPU.
 * It is **not free**: a deployment that runs many executions concurrently needs roughly twice the
-  compute of the same deployment on Firejail or `none` for the same throughput. The cost model
-  ([cost-model.md](cost-model.md)) turns that into money, with each input labelled.
+  compute of the same deployment on Firejail or `none` for the same throughput, which is the price
+  of making it the default. The cost model ([cost-model.md](cost-model.md)) turns that into money,
+  with each input labelled.
+* The `none` and Firejail rows were measured before every runtime started from the hardened limits
+  (the limits are rlimits and a half-second poll, so the difference is expected to be small); that
+  was **not re-measured**. The gVisor rows already included them.
 * The figures say nothing about security. What a runtime guarantees is the subject of the
   invariants INV-SBX-03 and INV-SBX-04 and of the probes in `apps/core/tests/sandbox_isolation`.

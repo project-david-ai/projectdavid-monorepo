@@ -1,4 +1,36 @@
 <!--
+Sync Impact Report (1.2.0)
+- Version change: 1.1.0 -> 1.2.0 (MINOR: principle IX materially expanded; nothing removed or
+  weakened). Governance names MAJOR (removing or weakening), MINOR (adding a principle or a
+  section) and PATCH (clarifications) and does not name strengthening; a PATCH would understate a
+  change that adds MUSTs, so it is recorded as MINOR, and the maintainer can reclassify it. It
+  takes effect when the pull request that carries it merges.
+- Principle modified: IX Untrusted code runs only in a disposable, least-privilege sandbox. It now
+  says that the sandbox MUST also hide the host, that the default runtime (and the one that the
+  generated configuration selects) MUST be one that separates tenants and hides the host, that a
+  runtime which does not MAY run generated code only behind an explicit acknowledgement that no
+  generated configuration contains, and which says so in the log when it starts and for every
+  execution, and that every runtime MUST be bounded by default, not only the hardened one.
+  Why: version 1.1.0 left GAP-21 to GAP-24 open by decision, because the story forbade replacing
+  production before acceptance. On 2026-12-14 the maintainer decided that open gaps of that
+  severity made no sense and asked for the optimal gVisor sandbox as the default, so the
+  principle now states the rule that closes them instead of tolerating them.
+- Invariants ratified by IX: unchanged ids (INV-SBX-01 to INV-SBX-09, PI-14). INV-SBX-02,
+  INV-SBX-04, INV-SBX-05 and INV-SBX-09 were rewritten and are enforced; they carry no gap.
+- Gaps: GAP-21 (critical), GAP-22 (high), GAP-23 (high) and GAP-24 (medium) are closed with
+  regression tests and required mutants. The catalogue has no open gap (26 closed).
+- Sections unchanged: Domain model and invariant catalogue; Governance; Development workflow and
+  repository boundaries (its first bullet still says that `packages/` and `apps/` are not edited
+  until the cutover; the cutover is done and the pull request that carries this amendment edits
+  `apps/core` and `packages/platform` as earlier convergence pull requests did, so the bullet is
+  stale and is left for the maintainer to correct).
+- Templates: .specify/templates/plan-template.md reads these principles and needs no edit.
+- Deferred: none in this file. The follow-ups (the computer shell, the KVM-based runtimes, what
+  production runs, the release ordering of the image pin, a real-image check on other hosts) are
+  tasks T019 to T024 in specs/013-execution-sandbox/tasks.md.
+-->
+
+<!--
 Sync Impact Report (1.1.0)
 - Version change: 1.0.0 -> 1.1.0 (MINOR: one principle added, one cross-reference added). It
   takes effect when the pull request that carries it merges.
@@ -10,9 +42,9 @@ Sync Impact Report (1.1.0)
   catalogue had no rule for it (specs/013-execution-sandbox).
 - Principle modified: VI gets one sentence that points to IX for code that a model wrote.
 - Invariants ratified by IX: INV-SBX-01 to INV-SBX-09 and PI-14 (context `sandbox`).
-- Gaps registered with the amendment: GAP-20 and GAP-25 (closed with it), GAP-21 to GAP-24 (open
-  by decision: closing them changes the default behaviour of the platform, which the story
-  forbids before acceptance; see specs/013-execution-sandbox/migration-plan.md).
+- Gaps registered with the amendment: GAP-20 and GAP-25 (closed with it), GAP-21 to GAP-24 (first
+  left open by decision, because closing them changes the default behaviour of the platform,
+  which the story forbade before acceptance; closed in 1.2.0, see the report above).
 - Sections unchanged: Domain model and invariant catalogue; Development workflow and repository
   boundaries (its first bullet still says that `packages/` and `apps/` are not edited until the
   cutover; the cutover is done and the pull request that carries this amendment edits
@@ -142,12 +174,18 @@ Code that a model wrote or a tenant supplied (the Code Interpreter and any runti
 kind) MUST run in a sandbox that is created for that one execution and disposed of when it ends,
 whichever way it ends. The sandbox MUST give the code no credential of the platform (it receives
 an allowlisted environment, never the service's), no view of another tenant's files and no
-network; MUST bound what it can use (time, memory, processes, disk, output); and MUST be refused,
-not bypassed, when it cannot start: there is no fallback to a weaker runtime. A runtime states
-what it guarantees and never claims more, and the configuration that the platform generates
-selects a runtime that gives them. Rationale: the code acts on the operating system directly, so
-none of the service-layer checks of the other principles applies to what it does; the sandbox is
-the only boundary between it and another tenant.
+network, and none of the host's files or processes; MUST bound what it can use (time, memory,
+processes, disk, output) by default, whichever runtime is selected; and MUST be refused, not
+bypassed, when it cannot start: there is no fallback to a weaker runtime. A runtime states what it
+guarantees and never claims more. The default runtime, and the one that the configuration that
+the platform generates selects, MUST be one that separates tenants from each other and hides the
+host. A runtime that does not (it shares tenants or shows the host) MAY run generated code only
+when the operator states, in a setting whose name and value say so and which no generated
+configuration contains, that generated code may reach the host and the other tenants; it then says
+so in the log when the service starts and for every execution. Rationale: the code acts on the
+operating system directly, so none of the service-layer checks of the other principles applies to
+what it does; the sandbox is the only boundary between it and another tenant, and a boundary that
+an operator has to ask for is one that most deployments do not get.
 Invariants: INV-SBX-01 to 09, PI-14.
 
 ## Domain model and invariant catalogue
@@ -191,4 +229,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-14
+**Version**: 1.2.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-14

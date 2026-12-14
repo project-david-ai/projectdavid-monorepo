@@ -123,9 +123,10 @@ several contexts at once.
 - **IsolationPolicy** (value object): the nine limits (wall time, CPU time, memory, processes,
   file size, open files, temporary space, workspace, output), network denied (INV-SBX-04,
   INV-SBX-05).
-- Default state: the runtime choice follows the legacy rule (`DISABLE_FIREJAIL`) until the
-  maintainer flips it; `SANDBOX_RUNTIME` is the opt-in. Control inventory, threat model and the
-  four open gaps are in [013](../013-execution-sandbox/spec.md).
+- Default state: gVisor, selected when `SANDBOX_RUNTIME` is unset; `none` and Firejail, which do
+  not separate tenants or hide the host, are refused unless the operator states the
+  acknowledgement; `DISABLE_FIREJAIL` chooses nothing for the Code Interpreter. Control
+  inventory, threat model and the six closed gaps are in [013](../013-execution-sandbox/spec.md).
 
 ### Training, distribution, SDK
 

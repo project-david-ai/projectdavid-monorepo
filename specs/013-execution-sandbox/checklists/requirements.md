@@ -7,7 +7,8 @@ used to plan remediation
 
 **Feature**: [spec.md](../spec.md)
 
-**Note**: Reviewed by the author against the code on `dev` at a1a1156 and this change.
+**Note**: Reviewed by the author against the code on `dev` at a1a1156 and this change, and again
+after GAP-21 to GAP-24 were closed (the default is gVisor).
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -24,14 +25,14 @@ quality. It does not mean implementation work is complete.
 ## Requirement completeness
 
 - [x] CHK005 Every functional requirement names the invariant that makes it testable, or says why none does (FR-010, FR-011)
-- [x] CHK006 Every acceptance scenario that fails today names its gap
-- [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain; the open decisions are tasks for the maintainer (T015 to T018, T021)
+- [x] CHK006 Every acceptance scenario that failed before this change names the gap it closed
+- [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain; what is left is follow-up work and checks for the maintainer (T019 to T024), not an open decision about the default
 - [x] CHK008 Every number in the cost model says whether it was measured, vendor-published, assumed or estimated
 
 ## Testability and traceability
 
 - [x] CHK009 Every invariant of the context is proved by at least one test (`test_registry.py`)
-- [x] CHK010 Every enforced or partial invariant has a required mutant, and the kill list passes as an unprivileged user
+- [x] CHK010 Every enforced invariant has a required mutant, and the kill list passes as an unprivileged user
 - [x] CHK011 Every gap of the context has a Convergence task in tasks.md (`test_registry.py`)
 - [x] CHK012 The probes against the real runtimes agree with the guarantees each runtime declares
 

@@ -27,11 +27,14 @@ does not know what failed, 63 statements, fixed words and a log line instead of 
 exception): no gap was open.
 
 New context (2026-12-14): the draft story for a hardened Code Interpreter sandbox added a context
-that the baseline did not have, `specs/013-execution-sandbox` (10 invariants, 6 gaps, 77 mutants;
-principle IX of the constitution, which that change amends to v1.1.0). Two of its gaps are closed
-with it (GAP-20, GAP-25) and four stay open by decision, because closing them changes the default
-behaviour of the platform, which the story forbids before acceptance: the catalogue is no longer
-free of open gaps, and three of the four are critical or high (T054).
+that the baseline did not have, `specs/013-execution-sandbox` (10 invariants, 6 gaps, 98 mutants;
+principle IX of the constitution, which that change amends to v1.1.0 and then to v1.2.0). Two of
+its gaps were closed with it (GAP-20, GAP-25) and four (GAP-21 to GAP-24) were first left open by
+decision, because closing them changes the default behaviour of the platform, which the story
+forbade before acceptance. The maintainer then decided that this made no sense, and the four were
+closed in the same pull request by making gVisor the default runtime (T054): the catalogue is
+free of open gaps again, and what a deployer does about the change of default is in the
+[013 migration plan](../013-execution-sandbox/migration-plan.md).
 
 A second change of the same day, in a commit of its own, closed GAP-26 (T057): the Playground
 assistant was created with the 2048-token default that a plain `None` becomes in the ORM
@@ -67,9 +70,9 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in under 2 minutes and the whole suite, kill list included, in
-under 15 minutes on 4 cores (measured 2026-12-14, as an unprivileged user as in CI: 61 to 70 seconds for
-the 777 tests that run on every change, and 6 minutes for the kill list of 415 mutants (6 minutes
-48 seconds for 413 of them in an earlier run), 7 to 8 minutes for the whole suite; the kill list
+under 15 minutes on 4 cores (measured 2026-12-14, as an unprivileged user as in CI: 61 to 73 seconds for
+the 825 tests that run on every change, and 7 minutes 22 seconds for the kill list of 436 mutants
+(6 minutes for 415 of them in an earlier run), 8 to 9 minutes for the whole suite; the kill list
 varies with the load of the machine, the 5 minutes
 that the baseline fitted into ended with the mutants that the fixes added, and the kill list runs
 every night, not on every change)
@@ -80,24 +83,24 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 13 contexts, 85 invariants, 489 invariant test cases (1192 with the registry, harness and kill-list cases), 415 mutants, 26 gaps (4 open, 22 closed)
+**Scale/Scope**: 13 contexts, 85 invariants, 530 invariant test cases (1261 with the registry, harness and kill-list cases), 436 mutants, 26 gaps (0 open, 26 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.1.0.*
+v1.2.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes for the service layer; open for the legacy sandbox runtimes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter do not separate tenants) open by decision since 2026-12-14 |
+| I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter did not separate tenants) closed 2026-12-14: they run generated code only behind an acknowledgement and gVisor is the default |
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12 |
 | III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13; INV-AGT-05 enforced and GAP-26 (medium, the Playground assistant was created with a 2048-token cap that its owner never chose) closed 2026-12-14 |
 | IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12 |
-| V Secrets never leave, errors say nothing | Passes for the code; open for the generated configuration | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generates runs generated code with no isolation) open by decision since 2026-12-14 |
+| V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 415 of 415 mutants killed; registry checks green |
-| IX Untrusted code in a disposable least-privilege sandbox | Partial | INV-SBX-01 to INV-SBX-09 and PI-14: GAP-20 and GAP-25 closed 2026-12-14, GAP-21 to GAP-24 open by decision (see [013 plan](../013-execution-sandbox/plan.md)) |
+| VIII Invariants are executable | Passes | every invariant has a test; 436 of 436 mutants killed; registry checks green |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-09 and PI-14: GAP-20 to GAP-25 closed 2026-12-14 (see [013 plan](../013-execution-sandbox/plan.md)) |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
@@ -105,8 +108,9 @@ behaviour; each failure is a registered gap with a remediation task in [tasks.md
 principle III since GAP-05 and GAP-13 closed, principle VII since GAP-09 and GAP-15 closed,
 principle IV since GAP-17 closed, principle I since GAP-10 closed and principle V since GAP-18
 closed: every principle passed on 2026-12-13. Principle IX, added on 2026-12-14 with the
-execution sandbox, is the exception: it is partial, and the gaps behind principles I and V that it
-registered stay open until the maintainer decides what the legacy runtimes become.
+execution sandbox, was partial while the gaps behind principles I and V that it registered (GAP-21
+to GAP-24) were open by decision; the maintainer decided what the legacy runtimes become, and
+every principle passes again.
 
 ## Project Structure
 
@@ -151,7 +155,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 415 required mutants
+    ├── kill_list.yaml           # 436 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

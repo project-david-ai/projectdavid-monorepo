@@ -4,31 +4,31 @@
 closed), 2026-12-12 (GAP-02, GAP-03, GAP-11 and GAP-12 closed, four conversation side findings fixed; GAP-06,
 GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and GAP-13 closed;
 GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed), 2026-12-13 (GAP-19
-registered and closed with PI-13), 2026-12-14 (the sandbox context: GAP-20 and GAP-25 registered
-and closed, GAP-21 to GAP-24 registered and open by decision; GAP-26 registered and closed with
-INV-AGT-05) |
-**Constitution**: v1.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (85 invariants, 26 gaps: 4 open, 22 closed)
+registered and closed with PI-13), 2026-12-14 (the sandbox context: GAP-20 to GAP-25 registered and
+closed, GAP-21 to GAP-24 after the maintainer decided that gVisor becomes the default; GAP-26
+registered and closed with INV-AGT-05) |
+**Constitution**: v1.2.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (85 invariants, 26 gaps: 0 open, 26 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 415 of 415 required mutants of those guards are killed by the suite. The
+enforced in code, and 436 of 436 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
-- **3 critical, two closed on 2026-12-11 and one open by decision**: any tenant could read any
-  thread by id (GAP-01), and a model could make the web reader fetch internal and cloud metadata
-  addresses (GAP-04) are closed; the configuration that the platform generates runs the code a
-  model wrote with no isolation (GAP-21) is open (sandbox context, 2026-12-14).
-- **6 high, four closed on 2026-12-12 and two open by decision**: thread enumeration of any user
+- **3 critical, all closed** (two on 2026-12-11, one on 2026-12-14): any tenant could read any
+  thread by id (GAP-01), a model could make the web reader fetch internal and cloud metadata
+  addresses (GAP-04), and the configuration that the platform generated ran the code a model
+  wrote with no isolation (GAP-21, sandbox context).
+- **6 high, all closed** (four on 2026-12-12, two on 2026-12-14): thread enumeration of any user
   (GAP-02), forgeable message senders that also corrupt erasure (GAP-03), soft-deleted files that
-  stayed readable (GAP-06) and an SDK run monitor that never saw tool calls or completion
-  (GAP-09) are closed; the two runtimes that an operator can select besides gVisor do not
-  separate tenants (GAP-22) and show the host to the code (GAP-23) are open.
-- **16 medium** and **1 low**, all closed but one (GAP-24 is open; GAP-20, GAP-25 and GAP-26 on
-  2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
+  stayed readable (GAP-06), an SDK run monitor that never saw tool calls or completion (GAP-09),
+  and the two runtimes that an operator could select besides gVisor, which did not separate
+  tenants (GAP-22) and showed the host to the code (GAP-23).
+- **16 medium** and **1 low**, all closed (GAP-20, GAP-24, GAP-25 and GAP-26 on 2026-12-14,
+  GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain, a run that completed although its model had said nothing and a default token
@@ -44,20 +44,23 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   empty `<think></think>` as the agent's message when its model had streamed only reasoning
   (GAP-19, found while reading such a run) was closed on 2026-12-13 together with the rule that
   it broke, PI-13. A Firejail command line that Firejail rejects, so that the legacy path could not
-  start any code (GAP-20), and a workspace that code made impossible to remove (GAP-25) were
-  closed on 2026-12-14 with the new context; the legacy runtimes that start with no limits
-  (GAP-24) are open. The Playground assistant that was created with a 2048-token cap (GAP-26),
+  start any code (GAP-20), a workspace that code made impossible to remove (GAP-25) and the
+  legacy runtimes that started with no limits (GAP-24) were closed on 2026-12-14 with the new
+  context. The Playground assistant that was created with a 2048-token cap (GAP-26),
   which a model that thinks spends on its reasoning before it says a word, was closed on
   2026-12-14 in a commit of its own; the Core log of three failed runs showed it, and PI-13 had
   already turned the empty turns it caused into failed runs.
 
-All 26 gaps are registered; 22 are closed and 4 are open by decision (GAP-21 to GAP-24, all of the
-sandbox context: the story that asked for the work forbids replacing production before
-acceptance, and each of them changes what operators run today; see
-[../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md)). A gap
+All 26 gaps are registered and all 26 are closed. GAP-21 to GAP-24, all of the sandbox context,
+were first left open on purpose (the story that asked for the work forbade replacing production
+before acceptance, and each of them changes what operators run today); on 2026-12-14 the
+maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
+the default, and they were closed in the same pull request. The change of behaviour is real, and
+what a deployer must do about it is in
+[../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 22 closed ones keep their entries
+catalogue is updated. The 26 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -71,13 +74,13 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 |---|---|---|---|---|---|
 | GAP-01 | critical | closed 2026-12-11 | I | INV-CNV-02 | `GET /v1/threads/{id}` returned any tenant's thread with its participants |
 | GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
-| GAP-21 | critical | open | IX | INV-SBX-09 | The configuration the platform generates runs generated code with no isolation |
+| GAP-21 | critical | closed 2026-12-14 | IX | INV-SBX-09 | The configuration the platform generated ran generated code with no isolation |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
 | GAP-09 | high | closed 2026-12-12 | VII | PI-11 | The SDK `HttpRunMonitor` never recognised `action_required` or a terminal status |
-| GAP-22 | high | open | IX | INV-SBX-04 | The runtimes an operator can select besides gVisor do not separate tenants |
-| GAP-23 | high | open | IX | INV-SBX-04 | The legacy runtimes show the host to the code |
+| GAP-22 | high | closed 2026-12-14 | IX | INV-SBX-04 | The runtimes an operator could select besides gVisor did not separate tenants |
+| GAP-23 | high | closed 2026-12-14 | IX | INV-SBX-04 | The legacy runtimes showed the host to the code |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -91,7 +94,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-18 | medium | closed 2026-12-12 | V | INV-ARC-03 | Core sent and stored the text of the exception that was caught |
 | GAP-19 | medium | closed 2026-12-13 | III | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
-| GAP-24 | medium | open | IX | INV-SBX-05 | The legacy runtimes start with no limits at all |
+| GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
 | GAP-26 | medium | closed 2026-12-14 | III | INV-AGT-05 | The Playground assistant was created with a 2048-token cap that counts a thinking model's hidden reasoning |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
@@ -776,14 +779,16 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   provider calls before its run fails. Whether the consumer shows the fixed words of the error
   frame or its own text is the consumer's choice.
 
-## Execution sandbox gaps (GAP-20 and GAP-25 closed on 2026-12-14, GAP-21 to GAP-24 open by decision)
+## Execution sandbox gaps (GAP-20 to GAP-25 closed on 2026-12-14)
 
 The context `sandbox` (specs/013-execution-sandbox) came from a story, not from the baseline: it
 asked for a hardened, multi-tenant sandbox for the Code Interpreter and forbade replacing
-production before acceptance. Every number below was measured on one scratch virtual machine (a
-Firecracker guest with 4 vCPU and no `/dev/kvm`) with Firejail 0.9.72 and gVisor release
-20261207.4; what production runs was not checked. The exploit-level detail of the probes is not
-kept here.
+production before acceptance. The first version of the work therefore kept the default and left
+GAP-21 to GAP-24 open by decision; the maintainer then decided that this made no sense and asked
+for the optimal gVisor sandbox as the default, so all six are closed. Every number below was
+measured on one scratch virtual machine (a Firecracker guest with 4 vCPU and no `/dev/kvm`) with
+Firejail 0.9.72 and gVisor release 20261207.4, and on a GitHub-hosted runner where it says so;
+what production runs was not checked. The exploit-level detail of the probes is not kept here.
 
 ### GAP-20: the Firejail command line could not start any code (closed)
 
@@ -791,8 +796,8 @@ kept here.
   the handler) put a bare `--net` and a bare `--env=PYTHONPATH` on the command line.
 - **Impact**: Firejail 0.9.72 rejects both ("invalid --net command line option", "invalid --env
   setting") and starts nothing, so an installation that turned Firejail on could not run an
-  execution. Installations that run code are the ones that turn it off, which is what the
-  generated configuration does (GAP-21): there the code runs with no sandbox.
+  execution. Installations that ran code were the ones that turned it off, which is what the
+  generated configuration did (GAP-21, closed below): there the code ran with no sandbox.
 - **Resolution**: the options are `--net=none` and no `--env`; `FirejailRuntime.preflight` runs the
   real argument list once when the service starts, and a Firejail that rejects it (or is missing)
   records the sandbox as failed, which refuses every execution in fixed words and never falls
@@ -803,7 +808,8 @@ kept here.
 - **Guard**: M-SBX08-01 to M-SBX08-06 (the bare option back, the capabilities kept, no seccomp
   filter, a rejecting Firejail passing the check, a check that does not run the real options, the
   code started without Firejail); all are killed.
-- **What it does not do**: it makes Firejail start; it does not make it a tenant boundary (GAP-22).
+- **What it does not do**: it makes Firejail start; it does not make it a tenant boundary, which
+  is why Firejail now runs only behind the acknowledgement (GAP-22).
 
 ### GAP-25: code could leave a workspace that nothing could remove (closed)
 
@@ -821,30 +827,66 @@ kept here.
   workspace, a removal that fails, the sweepers, the drain, a whole execution).
 - **Guard**: M-SBX07-01 to M-SBX07-08; all are killed.
 
-### GAP-21 to GAP-24: the legacy runtimes and the generated configuration (open by decision)
+### GAP-21 to GAP-24: the legacy runtimes and the generated configuration (closed)
 
-- **GAP-21 (critical)**: the `.env` examples, the CLI defaults and the orchestration tooling
-  generate `DISABLE_FIREJAIL=true`, which the sandbox reads as the runtime `none`: the code runs as
-  the sandbox service, with no filesystem, process or credential boundary between it, the service
-  and the other tenants that share the container. Whether production sets that variable was not
-  verified. A new `SANDBOX_RUNTIME=gvisor` is available as an opt-in and is the proposed default
-  once the criteria of the migration plan are met.
-- **GAP-22 (high)** and **GAP-23 (high)**: `none` and Firejail, as it is used here, run the code of
-  every tenant as the same user over the same filesystem view and the same scratch directories:
-  one tenant's code reaches another tenant's workspace (measured with the Firejail arguments
-  repaired), and sees the container's files and processes. gVisor gives the code a root of its
-  own, a private process table and no service environment (measured).
-- **GAP-24 (medium)**: the legacy runtimes start with no limits, to keep today's behaviour until
-  operators have been told; gVisor starts from the hardened limits (wall 300 s, CPU 300 s, memory
-  1 GiB, 256 processes, 256 MiB per file, 1024 open files, 256 MiB of `/tmp`, 1 GiB of workspace,
-  16 MiB of output), all of them settable.
-- **Why they are open**: each changes what an operator runs today, the story forbids replacing
-  production before acceptance, and a default limit can stop a program that works today. The
-  decision, the acceptance criteria (A1 to A7) and the rollback are in the migration plan. The four
-  are encoded as strict expected failures, so closing one makes the suite say so.
-- **Not covered by any gap**: the computer shell (`shell_session.py`) runs its commands behind its
-  own Firejail call; its network filter was read from configuration only and not tested; it is the
-  subject of a separate note to the maintainer.
+- **Where they were**: the `.env` examples, the CLI defaults and the orchestration tooling
+  generated `DISABLE_FIREJAIL=true`, which the sandbox read as the runtime `none` (GAP-21); with
+  the variable unset the runtime was Firejail, as used here (GAP-22, GAP-23); and neither had a
+  limit (GAP-24).
+- **Impact**: under `none` the code ran as the sandbox service, with no filesystem, process or
+  credential boundary between it, the service and the other tenants that share the container.
+  `none` and Firejail, as it is used here, ran the code of every tenant as the same user over the
+  same filesystem view and the same scratch directories: one tenant's code reached another
+  tenant's workspace (measured with the Firejail arguments repaired), and saw the container's
+  files and processes. Neither started with a limit, so one tenant's loop could starve the
+  others. Whether production set that variable was not verified.
+- **Resolution** (2026-12-14, on the maintainer's decision that gVisor becomes the default):
+  - gVisor is the default runtime: with `SANDBOX_RUNTIME` unset or blank the sandbox selects it,
+    whatever `DISABLE_FIREJAIL` or the operating system say. All three `.env` examples, the CLI
+    defaults and the orchestration defaults name `SANDBOX_RUNTIME=gvisor`, and the sandbox image
+    installs the pinned, digest-checked `runsc` by default (`INSTALL_GVISOR=true`).
+  - `none` and Firejail do not separate tenants or hide the host, so they are refused (the
+    service records a failed start-up and every execution is refused in fixed words) unless
+    `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds its full sentence, which no generated file
+    contains; they log `UNSAFE SANDBOX` at start-up and for every execution. `DISABLE_FIREJAIL`
+    chooses nothing for the Code Interpreter any more, and the start-up log says so.
+  - Every runtime starts from the hardened limits (wall 300 s, CPU 300 s, memory 1 GiB, 256
+    processes, 256 MiB per file, 1024 open files, 256 MiB of `/tmp`, 1 GiB of workspace, 16 MiB
+    of output; `LEGACY_LIMITS` no longer exists), all of them settable; the limits that a runtime
+    cannot enforce itself are named at start-up.
+  - A host that cannot run gVisor refuses executions and the doctor says why; there is no
+    fallback. The deployer's steps and the rollback are in
+    [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md).
+  - The default was run in the real image, which found two things that the code alone did not:
+    Docker's default AppArmor profile (`deny mount`) and its seccomp filter each stop runsc inside
+    the sandbox container, and a host that restricts user namespaces (Ubuntu 24.04's default)
+    refuses them to an unconfined container. The compose files therefore also set
+    `apparmor:unconfined`, the repository ships an AppArmor profile that allows runsc, and
+    nothing else, to create user namespaces (installing it is the narrow alternative to switching
+    the restriction off for the host), and the doctor names whichever of the three applies. The
+    image job of the workflow `sandbox-isolation` runs the start-up check and the gVisor probes
+    in the image under those settings, and checks that without the profile it refuses.
+- **Regression tests**: seven functions in `test_sandbox.py` for GAP-21 (the selection table,
+  the default, the retired switch, the generated configuration, the image, the compose
+  privileges, the AppArmor profile), three each for GAP-22 and GAP-23 (the declared guarantees of every selectable
+  runtime, the acknowledgement, the log lines, the refusal of every execution) and three for
+  GAP-24 (the limits of every runtime, the operator's override, the report of what is not
+  enforced), plus the real-runtime probes, including the one that shows that the default limits
+  reach Firejail and gVisor.
+- **Guard**: M-SBX02-01 to M-SBX02-03 and M-SBX02-10 to M-SBX02-13 (the choice, the default, the
+  acknowledgement, the handler without a runtime), M-SBX04-06 to M-SBX04-09 (the list of unsafe
+  runtimes, the unsafe flag, the two log lines), M-SBX05-09 and M-SBX05-10 (limits per runtime) and
+  M-SBX09-01 to M-SBX09-11 (the generated configuration, the acknowledgement never generated, the
+  image, the digest check, the compose privileges, the AppArmor profile); all are killed.
+- **What it does not do**: it does not make `none` or Firejail safe, only unreachable without a
+  sentence that says so. It does not touch the computer shell (`shell_session.py`), which runs its
+  commands behind its own Firejail call and still reads `DISABLE_FIREJAIL`; that surface is not
+  behind the seam (follow-up T019 in the sandbox tasks), and its network filter was read from
+  configuration only and not tested; it is the subject of a separate note to the maintainer. It
+  does not say what production runs or whether the production host can run rootless gVisor as the
+  image is composed (T021): the real-image run covers an x86_64 Ubuntu 24.04 runner, not aarch64,
+  SELinux hosts, rootless Docker or Docker Desktop (T023), and the container is still wider than
+  gVisor needs because the computer shell shares it (T024).
 
 ## Agent configuration gap (closed on 2026-12-14)
 
@@ -1003,7 +1045,8 @@ kept here.
   because of this work; with the extension built as CI builds it, all of them pass (1697 passed,
   9 skipped on 2026-12-13).
 - **Not verified (sandbox, 2026-12-14)**: what the production sandbox container runs
-  (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`, the Firejail version), gVisor on the `kvm` platform,
+  (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`, the Firejail version) and whether its host can run
+  rootless gVisor as the image is composed, gVisor on the `kvm` platform,
   Kata Containers and Firecracker (the measuring machine has no `/dev/kvm`), aarch64, the
   cgroup-based limit option of the gVisor runtime in CI, the computer shell's network filter, and
   every cost figure that combines a published price with an assumption (the cost model labels each

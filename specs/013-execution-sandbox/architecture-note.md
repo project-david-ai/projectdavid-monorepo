@@ -82,7 +82,7 @@ tenant -> Core (owner-scoped, other contexts)
 
 | Option | Boundary | What it costs the platform |
 |---|---|---|
-| **gVisor in the sandbox service** (this change, opt-in) | a user-space kernel per execution | running and patching `runsc`; about 2.4 times the CPU of the same programs ([cost-model.md](cost-model.md)); no new cloud dependency |
+| **gVisor in the sandbox service** (this change, the default) | a user-space kernel per execution | running and patching `runsc`; about 2.4 times the CPU of the same programs ([cost-model.md](cost-model.md)); no new cloud dependency |
 | A microVM `SandboxRuntime` (Kata, Firecracker) | a guest kernel per execution | KVM on every host (bare metal or nested virtualization), a way to build and ship guest images; unmeasured here (T020) |
 | AgentCore Code Interpreter or Lambda MicroVMs behind the same seam | an AWS-run microVM | a remote runtime that streams output and moves files through the platform's file infrastructure; per-use price instead of capacity; a dependency on one cloud. The story's constraints (reuse the file infrastructure, avoid unnecessary infrastructure dependencies) point against it for now |
 

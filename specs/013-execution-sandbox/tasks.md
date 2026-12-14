@@ -7,11 +7,12 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: this context is new: it was not part of the baseline. Phase 1 records what this
-change delivered (done). Phase 2 (Convergence) holds one task per gap of this context: the two gaps
-that the change closed, and the four that stay open on purpose because closing them changes the
-default behaviour of the platform, which the story forbids before acceptance. The same work is
-ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under the id given as
-"001: Tnnn".
+change delivered (done). Phase 2 (Convergence) holds one task per gap of this context; all six are
+closed. Four of them (GAP-21 to GAP-24) were first left open on purpose, because closing them
+changes the default behaviour of the platform and the story forbade that before acceptance; on
+2026-12-14 the maintainer decided that open gaps of that severity made no sense and asked for the
+default to change, so they were closed in the same pull request. The same work is ordered across
+contexts in [001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -24,17 +25,17 @@ ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under 
 - [X] T002 [US3] The isolation seam in `apps/core/src/api/sandbox/services/isolation/`: `SandboxRuntime`, the three runtimes, the choice by `SANDBOX_RUNTIME`, the start-up check that records `failed` and refuses every execution, no fallback (INV-SBX-02)
 - [X] T003 [P] [US1] The allowlisted environment and the closed gVisor specification (INV-SBX-01, INV-SBX-03)
 - [X] T004 [P] [US2] The nine limits, the host watchdog with proportional-share memory, strict parsing of `SANDBOX_LIMIT_*`, fd-based workspace disposal, the handler's one ending for every outcome (INV-SBX-05, INV-SBX-06, INV-SBX-07, PI-14)
-- [X] T005 [US3] The doctor (`python -m sandbox.cli.doctor`), the opt-in gVisor install in `apps/core/docker/sandbox/Dockerfile`, the commented `SANDBOX_*` settings in the three `.env.example` files, the corrected sandbox sections of the two `SECURITY.md`
-- [X] T006 [P] [US1] The proofs in `tests/invariants/test_sandbox.py`: 56 test functions, 89 cases, 4 of them strict expected failures for the open gaps
+- [X] T005 [US3] The doctor (`python -m sandbox.cli.doctor`), the gVisor install in `apps/core/docker/sandbox/Dockerfile` (on by default since T015), the `SANDBOX_*` settings in the three `.env.example` files, the corrected sandbox sections of the two `SECURITY.md`
+- [X] T006 [P] [US1] The proofs in `tests/invariants/test_sandbox.py`: 66 test functions, 130 cases, none an expected failure (the first version had 56 functions and 89 cases, 4 of them strict expected failures for the open gaps)
 - [X] T007 [P] [US1] The probes against the real runtimes in `apps/core/tests/sandbox_isolation` and the unit tests `apps/core/tests/unit/test_sandbox_*.py`
-- [X] T008 Required mutants M-SBX01-01 to M-SBX08-06 and M-PI14-01 to M-PI14-11 (77) in `tests/invariants/mutation/kill_list.yaml`
+- [X] T008 Required mutants M-SBX01-01 to M-SBX09-11 and M-PI14-01 to M-PI14-11 (98) in `tests/invariants/mutation/kill_list.yaml` (77 in the first version, 21 added when GAP-21 to GAP-24 were closed and the default was run in the real image)
 - [X] T009 [P] [US4] The benchmark and compatibility harness `tools/sandbox-bench` and its measurements in [benchmarks.md](benchmarks.md)
 - [X] T010 [P] [US5] [research.md](research.md), [threat-model.md](threat-model.md), [control-inventory.md](control-inventory.md), [cost-model.md](cost-model.md), [migration-plan.md](migration-plan.md), [architecture-note.md](architecture-note.md)
 - [X] T011 The workflow `.github/workflows/sandbox-isolation.yml` that runs the real-runtime probes with gVisor and Firejail installed [its first run on a GitHub runner (2026-12-14) found a defect that the measuring machine hid: the runtime looked `runsc` up on the service's PATH but started it with the fixed PATH of runsc's own environment, so a `runsc` anywhere but `/usr/local/bin` was found by the start-up check and not by the launch; the Firejail probes passed there (31 passed, 13 expected failures). Fixed by starting runsc by the path that the check found (`GVisorRuntime._command`, three unit tests), and the self-test now reports a `runsc` that cannot be started as unavailable instead of crashing the doctor]
 - [X] T012 Render [contracts/invariants.md](contracts/invariants.md) with `python tests/invariants/render_contracts.py`
 
-**Checkpoint**: 10 invariants proved by 56 test functions, 6 gaps registered (2 closed, 4 open and
-encoded as strict expected failures), 77 of 77 mutants killed, registry green.
+**Checkpoint**: 10 invariants proved by 66 test functions, 6 gaps registered and closed, 98 of 98
+mutants killed, registry green.
 
 ## Phase 2: Convergence (remediation of registered gaps)
 
@@ -42,28 +43,26 @@ encoded as strict expected failures), 77 of 77 mutants killed, registry green.
 
 - [X] T013 [US3] GAP-20 (medium): make the Firejail option list start (`--net=none`, no `--env`), run the real list once at start-up, refuse executions when it is rejected [done in `apps/core`, 2026-12-14: M-SBX08-01 to M-SBX08-06] (INV-SBX-08) (001: T052)
 - [X] T014 [US2] GAP-25 (medium): remove a workspace that code made hostile (no permission bits, links, a tree deeper than the recursion limit) in the handler, the sweepers and the erasure drain, and report a removal that fails [done in `apps/core`, 2026-12-14: `workspace.remove_tree`, M-SBX07-01 to M-SBX07-08] (INV-SBX-07) (001: T053)
-
-### Open by decision (the story forbids replacing production before acceptance)
-
-- [ ] T015 [US1] GAP-21 (critical): generate `SANDBOX_RUNTIME=gvisor` (or make gVisor the default) in the `.env` examples, the CLI defaults and the orchestration tooling, and keep `none` for local development only [needs the maintainer: the acceptance criteria and the rollback are in [migration-plan.md](migration-plan.md); a first step that changes no default is to check what production runs] (INV-SBX-09) (001: T054)
-- [ ] T016 [US1] GAP-22 (high): stop the legacy runtimes that remain selectable (`none`, Firejail) from sharing one uid, one `/tmp` and the workspaces of every tenant: retire them for multi-tenant use, or give each execution its own user and private mounts [needs the maintainer: removing a selectable runtime changes behaviour for operators who chose it] (INV-SBX-04) (001: T054)
-- [ ] T017 [US1] GAP-23 (high): keep the host's files, processes and the service's environment from the code under the legacy runtimes [needs the maintainer: the same decision as GAP-22] (INV-SBX-04) (001: T054)
-- [ ] T018 [US2] GAP-24 (medium): start the legacy runtimes with the hardened limits instead of none [needs the maintainer: a default limit can stop a program that runs today, so it needs a period in which the limit is reported and not enforced] (INV-SBX-05) (001: T054)
+- [X] T015 [US1] GAP-21 (critical): make gVisor the default and generate it [done in `apps/core` and `packages/platform`, 2026-12-14: `DEFAULT_RUNTIME = "gvisor"` in `selection.py` (the retired `DISABLE_FIREJAIL` switch and the operating system choose nothing for the Code Interpreter), `SANDBOX_RUNTIME=gvisor` in the three `.env` examples, `docker_manager.py` and `start_orchestration.py`, the sandbox image installs the pinned, digest-checked `runsc` by default (`INSTALL_GVISOR=true`), every compose file is checked for the privileges that were measured, and the CI job `image` builds the image and starts it under the generated configuration; M-SBX02-01 to M-SBX02-03 and M-SBX09-01 to M-SBX09-08; the deployer's steps and the rollback are in [migration-plan.md](migration-plan.md)] (INV-SBX-09, INV-SBX-02) (001: T054)
+- [X] T016 [US1] GAP-22 (high): stop the runtimes that share one uid, one `/tmp` and the workspaces of every tenant (`none`, Firejail) from being selectable by default or by a generated configuration [done in `apps/core`, 2026-12-14: they are refused unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds its full sentence, which no generated configuration contains; the sentence cannot be satisfied by `true`, `1` or the retired `DISABLE_FIREJAIL`; M-SBX02-10, M-SBX02-11, M-SBX04-06] (INV-SBX-04, INV-SBX-02) (001: T054)
+- [X] T017 [US1] GAP-23 (high): keep the host's files, processes and the service's environment from generated code [done in `apps/core`, 2026-12-14: the runtimes that show the host are behind the same acknowledgement, say `UNSAFE SANDBOX` in the log at start-up and for every execution, and a refused configuration leaves the handler with no runtime, so the execution is refused in fixed words and nothing is started or left on disk; gVisor hides the host, shown by the probes; M-SBX02-12, M-SBX02-13, M-SBX04-07 to M-SBX04-09] (INV-SBX-04, INV-SBX-02) (001: T054)
+- [X] T018 [US2] GAP-24 (medium): start every runtime with the hardened limits [done in `apps/core`, 2026-12-14: `LEGACY_LIMITS` is gone, every runtime starts from `HARDENED_LIMITS`, an operator can still raise or remove a limit, the limits that `none` and Firejail cannot enforce are named at start-up, and the probes show that the defaults reach Firejail and gVisor; M-SBX05-09, M-SBX05-10] (INV-SBX-05) (001: T054)
 
 ### Follow-ups that are not registered gaps
 
-- [ ] T019 The computer shell (`shell_session.py`) wraps its commands in its own Firejail call that still reads `DISABLE_FIREJAIL`; bring it behind the same seam
+- [ ] T019 The computer shell (`shell_session.py`) wraps its commands in its own Firejail call that still reads `DISABLE_FIREJAIL`; bring it behind the same seam. Until then the generated configuration keeps `DISABLE_FIREJAIL=true` for it, with a comment that says so
 - [ ] T020 Measure the KVM-based options (gVisor on the `kvm` platform, Kata Containers, Firecracker) on a host with `/dev/kvm`, for the long-lived tier described in [architecture-note.md](architecture-note.md)
-- [ ] T021 Check what the production sandbox container runs (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`) and, if it runs `none`, plan the credential rotation that the exposure calls for
+- [ ] T021 Check what the production sandbox container runs (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`), what its host kernel and user-namespace policy allow (run the doctor there before the upgrade), and, if it ran `none` until now, plan the credential rotation that the exposure calls for
+- [ ] T022 Release ordering: the platform's compose file pins a published sandbox image (`1.72`) that was built before this change and holds no `runsc`. A deployment that takes the new `.env` defaults and keeps that image refuses every execution (by design, and the doctor says why). The release that carries this change must publish a sandbox image built from it and move the pin in the same release
+- [ ] T023 Run the real-image check (CI job `image`) where the x86_64 Ubuntu 24.04 GitHub-hosted runner does not reach: an `aarch64` runner (the digest is pinned, nothing was run), an SELinux host, rootless Docker, Docker Desktop
+- [ ] T024 Trim the sandbox container: gVisor needs `seccomp:unconfined` and `apparmor:unconfined` and neither `SYS_ADMIN` nor `/dev/fuse` (measured by the `image` job); once T019 separates the computer shell, drop the two, and replace the two `unconfined` settings by profiles derived from Docker's defaults that allow what rootless runsc needs (INV-SBX-09 pins the settings, so the change is one catalogue entry and one test)
 
-**Checkpoint (2026-12-14)**: INV-SBX-01 to INV-SBX-03, INV-SBX-06 to INV-SBX-08 and PI-14 are
-enforced; INV-SBX-04 and INV-SBX-05 are partial (the legacy runtimes) and INV-SBX-09 is violated
-(the generated configuration); GAP-20 and GAP-25 are closed; GAP-21 to GAP-24 are open by decision
-and are encoded as four strict expected failures.
+**Checkpoint (2026-12-14)**: all ten invariants are enforced; GAP-20 to GAP-25 are closed and none
+is encoded as an expected failure. The remaining work is the follow-ups above.
 
 ## Dependencies and execution order
 
-- T013 and T014 are done and independent of each other.
-- T015 depends on the acceptance criteria of the migration plan; T016 to T018 are one decision
-  (what the legacy runtimes become) and are best made together with T015.
-- T019 to T021 are independent of the gaps.
+- T013 to T018 are done. T015 to T018 were one decision (what the legacy runtimes become) and were
+  made together.
+- T019 to T024 are independent of the gaps. T022 gates the release of this change, T021 gates its
+  rollout to a deployment. T024 follows T019.

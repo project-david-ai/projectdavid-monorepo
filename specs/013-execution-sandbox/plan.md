@@ -8,25 +8,30 @@
 
 Put one seam between the Code Interpreter's execution handler and the way untrusted code is
 confined, so that the isolation runtime is a configuration choice that is checked at start-up and
-never weakened silently. Three runtimes sit behind it: `none` (development), `firejail` (the legacy
-wrapper, repaired so that it can start) and `gvisor` (opt-in, hardened by default). Make the rules
-of the sandbox executable: 10 invariants (9 on the three aggregates, 1 process), proved by 53 test
-functions and guarded by 77 required mutants, with two gaps closed and four registered. Nothing
-replaces production: the default selection and the legacy runtimes' lack of limits are unchanged
-(GAP-21 to GAP-24) until the maintainer accepts the migration plan. The shared method is recorded
-in [001 research](../001-platform-baseline/research.md); the runtime evaluation is
+never weakened silently. Three runtimes sit behind it: `gvisor`, the default and the only runtime
+that separates tenants and hides the host, hardened by default; `firejail`, the legacy wrapper,
+repaired so that it can start; and `none`. The last two do not separate tenants or hide the host, so
+generated code runs in them only behind an explicit, loudly named acknowledgement meant for local
+development. Make the rules of the sandbox executable: 10 invariants (9 on the three aggregates, 1
+process), proved by 66 test functions and guarded by 98 required mutants, with every gap of the
+context closed (GAP-20 to GAP-25). The default changed in this work (on the maintainer's decision
+of 2026-12-14): the generated configuration and the sandbox image select and ship gVisor, every
+runtime starts from the hardened limits, and a host that cannot run gVisor refuses executions
+instead of running them unisolated. What a deployer does to upgrade, and how to roll back, is in
+[migration-plan.md](migration-plan.md). The shared method is recorded in
+[001 research](../001-platform-baseline/research.md); the runtime evaluation is
 [research.md](research.md).
 
 ## Technical Context
 
 **Language/Version**: Python 3.11 for the sandbox service and the suite; gVisor `runsc` release
-20261207.4 (Apache-2.0) as the opt-in binary
+20261207.4 (Apache-2.0), installed in the sandbox image by default (`INSTALL_GVISOR=true`)
 
 **Primary Dependencies**: `apps/core/src/api/sandbox/services/isolation/` (`base`, `policy`,
 `environment`, `selection`, `watchdog`, `workspace`, `legacy`, `gvisor`), the operator tool
 `apps/core/src/api/sandbox/cli/doctor.py`, `code_execution_service.py`, `core_artifacts.py`,
-`run_workspaces.py`, `account_drain.py`; the `firejail` and `runsc` binaries on the host, neither
-needed by the offline suite
+`run_workspaces.py`, `account_drain.py`; the `runsc` binary (in the image) and, for the development
+runtimes only, `firejail` on the host; neither binary is needed by the offline suite
 
 **Storage**: files only: one workspace directory per execution under `account_executions/`, one
 runtime state directory per service user for gVisor (rootfs skeletons, bundles, `runsc` state)
@@ -35,7 +40,10 @@ runtime state directory per service user for gVisor (rootfs skeletons, bundles, 
 runtimes (`apps/core/tests/sandbox_isolation`, skipped where a runtime is absent, required in CI by
 `SANDBOX_ISOLATION_REQUIRED=1`), unit tests (`apps/core/tests/unit/test_sandbox_*.py`), the benchmark harness
 (`tools/sandbox-bench`), the required kill list (`python mutation/run_kill_list.py --context
-sandbox`)
+sandbox`), and the CI job `image` of the workflow `sandbox-isolation`, which builds the sandbox
+image from the repository, loads the AppArmor profile that the repository ships for runsc and starts
+the image under the generated configuration (start-up check, probes, and a refusal without the
+profile)
 
 **Target Platform**: Linux for the hardened runtime (x86_64 measured, aarch64 pinned and untested);
 the sandbox service container
@@ -43,36 +51,40 @@ the sandbox service container
 **Project Type**: service inside a web application
 
 **Performance Goals**: a trivial execution under gVisor in under 0.1 s (measured 0.071 s p50 on the
-benchmark machine); the context's 89 invariant cases in about 5 s and its 77 mutants in about 45 s
+benchmark machine); the context's 130 invariant cases in a few seconds and its 98 mutants in about
+a minute
 
 **Constraints**: preserve the WebSocket protocol and the file infrastructure; no dedicated compute
-per tenant; no permanent VM per customer; no production replacement before acceptance; no real
-credential in a test (canary values only)
+per tenant; no permanent VM per customer; a runtime that cannot start refuses executions and never
+falls back to a weaker one; no real credential in a test (canary values only)
 
-**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 10 invariants, 6 gaps (2 closed, 4 open), 77
+**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 10 invariants, 6 gaps (all closed), 98
 mutants
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.1.0, which this work amends (see the Sync Impact Report in that file).*
+v1.2.0, which this work amends (see the Sync Impact Report in that file).*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes for gVisor; open for the legacy runtimes | INV-SBX-04 partial: GAP-22 (high) and GAP-23 (high) |
+| I Tenant isolation | Passes | INV-SBX-04: every runtime that can be selected without the acknowledgement separates tenants; GAP-22 and GAP-23 closed |
 | II Erasure fenced and durable | Passes | INV-SBX-07: the erasure drain removes hostile trees and refuses while a workspace is left |
 | III Aggregates own their invariants | Passes | the runtime, the limits and the workspace are decided in the isolation seam, not in the handler |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes; the generated configuration does not | INV-SBX-01 (allowlist) and PI-14 (fixed words) enforced; GAP-21 (critical) open |
+| V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words) and INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved (2 partial, 1 violated with registered gaps), 77 of 77 mutants killed |
-| IX Untrusted code in a disposable least-privilege sandbox | Partial | INV-SBX-01 to 09 and PI-14; GAP-21 to GAP-24 open by decision |
+| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 98 of 98 mutants killed |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 09 and PI-14; GAP-20 to GAP-25 closed |
 
-Principle IX is new with this work. No existing principle covers the isolation of code that a model
-writes: VI governs the platform's own outbound fetches, and I to V govern what the service layer
-checks, none of which applies to code that acts on the operating system directly. The amendment is
-justified in the constitution's Sync Impact Report.
+Principle IX is new with this work and was widened when the gaps were closed (constitution
+v1.2.0): the default runtime is the isolating one, a runtime that does not isolate runs generated
+code only behind an explicit acknowledgement, and every runtime is bounded by default. No existing
+principle covers the isolation of code that a model writes: VI governs the platform's own outbound
+fetches, and I to V govern what the service layer checks, none of which applies to code that acts
+on the operating system directly. The amendments are justified in the constitution's Sync Impact
+Report.
 
 ## Project Structure
 
@@ -89,7 +101,7 @@ specs/013-execution-sandbox/
 ├── benchmarks.md            # measured latency, memory, density, compatibility
 ├── benchmarks/              # the raw JSON of those measurements
 ├── cost-model.md            # what it costs; measured, vendor-published and estimated inputs
-├── migration-plan.md        # incremental path, acceptance criteria, rollback
+├── migration-plan.md        # upgrade guide: what a deployer does, acceptance criteria, rollback
 ├── architecture-note.md     # the sandbox relative to AgentCore microVMs and EC2 instances
 ├── quickstart.md            # how to run it, check it and benchmark it
 ├── contracts/
@@ -103,16 +115,20 @@ specs/013-execution-sandbox/
 
 ```text
 apps/core/src/api/sandbox/services/isolation/   # the seam: base, policy, environment, selection, watchdog, workspace, legacy, gvisor
-apps/core/src/api/sandbox/cli/doctor.py         # operator tool: what the selected runtime can do on this host
+apps/core/src/api/sandbox/cli/doctor.py         # operator tool: what the runtime can do on this host, which setting stops it, runsc's logs (--debug)
 apps/core/src/api/sandbox/services/code_execution_service.py   # the handler: environment, limits, disposal, fixed words
 apps/core/src/api/sandbox/services/{core_artifacts,run_workspaces,account_drain}.py   # workspaces, sweepers, erasure drain
-apps/core/docker/sandbox/Dockerfile             # opt-in gVisor install (INSTALL_GVISOR=true), pinned digest
+apps/core/docker/sandbox/Dockerfile             # gVisor install (INSTALL_GVISOR=true by default), pinned digest
+apps/core/docker/sandbox/apparmor/sandbox-runsc # host AppArmor profile: user namespaces for the image's runsc and nothing else
+apps/core/docker-compose.dev.example.yml, packages/platform/docker-compose.yml (and its packaged copy), apps/core/src/api/entities_api/cli/generate_docker_compose.py   # the sandbox container's measured settings
+apps/core/.env.example, apps/core/env.example, packages/platform/projectdavid_platform/.env.example   # SANDBOX_RUNTIME=gvisor
+apps/core/src/api/entities_api/cli/docker_manager.py, packages/platform/projectdavid_platform/start_orchestration.py   # the generated defaults
 apps/core/tests/unit/test_sandbox_*.py          # unit tests of the seam, the gVisor specification and workspace disposal
 apps/core/tests/sandbox_isolation/              # probes against the real runtimes
 tools/sandbox-bench/                            # benchmark and compatibility harness
-.github/workflows/sandbox-isolation.yml         # runs the real-runtime probes with gVisor and Firejail installed
+.github/workflows/sandbox-isolation.yml         # the real-runtime probes, and the sandbox image under the generated configuration with the shipped AppArmor profile
 tests/invariants/test_sandbox.py                # the proofs
-tests/invariants/mutation/kill_list.yaml        # M-SBX01-01 to M-SBX08-06 and M-PI14-01 to M-PI14-11
+tests/invariants/mutation/kill_list.yaml        # M-SBX01-01 to M-SBX09-11 and M-PI14-01 to M-PI14-11
 ```
 
 **Structure Decision**: the isolation code lives in one package beside the handler, so that the
@@ -125,9 +141,10 @@ live with the sandbox's own tests so that they run where `runsc` and Firejail ca
 
 | Departure | Why it is needed |
 |---|---|
-| Edits under `apps/core` although the root `AGENTS.md` still says `apps/` and `packages/` are not edited | the legacy repositories are archived and this monorepo is the source of truth since the cutover; earlier convergence work (the gap-closure and the empty-turn fix) edited these directories the same way. The rule in `AGENTS.md` and the matching line in the constitution's workflow section are stale and are left for the maintainer to correct |
+| Edits under `apps/core` and `packages/platform` although the root `AGENTS.md` still says `apps/` and `packages/` are not edited | the legacy repositories are archived and this monorepo is the source of truth since the cutover; earlier convergence work (the gap-closure and the empty-turn fix) edited these directories the same way. The rule in `AGENTS.md` and the matching line in the constitution's workflow section are stale and are left for the maintainer to correct |
 | A new workflow `sandbox-isolation.yml` instead of a job in `ci.yml` | a change to `ci.yml` runs every package's CI including all core image builds; the probes need `runsc` and Firejail installed and a sysctl, which no other job needs |
-| A new principle IX in the constitution | see the Constitution Check above |
+| A new principle IX in the constitution, widened once | see the Constitution Check above |
+| The default behaviour changed in one pull request, not in steps | the first version of this work kept the default and left GAP-21 to GAP-24 open by decision; the maintainer then decided (2026-12-14) that open gaps of that severity made no sense and asked for the default to change. The upgrade guide and the rollback are therefore part of the change |
 
 Beyond those, the shared decisions in [001 plan](../001-platform-baseline/plan.md#complexity-tracking)
 apply.
