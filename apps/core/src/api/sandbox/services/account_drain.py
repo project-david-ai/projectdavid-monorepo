@@ -13,6 +13,8 @@ import stat
 from functools import wraps
 from pathlib import Path
 
+from sandbox.services.isolation.workspace import remove_tree
+
 
 class DrainBlocked(RuntimeError):
     pass
@@ -98,7 +100,9 @@ def drain_account(owner_id, *, rooms_busy=False, roots=None):
             if _directory(target):
                 paths.append(target)
     for target in paths:
-        shutil.rmtree(target)
+        # Generated code controls the modes in its tree; erasure must not
+        # depend on them, so a plain rmtree is not enough.
+        remove_tree(str(target))
         if _directory(target):
             raise DrainBlocked("Workspace removal is incomplete.")
     if not namespace_idle():

@@ -13,6 +13,7 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from sandbox.services.account_drain import activity, namespace_idle
+from sandbox.services.isolation.workspace import remove_tree, sweep_stale_executions
 
 # The logical Run may resume after a terminal epoch. Retain for 24 hours
 # after the last execution; never collect while the sandbox is busy.
@@ -56,10 +57,25 @@ def sweep_idle_workspaces(base_dir, *, now=None):
         for run in owner.iterdir():
             if not re.fullmatch(r"run-[0-9a-f]{64}", run.name) or not _directory(run):
                 continue
-            if run.lstat().st_mtime <= cutoff:
-                shutil.rmtree(run)
+            if run.lstat().st_mtime <= cutoff and remove_tree(str(run)):
                 count += 1
     return count
+
+
+def sweep_leftover_executions(base_dir, *, now=None):
+    """Remove one-off ``execution-*`` workspaces that a request failed to dispose.
+
+    Code can leave a tree that a plain ``rmtree`` cannot delete. Disposal now
+    handles that, but a crash between the run and the cleanup can still leave
+    a directory behind. Same idle guard as the run sweeper.
+    """
+    if (
+        activity.is_busy()
+        or not namespace_idle()
+        or not shutil.rmtree.avoids_symlink_attacks
+    ):
+        return 0
+    return sweep_stale_executions(str(base_dir), now=now)
 
 
 def fingerprint(path):

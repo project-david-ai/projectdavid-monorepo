@@ -1,0 +1,86 @@
+"""The seam between the execution service and an isolation runtime."""
+
+from __future__ import annotations
+
+import abc
+import os
+import signal
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Mapping
+
+from .policy import ResourceLimits
+
+
+@dataclass(frozen=True)
+class LaunchRequest:
+    """Everything a runtime needs to start one untrusted Python script.
+
+    ``workspace`` is the only host directory the code may write to and
+    ``script`` is a file inside it. ``env`` is the already filtered
+    environment: a runtime never adds service credentials to it.
+    """
+
+    workspace: str
+    script: str
+    env: Mapping[str, str]
+    limits: ResourceLimits
+
+
+@dataclass
+class Launched:
+    """A running execution.
+
+    ``process`` follows the ``asyncio.subprocess.Process`` interface: merged
+    stdout and stderr on ``stdout``, ``wait``, ``kill`` and ``returncode``.
+    Killing it ends the whole sandbox. ``cleanup`` must run after the process
+    is reaped, whatever the outcome, and removes the runtime's own state.
+    """
+
+    process: Any
+    runtime: str
+    cleanup: Callable[[], Awaitable[None]] | None = None
+    #: pid whose process tree is the sandbox, for the memory watchdog.
+    accounting_pid: int | None = None
+    notes: dict[str, Any] = field(default_factory=dict)
+
+
+class SandboxRuntime(abc.ABC):
+    """One way of running untrusted code. Implementations are stateless."""
+
+    #: Short name used in configuration, logs and the doctor report.
+    name: str = ""
+    #: Whether the runtime isolates tenants from each other and the host.
+    isolating: bool = False
+    #: Files the runtime itself writes into the workspace. They are not output
+    #: of the code, so they are never uploaded as artifacts.
+    workspace_noise: frozenset[str] = frozenset()
+
+    def __init__(self, limits: ResourceLimits):
+        self.limits = limits
+
+    def preflight(self) -> dict[str, Any]:
+        """Return a capability report or raise ``IsolationUnavailable``."""
+        return {"runtime": self.name}
+
+    @abc.abstractmethod
+    async def launch(self, request: LaunchRequest) -> Launched:
+        """Start the script and return immediately."""
+
+
+def terminate_process(process: Any) -> None:
+    """Kill a launched process and everything in its process group.
+
+    Every runtime starts its front-end process in a new session, so the group
+    holds the sandbox and any helper it started. Killing the group first means
+    nothing outlives the request.
+    """
+    pid = getattr(process, "pid", None)
+    if isinstance(pid, int) and pid > 1:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        process.kill()
+    except ProcessLookupError:
+        pass
