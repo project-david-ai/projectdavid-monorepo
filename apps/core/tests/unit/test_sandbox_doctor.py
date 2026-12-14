@@ -7,9 +7,10 @@ startup.
 
 import json
 import logging
+import tempfile
 
 import pytest
-from sandbox.cli.doctor import collect, main, render
+from sandbox.cli.doctor import collect, debug_excerpt, main, render
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
     UNSAFE_ACKNOWLEDGEMENT,
@@ -105,6 +106,71 @@ def test_the_doctor_says_when_a_runtime_cannot_start(tmp_path):
     assert report["ready"] is False
     assert "error" in report["preflight"]
     assert "ready: NO" in render(report)
+
+
+def test_the_excerpt_of_runsc_logs_keeps_the_error_lines_and_names_the_stage(tmp_path):
+    (tmp_path / "runsc.log.20261214-000000.1.boot.txt").write_text(
+        "I1214 00:00:00.000000       1 boot.go:1] starting\n"
+        "E1214 00:00:00.000001       1 boot.go:2] mount: operation not permitted\n"
+        "D1214 00:00:00.000002       1 boot.go:3] noise\n"
+    )
+    (tmp_path / "runsc.log.20261214-000000.2.gofer.txt").write_text(
+        "I1214 00:00:00.000000       2 g.go:1] one\n"
+        "I1214 00:00:00.000001       2 g.go:2] two\n"
+        "I1214 00:00:00.000002       2 g.go:3] three\n"
+        "I1214 00:00:00.000003       2 g.go:4] four\n"
+    )
+    (tmp_path / "runsc.log.20261214-000000.3.run.txt").write_text(
+        "W1214 00:00:00.000000       3 util.go:107] FATAL ERROR: running container: x\n"
+        "W1214 00:00:00.000001       3 other.go:1] a warning that is only noise\n"
+    )
+    (tmp_path / "runsc.log.20261214-000001.4.delete.txt").write_text(
+        "W1214 00:00:01.000000       4 delete.go:97] could not find: failed to open\n"
+    )
+    lines = debug_excerpt(str(tmp_path))
+    assert lines == [
+        "boot: E1214 00:00:00.000001       1 boot.go:2] mount: operation not permitted",
+        "gofer: I1214 00:00:00.000001       2 g.go:2] two",
+        "gofer: I1214 00:00:00.000002       2 g.go:3] three",
+        "gofer: I1214 00:00:00.000003       2 g.go:4] four",
+        "run: W1214 00:00:00.000000       3 util.go:107] FATAL ERROR: running container: x",
+    ]
+    assert debug_excerpt(str(tmp_path / "missing")) == []
+    assert len(debug_excerpt(str(tmp_path), limit=2)) == 2
+
+
+def test_debug_asks_runsc_for_its_logs_and_prints_the_error_lines(
+    tmp_path, monkeypatch, capsys
+):
+    fake = tmp_path / "runsc"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then echo "runsc version fake"; exit 0; fi\n'
+        'for arg in "$@"; do case "$arg" in --debug-log=*) dir="${arg#--debug-log=}";; esac; done\n'
+        '[ -n "$dir" ] && echo "E1214 00:00:00.000000 1 boot.go:1] mount denied" '
+        '> "${dir}runsc.log.x.1.boot.txt"\n'
+        'echo "the sandbox exited before the container started" >&2\n'
+        "exit 1\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("SANDBOX_GVISOR_RUNSC", str(fake))
+    monkeypatch.setenv("SANDBOX_GVISOR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("SANDBOX_RUNTIME", raising=False)
+    monkeypatch.delenv("SANDBOX_GVISOR_DEBUG_LOG", raising=False)
+    assert main([]) == 1
+    plain = capsys.readouterr().out
+    assert "the sandbox exited before the container started" in plain
+    assert "run it again with --debug" in plain and "runsc logs" not in plain
+    assert main(["--debug"]) == 1
+    text = capsys.readouterr().out
+    assert "runsc logs (all of them are in " in text
+    assert "boot: E1214 00:00:00.000000 1 boot.go:1] mount denied" in text
+    assert "hint" not in text
+    assert main(["--debug", "--json"]) == 1
+    log = json.loads(capsys.readouterr().out)["runsc_log"]
+    assert log["directory"].startswith(str(tmp_path / "runsc-debug-"))
+    assert any("mount denied" in line for line in log["lines"])
 
 
 def test_the_doctor_names_limits_that_nothing_enforces():

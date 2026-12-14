@@ -118,6 +118,9 @@ class GVisorSettings:
     use_cgroups: bool = False
     extra_ro_paths: tuple[str, ...] = ()
     pythonpath: str | None = None
+    #: A directory for runsc's own debug logs. Empty (the default) writes none: the logs are
+    #: large and belong to a diagnosis, which the doctor's --debug starts and stops.
+    debug_log: str = ""
 
 
 def default_state_dir() -> str:
@@ -158,6 +161,11 @@ def gvisor_settings_from_env(environ: Mapping[str, str]) -> GVisorSettings:
         for item in (environ.get("SANDBOX_GVISOR_RO_PATHS") or "").split(":")
         if item.strip()
     )
+    debug_log = (environ.get("SANDBOX_GVISOR_DEBUG_LOG") or "").strip()
+    if debug_log and not os.path.isabs(debug_log):
+        raise IsolationConfigError(
+            "SANDBOX_GVISOR_DEBUG_LOG must be an absolute directory path."
+        )
     return GVisorSettings(
         runsc=(environ.get("SANDBOX_GVISOR_RUNSC") or "runsc").strip(),
         platform=platform,
@@ -165,6 +173,7 @@ def gvisor_settings_from_env(environ: Mapping[str, str]) -> GVisorSettings:
         use_cgroups=(environ.get("SANDBOX_GVISOR_CGROUPS") or "").lower() == "true",
         extra_ro_paths=extras,
         pythonpath=environ.get("SANDBOX_GVISOR_PYTHONPATH") or None,
+        debug_log=debug_log,
     )
 
 
@@ -387,6 +396,8 @@ def runsc_command(
         "--overlay2=none",
         "--host-settings=ignore",
     ]
+    if settings.debug_log:
+        command += ["--debug", f"--debug-log={settings.debug_log.rstrip('/')}/"]
     if not settings.use_cgroups:
         command.append("--ignore-cgroups")
     if rootless:
@@ -491,6 +502,12 @@ def prepare_state_dir(state_dir: str) -> None:
         os.makedirs(os.path.join(state_dir, sub), mode=0o700, exist_ok=True)
 
 
+def prepare_debug_log(settings: GVisorSettings) -> None:
+    """Create the directory for runsc's debug logs, when a diagnosis asked for them."""
+    if settings.debug_log:
+        os.makedirs(settings.debug_log, mode=0o700, exist_ok=True)
+
+
 # ─────────────────────────────── the runtime ───────────────────────────────
 
 
@@ -537,6 +554,7 @@ class GVisorRuntime(SandboxRuntime):
     def _prepare(self, request: LaunchRequest) -> tuple[str, str, list[str]]:
         settings = self.settings
         prepare_state_dir(settings.state_dir)
+        prepare_debug_log(settings)
         python = find_python(request.env)
         binds = read_only_binds(settings, python, request.env)
         rootfs = ensure_rootfs(settings.state_dir, binds)
@@ -654,6 +672,7 @@ class GVisorRuntime(SandboxRuntime):
         """Start one sandbox and prove it is closed. Fail rather than serve open."""
         settings = self.settings
         prepare_state_dir(settings.state_dir)
+        prepare_debug_log(settings)
         host_secret = "SBX_SECRET_" + secrets.token_hex(4)
         with tempfile.TemporaryDirectory(
             prefix="selftest-", dir=os.path.join(settings.state_dir, "tmp")

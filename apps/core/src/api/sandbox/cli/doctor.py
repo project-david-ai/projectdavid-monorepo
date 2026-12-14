@@ -1,6 +1,6 @@
 """Report what the selected isolation runtime can and cannot do on this host.
 
-    python -m sandbox.cli.doctor [--json] [--runtime gvisor]
+    python -m sandbox.cli.doctor [--json] [--debug] [--runtime gvisor]
 
 Run it in the sandbox container (or on a candidate host) before an upgrade and
 whenever executions are refused: gVisor is the default runtime, and a host that
@@ -8,6 +8,8 @@ cannot run it refuses every execution instead of running code without a sandbox.
 It never changes anything except starting one throwaway sandbox for the runtime's
 self-test. Exit status 0 means the runtime is ready. ``--runtime none`` or
 ``firejail`` is refused unless the acknowledgement of an unsafe runtime is set.
+``--debug`` keeps runsc's own logs of that self-test and prints their error lines:
+when gVisor cannot start, they say why (the one line in the report is only the last).
 
 An operator tool: the failures it reports (including the text of a rejected
 launch) go to the terminal of the person who runs it, so it lives under ``cli``.
@@ -19,7 +21,9 @@ import argparse
 import json
 import os
 import platform
+import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -69,6 +73,39 @@ def host_facts() -> dict[str, Any]:
     }
 
 
+#: runsc writes glog lines: a level letter, the date, then the message. It reports its
+#: own fatal error as a warning, so a warning that says "failed" or "fatal" counts.
+_LOG_ERROR = re.compile(
+    r"^(?:[EF]\d{4} |W\d{4} .*(?:fatal|failed|failure|denied|not permitted))", re.I
+)
+
+
+def debug_excerpt(directory: str, limit: int = 40) -> list[str]:
+    """The error lines of runsc's own logs in ``directory``, oldest first.
+
+    The sentry and the gofer log through their own files, so the file's name
+    (``boot``, ``gofer``, ``run``) goes in front of each line. A log with no error
+    line contributes its last lines instead: a process that was killed says nothing.
+    The clean-up that follows a failed start (``delete``) says nothing about why.
+    """
+    lines: list[str] = []
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return lines
+    for name in names:
+        text = _read(os.path.join(directory, name))
+        if not text:
+            continue
+        stage = name.rsplit(".", 2)[-2] if name.count(".") >= 2 else name
+        if stage == "delete":
+            continue
+        found = [line for line in text.splitlines() if _LOG_ERROR.match(line)]
+        for line in found or text.splitlines()[-3:]:
+            lines.append(f"{stage}: {line[:300]}")
+    return lines[-limit:]
+
+
 def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     environ = os.environ if environ is None else environ
     report: dict[str, Any] = {"host": host_facts()}
@@ -103,6 +140,12 @@ def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     except IsolationError as error:
         report["preflight"] = {"error": str(error)}
         report["ready"] = False
+    debug_log = (environ.get("SANDBOX_GVISOR_DEBUG_LOG") or "").strip()
+    if name == "gvisor" and debug_log:
+        report["runsc_log"] = {
+            "directory": debug_log,
+            "lines": debug_excerpt(debug_log) if not report["ready"] else [],
+        }
     return report
 
 
@@ -129,6 +172,15 @@ def render(report: Mapping[str, Any]) -> str:
     lines.append("ready: " + ("yes" if report["ready"] else "NO"))
     for key, value in report["preflight"].items():
         lines.append(f"  {key}: {value}")
+    if "runsc_log" in report:
+        log = report["runsc_log"]
+        lines.append(f"runsc logs (all of them are in {log['directory']}):")
+        for line in log["lines"]:
+            lines.append(f"  {line}")
+    elif runtime["name"] == "gvisor" and not report["ready"]:
+        lines.append(
+            "  hint: run it again with --debug to see runsc's own error lines."
+        )
     limits = report["limits"]
     lines.append("limits:")
     for key, value in limits["configured"].items():
@@ -155,10 +207,17 @@ def main(argv: list[str] | None = None) -> int:
         choices=RUNTIME_NAMES,
         help="check this runtime instead of the configured one",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="keep runsc's own logs of the self-test and print their error lines",
+    )
     args = parser.parse_args(argv)
     environ = dict(os.environ)
     if args.runtime:
         environ["SANDBOX_RUNTIME"] = args.runtime
+    if args.debug and not environ.get("SANDBOX_GVISOR_DEBUG_LOG"):
+        environ["SANDBOX_GVISOR_DEBUG_LOG"] = tempfile.mkdtemp(prefix="runsc-debug-")
     report = collect(environ)
     print(json.dumps(report, indent=2) if args.json else render(report))
     return 0 if report.get("ready") else 1

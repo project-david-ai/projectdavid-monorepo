@@ -211,6 +211,25 @@ def test_runsc_flags_follow_the_settings():
     assert deletion[-3:] == ["delete", "--force", "x"]
 
 
+def test_runsc_writes_debug_logs_only_when_a_diagnosis_asks_for_them():
+    assert not any(arg.startswith("--debug") for arg in command())
+    argv = command(debug_log="/var/tmp/runsc-debug")
+    assert "--debug" in argv and "--debug-log=/var/tmp/runsc-debug/" in argv
+    assert "--debug-log=/var/tmp/runsc-debug/" in command(
+        debug_log="/var/tmp/runsc-debug/"
+    )
+    # runsc's own flags come before the subcommand, where it reads them.
+    assert argv.index("--debug") < argv.index("run")
+
+
+def test_the_debug_log_setting_is_an_absolute_directory():
+    assert gvisor_settings_from_env({}).debug_log == ""
+    settings = gvisor_settings_from_env({"SANDBOX_GVISOR_DEBUG_LOG": " /var/tmp/d "})
+    assert settings.debug_log == "/var/tmp/d"
+    with pytest.raises(IsolationConfigError, match="absolute"):
+        gvisor_settings_from_env({"SANDBOX_GVISOR_DEBUG_LOG": "relative/dir"})
+
+
 @pytest.mark.parametrize("value", ["kata", "ptrace; rm", "", "KVM2"])
 def test_an_unknown_platform_is_rejected(value):
     env = {"SANDBOX_GVISOR_PLATFORM": value} if value else {}
