@@ -296,7 +296,7 @@ Full model: [data-model.md](data-model.md).
   the run aggregate's rules and the purge, and of model output only whether a turn gave anything
   at all (PI-13), not what it said.
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,
-  PI-06, PI-07, PI-11, PI-14) are specified by their owners and listed in the contract.
+  PI-06, PI-07, PI-11, PI-14, PI-15) are specified by their owners and listed in the contract.
 - The code that a model wrote through the code interpreter tool runs in the execution sandbox
   ([013](../013-execution-sandbox/spec.md)): a run owns the workspace of its code (kept for that
   run and swept after a day without use), the sandbox owns how the code is isolated and how an
@@ -308,3 +308,9 @@ Full model: [data-model.md](data-model.md).
   ([004](../004-agent-configuration/spec.md), INV-AGT-05, GAP-26); an owner who sets a cap that is
   too small for the model's reasoning still gets the failed run, and the log line `EMPTY_TURN`
   names why.
+- A Run whose Assistant has Agent Mode on ([014](../014-agent-harness/spec.md)) is executed under
+  the agent harness: one worker at a time, every step recorded, an explicit end with a reason
+  code, and its Actions and its ledger attempt end in the transaction of its terminal status
+  (PI-15, which this context takes part in). The statuses, the routes and the rules above are
+  unchanged; `RunService._transition_with_artifact_recovery` calls the harness for such Runs
+  only, and the `Run` read model still has no `current_turn` (014 tasks, T018).

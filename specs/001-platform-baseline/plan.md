@@ -42,8 +42,19 @@ column, and a model that thinks spends such a cap on its reasoning before it say
 The Core log of three failed runs showed it; the fix creates the row on Auto (INV-AGT-05,
 [004](../004-agent-configuration/spec.md)).
 
+New context (2026-12-15): the request "Project David Agent Harness" (the loop that executes a Run
+as an agent, made first-class) added `specs/014-agent-harness` (11 invariants, 4 gaps, 103
+mutants; principle X of the constitution, which that change adds as v1.3.0). Its investigation
+found that the Run and Action lifecycle, the provider-independent loop, delegation, execution
+epochs and actors, the event ledger and the hash chain already existed, and that a lease, a
+fence, a durable record of the steps, checkpoints, an explicit end and a turn budget that belongs
+to the Run did not; the four gaps (GAP-27 to GAP-30) were registered and closed in the same pull
+request (T059 to T064) with no table, column, status, process or dependency added. What is left
+is for the maintainer, in [014 research](../014-agent-harness/research.md) (M1 to M10) and
+[014 tasks](../014-agent-harness/tasks.md) (T017 to T024).
+
 Each bounded context also has its own spec, `specs/002-identity-access` to
-`specs/013-execution-sandbox`, that narrows this baseline to one context with its own plan and
+`specs/014-agent-harness`, that narrows this baseline to one context with its own plan and
 tasks. This plan covers the shared method, the cross-cutting rules and the suite itself.
 
 ## Technical Context
@@ -70,10 +81,10 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in under 2 minutes and the whole suite, kill list included, in
-under 15 minutes on 4 cores (measured 2026-12-14, as an unprivileged user as in CI: 61 to 73 seconds for
-the 825 tests that run on every change, and 7 minutes 22 seconds for the kill list of 436 mutants
-(6 minutes for 415 of them in an earlier run), 8 to 9 minutes for the whole suite; the kill list
-varies with the load of the machine, the 5 minutes
+under 15 minutes on 4 cores (measured 2026-12-15, as an unprivileged user as in CI: 92 seconds for
+the 931 tests that run on every change, and 8 minutes 11 seconds for the kill list of 539 mutants
+(7 minutes 22 seconds for 436 of them on 2026-12-14), about 10 minutes for the whole suite; the
+kill list varies with the load of the machine, the 5 minutes
 that the baseline fitted into ended with the mutants that the fixes added, and the kill list runs
 every night, not on every change)
 
@@ -83,24 +94,25 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 13 contexts, 85 invariants, 530 invariant test cases (1261 with the registry, harness and kill-list cases), 436 mutants, 26 gaps (0 open, 26 closed)
+**Scale/Scope**: 14 contexts, 96 invariants, 602 invariant test cases (1470 with the registry, harness and kill-list cases), 539 mutants, 30 gaps (0 open, 30 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.2.0.*
+v1.3.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter did not separate tenants) closed 2026-12-14: they run generated code only behind an acknowledgement and gVisor is the default |
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12 |
 | III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13; INV-AGT-05 enforced and GAP-26 (medium, the Playground assistant was created with a 2048-token cap that its owner never chose) closed 2026-12-14 |
-| IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12 |
+| IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12; INV-HRN-03 and INV-HRN-04 enforced and GAP-27 (high, an agent run left no durable, ordered, verifiable record of its steps) closed 2026-12-15 |
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 436 of 436 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 539 of 539 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-09 and PI-14: GAP-20 to GAP-25 closed 2026-12-14 (see [013 plan](../013-execution-sandbox/plan.md)) |
+| X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)) |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
@@ -110,7 +122,8 @@ principle IV since GAP-17 closed, principle I since GAP-10 closed and principle 
 closed: every principle passed on 2026-12-13. Principle IX, added on 2026-12-14 with the
 execution sandbox, was partial while the gaps behind principles I and V that it registered (GAP-21
 to GAP-24) were open by decision; the maintainer decided what the legacy runtimes become, and
-every principle passes again.
+every principle passes again. Principle X, added on 2026-12-15 with the agent harness, passes: its
+four gaps were registered and closed in the change that added the principle.
 
 ## Project Structure
 
@@ -131,7 +144,7 @@ specs/001-platform-baseline/
 │   └── requirements.md          # spec quality checklist
 └── tasks.md                     # done baseline tasks + Convergence remediation tasks
 
-specs/002-identity-access/ ... specs/013-execution-sandbox/   # one spec per bounded context
+specs/002-identity-access/ ... specs/014-agent-harness/   # one spec per bounded context
 ├── spec.md, plan.md, data-model.md, tasks.md
 ├── checklists/requirements.md
 └── contracts/invariants.md      # generated: the context's invariants, gaps and mutants
@@ -150,12 +163,12 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 16 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14)
+├── test_<context>.py            # 17 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 436 required mutants
+    ├── kill_list.yaml           # 539 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

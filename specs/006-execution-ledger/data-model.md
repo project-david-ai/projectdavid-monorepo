@@ -91,4 +91,15 @@ From the service's own documentation: admission prefix **User -> erasure receipt
 `reserve_epoch`: Run -> root Run -> latest epoch; `reserve_actor` and `activate_actor`: epoch ->
 actor; `link_delegation`: parent epoch -> child epoch; `append_event`: epoch -> latest event.
 SQLite ignores `SELECT ... FOR UPDATE`, so these orders are reviewed rather than proved (task
-T043 in [001 tasks](../001-platform-baseline/tasks.md)).
+T043 in [001 tasks](../001-platform-baseline/tasks.md)). The agent harness
+([014](../014-agent-harness/data-model.md)) takes the Run, then the Run's open Actions, then the
+epoch, for the fence of every engine write and for the end of a Run.
+
+## Use by the agent harness (014)
+
+For a Run in Agent Mode the ledger gets no new table. An attempt is an epoch and its number is the
+generation; the epoch's `last_seen_at` is the lease's heartbeat; the actor is one non-ephemeral
+actor (slot `agent`, role `agent_harness`); and the harness writes fourteen event types into the
+epoch's chain (`agent_session_*`, `agent_lease_expired`, `agent_turn_started`, `agent_checkpoint`,
+`agent_action_*`, `agent_run_*`) whose details use the allow-list, which gained `turn` and
+`turn_budget`. Only a Run that was created in Agent Mode gets any of it (INV-HRN-01).
