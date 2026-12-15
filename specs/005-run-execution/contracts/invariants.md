@@ -126,6 +126,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-07 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | identity, runs, ledger | enforced | none |
 | PI-11 | [Client SDK (published language consumer)](../../../specs/012-client-sdk/spec.md) | runs, sdk | enforced | none |
 | PI-14 | [Execution sandbox (Code Interpreter isolation)](../../../specs/013-execution-sandbox/spec.md) | runs, sandbox | enforced | none |
+| PI-15 | [Agent harness (Agent Mode execution)](../../../specs/014-agent-harness/spec.md) | runs, ledger, harness | enforced | none |
 
 ## Gaps
 

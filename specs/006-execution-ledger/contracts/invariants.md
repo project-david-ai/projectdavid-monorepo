@@ -119,6 +119,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 |---|---|---|---|---|
 | PI-02 | [Identity and access](../../../specs/002-identity-access/spec.md) | identity, runs, ledger, accounting | enforced | none |
 | PI-12 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, ledger | enforced | none |
+| PI-15 | [Agent harness (Agent Mode execution)](../../../specs/014-agent-harness/spec.md) | runs, ledger, harness | enforced | none |
 
 ## Gaps
 
