@@ -4,5 +4,5 @@
   "packages/services": "1.4.0",
   "packages/sdk": "1.125.0",
   "packages/platform": "1.50.0",
-  "apps/core": "1.73.0"
+  "apps/core": "1.73.1"
 }
