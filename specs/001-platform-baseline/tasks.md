@@ -9,8 +9,9 @@
 **Organization**: Phases 1 to 8 record the baseline that this branch delivered (done). The
 Convergence phases list the work that makes the code meet the constitution: one task per gap
 (Phase 9), then what the later convergence passes found (Phase 10), a defect that a fix found
-outside the passes (Phase 11), a context that the maintainer's story added (Phase 12) and a
-default that the log of failed runs showed (Phase 13). The baseline planned each
+outside the passes (Phase 11), a context that the maintainer's story added (Phase 12), a
+default that the log of failed runs showed (Phase 13) and a second context that a request added
+(Phase 15). The baseline planned each
 remediation task for a legacy repository, because AGENTS.md forbade edits under `packages/` and
 `apps/` until the cutover. The cutover is done and the legacy repositories are archived, and
 Core, the services and the SDK release from this monorepo, so the maintainer had the two critical
@@ -200,6 +201,10 @@ training image's import boundary). No gap remains open.
 - Phase 13 (T057) came from the Core log of three failed DeepSeek Playground runs
   (2026-12-14): GAP-26 was registered and closed in the same change, in a commit of its own on
   the branch of the sandbox change.
+- Phase 15 (T059 to T064) is a new context, `harness` (2026-12-15), from the request "Project
+  David Agent Harness": GAP-27 to GAP-30 were registered and closed in the same change, and the
+  decisions that belong to the maintainer are the follow-ups T017 to T024 of
+  [014 tasks](../014-agent-harness/tasks.md).
 
 ## Phase 10: Convergence
 
@@ -279,3 +284,20 @@ namespaces each stopped gVisor; the compose files, a shipped AppArmor profile an
 deal with them, and the CI job `image` checks the result.
 The counts are 85 invariants, 530 invariant test cases, 825 without the mutants, 1261 collected,
 436 mutants and 26 gaps (0 open, 26 closed).
+
+## Phase 15: Agent harness (a new context from a request)
+
+- [X] T059 HIGH [US5] Catalogue the context `harness`: INV-HRN-01 to INV-HRN-10 and PI-15, the proofs in `tests/invariants/test_agent_harness.py` (55 test functions, 72 cases), 103 required mutants (M-HRN01-01 to M-HRN10-07, M-PI15-01 to M-PI15-06), `specs/014-agent-harness` (the investigation of twelve capabilities first, in `research.md`) and constitution v1.3.0 (principle X, agent execution is explicit, bounded and durable) [done 2026-12-15: the package `apps/core/src/api/entities_api/harness/` (activation, recorder, lease, session, hooks, progress), the recovery program, the read route `GET /v1/runs/{run_id}/harness`, four fixed texts and two allow-listed ledger detail keys; no table, column, status, process or dependency] (INV-HRN-01 to INV-HRN-10, PI-15) [context tasks: 014: T001 to T012]
+- [X] T060 HIGH [US3] GAP-27: record every step of an Agent Mode Run in order, in the transaction that makes it, and commit to each turn boundary with a checkpoint that can be recomputed [done in `apps/core`, 2026-12-15: M-HRN03-01 to M-HRN03-10, M-HRN04-01 to M-HRN04-12] (INV-HRN-03, INV-HRN-04) [context tasks: 014: T013]
+- [X] T061 HIGH [US5] GAP-28: give a Run that is executing one owner, notice a lost worker and fence it out, and never run again what it left open [done in `apps/core`, 2026-12-15: the lease is the heartbeat of the newest attempt, every engine write carries its attempt and is refused under the attempt's lock once a newer one exists; M-HRN08-01 to M-HRN08-28, M-HRN09-01 to M-HRN09-11] (INV-HRN-08, INV-HRN-09) [context tasks: 014: T014]
+- [X] T062 MEDIUM [US5] GAP-29: end the Actions and the attempt of a Run that failed or was cancelled in the transaction that ends the Run, with a reason code [done in `apps/core`, 2026-12-15: the one function that applies every Run status change calls the harness; M-HRN05-01 to M-HRN05-04, M-HRN05-07 to M-HRN05-11, M-HRN06-01 to M-HRN06-05, M-PI15-01 to M-PI15-06] (INV-HRN-05, INV-HRN-06, PI-15) [context tasks: 014: T015]
+- [X] T063 MEDIUM [US5] GAP-30: count the turns of a Run and not of a call [done in `apps/core`, 2026-12-15: the engine read the Run through a model that has no `current_turn`, so every call counted from zero; the session reads the column; M-HRN05-05, M-HRN05-06] (INV-HRN-05) [context tasks: 014: T016]
+- [X] T064 LOW Bring the hand-written baseline documents in line with the new context: the context map, the harness aggregates, PI-15 and the lock order in `data-model.md`, the counts and the new row in `spec.md`, `plan.md`, `quickstart.md`, `research.md` and `tests/invariants/README.md`, GAP-27 to GAP-30 in `gap-report.md`, and the references from the specs of the contexts that the harness touches (002 to 013) [done 2026-12-15]
+
+**Checkpoint (2026-12-15, agent harness)**: the context `harness` is catalogued and proved: all
+eleven invariants are enforced and none is encoded as an expected failure; GAP-27 to GAP-30 are
+closed with their regression tests and 539 of 539 mutants are killed (the 103 new ones). No gap of
+any severity is open. The counts are 96 invariants, 602 invariant test cases, 931 without the
+mutants, 1470 collected, 539 mutants and 30 gaps (0 open, 30 closed). Eight decisions and
+operations are left to the maintainer (T017 to T024 of
+[014 tasks](../014-agent-harness/tasks.md)); the ones that change ordinary chat were not made here.

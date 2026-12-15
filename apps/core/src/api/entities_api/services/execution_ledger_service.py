@@ -151,6 +151,8 @@ class ExecutionLedgerService:
             "duration_ms",
             "byte_count",
             "attempt",
+            "turn",
+            "turn_budget",
         }
     )
 

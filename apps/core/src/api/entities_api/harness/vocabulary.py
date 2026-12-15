@@ -1,0 +1,56 @@
+"""The names the Agent Harness writes to the execution ledger (spec 014, data-model.md).
+
+The harness adds no table. It writes ordinary ledger events, in the epoch of the Run, under
+one actor slot, with these event types. Every detail it attaches is on the ledger's
+allow-list (``ExecutionLedgerService.SAFE_EVENT_DETAIL_KEYS``).
+"""
+
+from __future__ import annotations
+
+# One actor per execution attempt (epoch): the agent that the Run's own Assistant stands for.
+# It is not ephemeral: the Assistant belongs to the user and is never deleted by the harness.
+ACTOR_SLOT = "agent"
+ACTOR_ROLE = "agent_harness"
+
+# Lease and session
+SESSION_STARTED = "agent_session_started"
+SESSION_CONTINUED = "agent_session_continued"
+SESSION_RECOVERED = "agent_session_recovered"
+SESSION_RELEASED = "agent_session_released"
+LEASE_EXPIRED = "agent_lease_expired"
+
+# Progress
+TURN_STARTED = "agent_turn_started"
+CHECKPOINT = "agent_checkpoint"
+ACTION_STARTED = "agent_action_started"
+ACTION_FINISHED = "agent_action_finished"
+ACTION_UNRESOLVED = "agent_action_unresolved"
+
+# Outcome, one per terminal Run status
+RUN_ENDED = {
+    "completed": "agent_run_completed",
+    "failed": "agent_run_failed",
+    "cancelled": "agent_run_cancelled",
+    "expired": "agent_run_expired",
+}
+
+# The events a worker that holds the lease writes about the lease itself. The newest of these
+# says whether anyone holds it: a release means nobody does.
+SESSION_EVENTS = frozenset(
+    {SESSION_STARTED, SESSION_CONTINUED, SESSION_RECOVERED, SESSION_RELEASED}
+)
+
+TERMINAL_RUN_STATUSES = frozenset({"completed", "failed", "cancelled", "expired"})
+TERMINAL_ACTION_STATUSES = frozenset({"completed", "failed", "cancelled", "expired"})
+ACTIVE_EPOCH_STATES = frozenset({"reserved", "running"})
+
+# Reason codes (the ledger's ``reason_code`` detail): machine-readable, never exception text.
+REASON_LEASE_EXPIRED = "lease_expired"
+REASON_OUTCOME_UNKNOWN = "outcome_unknown"
+REASON_MAX_TURNS = "max_turns"
+REASON_EMPTY_REPLY = "empty_reply"
+REASON_INTERNAL_ERROR = "internal_error"
+REASON_WORKER_LOST = "worker_lost"
+REASON_RUN_FAILED = "run_failed"
+REASON_CANCELLED = "cancelled"
+REASON_EXPIRED = "expired"

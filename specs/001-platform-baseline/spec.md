@@ -39,6 +39,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter isolation) | INV-SBX-01 to INV-SBX-09, PI-14 | none (GAP-20 to GAP-25 closed) |
+| [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
@@ -149,7 +150,7 @@ decide when a run is finished.
 **Why this priority**: a vocabulary split causes stuck clients and wrong reconciliation, but
 not data exposure.
 
-**Independent Test**: `pytest test_sdk.py test_structure.py`.
+**Independent Test**: `pytest test_sdk.py test_structure.py test_agent_harness.py`.
 
 **Acceptance Scenarios**:
 
@@ -157,6 +158,11 @@ not data exposure.
    polls it, **Then** the monitor reports it.
 2. **Given** the terminal status sets of every context, **When** they are compared, **Then**
    they are equal.
+3. **Given** a run whose assistant is in Agent Mode, **When** an engine executes it, **Then** one
+   worker holds it, every step and turn boundary is recorded, it ends in a status of that same
+   vocabulary with a reason, and a worker that was lost is fenced out without any tool running
+   again; **Given** ordinary chat, **Then** nothing of this applies (context
+   [014](../014-agent-harness/spec.md)).
 
 ---
 
@@ -243,6 +249,12 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-017** (executable invariants): Every invariant MUST be proved by at least one test, every
   gap MUST be a strict expected failure or documented, and every enforced invariant MUST have a
   required mutant that the suite kills. Constitution principle VIII.
+- **FR-018** (agent execution): A Run executes as an agent only when its stored snapshot says so;
+  one worker executes it at a time and a lost one is fenced out; every step is recorded by the
+  transaction that makes it and every turn boundary is a checkpoint that can be recomputed; the
+  Run ends in an explicit status with a reason, its Actions and attempt end with it, a cancel is
+  final, and nothing that a lost worker left open is run again. Ordinary chat is unchanged.
+  Invariants: INV-HRN-01 to INV-HRN-10, PI-15. Constitution principle X.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -258,6 +270,8 @@ The platform CLI validates an offline license signed by Project David.
 - **McpServerRegistration**, the **OutboundOrigin** value object and the pinned **McpConnection**
   (tooling).
 - **TrainingJob** (training), **License** (distribution), **RunMonitor** (SDK).
+- **ExecutionSandbox, SandboxWorkspace** (execution sandbox) and **AgentSession, ExecutionLease,
+  AgentCheckpoint** (agent harness): rules over rows that exist, no table of their own.
 
 Full model: [data-model.md](data-model.md).
 
@@ -265,19 +279,21 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (85) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (96) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (436) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (539) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (26) is either open, and then encoded as a strict expected
-  failure (none today), or closed (26), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (30) is either open, and then encoded as a strict expected
+  failure (none today), or closed (30), and then guarded by its regression tests and at least one
   required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
   GAP-06 and GAP-09 on 2026-12-12). The execution sandbox context registered on 2026-12-14 added
   one critical gap (GAP-21) and two high gaps (GAP-22, GAP-23), first left open by decision and
   then closed the same day when the maintainer decided that gVisor becomes the default (its
-  migration plan says what a deployer does): no gap of any severity is open.
+  migration plan says what a deployer does): no gap of any severity is open. The agent harness
+  context registered on 2026-12-15 added two high gaps (GAP-27, GAP-28) and two medium ones
+  (GAP-29, GAP-30), closed in the same change: still no gap of any severity is open.
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in under 2 minutes and the
   whole suite, kill list included, in under 15 minutes (the baseline's 5 minutes ended with the
   mutants that the fixes added).
@@ -294,8 +310,9 @@ Full model: [data-model.md](data-model.md).
   ledger anchor, non-disclosure and error text gaps (GAP-08, GAP-15, GAP-17, GAP-10 and GAP-18)
   followed the same day, by the convergence of 011, this spec, 006, 002 and 005. Later gaps
   did not come from a convergence pass: GAP-19 (an empty model turn, 2026-12-13) and GAP-26 (the
-  playground assistant's token cap, 2026-12-14) from a run that was read, and GAP-20 to GAP-25
-  (2026-12-14) from the sandbox story.
+  playground assistant's token cap, 2026-12-14) from a run that was read, GAP-20 to GAP-25
+  (2026-12-14) from the sandbox story and GAP-27 to GAP-30 (2026-12-15) from the agent harness
+  request.
 - Owner-scoped 404 for foreign ids is the intended contract: the services package's own
   docstring promises non-disclosure and the training context already behaves that way.
 - Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process

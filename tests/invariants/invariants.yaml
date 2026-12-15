@@ -73,6 +73,10 @@ contexts:
     name: Execution sandbox (Code Interpreter isolation)
     aggregates: [ExecutionSandbox, SandboxWorkspace, IsolationPolicy]
     spec: specs/013-execution-sandbox
+  harness:
+    name: Agent harness (Agent Mode execution)
+    aggregates: [AgentSession, ExecutionLease, AgentCheckpoint]
+    spec: specs/014-agent-harness
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -1073,6 +1077,230 @@ invariants:
       - apps/core/src/api/sandbox/services/isolation/base.py::terminate_process
       - apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree
       - apps/core/src/api/sandbox/services/core_artifacts.py::create_workspace
+  # ------------------------------------------------------------------ harness
+  - id: INV-HRN-01
+    kind: aggregate
+    context: harness
+    aggregate: AgentSession
+    rule: >-
+      Agent Mode is explicit and ordinary chat does not change. The harness executes a Run only if
+      the Run was created in Agent Mode: the snapshot on the Run, copied from the Assistant when
+      the Run was created, is the only input, so a later change of the Assistant starts nothing
+      for a Run that exists, and no request carries a switch. A Run that was not
+      created in Agent Mode gets no session, no attempt, no actor, no event and no turn number: the
+      ledger and the Action rows are what they were before the harness existed, even for a Run
+      that is in the ledger for another reason.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/activation.py::is_agent_mode
+      - apps/core/src/api/entities_api/harness/activation.py::run_is_agent_mode
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/harness/recorder.py::active_epoch
+      - apps/core/src/api/entities_api/harness/hooks.py::_agent_run
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+  - id: INV-HRN-02
+    kind: aggregate
+    context: harness
+    aggregate: AgentSession
+    rule: >-
+      The harness runs on the lifecycle that exists and adds none. It declares no table and no
+      column; an Agent Mode Run is an ordinary Run whose statuses are the Run statuses, whose
+      steps are ordinary Actions with the Action statuses, and whose attempts are ordinary ledger
+      epochs; a Run that was cancelled cannot be revived by a late write, by a worker, or by the
+      harness.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness
+      - apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+  - id: INV-HRN-03
+    kind: aggregate
+    context: harness
+    aggregate: AgentSession
+    rule: >-
+      Every step of an Agent Mode Run is recorded, in order, by the transaction that makes the
+      step. The start of each turn, the start of each Action and the terminal status of each
+      Action are events of the Run's attempt, in its hash chain, under one actor that stands for
+      the Run's Assistant; the event is written in the transaction that writes the Action, so
+      neither exists without the other; an Action that a client completes through the API is
+      recorded like one that a handler completes, and the same answer twice is recorded once;
+      every Action carries the number of the turn that asked for it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/hooks.py::action_created
+      - apps/core/src/api/entities_api/harness/hooks.py::action_status_changed
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/harness/recorder.py::record
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+  - id: INV-HRN-04
+    kind: aggregate
+    context: harness
+    aggregate: AgentCheckpoint
+    rule: >-
+      A checkpoint is durable and can be checked. Each turn boundary of an Agent Mode Run (a turn
+      that goes on, and a turn that hands a tool to the client) is a checkpoint event: an identifier
+      made of the attempt, the turn and the last message of the thread, and a SHA-256 over the
+      identities, roles and order of the thread's rows since the previous checkpoint and over the
+      turn's Actions, in the ledger's canonical form. Recomputing it from the rows shows a removed,
+      added, reordered or renamed row, and a checkpoint that covers an earlier window is not
+      affected by a later one. The canonical form does not change between releases.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/recorder.py::record_checkpoint
+      - apps/core/src/api/entities_api/harness/recorder.py::verify_checkpoint
+      - apps/core/src/api/entities_api/harness/recorder.py::checkpoint_digest
+      - apps/core/src/api/entities_api/harness/recorder.py::checkpoint_id
+      - apps/core/src/api/entities_api/harness/recorder.py::parse_checkpoint_id
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+  - id: INV-HRN-05
+    kind: aggregate
+    context: harness
+    aggregate: AgentSession
+    rule: >-
+      No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an empty reply,
+      a provider failure, a tool that died, the turn budget, a lost worker) the Run is in a
+      status of the existing lifecycle: terminal with a fixed text and a machine-readable reason
+      code (empty_reply, internal_error, max_turns, worker_lost, run_failed), or waiting for its
+      client. A Run that ends without completing leaves no Action open, and nothing that the provider
+      or a tool said reaches the client, the Run or the ledger. The turn budget belongs to the Run,
+      not to the call: the turns of every call of the Run count against it. A Run whose worker was
+      lost and that nobody continues is failed by the recovery program, with the reason code
+      worker_lost.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/hooks.py::run_transitioned
+      - apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved
+      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan
+      - apps/core/src/api/entities_api/utilities/safe_errors.py
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+  - id: INV-HRN-06
+    kind: aggregate
+    context: harness
+    aggregate: AgentSession
+    rule: >-
+      Cancellation is honoured from any process and is final. When the owner cancels an Agent Mode
+      Run, or the client that streams it goes away, the Run is cancelled, its open Actions are
+      cancelled, its attempt ends as cancelled with the reason code cancelled and its actor is
+      retired; the engine stops at its next check, starts no Action after the cancel and records
+      nothing after the outcome; a cancelled Run gets no session and cannot be revived.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/hooks.py::run_transitioned
+      - apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+  - id: INV-HRN-07
+    kind: aggregate
+    context: harness
+    aggregate: AgentSession
+    rule: >-
+      The harness changes neither who may see a Run nor which tools a model may call. The progress
+      route answers a Run that the caller does not own exactly like a missing one (404, the same
+      text); the harness imports no provider, tool handler, route or network client (it knows the
+      database, the ledger service and fixed texts); and the opt-in gate of platform tools, the
+      authorised consumer tools and the MCP tools are the same in both modes: a model that names a
+      tool its Assistant did not declare is refused the same way in Agent Mode and in ordinary
+      chat.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/runs_router.py::get_run_harness
+      - apps/core/src/api/entities_api/harness/progress.py::build_progress
+      - apps/core/src/api/entities_api/harness
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin
+  - id: INV-HRN-08
+    kind: aggregate
+    context: harness
+    aggregate: ExecutionLease
+    rule: >-
+      One worker executes a Run, and a worker that lost it is fenced out. The newest attempt
+      (epoch) of an Agent Mode Run is its lease and its number is the generation. A worker that
+      renews the lease (a heartbeat on the attempt, at least three beats inside the stall window)
+      holds the Run, and a second call to execute it is refused in fixed words before it touches
+      anything; a Run that was handed to a client is continued by the next call in the same
+      attempt; a lease that nobody renewed for the stall window is stalled, and the next call takes
+      over: the old attempt ends as failed, a new attempt begins and the lease expiry and the
+      recovery are recorded. Every write of the engine to the Run or to an Action carries its
+      attempt and is refused once a newer attempt exists, under the attempt's row lock, so that no
+      write of the old generation lands after the new one began; an engine that is refused stops
+      without writing to the Run, its Actions or the thread; an engine that cannot open its
+      session at all (the ledger refuses the attempt, as it does for an account under erasure)
+      does not execute the Run and fails it in fixed words. The recovery program closes a stalled
+      Run only after rereading the lease under the Run's lock, and never one that is held, handed
+      to a client or too recent.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/lease.py::lease_state
+      - apps/core/src/api/entities_api/harness/lease.py::renew
+      - apps/core/src/api/entities_api/harness/lease.py::stall_seconds
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/harness/hooks.py::assert_current
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+  - id: INV-HRN-09
+    kind: aggregate
+    context: harness
+    aggregate: ExecutionLease
+    rule: >-
+      Recovery never replays. When a worker is taken over, the Actions it left open have an unknown
+      outcome: each is closed as failed with the result outcome unknown, the thread gets one tool
+      message in fixed words that says so (never a second one, and none where the answer was
+      already written), the ledger records an unresolved Action with the reason code
+      outcome_unknown, and no tool runs again. An Action whose tool the client runs, and that is
+      still waiting for the client, is left alone.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/harness/session.py::_open_actions
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/utilities/safe_errors.py
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+  - id: INV-HRN-10
+    kind: aggregate
+    context: harness
+    aggregate: AgentSession
+    rule: >-
+      The progress of an Agent Mode Run is visible, and carries no content. The progress read model
+      states the Run's mode and status, the turn and the turn budget, the attempt and the number of
+      attempts, the lease state and the age of the last renewal, the Actions by status, the newest
+      checkpoint and whether it still verifies against the thread, the failure reason code and
+      message, and whether the Run is resumable; an ordinary Run answers with its mode only.
+      Neither the read model nor any event of the harness states a prompt, a tool argument, a tool
+      output, reasoning text or the text of an error.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/harness/progress.py::build_progress
+      - apps/core/src/api/entities_api/harness/recorder.py::record
+      - apps/core/src/api/entities_api/harness/hooks.py::action_created
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService
+      - apps/core/src/api/entities_api/routers/runs_router.py::get_run_harness
+  - id: PI-15
+    kind: process
+    context: harness
+    spans: [runs, ledger, harness]
+    rule: >-
+      Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery
+      program) its status, its open Actions, its outcome event, its actor and its attempt change in
+      one transaction: a Run is never terminal while its attempt is running or an Action of it is
+      open (a completed Run keeps the Actions that still wait for a client), and an attempt is
+      never ended while its Run is not. If the ledger cannot be written, the Run keeps its status.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/harness/hooks.py::run_transitioned
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture
@@ -1921,3 +2149,141 @@ gaps:
     regression_tests:
       - test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens
       - test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept
+  - id: GAP-27
+    severity: high
+    status: closed
+    title: An agent run left no durable, ordered, verifiable record of its steps
+    invariants: [INV-HRN-03, INV-HRN-04]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService
+    impact: >-
+      The execution ledger recorded the work of research delegation (a supervisor, its workers and
+      their events) and nothing else. A Run of an Assistant in Agent Mode loops for up to 200 turns
+      of model calls and tool Actions, and wrote no attempt, no actor and no event: after a crash,
+      a cancellation or a dispute, what it did could be read only from its Action rows (whose turn
+      number was never written: every Action said turn 0) and the messages of its thread, and
+      nothing committed to the state of the thread at a turn boundary, so nothing could show that a
+      row had been removed or reordered. The platform's own standard for evidence (principle IV)
+      did not reach the one kind of Run that runs longest and does most.
+    remediation: >-
+      Record each turn, each Action and each turn boundary of an Agent Mode Run in the ledger, in
+      the transaction that makes the step, and commit each boundary to the thread's rows with a
+      digest that can be recomputed. Reuse the ledger: no new table.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-15: a harness session opens an attempt and an actor for an Agent Mode Run
+      (`harness/session.py`), hooks in the Action service record each Action when it begins and
+      when it reaches a terminal status in the transaction that writes it (`harness/hooks.py`),
+      the engine records each turn start and each turn boundary, and a boundary is a checkpoint
+      event with a digest over the thread's rows and the turn's Actions (`harness/recorder.py`).
+      The Actions of an Agent Mode Run carry the turn that asked for them. No table or column was
+      added: the events are ledger events of an ordinary epoch, readable through the routes that
+      already serve the ledger.
+    regression_tests:
+      - test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order
+      - test_agent_harness.py::test_the_events_of_an_agent_run_form_a_verifiable_hash_chain
+      - test_agent_harness.py::test_an_action_write_and_its_event_are_one_transaction
+      - test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true
+      - test_agent_harness.py::test_a_checkpoint_no_longer_verifies_when_a_row_it_covers_is_removed_or_changed
+  - id: GAP-28
+    severity: high
+    status: closed
+    title: Nothing owned a Run that was executing, so two workers could execute it and a lost one was never noticed
+    invariants: [INV-HRN-08, INV-HRN-09]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::ExecutionLifecycleReconciler
+    impact: >-
+      An owner can start the stream of a Run again while it is still executing (the engine sets
+      `in_progress` and goes on): two streams then execute the same Run, each calling the model
+      and the tools, so a tool with a side effect runs twice. A worker that died left its Run
+      `in_progress` and its Actions `pending` or `processing` for ever, because the lifecycle
+      reconciler never ends a Run that is not terminal (inactivity alone does not prove
+      abandonment) and nothing recorded who was alive. No write carried a generation, so a worker
+      that was slow, not dead, could write to a Run that another worker had taken over.
+    remediation: >-
+      Give the newest attempt of an Agent Mode Run the meaning of a lease with a heartbeat and a
+      generation: refuse a second worker while the lease is held, take over a stalled Run with a
+      new attempt, close what the lost worker left open without running it again, and refuse the
+      writes of an old generation. Reuse the epoch: no new table. Fail a stalled Run that nobody
+      continues through the shared status transition.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-15: `open_session` begins, continues or takes over an attempt under the Run's
+      lock (`harness/session.py`), the worker renews the attempt's `last_seen_at` while it works
+      (`harness/lease.py`), the engine, the Action service and the Run service carry and check the
+      attempt of every write under its row lock (`harness/hooks.py::assert_current`), an Action
+      that a lost worker left open is closed as failed with an unknown outcome and the model is
+      told once, and `daemons/agent_run_recovery.py` fails a Run that stayed stalled. Only Agent
+      Mode Runs are affected; the lifecycle reconciler is unchanged.
+    regression_tests:
+      - test_agent_harness.py::test_a_worker_that_holds_the_lease_keeps_the_run_to_itself
+      - test_agent_harness.py::test_a_lease_that_nobody_renews_goes_stale_and_the_next_worker_takes_over
+      - test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run
+      - test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt
+      - test_agent_harness.py::test_an_engine_that_was_taken_over_stops_without_touching_the_run
+      - test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again
+  - id: GAP-29
+    severity: medium
+    status: closed
+    title: A Run that failed or was cancelled left its Actions open and its ledger attempt unfinished
+    invariants: [INV-HRN-05, INV-HRN-06, PI-15]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+    impact: >-
+      A status transition changed the Run row and nothing else. An Action whose tool had begun when
+      the Run failed or was cancelled kept its `pending` or `processing` status for ever, so a
+      client that lists the Run's Actions waits for a result that nobody will write, and the
+      ledger did not say how the Run ended. Where a Run did have an attempt (a research
+      delegation), the engine that owned it ended the attempt in a later transaction, which is
+      lost if the process dies in between.
+    remediation: >-
+      End the attempt, close the open Actions and write the outcome in the transaction that applies
+      the Run's terminal status, whoever applies it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-15 for Agent Mode Runs: `RunService._transition_with_artifact_recovery`, the
+      one function that applies every status change, calls `harness/hooks.py::run_transitioned`,
+      which locks the Run's open Actions, closes them (cancelled for a cancelled Run, failed with
+      the reason code outcome_unknown otherwise), records the outcome event with its reason code,
+      retires the actor and completes the attempt, in the caller's transaction. A failure of the
+      ledger leaves the Run in its old status.
+    regression_tests:
+      - test_agent_harness.py::test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run
+      - test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor
+      - test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt
+      - test_agent_harness.py::test_a_run_is_not_ended_unless_its_attempt_ends_with_it
+  - id: GAP-30
+    severity: medium
+    status: closed
+    title: The turn budget of a Run restarted at every call
+    invariants: [INV-HRN-05]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+      - packages/common/src/projectdavid_common/schemas/runs_schema.py::Run
+    impact: >-
+      The engine writes the turn it reached to the Run (`current_turn`) and reads it back at the
+      start of the next call, but the read model that the read goes through does not declare the
+      field, so the value that comes back is always 0: every call of the same Run counts its turns
+      from zero and gets the whole budget. A Run that hands a tool to its client after every turn
+      (the usual loop of an agent whose tools run in the client) never reaches its limit, however
+      many calls it makes. The Assistant's own `max_turns` is read by the research workers only.
+    remediation: >-
+      For an Agent Mode Run, read the turn from the Run row, so that the budget counts the turns of
+      every call. Ordinary chat keeps its counting: changing it would change ordinary chat, and the
+      read model is a published type (a decision for the maintainers, see 014 research).
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-15 for Agent Mode Runs: the session carries the Run's durable `current_turn`
+      and the engine starts its counter from it, so the turn numbers go on across calls and the
+      budget of the engine's `max_turns` is the Run's. The read model and ordinary chat are
+      unchanged (see the maintainer decisions in specs/014-agent-harness/research.md).
+    regression_tests:
+      - test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call

@@ -1,0 +1,212 @@
+"""What the Run and Action services call at their write points (spec 014, INV-HRN-03, 05, 06, 08).
+
+The Run service and the Action service are the only writers of a Run's status and of an
+Action's status: the engine, the cancel route, the tools' handlers and the client's tool-output
+route all go through them. Hooking them, instead of the engine, is what makes the record
+complete and crash-safe: an Action that a client completes through the API is recorded exactly
+like one that a handler completes, and a Run that an owner cancels from another process ends
+its ledger attempt in the same transaction that cancels it.
+
+Every hook is a no-op for a Run that is not in Agent Mode, and costs ordinary chat nothing
+beyond reading the Run's own snapshot. Every hook runs in the caller's transaction and never
+commits.
+"""
+
+from __future__ import annotations
+
+from typing import Any, List, Optional
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from src.api.entities_api.harness import recorder
+from src.api.entities_api.harness import vocabulary as v
+from src.api.entities_api.harness.activation import run_is_agent_mode
+from src.api.entities_api.harness.errors import HarnessFenced
+from src.api.entities_api.models.models import Action, Run
+from src.api.entities_api.services.execution_ledger_service import (
+    ExecutionLedgerService,
+)
+
+_LEDGER = ExecutionLedgerService()
+
+
+def assert_current(db: Session, run_id: str, epoch_id: Optional[str]) -> None:
+    """Refuse a write that carries a superseded generation of the Run.
+
+    ``epoch_id`` is the attempt the writer was executing under. When a newer attempt exists the
+    writer is a worker that was presumed lost and has woken up: its write must not land. An
+    attempt that has merely ended (the Run is terminal) is not superseded: the Run's own state
+    machine decides what a late write to a finished Run means.
+
+    The check reads under the attempt's row lock, the lock a takeover takes before it begins
+    the next attempt. A write therefore either lands before the takeover, or waits for it and
+    is refused: no write of the old generation lands after the new one began. Callers take
+    their own Run lock first (the lock order is Run, then Action, then attempt).
+    """
+    if epoch_id is None:
+        return
+    mine = recorder.lock_epoch(db, epoch_id)
+    newest = recorder.latest_epoch(db, run_id, lock=True)
+    if mine is None or newest is None or newest.id != mine.id:
+        raise HarnessFenced("The Run is executed by a newer attempt.")
+
+
+def _agent_run(db: Session, run_id: Optional[str]) -> Optional[Run]:
+    run = db.get(Run, run_id) if run_id else None
+    return run if run_is_agent_mode(run) else None
+
+
+def action_created(
+    db: Session, action: Action, *, epoch_id: Optional[str] = None
+) -> None:
+    """Record that an Action of an Agent Mode Run began (and fence a superseded writer)."""
+    run = _agent_run(db, action.run_id)
+    if run is None:
+        return
+    assert_current(db, run.id, epoch_id)
+    epoch = recorder.active_epoch(db, run)
+    if epoch is None:
+        return
+    recorder.record(
+        db,
+        epoch.id,
+        v.ACTION_STARTED,
+        action_id=action.id,
+        tool_call_id=action.tool_call_id,
+        details={
+            "tool_name": recorder.clean_text(action.tool_name or "unknown"),
+            "status": recorder.clean_text(
+                recorder.status_text(action.status) or "pending"
+            ),
+            "turn": int(action.turn_index or 0),
+        },
+    )
+
+
+def action_status_changed(
+    db: Session,
+    action: Action,
+    previous: Any,
+    *,
+    epoch_id: Optional[str] = None,
+) -> None:
+    """Record that an Action of an Agent Mode Run reached a terminal status."""
+    run = _agent_run(db, action.run_id)
+    if run is None:
+        return
+    assert_current(db, run.id, epoch_id)
+    current = recorder.status_text(action.status)
+    if (
+        current == recorder.status_text(previous)
+        or current not in v.TERMINAL_ACTION_STATUSES
+    ):
+        return
+    epoch = recorder.active_epoch(db, run)
+    if epoch is None:
+        return
+    recorder.record(
+        db,
+        epoch.id,
+        v.ACTION_FINISHED,
+        action_id=action.id,
+        tool_call_id=action.tool_call_id,
+        details={
+            "tool_name": recorder.clean_text(action.tool_name or "unknown"),
+            "status": current,
+            "turn": int(action.turn_index or 0),
+        },
+    )
+
+
+def _open_actions(db: Session, run: Run) -> List[Action]:
+    """The Run's Actions that have no terminal status, locked in a fixed order.
+
+    The lock order is Run (held by the caller), then Actions, then the attempt: the order in
+    which a client that completes an Action takes them (the Action, then ``action_status_changed``
+    takes the attempt), so a cancel and a completion that meet cannot wait for each other.
+    """
+    return list(
+        db.execute(
+            select(Action)
+            .where(
+                Action.run_id == run.id,
+                or_(
+                    Action.status.is_(None),
+                    Action.status.notin_(sorted(v.TERMINAL_ACTION_STATUSES)),
+                ),
+            )
+            .order_by(Action.triggered_at, Action.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def _close_unresolved(
+    db: Session, open_actions: List[Action], epoch_id: str, status: str
+) -> int:
+    """End the Actions that a failed, cancelled or expired Run left open.
+
+    An Action that has no terminal status when its Run ends has no outcome that anyone will
+    ever write, and a client that lists the Run's Actions would wait for it forever. A
+    cancelled Run's Actions are cancelled; the others are failed, and the ledger says that the
+    outcome is unknown, because the tool may have run (INV-HRN-05).
+    """
+    cancelled = status == "cancelled"
+    closed_as = "cancelled" if cancelled else "failed"
+    reason = v.REASON_CANCELLED if cancelled else v.REASON_OUTCOME_UNKNOWN
+    for action in open_actions:
+        action.status = closed_as
+        recorder.record(
+            db,
+            epoch_id,
+            v.ACTION_UNRESOLVED,
+            action_id=action.id,
+            tool_call_id=action.tool_call_id,
+            details={
+                "tool_name": recorder.clean_text(action.tool_name or "unknown"),
+                "status": closed_as,
+                "reason_code": reason,
+                "turn": int(action.turn_index or 0),
+            },
+        )
+    return len(open_actions)
+
+
+def run_transitioned(db: Session, run: Run, status: str) -> None:
+    """End the ledger attempt of an Agent Mode Run that reached a terminal status.
+
+    Called by the one function that applies every status transition, with the Run row locked,
+    so the Run's status and its ledger outcome are written by one transaction: whichever
+    process ends the Run (the engine, the owner's cancel, a reconciler), the attempt ends with
+    it, its open Actions are closed and its actor is retired.
+    """
+    if status not in v.TERMINAL_RUN_STATUSES:
+        return
+    epoch = recorder.active_epoch(db, run)
+    if epoch is None:
+        return
+    # Run (locked by the caller), then its open Actions, then the attempt.
+    open_actions = [] if status == "completed" else _open_actions(db, run)
+    epoch = recorder.lock_epoch(db, epoch.id)
+    if epoch is None or epoch.state not in v.ACTIVE_EPOCH_STATES:
+        return
+
+    _close_unresolved(db, open_actions, epoch.id, status)
+
+    details = {"status": status}
+    if status == "failed":
+        details["reason_code"] = recorder.failure_code(run.last_error)
+    elif status == "cancelled":
+        details["reason_code"] = v.REASON_CANCELLED
+    elif status == "expired":
+        details["reason_code"] = v.REASON_EXPIRED
+    recorder.record(db, epoch.id, v.RUN_ENDED[status], details=details)
+
+    actor_id = recorder.harness_actor_id(db, epoch.id)
+    if actor_id is not None:
+        _LEDGER.retire_actor(db, actor_id=actor_id)
+    _LEDGER.complete_epoch(db, epoch_id=epoch.id, terminal_status=status)

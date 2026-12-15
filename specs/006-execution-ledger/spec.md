@@ -217,3 +217,9 @@ Full model: [data-model.md](data-model.md).
   rules on SQLite and leaves races to review.
 - The reconciler runs only when an operator selects dry run or ledger-only apply; there is no
   scheduler.
+- The agent harness ([014](../014-agent-harness/spec.md)) uses the ledger as it is: an attempt of
+  an Agent Mode Run is an epoch, its heartbeat is `last_seen_at`, its actor is one non-ephemeral
+  actor (slot `agent`), and its steps are fourteen event types in the epoch's hash chain, with
+  two more allow-listed detail keys (`turn`, `turn_budget`). The reconciler is unchanged: it
+  still repairs only what is already terminal, and a stale lease is never a reason for it to end
+  a Run.

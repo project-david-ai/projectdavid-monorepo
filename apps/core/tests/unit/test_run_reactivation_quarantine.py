@@ -147,6 +147,7 @@ def test_orchestrator_does_not_dispatch_when_admission_fails(admission_error):
     )
     orchestrator = SimpleNamespace(
         assistant_id="assistant_test",
+        assistant_config={},
         _ensure_config_loaded=AsyncMock(),
         _native_exec=native,
         stream=Mock(),

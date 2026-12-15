@@ -47,6 +47,27 @@ EMPTY_REPLY = (
     "The model finished its turn without an answer or a tool call. "
     "Try again, or choose another model."
 )
+# Stored in Run.last_error when the harness closes an Agent Mode Run whose worker was lost
+# (INV-HRN-05): the Run stopped being executed and nobody released it.
+RUN_STALLED = (
+    "The agent run stopped making progress and was closed. "
+    "Start a new run in the thread to continue."
+)
+# The error frame of a stream whose Run is already executed by a live worker (INV-HRN-08).
+RUN_ALREADY_EXECUTING = (
+    "This run is already being executed by another worker. Try again in a moment."
+)
+# The error frame of a stream whose Run was taken over by a newer attempt (INV-HRN-08).
+RUN_SUPERSEDED = (
+    "This run is now executed by another worker, so this stream was closed."
+)
+# What the model is told about a tool call whose worker was lost before it recorded an
+# outcome (INV-HRN-09): the tool may or may not have run, and it is never run again.
+ACTION_OUTCOME_UNKNOWN = (
+    "Error: this tool call was interrupted before its result was recorded, so its outcome "
+    "is unknown. It may or may not have taken effect. Check the current state before you "
+    "repeat it."
+)
 # What a tool tells the model and the user when it fails unexpectedly.
 TOOL_FAILED = (
     "The tool failed because of an internal error. The details are in the server log."

@@ -313,3 +313,6 @@ Full model: [data-model.md](data-model.md).
   not the outbound policy of principle VI) and
   [011-distribution-licensing](../011-distribution-licensing/spec.md) (the gVisor binary is pinned
   in the image).
+- Recovery of a lost worker ([014](../014-agent-harness/spec.md)) never runs generated code again:
+  the Action of a code interpreter call that was open is closed as an unknown outcome, so no
+  execution of this context is repeated (INV-HRN-09).
