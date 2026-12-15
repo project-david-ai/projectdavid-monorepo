@@ -383,6 +383,7 @@ services:
       - SYS_ADMIN
     security_opt:
       - seccomp:unconfined
+      - apparmor:unconfined
     devices:
       - /dev/fuse
     ports:

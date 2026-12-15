@@ -24,11 +24,27 @@ catalogue with their regression tests, and nine new required mutants guard the f
 spec) followed, 20 more mutants guard the files fixes, and the scan that closed GAP-16 registered
 GAP-18. The remaining gaps were closed the same day, GAP-18 last (a scan of every handler that
 does not know what failed, 63 statements, fixed words and a log line instead of the text of the
-exception): no gap is open.
+exception): no gap was open.
+
+New context (2026-12-14): the draft story for a hardened Code Interpreter sandbox added a context
+that the baseline did not have, `specs/013-execution-sandbox` (10 invariants, 6 gaps, 98 mutants;
+principle IX of the constitution, which that change amends to v1.1.0 and then to v1.2.0). Two of
+its gaps were closed with it (GAP-20, GAP-25) and four (GAP-21 to GAP-24) were first left open by
+decision, because closing them changes the default behaviour of the platform, which the story
+forbade before acceptance. The maintainer then decided that this made no sense, and the four were
+closed in the same pull request by making gVisor the default runtime (T054): the catalogue is
+free of open gaps again, and what a deployer does about the change of default is in the
+[013 migration plan](../013-execution-sandbox/migration-plan.md).
+
+A second change of the same day, in a commit of its own, closed GAP-26 (T057): the Playground
+assistant was created with the 2048-token default that a plain `None` becomes in the ORM
+column, and a model that thinks spends such a cap on its reasoning before it says a word.
+The Core log of three failed runs showed it; the fix creates the row on Auto (INV-AGT-05,
+[004](../004-agent-configuration/spec.md)).
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
-`specs/012-client-sdk`, that narrows this baseline to one context with its own plan and tasks.
-This plan covers the shared method, the cross-cutting rules and the suite itself.
+`specs/013-execution-sandbox`, that narrows this baseline to one context with its own plan and
+tasks. This plan covers the shared method, the cross-cutting rules and the suite itself.
 
 ## Technical Context
 
@@ -54,11 +70,12 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in under 2 minutes and the whole suite, kill list included, in
-under 15 minutes on 4 cores (measured 2026-12-13: about 80 seconds for the 640 tests that run on
-every change, and 5 to 11 minutes for the kill list of 336 mutants depending on the load of the
-machine, 8 minutes for the whole suite in the last run (6 minutes 41 seconds of them for the kill
-list); the 5 minutes that the baseline fitted into ended with the mutants that the fixes added,
-and the kill list runs every night, not on every change)
+under 15 minutes on 4 cores (measured 2026-12-14, as an unprivileged user as in CI: 61 to 73 seconds for
+the 825 tests that run on every change, and 7 minutes 22 seconds for the kill list of 436 mutants
+(6 minutes for 415 of them in an earlier run), 8 to 9 minutes for the whole suite; the kill list
+varies with the load of the machine, the 5 minutes
+that the baseline fitted into ended with the mutants that the fixes added, and the kill list runs
+every night, not on every change)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
@@ -66,30 +83,34 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 12 contexts, 74 invariants, 398 invariant test cases (976 with the registry, harness and kill-list cases), 336 mutants, 19 gaps (0 open, 19 closed)
+**Scale/Scope**: 13 contexts, 85 invariants, 530 invariant test cases (1261 with the registry, harness and kill-list cases), 436 mutants, 26 gaps (0 open, 26 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v1.2.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12 |
+| I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter did not separate tenants) closed 2026-12-14: they run generated code only behind an acknowledgement and gVisor is the default |
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12 |
-| III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13 |
+| III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13; INV-AGT-05 enforced and GAP-26 (medium, the Playground assistant was created with a 2048-token cap that its owner never chose) closed 2026-12-14 |
 | IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12 |
-| V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12 |
+| V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14 |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 336 of 336 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 436 of 436 mutants killed; registry checks green |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-09 and PI-14: GAP-20 to GAP-25 closed 2026-12-14 (see [013 plan](../013-execution-sandbox/plan.md)) |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
 behaviour; each failure is a registered gap with a remediation task in [tasks.md](tasks.md)
 (Convergence phase). New work must not add gaps. Principle VI passes since GAP-04 closed and
 principle III since GAP-05 and GAP-13 closed, principle VII since GAP-09 and GAP-15 closed,
 principle IV since GAP-17 closed, principle I since GAP-10 closed and principle V since GAP-18
-closed: every principle passes today.
+closed: every principle passed on 2026-12-13. Principle IX, added on 2026-12-14 with the
+execution sandbox, was partial while the gaps behind principles I and V that it registered (GAP-21
+to GAP-24) were open by decision; the maintainer decided what the legacy runtimes become, and
+every principle passes again.
 
 ## Project Structure
 
@@ -110,7 +131,7 @@ specs/001-platform-baseline/
 │   └── requirements.md          # spec quality checklist
 └── tasks.md                     # done baseline tasks + Convergence remediation tasks
 
-specs/002-identity-access/ ... specs/012-client-sdk/   # one spec per bounded context
+specs/002-identity-access/ ... specs/013-execution-sandbox/   # one spec per bounded context
 ├── spec.md, plan.md, data-model.md, tasks.md
 ├── checklists/requirements.md
 └── contracts/invariants.md      # generated: the context's invariants, gaps and mutants
@@ -129,12 +150,12 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 15 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13)
+├── test_<context>.py            # 16 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 336 required mutants
+    ├── kill_list.yaml           # 436 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

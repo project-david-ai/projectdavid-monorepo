@@ -232,3 +232,6 @@ Full model: [data-model.md](data-model.md).
 - Erasure completion (deleting resources after quarantine) is specified only as far as the
   invariants reach: the quarantine, the receipt and the fence. Its full reconciliation is
   reviewed, not tested.
+- The workspaces that the code interpreter keeps for an account are part of what the erasure
+  drain removes, and the drain refuses to finish while one is left (INV-SBX-07, GAP-25); that
+  rule is specified in [013](../013-execution-sandbox/spec.md).

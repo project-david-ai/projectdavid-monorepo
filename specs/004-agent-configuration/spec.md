@@ -16,8 +16,9 @@ registrations manage on an assistant. It takes the owner from Identity and acces
 ([002](../002-identity-access/spec.md)) and the MCP-managed tools from Tool integration
 ([009](../009-tool-integration/spec.md)), and Run execution
 ([005](../005-run-execution/spec.md)) runs its assistants. Its rules are the invariants
-`INV-AGT-01` to `INV-AGT-04` in [contracts/invariants.md](contracts/invariants.md), proved by
-tests in `tests/invariants/test_assistants.py`. The code keeps all four today.
+`INV-AGT-01` to `INV-AGT-05` in [contracts/invariants.md](contracts/invariants.md), proved by
+tests in `tests/invariants/test_assistants.py`. The code keeps all five today (INV-AGT-05 and its
+gap, GAP-26, were found on 2026-12-14 and closed together).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -66,6 +67,9 @@ one tenant intercept another tenant's playground runs.
 3. **Given** a client-chosen assistant id that already exists (even another tenant's) or starts
    with the playground prefix, **When** an assistant is created with it, **Then** creation is
    refused with 400 and the existing assistant keeps its owner (INV-AGT-03).
+4. **Given** a user whose playground assistant does not exist yet, **When** it is bootstrapped,
+   **Then** it is stored on Auto max tokens (SQL NULL), not on the column's default of 2048, and
+   its owner can set a cap through the protected key and go back to Auto (INV-AGT-05).
 
 ---
 
@@ -95,7 +99,10 @@ the registration never granted.
 - Deletion is soft (`deleted_at`); a soft-deleted assistant must not come back through sharing
   or listing.
 - The playground bootstrap is idempotent: an existing playground assistant is returned, not
-  duplicated.
+  duplicated, and its stored settings are left alone.
+- A cap on a model turn counts the hidden reasoning of a thinking model as well. A cap that the
+  owner chose is theirs to keep, but one that nobody chose can end a turn before its first word,
+  which Run execution then treats as an empty turn (PI-13 in [005](../005-run-execution/spec.md)).
 
 ## Requirements *(mandatory)*
 
@@ -110,6 +117,10 @@ the registration never granted.
   (`asst_playground_`) MUST be reserved. Invariant: INV-AGT-03.
 - **FR-004** (managed tools): MCP-managed tools MUST change only through their MCP registration;
   a generic update MUST neither alter nor drop them. Invariant: INV-AGT-04.
+- **FR-005** (auto max tokens): Auto max tokens MUST be stored as SQL NULL and never replaced by
+  the column's default of 2048: the playground assistant MUST start on Auto, an assistant created
+  on Auto explicitly MUST stay on it, and a cap that the owner sets MUST be kept or cleared as
+  the owner says. Invariant: INV-AGT-05.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -122,9 +133,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 4 agent invariants are proved by at least one test (8 test functions); checked
+- **SC-001**: All 5 agent invariants are proved by at least one test (10 test functions); checked
   by `test_registry.py`.
-- **SC-002**: All 5 required agent mutants are killed; checked by
+- **SC-002**: All 7 required agent mutants are killed; checked by
   `python mutation/run_kill_list.py --context agent`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test.
@@ -134,6 +145,12 @@ Full model: [data-model.md](data-model.md).
 - The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
+- A playground assistant created before GAP-26 was closed (2026-12-14) keeps the cap of 2048 that
+  was stored for it until its owner clears it (Setup, Parameters). The fix changes new rows only;
+  moving the stored ones to Auto is a data migration, which is the maintainer's decision.
+- For an assistant on Auto, the DeepSeek and Qwen workers send no `max_tokens` and the provider's
+  own limit applies; the Bedrock managed Qwen worker keeps its own default (the smaller of 2048
+  and the model's completion cap), so Auto means no cap of the assistant's, not no cap anywhere.
 - Whether a shared user may use an assistant in a run is decided by Run execution at admission
   ([005](../005-run-execution/spec.md)); this context guarantees that sharing never grants
   management.

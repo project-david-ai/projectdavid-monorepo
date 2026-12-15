@@ -2,13 +2,13 @@
 
 Executable form of the constitution (`.specify/memory/constitution.md`) and of the domain model
 in `specs/` (the overview in `001-platform-baseline/`, one spec per bounded context in `002` to
-`012`). Every invariant in `invariants.yaml` is proved by at least one
+`013`). Every invariant in `invariants.yaml` is proved by at least one
 test here; known gaps are strict expected failures; `mutation/kill_list.yaml` lists the faults
 the suite is required to catch.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 1 min)
-python -m pytest                     # plus the 336 required mutants (7 to 12 min)
+python -m pytest                     # plus the 436 required mutants (about 8 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);
@@ -19,7 +19,7 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 | File | Purpose |
 |---|---|
 | `invariants.yaml` | the catalogue: contexts, invariants, gaps (single source of truth) |
-| `test_<context>.py` | the proofs, marked `@pytest.mark.invariant(...)` and `@gap(...)` (`test_error_text.py` proves INV-ARC-03 by behaviour; `test_run_completion.py` proves PI-13 by running the real workers and the real engine) |
+| `test_<context>.py` | the proofs, marked `@pytest.mark.invariant(...)` and `@gap(...)` (`test_error_text.py` proves INV-ARC-03 by behaviour; `test_run_completion.py` proves PI-13 by running the real workers and the real engine; `test_sandbox.py` proves the sandbox context by running the real isolation code and real processes, and its real-runtime counterparts, which need Firejail and gVisor installed, are `apps/core/tests/sandbox_isolation`, run by `.github/workflows/sandbox-isolation.yml`) |
 | `error_text_scan.py` | the scan behind INV-ARC-03: finds a handler that catches everything and sends the text of the exception it caught (used by `test_structure.py`, pinned by `test_harness.py`) |
 | `test_registry.py` | catalogue, markers, kill list, contracts and context specs agree |
 | `test_harness.py` | the suite imports the configured code root, and the error text scan finds what it must and leaves alone what it must not |
@@ -38,3 +38,9 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 - Both call `.github/workflows/_invariants.yml`, which installs Core's locked API requirements the
   way Core's own test job does, on Python 3.11 (the Core API image's version). To reproduce a
   failure, follow `specs/001-platform-baseline/quickstart.md` with that Python.
+- Run the suite and the kill list as a normal user, as CI does. Some sandbox proofs (a workspace
+  whose permission bits were stripped, a file owned by another user) are meaningless for root,
+  which ignores permission bits, so a mutant of the sandbox context can survive there.
+- `.github/workflows/sandbox-isolation.yml` runs the probes of `apps/core/tests/sandbox_isolation`
+  against the real runtimes (pinned gVisor, Firejail) on every change that touches the sandbox
+  code; it fails instead of skipping when a runtime cannot run.
