@@ -22,6 +22,7 @@ from urllib.parse import urldefrag  # noqa: F401
 from src.api.entities_api.clients.inference_accounting_context import (  # noqa: F401
     inference_accounting_turn,
 )
+from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced  # noqa: F401
 from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
     RUN_FAILED,
     STREAM_FAILED,
@@ -219,6 +220,8 @@ class FakeWorker(Core, Context):
         )
         self._run_user_id = "owner"
         self.assistant_id = "a"
+        # Ordinary chat: the Assistant is not in Agent Mode, so the engine opens no harness session.
+        self.assistant_config = {}
         self.final_tools = final_tools
         self.natural = natural
         self.dispatched = 0

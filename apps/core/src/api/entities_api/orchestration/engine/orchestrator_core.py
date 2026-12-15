@@ -11,6 +11,13 @@ Execution ledger:
 - Assistant identity restored across inference turns and SDK continuations.
 - No supervisor deletion during nonterminal SDK handoff.
 - Terminal cleanup records actor retirement before Assistant soft-deletion.
+
+Agent Harness (specs/014-agent-harness):
+- A Run that was created in Agent Mode holds a harness session while this engine executes it:
+  a lease on its newest execution attempt, a record of every turn, Action and checkpoint in the
+  execution ledger, and a fence that stops a worker that a newer attempt superseded.
+- Ordinary chat gets no session and nothing in this loop differs for it.
+- The session adds no tool path and no provider call: tools and providers are what they were.
 """
 
 from __future__ import annotations
@@ -39,6 +46,8 @@ from src.api.entities_api.clients.inference_accounting_context import (
 )
 from src.api.entities_api.constants.platform import PLATFORM_TOOLS
 from src.api.entities_api.dependencies import get_redis_sync
+from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced
+from src.api.entities_api.harness.session import open_session as open_harness_session
 from src.api.entities_api.orchestration.mixins.assistant_cache_mixin import (
     AssistantCacheMixin,
 )
@@ -69,7 +78,9 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
     EMPTY_REPLY,
+    RUN_ALREADY_EXECUTING,
     RUN_FAILED,
+    RUN_SUPERSEDED,
     STREAM_FAILED,
     SafeError,
     fail_run,
@@ -716,6 +727,11 @@ class OrchestratorCore(
         - incomplete_details: written on max-turn failure
 
         The execution ledger does not replace RunService.
+
+        Agent Mode (spec 014): when the Run was created in Agent Mode the engine opens a
+        harness session before the first turn and closes it when it stops executing. The
+        session records each turn, Action and checkpoint, renews the Run's lease while this
+        worker is alive and fences this worker out if a newer attempt takes the Run over.
         """
 
         self._scratch_pad_thread = None
@@ -783,8 +799,45 @@ class OrchestratorCore(
 
         clean_exit = False
         stream_failed = False
+        harness = None
 
         try:
+            # Agent Mode (spec 014). Ordinary chat gets no session: ``harness`` stays None and
+            # every harness line below is skipped. The assistant's setting is read once per call
+            # and only spares ordinary chat the database read that opening a session makes (an
+            # Assistant switched off in the middle of a Run opens no session for the next call,
+            # research M3); whether this Run is an Agent Mode Run is decided by its own snapshot
+            # (``open_session``). A Run that another worker is executing is refused here,
+            # before this engine touches anything.
+            opened = (
+                await open_harness_session(run_id, budget=max_turns)
+                if self.assistant_config.get("agent_mode")
+                else None
+            )
+            if opened is not None:
+                harness = opened.session
+                self._native_exec.harness = harness
+                harness.start_heartbeat()
+                # The turn counter is the durable one: the Run's read model does not carry it,
+                # so the hydration above starts every call at 0.
+                turn_count = max(turn_count, harness.turn)
+                if opened.unresolved:
+                    # A worker was lost mid-Action: the tools are not run again; the model
+                    # and the ledger are told that their outcome is unknown.
+                    authorized = await self._resolve_authorized_consumer_tool_names(
+                        assistant_id
+                    )
+                    await harness.resolve_unresolved(
+                        self._native_exec,
+                        opened.unresolved,
+                        is_client_tool=lambda name: _should_handoff_to_sdk_user_tool(
+                            tool_name=name,
+                            platform_tools=PLATFORM_TOOLS,
+                            mcp_executor=self._get_mcp_tool_executor(name),
+                            authorized_consumer_tool_names=authorized,
+                        ),
+                    )
+
             while turn_count < max_turns or self._research_synthesis_retry_pending:
                 await self._native_exec.assert_execution_active(run_id)
                 self._research_synthesis_retry_pending = False
@@ -825,6 +878,9 @@ class OrchestratorCore(
                         "ORCHESTRATOR ▸ Failed to write turn " "state (non-fatal): %s",
                         lifecycle_exc,
                     )
+
+                if harness is not None:
+                    await harness.turn_started(turn_count, StatusEnum.in_progress.value)
 
                 # ------------------------------------------------------
                 # Reset per-turn state
@@ -1199,6 +1255,10 @@ class OrchestratorCore(
                 # Execute the tool batch
                 # ------------------------------------------------------
 
+                # No tool starts under an attempt that a newer one superseded.
+                if harness is not None:
+                    await harness.assert_current()
+
                 async with aclosing(
                     self._bounded_tool_calls(
                         thread_id=thread_id,
@@ -1228,6 +1288,9 @@ class OrchestratorCore(
                     # Returning from an async generator still runs
                     # finally. Supervisor cleanup below checks the
                     # authoritative Run status before deleting it.
+                    if harness is not None:
+                        await harness.checkpoint(turn_count, "handoff")
+                        await harness.release(StatusEnum.pending_action.value)
                     return
 
                 LOG.info(
@@ -1235,6 +1298,9 @@ class OrchestratorCore(
                     "Looping internally...",
                     turn_count,
                 )
+
+                if harness is not None:
+                    await harness.checkpoint(turn_count, "continue")
 
                 if self._research_output_role:
                     self._research_protocol_retries = 0
@@ -1282,6 +1348,26 @@ class OrchestratorCore(
         # --------------------------------------------------------------
         # Outer exception guard
         # --------------------------------------------------------------
+
+        except HarnessBusy:
+            # A live worker executes this Run. Leave the Run exactly as it is: failing or
+            # cancelling it here would stop the worker that owns it.
+            LOG.warning(
+                "ORCHESTRATOR ▸ [Run: %s] already executed by a live worker", run_id
+            )
+            yield json.dumps(
+                {"type": "error", "content": RUN_ALREADY_EXECUTING, "run_id": run_id}
+            )
+
+        except HarnessFenced:
+            # A newer attempt took the Run over while this worker was presumed lost. The Run,
+            # its Actions and the thread belong to that attempt: stop without writing to them.
+            LOG.warning(
+                "ORCHESTRATOR ▸ [Run: %s] superseded by a newer attempt", run_id
+            )
+            yield json.dumps(
+                {"type": "error", "content": RUN_SUPERSEDED, "run_id": run_id}
+            )
 
         except (asyncio.CancelledError, GeneratorExit):
             # A closed consumer is not a successful execution. Preserve already
@@ -1385,6 +1471,19 @@ class OrchestratorCore(
                         "deferred for recovery (Run=%s): %s",
                         run_id,
                         lifecycle_exc,
+                    )
+
+            # Stop renewing the lease. The Run's ledger attempt was ended by whoever moved the Run
+            # to a terminal status, and a handoff released it.
+            if harness is not None:
+                self._native_exec.harness = None
+                try:
+                    await harness.close()
+                except Exception as harness_exc:
+                    LOG.warning(
+                        "ORCHESTRATOR ▸ Harness close failed (Run=%s): %s",
+                        run_id,
+                        harness_exc,
                     )
 
             # Only clear request-scoped Python state.

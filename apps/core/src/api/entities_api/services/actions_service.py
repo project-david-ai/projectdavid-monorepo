@@ -9,6 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.harness import hooks as harness_hooks
+from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
 from src.api.entities_api.utilities.safe_errors import internal_error
@@ -122,11 +124,19 @@ class ActionService:
             db.commit()
 
     def create_action(
-        self, action_data: validator.ActionCreate, *, user_id: Optional[str] = None
+        self,
+        action_data: validator.ActionCreate,
+        *,
+        user_id: Optional[str] = None,
+        harness_epoch_id: Optional[str] = None,
     ) -> validator.ActionRead:
         """
         Creates a new action.
         COMPATIBILITY FIX: Now persists tool_name, decision_payload, and confidence_score.
+
+        ``harness_epoch_id`` is the execution attempt of the engine that creates the Action
+        (spec 014): the Action is refused when a newer attempt owns the Run. An Action of an
+        Agent Mode Run is recorded in the execution ledger by the same transaction.
         """
         logging_utility.info(
             "Creating action for tool: %s, run_id: %s",
@@ -165,6 +175,7 @@ class ActionService:
                 )
 
                 db.add(new_action)
+                harness_hooks.action_created(db, new_action, epoch_id=harness_epoch_id)
                 db.commit()
                 db.refresh(new_action)
 
@@ -184,6 +195,9 @@ class ActionService:
                     "IntegrityError during action creation: %s", str(e)
                 )
                 raise HTTPException(status_code=400, detail="Invalid action data")
+            except HarnessFenced:
+                db.rollback()
+                raise
             except Exception as e:
                 db.rollback()
                 raise internal_error(
@@ -220,10 +234,12 @@ class ActionService:
         action_update: validator.ActionUpdate,
         *,
         user_id: Optional[str] = None,
+        harness_epoch_id: Optional[str] = None,
     ) -> validator.ActionRead:
         with SessionLocal() as db:
             action = self._get_action_or_404(db, action_id, user_id)
 
+            previous_status = action.status
             action.status = action_update.status
             action.result = action_update.result
 
@@ -231,6 +247,11 @@ class ActionService:
                 action.is_processed = True
                 action.processed_at = datetime.now()
 
+            # Spec 014: a write from a superseded attempt is refused; an Action of an Agent
+            # Mode Run that reaches a terminal status is recorded in the same transaction.
+            harness_hooks.action_status_changed(
+                db, action, previous_status, epoch_id=harness_epoch_id
+            )
             db.commit()
             db.refresh(action)
 

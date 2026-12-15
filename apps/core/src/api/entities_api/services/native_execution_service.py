@@ -58,6 +58,11 @@ class NativeExecutionService:
     """
 
     def __init__(self):
+        # The harness session of the Agent Mode Run that the engine of this service executes,
+        # set by the engine while it holds the session (spec 014). Every write below that
+        # changes a Run or an Action carries its attempt, so that a worker that a newer
+        # attempt superseded cannot land a write. None for ordinary chat.
+        self.harness = None
         self.action_svc = ActionService()
         self.assistant_svc = AssistantService()
         self.run_svc = RunService()
@@ -316,14 +321,21 @@ class NativeExecutionService:
         decision: Optional[Dict] = None,
     ) -> Any:
         normalised_args = self._coerce_function_args(function_args)
+        harness = self.harness
         req = self.val_interface.ActionCreate(
             tool_name=tool_name,
             run_id=run_id,
             tool_call_id=tool_call_id,
             function_args=normalised_args,
             decision=decision,
+            # The turn that asked for the tool is recorded for an Agent Mode Run only.
+            **({"turn_index": harness.turn} if harness is not None else {}),
         )
-        return await run_tracked_sync(self.action_svc.create_action, req)
+        return await run_tracked_sync(
+            self.action_svc.create_action,
+            req,
+            **({"harness_epoch_id": harness.epoch_id} if harness is not None else {}),
+        )
 
     async def update_action_status(
         self,
@@ -340,7 +352,16 @@ class NativeExecutionService:
                 status=status,
                 result=persisted_result,
             )
-            return self.action_svc.update_action_status(action_id, req)
+            harness = self.harness
+            return self.action_svc.update_action_status(
+                action_id,
+                req,
+                **(
+                    {"harness_epoch_id": harness.epoch_id}
+                    if harness is not None
+                    else {}
+                ),
+            )
 
         return await run_tracked_sync(_update)
 
@@ -954,12 +975,22 @@ class NativeExecutionService:
         )
 
     async def update_run_status(self, run_id: str, new_status: str) -> Any:
+        harness = self.harness
         return await run_tracked_sync(
-            self.run_svc.update_run_status, run_id, new_status
+            self.run_svc.update_run_status,
+            run_id,
+            new_status,
+            **({"harness_epoch_id": harness.epoch_id} if harness is not None else {}),
         )
 
     async def update_run_fields(self, run_id: str, **fields) -> Any:
-        return await run_tracked_sync(self.run_svc.update_run_fields, run_id, **fields)
+        harness = self.harness
+        return await run_tracked_sync(
+            self.run_svc.update_run_fields,
+            run_id,
+            **({"harness_epoch_id": harness.epoch_id} if harness is not None else {}),
+            **fields,
+        )
 
     async def save_assistant_message_chunk(
         self,
