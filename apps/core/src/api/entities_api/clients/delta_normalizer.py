@@ -449,12 +449,21 @@ class DeltaNormalizer:
                 last_finish_reason = finish_reason
             if isinstance(delta, dict):
                 r_content = delta.get("reasoning_content") or delta.get("thinking")
+                # Hyperbolic exposes reasoning as a separate text delta.
+                if not r_content and "reasoning" in delta:
+                    alias = delta["reasoning"]
+                    if native_only or isinstance(alias, str):
+                        r_content = alias
                 t_calls = delta.get("tool_calls")
                 seg = delta.get("content", "")
             else:
                 r_content = getattr(delta, "reasoning_content", None) or getattr(
                     delta, "thinking", None
                 )
+                if not r_content:
+                    alias = getattr(delta, "reasoning", None)
+                    if isinstance(alias, str):
+                        r_content = alias
                 t_calls = getattr(delta, "tool_calls", None)
                 seg = getattr(delta, "content", "")
 

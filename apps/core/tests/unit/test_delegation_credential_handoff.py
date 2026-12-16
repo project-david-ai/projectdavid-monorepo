@@ -142,6 +142,7 @@ def _harness():
             id=run_id,
             user_id="user_test",
             status="in_progress",
+            model=observations.parent_metadata.get("delegated_model"),
             meta_data=observations.parent_metadata,
         )
 
@@ -290,9 +291,14 @@ def test_two_research_delegations_reuse_request_credentials():
                     "origin_run_id": "run_child",
                 }
             ]
-            assert [
-                chunk["content"] for chunk in chunks if chunk["type"] == "reasoning"
-            ] == ["Private reasoning"]
+            assert [chunk for chunk in chunks if chunk["type"] == "reasoning"] == [
+                {
+                    "type": "reasoning",
+                    "content": "Private reasoning",
+                    "run_id": "run_parent",
+                    "origin_run_id": "run_child",
+                }
+            ]
 
         assert observed.sdk_keys == [
             "project_first",
