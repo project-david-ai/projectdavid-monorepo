@@ -77,6 +77,10 @@ contexts:
     name: Agent harness (Agent Mode execution)
     aggregates: [AgentSession, ExecutionLease, AgentCheckpoint]
     spec: specs/014-agent-harness
+  authority:
+    name: Execution authority (who decides what an execution may do)
+    aggregates: [ToolAuthority, RunBookkeeping, ExecutionBoundary]
+    spec: specs/015-execution-authority
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -1301,6 +1305,158 @@ invariants:
       - apps/core/src/api/entities_api/services/runs_service.py::RunService
       - apps/core/src/api/entities_api/harness/hooks.py::run_transitioned
       - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
+  # ------------------------------------------------------------------ execution authority
+  - id: INV-AUT-01
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      A model's request is never an authorisation. A tool call that names a tool the dispatcher
+      routes to a platform handler (the sandboxed and outbound tools, file search, the scratchpad
+      and the delegation tools) runs only if the Assistant's own declaration authorises that
+      name: a platform tool type authorises the functions that type provides, and a function
+      definition authorises only the orchestration tools that may be declared that way. A call
+      that is not authorised is refused with a message to the model and no handler runs, in
+      every execution mode. The decision fails closed: an Assistant whose declaration cannot be
+      read authorises nothing, and a malformed declaration authorises nothing.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_authority.py::authorised_tool_names
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls
+  - id: INV-AUT-02
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      There is one list of routed tools. The names the dispatcher sends to a platform handler,
+      the names the authorisation decision covers, the names an MCP alias may not take, the
+      names the platform tool types provide and the platform's tool lists are the same set (a
+      research worker is offered a subset), so a handler cannot be added to the dispatcher
+      without the decision covering it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_authority.py
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin
+  - id: INV-AUT-03
+    kind: aggregate
+    context: authority
+    aggregate: RunBookkeeping
+    rule: >-
+      The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own
+      facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in
+      a delegation tree, the delegated model) cannot be written by a client: creating a Run,
+      replacing its metadata and patching its fields each refuse a Run that names one (422, naming
+      the key) and change nothing. The engine writes them through its own entry points, and a
+      client's own metadata is untouched.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/routers/runs_router.py::create_run
+      - apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields
+      - apps/core/src/api/entities_api/routers/runs_router.py::update_run_metadata
+  - id: INV-AUT-04
+    kind: aggregate
+    context: authority
+    aggregate: RunBookkeeping
+    rule: >-
+      The identity an execution acts under is the Run row's. Every worker takes the user it acts
+      for from the owner of the Run, and nothing reads that identity out of a Run's metadata, so a
+      delegation creates its Assistants, threads, messages and child Runs under the Run's owner and
+      no one else.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin
+  - id: INV-AUT-05
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      The destination of a model call is the platform's choice. The server sends a prompt only to an
+      endpoint the operator registered (the route registry) or configured (the environment): neither
+      the request nor the Run's metadata can name it, and a model that needs a registered route and
+      has none is refused before any request is made.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+  - id: INV-AUT-06
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      An Assistant answers with what its owner owns. When an update names vector stores, a store
+      that the caller does not own is not attached and nothing of it (its identity, name,
+      collection or configuration) is read back; it answers exactly as an id that does not exist.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+  - id: INV-AUT-07
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      A signer has no default secret. The sandbox ticket signer refuses to mint when its secret is
+      not configured (500, in a fixed message that says nothing of why), a ticket signed with a
+      published default is not one it made, and no production code reads a secret, token, password
+      or key from the environment with a literal default.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/utilities/mint_computer_ticket.py::mint_computer_ticket
+      - apps/core/src/api/entities_api/utilities/mint_computer_ticket.py::_signing_secret
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket
+  - id: INV-AUT-08
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      Every route authenticates its caller or is on a closed list of open routes. The routes that
+      carry no API-key dependency are the root greeting, the health probe, the API description and
+      documentation pages, the signed file download (whose signature is the credential) and the
+      completions route (which authenticates inside its handler, before it looks anything up); a
+      route added without authentication fails until its author lists it, with the reason.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/app.py::create_app
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
+      - apps/core/src/api/entities_api/dependencies.py::get_protected_service_key
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+  - id: INV-AUT-09
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      A function that a consumer or an MCP integration provides runs only if the Assistant
+      declared it. The call is authorised by the Assistant's function definitions and by nothing
+      else (not by a platform tool type, not by another type that carries a function, not by the
+      model's wording), and a malformed declaration authorises nothing. A refused call is
+      answered to the model in fixed words that name only the tool, and nothing runs: no Action
+      is created, no MCP executor is looked up, no call is handed to a client and the Run keeps
+      its status. An Assistant whose declaration cannot be read authorises no call.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_resolve_authorized_consumer_tool_names
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer
+  - id: INV-AUT-10
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      What an execution may do is decided by code that depends on nothing that executes. The modules
+      that hold the decision (the registry of routed tools and the list of reserved Run metadata)
+      import no engine, harness, provider, router, client or service, only the tool definitions
+      their names come from, so ordinary chat, an Agent Mode Run, a research worker and any
+      execution mode that is added later are authorised by the same code, and the dispatcher and
+      the Run service read it from there.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_authority.py
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture
@@ -1593,6 +1749,7 @@ gaps:
       - test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists
       - test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else
       - test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one
+      - test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one
   - id: GAP-11
     severity: medium
     status: closed
@@ -2287,3 +2444,159 @@ gaps:
       unchanged (see the maintainer decisions in specs/014-agent-harness/research.md).
     regression_tests:
       - test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call
+  - id: GAP-31
+    severity: medium
+    status: closed
+    title: The scratchpad and delegation tools ran without the Assistant declaring them
+    invariants: [INV-AUT-01, INV-AUT-02]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names
+      - apps/core/src/api/entities_api/constants/tools.py
+    impact: >-
+      The dispatcher checked seven platform tool names against what the Assistant had declared and
+      sent the three scratchpad tools and the two delegation tools to their handlers without that
+      check. A model could call them on an Assistant that had declared neither, and they ran even
+      when the Assistant's configuration could not be loaded, the one case in which the gate
+      exists to refuse everything. The dispatcher's own description said that a model cannot get
+      a platform tool its Assistant did not declare. The delegation tools create further Runs
+      under the caller's account, so what they spend is the caller's.
+    remediation: >-
+      Put every name the dispatcher routes under one decision that is derived from the same registry
+      as the dispatcher, so that a handler cannot be added without being gated, and let the tools
+      that the platform's own ephemeral Assistants declare as plain functions be authorised by that
+      declaration.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: `services/tool_authority.py` holds the one registry (`ROUTED_TOOL_NAMES`)
+      and the one decision (`authorised_tool_names`); the dispatcher's gate and the MCP alias check
+      read them, and the dispatcher's own branches are proved equal to the registry. A platform
+      tool type authorises the functions it provides; a function definition authorises only the
+      scratchpad and delegation tools; an Assistant whose declaration cannot be read authorises
+      nothing.
+    regression_tests:
+      - test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare
+      - test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides
+      - test_execution_authority.py::test_a_function_declaration_authorises_only_the_orchestration_tools
+      - test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names
+  - id: GAP-32
+    severity: high
+    status: closed
+    title: A client could write the engine's own bookkeeping into a Run, and the engine believed it
+    invariants: [INV-AUT-03, INV-AUT-04]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+    impact: >-
+      A Run's metadata is a field that the client fills when it creates or changes a Run. The
+      engine keeps its own bookkeeping in the same field and read it back as fact: the owner a
+      delegation acts for, the scratchpad shared with the parent Run, the place in a delegation
+      tree, the model a delegation uses. Every worker took the identity it acts under from that
+      field before the Run's own owner, so a client that wrote the key could make the engine
+      create Assistants, threads, messages and Runs in another account's name: the one place
+      where an identity was taken from a field that the caller writes. The flag meant to tell
+      the engine's writes from a client's existed and was never passed on.
+    remediation: >-
+      Reserve the engine's keys: refuse a client write that names one, let only the engine's own
+      entry points write them, and take the acting identity from the Run row.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: `services/run_metadata_policy.py` lists the engine-owned keys. The Run
+      service refuses a create, a metadata replacement or a field patch that carries a caller and
+      names one (422, naming the key), unless the engine marks its own write as trusted; the native
+      execution service passes that mark on; every worker takes the acting user from the owner of
+      the Run, and no code reads the owner out of the metadata.
+    regression_tests:
+      - test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run
+      - test_execution_authority.py::test_the_run_routes_refuse_a_reserved_key_before_anything_changes
+      - test_execution_authority.py::test_the_engine_takes_the_owner_of_a_run_from_the_run_row_only
+  - id: GAP-33
+    severity: critical
+    status: closed
+    title: The metadata of a Run chose where the server sent the prompt
+    invariants: [INV-AUT-05]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+    impact: >-
+      The vLLM and Ollama workers took the inference endpoint from a name in the Run's metadata
+      before they consulted the registry of endpoints or the configured server. Those two workers
+      use a plain HTTP client, outside the outbound network policy that guards every other
+      destination a tenant can influence (constitution VI), so a tenant that named a model with
+      the prefix `vllm/` or `ollama/` (the prefix selects the worker) could point the server's
+      request at a host of its choosing: a server-side request forgery reachable by any tenant,
+      which the constitution rates critical. The field is written by the caller (GAP-32). The
+      same name in the request body was read as well but the inference route never forwarded it.
+    remediation: >-
+      Remove the override: the destination comes from the registry or from configuration, and a
+      model that needs a registered route and has none is refused.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: both workers ignore the request's and the Run's metadata for the endpoint;
+      the vLLM worker resolves the registered route first and refuses a model that needs one and
+      has none before any request is made. An operator who relied on the override sets
+      `VLLM_BASE_URL` or `OLLAMA_BASE_URL`, or registers the route.
+    regression_tests:
+      - test_execution_authority.py::test_a_runs_metadata_cannot_choose_where_the_server_sends_the_prompt
+      - test_execution_authority.py::test_no_production_code_reads_a_model_endpoint_from_metadata
+  - id: GAP-34
+    severity: low
+    status: closed
+    title: Updating an Assistant read back another tenant's vector store
+    invariants: [INV-AUT-06]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+    impact: >-
+      An Assistant update that named a vector store looked the store up by its id alone, and the
+      answer carried the store's record (owner, name, collection, configuration) whoever owned it.
+      Nothing was persisted and file search checks the store's owner when it runs, so what leaked
+      was the metadata of a store whose id the caller already knew.
+    remediation: >-
+      Look the store up by its id and its owner, so that a foreign id answers like a missing one.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: the lookup of the stores an update names filters on the caller's ownership.
+    regression_tests:
+      - test_execution_authority.py::test_an_assistant_update_never_reads_back_another_tenants_vector_store
+  - id: GAP-35
+    severity: low
+    status: closed
+    title: The sandbox ticket signer had a default secret
+    invariants: [INV-AUT-07]
+    observed:
+      - apps/core/src/api/entities_api/utilities/mint_computer_ticket.py::mint_computer_ticket
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket
+    impact: >-
+      The signer used the secret from `SANDBOX_AUTH_SECRET`, and a published default when the
+      variable was missing, so a deployment that forgot the variable signed tickets that anyone
+      could forge. Every other signer of the platform refuses to sign without its key
+      (constitution V).
+    remediation: Refuse to mint a ticket when the secret is not configured.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: the signer reads its secret when it mints and raises when it is missing;
+      the route answers 500 in a fixed message. A scan proves that no production code reads a
+      secret from the environment with a literal default.
+    regression_tests:
+      - test_execution_authority.py::test_the_computer_ticket_signer_refuses_without_its_secret
+      - test_execution_authority.py::test_no_production_secret_has_a_default_value
+  - id: GAP-36
+    severity: low
+    status: closed
+    title: File search described a failing vector store to the model
+    invariants: [INV-ARC-03]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin
+    impact: >-
+      When a vector store of a search raised, the text of its exception went into the tool output
+      that the model and the caller read, where it can name the host or the port of the vector
+      database: the leak that GAP-18 closed elsewhere, in one more place.
+    remediation: Say fixed words to the model and keep the exception in the log.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: the text that file search returns for a failing store passes through the
+      fixed-words filter, and the exception stays in the log.
+    regression_tests:
+      - test_execution_authority.py::test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns

@@ -2576,6 +2576,15 @@ mutants:
     tests: [test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream]
     rationale: A transition that is refused escapes the engine, so the stream ends in an exception instead of its error frame.
 
+  - id: M-ARC03-48
+    invariant: INV-ARC-03
+    file: apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py
+    edits:
+      - find: "                        f\"Store '{vid}': {public_text(exc, TOOL_FAILED)}\"\n"
+        replace: "                        f\"Store '{vid}': {exc}\"\n"
+    tests: [test_execution_authority.py::test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns]
+    rationale: A failing vector store is described to the model in the words of the exception, which can name the host of the vector database.
+
   # ---------------------------------------------------------------- tool integration
   - id: M-TOL-01
     invariant: INV-TOL-01
@@ -4853,6 +4862,360 @@ mutants:
         replace: "        pass\n"
     tests: [test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor]
     rationale: The actor of an attempt stays active after the Run ended.
+
+  # ---------------------------------------------------------------- execution authority
+  - id: M-AUT01-01
+    invariant: INV-AUT-01
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "            if isinstance(name, str) and name in FUNCTION_DECLARABLE_TOOL_NAMES:\n"
+        replace: "            if isinstance(name, str) and name in ROUTED_TOOL_NAMES:\n"
+    tests: [test_execution_authority.py::test_a_function_declaration_authorises_only_the_orchestration_tools]
+    rationale: A function definition that carries the name of a sandboxed or outbound tool authorises it, so a tenant declares a plain function and gets the platform tool.
+
+  - id: M-AUT01-02
+    invariant: INV-AUT-01
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "            allowed |= PLATFORM_TYPE_TOOL_NAMES[kind]\n"
+        replace: "            allowed |= ROUTED_TOOL_NAMES\n"
+    tests: [test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides]
+    rationale: Declaring one platform tool type authorises every routed tool, so a single opt-in opens them all.
+
+  - id: M-AUT01-03
+    invariant: INV-AUT-01
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "        if isinstance(kind, str) and kind in PLATFORM_TYPE_TOOL_NAMES:\n"
+        replace: "        if kind in PLATFORM_TYPE_TOOL_NAMES:\n"
+    tests: [test_execution_authority.py::test_only_the_assistants_own_declaration_is_read_to_decide]
+    rationale: A malformed declaration raises in the middle of a turn instead of authorising nothing.
+
+  - id: M-AUT01-04
+    invariant: INV-AUT-01
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "    for tool_type, definition in PLATFORM_TOOL_MAP.items()\n"
+        replace: "    for tool_type, definition in PLATFORM_TOOL_MAP.items()\n    if tool_type != \"scratchpad\"\n"
+    tests: [test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides]
+    rationale: A platform tool type drops out of the decision, so an Assistant that declares it is given none of its tools.
+
+  - id: M-AUT01-05
+    invariant: INV-AUT-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "                exc,\n            )\n            return frozenset()\n"
+        replace: "                exc,\n            )\n            return ROUTED_TOOL_NAMES\n"
+    tests: [test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare]
+    rationale: An Assistant whose declaration cannot be read authorises every routed tool, so the gate opens exactly when it cannot check.
+
+  - id: M-AUT01-06
+    invariant: INV-AUT-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "        return authorised_tool_names(cfg.get(\"tools\"))\n"
+        replace: "        return ROUTED_TOOL_NAMES\n"
+    tests: [test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare, test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides]
+    rationale: The gate allows every routed tool whatever the Assistant declared.
+
+  - id: M-AUT01-07
+    invariant: INV-AUT-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            if self._is_platform_tool(name) and name not in allowed_platform_tool_names:\n"
+        replace: "            if False:\n"
+    tests: [test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare]
+    rationale: The dispatcher stops comparing a call with the declaration, so a model's request is its own authorisation.
+
+  - id: M-AUT02-01
+    invariant: INV-AUT-02
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "    frozenset().union(*PLATFORM_TYPE_TOOL_NAMES.values()) | DELEGATION_TOOL_NAMES\n"
+        replace: "    frozenset().union(*PLATFORM_TYPE_TOOL_NAMES.values())\n"
+    tests: [test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names]
+    rationale: The delegation tools drop out of the registry, so the dispatcher routes names that the decision does not know.
+
+  - id: M-AUT02-02
+    invariant: INV-AUT-02
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "    _MCP_RESERVED_ROUTED_NAMES: frozenset[str] = ROUTED_TOOL_NAMES\n"
+        replace: "    _MCP_RESERVED_ROUTED_NAMES: frozenset[str] = frozenset()\n"
+    tests: [test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names]
+    rationale: An MCP alias may take the name of a routed platform tool, so a tool a tenant registers shadows the platform's.
+
+  - id: M-AUT02-03
+    invariant: INV-AUT-02
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "    _PLATFORM_TOOL_NAMES: frozenset = ROUTED_TOOL_NAMES\n"
+        replace: "    _PLATFORM_TOOL_NAMES: frozenset = frozenset(\n        {\n            \"code_interpreter\",\n            \"computer\",\n            \"file_search\",\n            \"read_web_page\",\n            \"scroll_web_page\",\n            \"search_web_page\",\n            \"perform_web_search\",\n        }\n    )\n"
+    tests: [test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names]
+    rationale: The gate goes back to a list of its own that leaves out the scratchpad and the delegation tools, so those run without a declaration.
+
+  - id: M-AUT03-01
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "        \"batfish_owner_user_id\",\n        \"scratch_pad_thread\",\n"
+        replace: "        \"scratch_pad_thread\",\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: The owner a delegation acts for is no longer reserved, so a client writes it into a Run.
+
+  - id: M-AUT03-02
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "        \"parent_run_id\",\n"
+        replace: ""
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: The place of a Run in a delegation tree is no longer reserved, so a client attaches its Run to someone else's tree.
+
+  - id: M-AUT03-03
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "    if named:\n        raise HTTPException(\n"
+        replace: "    if False:\n        raise HTTPException(\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: The policy names the reserved keys and never refuses a write.
+
+  - id: M-AUT03-04
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if not trusted_metadata:\n            reject_engine_owned_metadata(getattr(run_data, \"meta_data\", None))\n"
+        replace: "        pass\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: Creating a Run does not check its metadata, so a client creates a Run that names the engine's keys.
+
+  - id: M-AUT03-05
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n"
+        replace: "        pass\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: Patching a Run's fields does not check its metadata.
+
+  - id: M-AUT03-06
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(new_metadata)\n"
+        replace: "        pass\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: Replacing a Run's metadata does not check it.
+
+  - id: M-AUT03-07
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n"
+        replace: "        if True:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: The engine's own writes are refused as well as a client's, so a delegation cannot record its model.
+
+  - id: M-AUT03-08
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            return self.run_svc.create_run(\n                req, user_id=user_id, trusted_metadata=trusted_metadata\n            )\n"
+        replace: "            return self.run_svc.create_run(req, user_id=user_id)\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: The engine's mark is dropped on its way to the Run service, so a delegation cannot create its child Run.
+
+  - id: M-AUT03-09
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "        return svc.update_run_fields(  # \u2190 FIXED: user_id now forwarded\n            run_id, user_id=auth_key.user_id, **payload\n        )\n"
+        replace: "        return svc.update_run_fields(run_id, **payload)\n"
+    tests: [test_execution_authority.py::test_the_run_routes_refuse_a_reserved_key_before_anything_changes]
+    rationale: The field patch route stops passing the caller on, so the service takes the write for the engine's and lets a client write the keys.
+
+  - id: M-AUT03-10
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "    return svc.update_run(run_id, metadata, user_id=auth_key.user_id)\n"
+        replace: "    return svc.update_run(run_id, metadata)\n"
+    tests: [test_execution_authority.py::test_the_run_routes_refuse_a_reserved_key_before_anything_changes]
+    rationale: The metadata route stops passing the caller on, so the service takes the write for the engine's.
+
+  - id: M-AUT03-11
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            is_protected_key=bool(auth_key.is_protected),\n        )\n"
+        replace: "            is_protected_key=bool(auth_key.is_protected),\n            trusted_metadata=True,\n        )\n"
+    tests: [test_execution_authority.py::test_the_run_routes_refuse_a_reserved_key_before_anything_changes]
+    rationale: The create route marks a client's metadata as the engine's own.
+
+  - id: M-AUT04-01
+    invariant: INV-AUT-04
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                    self._batfish_owner_user_id = run.user_id\n"
+        replace: "                    self._batfish_owner_user_id = (\n                        meta.get(\"batfish_owner_user_id\") or run.user_id\n                    )\n"
+    tests: [test_execution_authority.py::test_the_engine_takes_the_owner_of_a_run_from_the_run_row_only]
+    rationale: A worker acts for the user named in the Run's metadata before the Run's own owner.
+
+  - id: M-AUT04-02
+    invariant: INV-AUT-04
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "                    self._batfish_owner_user_id = run.user_id\n"
+        replace: "                    self._batfish_owner_user_id = (\n                        meta.get(\"batfish_owner_user_id\") or run.user_id\n                    )\n"
+    tests: [test_execution_authority.py::test_the_engine_takes_the_owner_of_a_run_from_the_run_row_only]
+    rationale: Another worker reads the acting identity out of the Run's metadata.
+
+  - id: M-AUT04-03
+    invariant: INV-AUT-04
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "            origin_user_id = getattr(self, \"_batfish_owner_user_id\", None)\n"
+        replace: "            origin_user_id = (\n                (await self._native_exec.retrieve_run(run_id)).meta_data or {}\n            ).get(\"batfish_owner_user_id\") or getattr(self, \"_batfish_owner_user_id\", None)\n"
+    tests: [test_execution_authority.py::test_the_engine_takes_the_owner_of_a_run_from_the_run_row_only]
+    rationale: A delegation creates its Assistants, threads and Runs for the user the Run's metadata names.
+
+  - id: M-AUT05-01
+    invariant: INV-AUT-05
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "            target_url = mesh_resolved_url or self.base_url\n"
+        replace: "            target_url = (\n                run_metadata.get(\"vllm_base_url\") or mesh_resolved_url or self.base_url\n            )\n"
+    tests: [test_execution_authority.py::test_a_runs_metadata_cannot_choose_where_the_server_sends_the_prompt, test_execution_authority.py::test_no_production_code_reads_a_model_endpoint_from_metadata]
+    rationale: The Run's metadata chooses where the server sends the prompt.
+
+  - id: M-AUT05-02
+    invariant: INV-AUT-05
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "            if not mesh_resolved_url and InferenceResolver.requires_registered_route(\n                model\n            ):\n"
+        replace: "            if False:\n"
+    tests: [test_execution_authority.py::test_a_runs_metadata_cannot_choose_where_the_server_sends_the_prompt]
+    rationale: A model that needs a registered route and has none is sent to the configured server instead of being refused.
+
+  - id: M-AUT05-03
+    invariant: INV-AUT-05
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            # The endpoint is the operator's (OLLAMA_BASE_URL); it is never read from the\n"
+        replace: "            custom_ollama_url = (kwargs.get(\"meta_data\") or {}).get(\"ollama_base_url\")\n            # The endpoint is the operator's (OLLAMA_BASE_URL); it is never read from the\n"
+      - find: "                    think=kwargs.get(\"think\", False),\n                ),\n"
+        replace: "                    think=kwargs.get(\"think\", False),\n                    base_url=custom_ollama_url,\n                ),\n"
+    tests: [test_execution_authority.py::test_no_production_code_reads_a_model_endpoint_from_metadata]
+    rationale: The request names the endpoint of the Ollama server the worker posts the prompt to.
+
+  - id: M-AUT06-01
+    invariant: INV-AUT-06
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                        VectorStore.id.in_(self._extract_ids(data[\"vector_stores\"])),\n                        VectorStore.user_id == user_id,\n"
+        replace: "                        VectorStore.id.in_(self._extract_ids(data[\"vector_stores\"])),\n"
+    tests: [test_execution_authority.py::test_an_assistant_update_never_reads_back_another_tenants_vector_store]
+    rationale: A vector store is found by its id alone, so another tenant's store is read back to the caller.
+
+  - id: M-AUT07-01
+    invariant: INV-AUT-07
+    file: apps/core/src/api/entities_api/utilities/mint_computer_ticket.py
+    edits:
+      - find: "    secret = os.getenv(\"SANDBOX_AUTH_SECRET\")\n    if not secret:\n        raise TicketSigningUnavailable(\"SANDBOX_AUTH_SECRET is not configured\")\n    return secret\n"
+        replace: "    return os.getenv(\"SANDBOX_AUTH_SECRET\", \"dev_secret_key_change_this\")\n"
+    tests: [test_execution_authority.py::test_the_computer_ticket_signer_refuses_without_its_secret, test_execution_authority.py::test_no_production_secret_has_a_default_value]
+    rationale: The signer falls back to a published secret when its own is missing, so its tickets can be forged.
+
+  - id: M-AUT07-02
+    invariant: INV-AUT-07
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "    except TicketSigningUnavailable:\n        logging_utility.error(\"SANDBOX_AUTH_SECRET is missing in Main API env\")\n        raise HTTPException(status_code=500, detail=\"Could not generate credentials\")\n"
+        replace: "    except TicketSigningUnavailable as exc:\n        raise HTTPException(status_code=500, detail=str(exc))\n"
+    tests: [test_execution_authority.py::test_the_computer_ticket_signer_refuses_without_its_secret]
+    rationale: The route tells the caller which setting is missing.
+
+  - id: M-AUT07-03
+    invariant: INV-AUT-07
+    file: apps/core/src/api/entities_api/services/generated_artifact_registration.py
+    edits:
+      - find: "    secret = os.getenv(\"SANDBOX_AUTH_SECRET\")\n"
+        replace: "    secret = os.getenv(\"SANDBOX_AUTH_SECRET\", \"change-me\")\n"
+    tests: [test_execution_authority.py::test_no_production_secret_has_a_default_value]
+    rationale: Another signer of the sandbox gets a default secret.
+
+  - id: M-AUT08-01
+    invariant: INV-AUT-08
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "    auth_key: ApiKeyModel = Depends(get_api_key),  # <--- SECURED BY API KEY\n"
+        replace: "    auth_key: ApiKeyModel = Depends(lambda: None),  # <--- SECURED BY API KEY\n"
+    tests: [test_execution_authority.py::test_every_route_authenticates_its_caller_or_is_on_the_public_list]
+    rationale: A route that issues sandbox tickets loses its API-key dependency, so anyone can ask for one.
+
+  - id: M-AUT08-02
+    invariant: INV-AUT-08
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            authenticated_key = await get_api_key(\n                api_key_header=project_api_key,\n                db=db,\n            )\n"
+        replace: "            authenticated_key = await _trust_header(project_api_key)\n"
+    tests: [test_execution_authority.py::test_every_route_authenticates_its_caller_or_is_on_the_public_list]
+    rationale: The completions route, which authenticates inside its handler, stops checking the key it was given.
+
+  - id: M-AUT09-01
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "        if call.name not in authorized_names:\n"
+        replace: "        if not call.name:\n"
+    tests: [test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function]
+    rationale: The consumer gate stops comparing the name the model asked for with the Assistant's declaration, so any function name runs.
+
+  - id: M-AUT09-02
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            return\n\n        action = await self._native_exec.create_action(\n"
+        replace: "            pass\n\n        action = await self._native_exec.create_action(\n"
+    tests: [test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function]
+    rationale: A refused consumer call is still recorded as an Action and handed to the client after the model has been told no.
+
+  - id: M-AUT09-03
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            if tool.get(\"type\") != \"function\":\n                continue\n"
+        replace: "            if tool.get(\"type\") is None:\n                continue\n"
+    tests: [test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function]
+    rationale: A declaration of any type that carries a function name authorises a consumer call, not only a function definition.
+
+  - id: M-AUT09-04
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            return frozenset()\n\n        raw_tools = (\n"
+        replace: "            raise\n\n        raw_tools = (\n"
+    tests: [test_execution_authority.py::test_an_assistant_whose_declaration_cannot_be_read_gets_no_consumer_call_through]
+    rationale: An Assistant whose declaration cannot be read is no longer answered with a refusal, so the failure escapes the gate.
+
+  - id: M-AUT10-01
+    invariant: INV-AUT-10
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "from __future__ import annotations\n"
+        replace: "from __future__ import annotations\n\nfrom src.api.entities_api.harness import vocabulary\n"
+    tests: [test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes]
+    rationale: The tool registry starts to depend on the agent harness, so one execution mode is no longer decided by the same code as the others.
+
+  - id: M-AUT10-02
+    invariant: INV-AUT-10
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "from fastapi import HTTPException\n"
+        replace: "from fastapi import HTTPException\n\nfrom src.api.entities_api.services.runs_service import RunService\n"
+    tests: [test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes]
+    rationale: The reserved-metadata list starts to depend on the service that applies it, so a second service cannot reuse it without the first.
 
   # ---------------------------------------------------------------- architecture
   - id: M-ARC01-01
