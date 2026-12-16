@@ -109,9 +109,24 @@ def test_dev_http_requires_explicit_opt_in(configured, monkeypatch):
         "oversized_400",
         "malformed_400",
         "error_after_200",
+        "gpt_oss_cached",
+        "gpt_oss20_cached",
+        "gpt_oss_cache_write",
+        "gpt_oss_invalid_cache",
+        "qwen_cached",
     ],
 )
 def test_managed_transport_order(configured, monkeypatch, failure):
+    model = {
+        "gpt_oss_cached": "openai.gpt-oss-120b-1:0",
+        "gpt_oss20_cached": "openai.gpt-oss-20b-1:0",
+        "gpt_oss_cache_write": "openai.gpt-oss-120b-1:0",
+        "gpt_oss_invalid_cache": "openai.gpt-oss-120b-1:0",
+        "qwen_cached": "qwen.qwen3-next-80b-a3b",
+    }.get(failure, MODEL)
+    expected_identity = InferenceIdentity("owner", f"bedrock/{model}")
+    version = VERSION if model == MODEL else "aggregate-v1-" + "b" * 64
+    success = failure in (None, "gpt_oss_cached", "gpt_oss20_cached")
     events = []
     frames = []
     claims = []
@@ -129,7 +144,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
             events.append("finalize")
             if failure in ("finalize", "reject_finalize"):
                 raise RuntimeError("finalization failed")
-            if failure in (None, "settle", "settle_id", "settle_amount"):
+            if success or failure in ("settle", "settle_id", "settle_amount"):
                 assert meter.usage_is_final is True
             return False
 
@@ -142,14 +157,14 @@ def test_managed_transport_order(configured, monkeypatch, failure):
             events.append("admit")
             assert body["max_completion_tokens"] == 32
             assert body["provider_key_id"] is None
-            assert body["requested_model"] == IDENTITY.requested_model
-            assert body["upstream_model"] == MODEL
+            assert body["requested_model"] == expected_identity.requested_model
+            assert body["upstream_model"] == model
             if failure == "admission":
                 return httpx.Response(402, json={"detail": "denied"})
             receipt = {
                 "attempt_id": claims[-1],
-                "model": IDENTITY.requested_model,
-                "price_version": VERSION,
+                "model": expected_identity.requested_model,
+                "price_version": version,
                 "reserved_nanos": "5000",
             }
             for name, key, value in (
@@ -215,6 +230,12 @@ def test_managed_transport_order(configured, monkeypatch, failure):
                 200, text='data: {"error": {"code": "invalid_value"}}\n\n'
             )
         frame = json.loads(json.dumps(FRAME))
+        if model != MODEL:
+            frame["usage"]["prompt_tokens_details"] = {"cached_tokens": 6}
+            if failure == "gpt_oss_cache_write":
+                frame["usage"]["prompt_tokens_details"]["cache_write_tokens"] = 1
+            if failure == "gpt_oss_invalid_cache":
+                frame["usage"]["prompt_tokens_details"]["cached_tokens"] = 11
         if failure == "missing_counter":
             del frame["usage"]["prompt_tokens_details"]["cache_write_tokens"]
         body = "data: " + json.dumps(frame) + "\n\n"
@@ -239,9 +260,9 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         if failure == "disabled":
             monkeypatch.setenv("MANAGED_BILLING_TRANSPORT_ENABLED", "false")
         identity = (
-            InferenceIdentity("owner", IDENTITY.requested_model, "key")
+            InferenceIdentity("owner", expected_identity.requested_model, "key")
             if failure == "byok"
-            else IDENTITY
+            else expected_identity
         )
         kwargs = {"max_completion_tokens": True if failure == "cap" else 32}
         if failure == "override":
@@ -253,7 +274,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
                 async with aclosing(
                     client.stream_chat_completion(
                         [],
-                        "wrong" if failure == "wrong_model" else MODEL,
+                        "wrong" if failure == "wrong_model" else model,
                         **kwargs,
                     )
                 ) as stream:
@@ -270,7 +291,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         finally:
             await client.aclose()
 
-    if failure is None:
+    if success:
         asyncio.run(run())
         assert frames[-1]["_projectdavid_sse_done"] is True
     else:
@@ -312,7 +333,52 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         "oversized_400",
         "malformed_400",
         "error_after_200",
+        "gpt_oss_cache_write",
+        "gpt_oss_invalid_cache",
+        "qwen_cached",
     }:
         assert events == ["claim", "admit", "aws", "finalize"]
     else:
         assert events == ["claim", "admit", "aws", "finalize", "settle"]
+
+
+@pytest.mark.parametrize(
+    "action,status,expected",
+    [
+        ("admit", 402, True),
+        ("admit", 409, False),
+        ("admit", 503, False),
+        ("settle", 402, False),
+        ("reject", 402, False),
+    ],
+)
+def test_managed_credit_error_is_admission_only(monkeypatch, action, status, expected):
+    from src.api.entities_api.utilities.safe_errors import (
+        InsufficientManagedCredit,
+        public_text,
+    )
+
+    original_client = httpx.AsyncClient
+
+    def client(*args, **kwargs):
+        return original_client(
+            *args,
+            **kwargs,
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(
+                    status, json={"detail": "private detail"}
+                )
+            ),
+        )
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    with pytest.raises(RuntimeError) as error:
+        asyncio.run(
+            ManagedBillingBridge("https://portal.invalid", SECRET)._post(action, {})
+        )
+    assert isinstance(error.value, InsufficientManagedCredit) is expected
+    assert public_text(error.value, "generic") == (
+        "Insufficient available credit for this request. Reduce maximum tokens or add credit."
+        if expected
+        else "generic"
+    )

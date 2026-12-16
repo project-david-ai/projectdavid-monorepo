@@ -25,7 +25,7 @@ def test_commissioned_registry_and_dispatch():
     assert UNIFIED in PUBLIC_MODELS
     assert spec.public is True
     assert spec.family == "qwen"
-    assert spec.completion_cap == 2048
+    assert spec.completion_cap == 8192
     assert spec.tariff_pattern == r"aggregate-v1-[0-9a-f]{64}"
     assert spec.required_usage == ("input_tokens", "output_tokens", "total_tokens")
     arbiter = Mock()
@@ -51,14 +51,16 @@ def test_worker_is_concrete_and_implements_stream_contract(monkeypatch):
     client.stream_chat_completion.assert_called_once_with(**payload)
 
 
-@pytest.mark.parametrize("limit,expected", [(None, 2048), (1, 1), (2048, 2048)])
+@pytest.mark.parametrize(
+    "limit,expected", [(None, 2048), (1, 1), (2048, 2048), (2049, 2049), (8192, 8192)]
+)
 def test_request_options(limit, expected):
     assert WORKER._managed_request_options(None, MODEL, limit) == {
         "max_completion_tokens": expected
     }
 
 
-@pytest.mark.parametrize("limit", [0, -1, True, False, 2.5, "2048", 2049])
+@pytest.mark.parametrize("limit", [0, -1, True, False, 2.5, "2048", 8193])
 def test_reject_invalid_limit(limit):
     with pytest.raises(ValueError):
         WORKER._managed_request_options(None, MODEL, limit)

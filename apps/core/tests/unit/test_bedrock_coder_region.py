@@ -44,7 +44,7 @@ def test_coder_registry_and_dispatch():
     assert spec.family == "qwen"
     assert f"bedrock/{CODER}" in PUBLIC_MODELS
     assert spec.public is True
-    assert spec.completion_cap == 2048
+    assert spec.completion_cap == 16384
     assert spec.required_usage == ("input_tokens", "output_tokens", "total_tokens")
     assert spec.tariff_pattern == r"aggregate-v1-[0-9a-f]{64}"
     arbiter = Mock()
@@ -58,6 +58,18 @@ def test_coder_registry_and_dispatch():
     assert bedrock_qwen.BedrockQwenWorker._managed_request_options(
         None, CODER, None
     ) == {"max_completion_tokens": 2048}
+
+
+@pytest.mark.parametrize("limit", [2049, 16384])
+def test_coder_accepts_explicit_completion_limit(limit):
+    assert bedrock_qwen.BedrockQwenWorker._managed_request_options(
+        None, CODER, limit
+    ) == {"max_completion_tokens": limit}
+
+
+def test_coder_rejects_completion_limit_above_ceiling():
+    with pytest.raises(ValueError):
+        bedrock_qwen.BedrockQwenWorker._managed_request_options(None, CODER, 16385)
 
 
 @pytest.mark.parametrize("model", list(MODELS))
