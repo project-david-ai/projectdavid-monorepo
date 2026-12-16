@@ -270,6 +270,12 @@ class InferenceUsageService:
             ).scalar_one_or_none()
             if root is None:
                 raise UsageConflict("Root Run does not match authenticated lineage")
+            if identity.provider == "bedrock" and (
+                run.model != identity.requested_model
+                or root.model != identity.requested_model
+                or identity.execution_actor_id is None
+            ):
+                raise UsageConflict("Managed worker does not match its research tree")
         if identity.execution_epoch_id is not None:
             epoch = db.execute(
                 select(RunExecutionEpoch)
@@ -304,6 +310,14 @@ class InferenceUsageService:
             ).scalar_one_or_none()
             if actor is None:
                 raise UsageConflict("Execution actor does not match active lineage")
+            # The root's temporary Assistant may have another default. Only
+            # the delegated actor snapshots the actual inherited Run model.
+            if (
+                identity.provider == "bedrock"
+                and identity.root_run_id != identity.run_id
+                and actor.model_snapshot != identity.requested_model
+            ):
+                raise UsageConflict("Managed worker model differs from its assignment")
         if identity.provider_key_id is not None:
             key = db.execute(
                 select(ProviderKey.id)

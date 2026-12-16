@@ -178,6 +178,44 @@ def current_accounting_scope():
     return _current.get()
 
 
+def managed_research_scope_matches(
+    *,
+    model: str,
+    run_id: str,
+    thread_id: str,
+    assistant_id: str,
+    owner_user_id: str | None = None,
+) -> bool:
+    """Recognize only the authenticated, durable Bedrock Run scope.
+
+    This is not financial admission: each upstream attempt still needs its
+    own transport reservation and durable usage accounting.
+    """
+    scope = current_accounting_scope()
+    if (
+        scope is None
+        or scope.closed
+        or scope.durability is None
+        or scope.durability.failed
+    ):
+        return False
+    identity = scope.identity
+    return bool(
+        identity.provider == "bedrock"
+        and identity.provider_key_id is None
+        and identity.owner_user_id
+        and (owner_user_id is None or identity.owner_user_id == owner_user_id)
+        and model
+        and identity.requested_model == model
+        and run_id
+        and identity.run_id == run_id
+        and thread_id
+        and identity.thread_id == thread_id
+        and assistant_id
+        and identity.requested_assistant_id == assistant_id
+    )
+
+
 def bind_accounting_supervisor(
     *, run_id, owner_user_id, epoch_id, actor_id, assistant_id
 ):

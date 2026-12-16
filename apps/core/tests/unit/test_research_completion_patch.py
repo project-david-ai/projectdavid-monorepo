@@ -105,6 +105,7 @@ Core = extracted_class(
     {
         "process_conversation",
         "_bounded_tool_calls",
+        "_research_citation_failure",
         "_schedule_research_synthesis_retry",
         "_web_media_before_completion",
         "_take_web_media_events",

@@ -13,6 +13,9 @@ from projectdavid.events import ScratchpadEvent, WebStatusEvent
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.clients.inference_accounting_context import (
+    managed_research_scope_matches,
+)
 from src.api.entities_api.services.native_execution_service import (
     NativeExecutionService,
 )
@@ -32,12 +35,27 @@ class DelegationAbort(SafeError):
 
 
 class _RegisteredProviderInferenceClient:
-    """Per-child-invocation adapter to the authenticated Core BYOK SSE contract."""
+    """Per-child adapter to authenticated Core SSE (registered BYOK or managed)."""
 
-    def __init__(self, *, base_url: str, core_api_key: str, provider_key_id: str):
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        core_api_key: str,
+        provider_key_id: str | None = None,
+        managed_model: str | None = None,
+    ):
+        if managed_model is not None:
+            if provider_key_id is not None or not managed_model.startswith("bedrock/"):
+                raise RuntimeError("Invalid managed delegation credential contract")
+        elif not provider_key_id:
+            raise RuntimeError(
+                "Registered delegation requires a provider key reference"
+            )
         self.base_url = base_url
         self.core_api_key = core_api_key
         self.provider_key_id = provider_key_id
+        self.managed_model = managed_model
 
     async def stream_inference_response(
         self,
@@ -53,15 +71,18 @@ class _RegisteredProviderInferenceClient:
     ) -> AsyncGenerator[dict, None]:
         if api_key is not None:
             raise RuntimeError("Registered inference cannot accept a plaintext key")
+        if self.managed_model is not None and model != self.managed_model:
+            raise RuntimeError("Managed delegated model does not match parent")
         payload = {
             "model": model,
             "thread_id": thread_id,
             "message_id": message_id,
             "run_id": run_id,
             "assistant_id": assistant_id,
-            "provider_key_id": self.provider_key_id,
             "stream": True,
         }
+        if self.provider_key_id is not None:
+            payload["provider_key_id"] = self.provider_key_id
         async with httpx.AsyncClient(
             base_url=self.base_url,
             timeout=httpx.Timeout(timeout, connect=10.0),
@@ -514,11 +535,7 @@ class DelegationMixin:
                     "DELEGATE ABORT: No durable parent Action was created."
                 )
 
-            # Provider secrets must not be propagated to child HTTP requests.
-            if not provider_key_id and not inference_api_key:
-                raise DelegationAbort(
-                    "DELEGATE ABORT: No credential was supplied to delegation."
-                )
+            # All child requests authenticate as the original Project David caller.
             if not project_david_api_key:
                 raise DelegationAbort(
                     "DELEGATE ABORT: Project David API key was not supplied to delegation."
@@ -549,6 +566,38 @@ class DelegationMixin:
                     f"DELEGATE ABORT: No delegated model found in run {run_id} meta_data."
                 )
             inference_model = inference_model.strip()
+            managed_child = str(parent_run.model).startswith("bedrock/")
+            if managed_child:
+                # Never turn managed inference into BYOK or forward deployment
+                # secrets. The child uses the same authenticated Core endpoint,
+                # which independently validates ownership, routing and billing.
+                if (
+                    provider_key_id is not None
+                    or inference_api_key is not None
+                    or parent_run.id != run_id
+                    or parent_run.thread_id != thread_id
+                    or not parent_run.user_id
+                    or origin_user_id != parent_run.user_id
+                    or inference_model != parent_run.model
+                    or not managed_research_scope_matches(
+                        model=inference_model,
+                        run_id=run_id,
+                        thread_id=thread_id,
+                        assistant_id=parent_run.assistant_id,
+                        owner_user_id=parent_run.user_id,
+                    )
+                ):
+                    raise DelegationAbort(
+                        "DELEGATE ABORT: Managed parent inference authorization unavailable."
+                    )
+            elif inference_model.startswith("bedrock/"):
+                raise DelegationAbort(
+                    "DELEGATE ABORT: BYOK cannot delegate to managed inference."
+                )
+            elif not provider_key_id and not inference_api_key:
+                raise DelegationAbort(
+                    "DELEGATE ABORT: No credential was supplied to delegation."
+                )
             if provider_key_id:
                 # A single registered key cannot authorize a different provider.
                 # The child endpoint also revalidates key ownership and provider.
@@ -574,21 +623,7 @@ class DelegationMixin:
                 getattr(ephemeral_worker, "meta_data", "?"),
             )
 
-            prompt = (
-                f"TASK: {args.get('task')}\n"
-                f"REQ: {args.get('requirements')}\n\n"
-                "Follow your research worker instructions. Read existing shared "
-                "research notes before duplicating work. Use targeted searches "
-                "and inspect retrieved pages to establish evidence. Do not invent "
-                "URLs, citations, or facts. Append supported findings with source "
-                "URLs and clearly identify unresolved questions or retrieval "
-                "failures. A failed retrieval is not evidence that a claim is "
-                "false. Return a concise final report of the findings and gaps, "
-                "including partial findings when full verification is impossible. "
-                "Stop when the task is sufficiently answered or further research "
-                "is unlikely to add useful evidence. Once you issue your final "
-                "report, do not call more tools."
-            )
+            prompt = f"TASK: {args.get('task')}\n" f"REQ: {args.get('requirements')}"
 
             msg = await self.create_ephemeral_message(
                 ephemeral_thread.id, prompt, ephemeral_worker.id
@@ -634,15 +669,16 @@ class DelegationMixin:
                 assistant_id=ephemeral_worker.id,
                 message_id=msg.id,
                 run_id=ephemeral_run.id,
-                api_key=None if provider_key_id else inference_api_key,
+                api_key=None if provider_key_id or managed_child else inference_api_key,
             )
-            if provider_key_id:
+            if provider_key_id or managed_child:
                 # Preserve SDK stream_events semantics (tool validation, retries,
                 # typed events) while replacing only its per-request HTTP transport.
                 sync_stream.inference_client = _RegisteredProviderInferenceClient(
                     base_url=user_project_david_client.base_url,
                     core_api_key=project_david_api_key,
                     provider_key_id=provider_key_id,
+                    **({"managed_model": inference_model} if managed_child else {}),
                 )
 
             LOG.critical(
@@ -831,6 +867,7 @@ class DelegationMixin:
                                     "type": "reasoning",
                                     "content": chunk_reasoning,
                                     "run_id": run_id,
+                                    "origin_run_id": ephemeral_run.id,
                                 },
                             }
                         )

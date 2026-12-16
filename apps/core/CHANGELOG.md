@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.74.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.0...core-v1.74.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **core:** restore upstream run completion and reconcile web regression contracts ([eef2192](https://github.com/project-david-ai/projectdavid-monorepo/commit/eef2192a45dd5fb769cf76648963550bc7ccfcac))
+* **core:** stabilise agent orchestration and research retrieval ([66792b8](https://github.com/project-david-ai/projectdavid-monorepo/commit/66792b8ecb65763b079c12d99390d1f673e133cb))
+
 ## [1.74.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.73.1...core-v1.74.0) (2026-12-15)
 
 

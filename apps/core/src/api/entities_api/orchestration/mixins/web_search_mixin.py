@@ -266,6 +266,8 @@ class SearxNGClient:
         count: int = 10,
         engines: Optional[List[str]] = None,
         query_tier: int = 1,
+        *,
+        research_guidance: bool = True,
     ) -> str:
         """
         Search and return a structured, agent-ready string with tier-aware
@@ -277,6 +279,7 @@ class SearxNGClient:
             engines:     Optional engine override list.
             query_tier:  Tier (1/2/3) from _classify_query_tier — controls
                          the mandatory source count in the agent instructions.
+            research_guidance: Include legacy guidance for dedicated research.
         """
         try:
             results = await self.search(query=query, count=count, engines=engines)
@@ -287,14 +290,17 @@ class SearxNGClient:
             )
 
         if not results:
-            return f"❌ No results found for '{query}'. Try a broader query or different keywords."
+            message = f"❌ No results found for '{query}'."
+            if research_guidance:
+                message += " Try a broader query or different keywords."
+            return message
 
         min_sources = {1: 2, 2: 3, 3: 5}.get(query_tier, 2)
 
-        lines: List[str] = [
-            f"🔍 SEARCH RESULTS for '{query}' "
-            f"({len(results)} found | Tier {query_tier} → requires {min_sources} sources):\n"
-        ]
+        header = f"🔍 SEARCH RESULTS for '{query}' ({len(results)} found"
+        if research_guidance:
+            header += f" | Tier {query_tier} → requires {min_sources} sources"
+        lines: List[str] = [header + "):\n"]
 
         for i, r in enumerate(results, 1):
             authority_tag = ""
@@ -309,13 +315,14 @@ class SearxNGClient:
                 f"   {r.snippet}\n"
             )
 
-        lines.append(
-            f"\n⚠️ MANDATORY NEXT ACTION:\n"
-            f"You MUST call read_web_page on at least {min_sources} of the URLs above.\n"
-            f"Current progress: 0/{min_sources} sources read.\n"
-            f"SERP snippets alone are NOT sufficient — always read the source pages.\n"
-            f"Recommended: start with the top {min(min_sources + 1, len(results))} results."
-        )
+        if research_guidance:
+            lines.append(
+                f"\n⚠️ MANDATORY NEXT ACTION:\n"
+                f"You MUST call read_web_page on at least {min_sources} of the URLs above.\n"
+                f"Current progress: 0/{min_sources} sources read.\n"
+                f"SERP snippets alone are NOT sufficient — always read the source pages.\n"
+                f"Recommended: start with the top {min(min_sources + 1, len(results))} results."
+            )
 
         return "\n".join(lines)
 
@@ -500,15 +507,19 @@ class WebSearchMixin:
     # ------------------------------------------------------------------
 
     def _check_scroll_allowed(
-        self, run_id: str, target_url: str, page_num: int
+        self,
+        run_id: str,
+        target_url: str,
+        page_num: int,
+        *,
+        research_guidance: bool = True,
     ) -> Optional[str]:
         """
         Enforces two scroll safety rules. Returns a blocking error string
         if the scroll should be intercepted, or None if it is permitted.
 
-        Rule 1 — Search-first gate:
-            scroll_web_page on page > 0 is blocked if search_web_page has
-            never been called on this URL. Page 0 is always allowed.
+        Rule 1 — Search-first gate for dedicated research only:
+            Ordinary web tools may inspect any cached page.
 
         Rule 2 — Hard scroll limit:
             Once SCROLL_LIMIT_PER_URL successful scrolls have been issued for a URL,
@@ -516,35 +527,30 @@ class WebSearchMixin:
         """
         session = self._get_or_create_session(run_id)
 
-        # Rule 1: search-first gate (only applies beyond page 0)
-        if page_num > 0 and target_url not in session["urls_searched"]:
-            return (
-                f"🛑 SCROLL BLOCKED — search_web_page not yet run on this URL.\n"
-                f"MANDATORY NEXT STEP: Call search_web_page('{target_url}', '<your query>') first.\n"
-                f"search_web_page scans ALL pages instantly and is always faster than scrolling.\n"
-                f"Only return to scroll_web_page if search confirms the relevant section "
-                f"and you need surrounding narrative context."
-            )
+        # Rule 1: search-first gate for dedicated research.
+        if (
+            research_guidance
+            and page_num > 0
+            and target_url not in session["urls_searched"]
+        ):
+            return "Scroll blocked: no successful page search for this URL."
 
         # Rule 2: hard scroll limit
         current_count = session["url_scroll_counts"][target_url]
         if current_count >= SCROLL_LIMIT_PER_URL:
-            return (
-                f"🛑 SCROLL LIMIT REACHED — scroll_web_page succeeded {current_count} times "
-                f"on this URL (limit: {SCROLL_LIMIT_PER_URL}).\n"
-                f"MANDATORY ACTION: Stop scrolling '{target_url}'.\n"
-                f"You are doom-scrolling. This URL is exhausted. You MUST:\n"
-                f"  1. If search_web_page has not been run: call it now with your target query.\n"
-                f"  2. If search_web_page already returned nothing: append ⚠️ to the Scratchpad "
-                f"and call perform_web_search to find a different source.\n"
-                f"DO NOT call scroll_web_page on this URL again."
-            )
+            return f"Scroll limit reached: {current_count}/{SCROLL_LIMIT_PER_URL} for this URL."
 
         return None
 
     @staticmethod
-    def _format_web_tool_error(tool_name: str, error_content: str, inputs: Dict) -> str:
-        """Translates failures into actionable instructions."""
+    def _format_web_tool_error(
+        tool_name: str,
+        error_content: str,
+        inputs: Dict,
+        *,
+        research_guidance: bool = True,
+    ) -> str:
+        """Report failures; retain legacy guidance for dedicated research."""
         if not error_content:
             error_content = "Unknown Error (Empty Response)"
 
@@ -554,25 +560,35 @@ class WebSearchMixin:
             return (
                 f"❌ SCHEMA ERROR: Invalid arguments for '{tool_name}'.\n"
                 f"ERROR DETAILS: {error_content}\n"
-                "SYSTEM INSTRUCTION: Check the tool definition and retry with valid arguments."
+                + (
+                    "SYSTEM INSTRUCTION: Check the tool definition and retry with valid arguments."
+                    if research_guidance
+                    else ""
+                )
             )
 
         if "403" in error_content or "access denied" in error_lower:
             return (
                 f"❌ Web Tool '{tool_name}' Failed: Access Denied (Bot Protection).\n"
-                "SYSTEM INSTRUCTION: This URL is blocking bots. STOP trying this specific URL. "
-                "Pick a different URL from your search results."
+                + (
+                    "SYSTEM INSTRUCTION: This URL is blocking bots. STOP trying this specific URL. "
+                    "Pick a different URL from your search results."
+                    if research_guidance
+                    else ""
+                )
             )
 
         if "out of bounds" in error_lower or "invalid page" in error_lower:
-            return (
-                f"⚠️ Web Tool '{tool_name}' Note: End of Document Reached.\n"
+            return f"⚠️ Web Tool '{tool_name}' Note: End of Document Reached.\n" + (
                 "SYSTEM INSTRUCTION: No more pages. Synthesize collected info."
+                if research_guidance
+                else ""
             )
 
-        return (
-            f"❌ Web Tool '{tool_name}' Error: {error_content}\n"
+        return f"❌ Web Tool '{tool_name}' Error: {error_content}\n" + (
             "SYSTEM INSTRUCTION: Review arguments. If error persists, stop using this tool."
+            if research_guidance
+            else ""
         )
 
     def _inject_navigation_guidance(self, content: str, url: str) -> str:
@@ -634,6 +650,12 @@ class WebSearchMixin:
         )
 
         ts_start = asyncio.get_event_loop().time()
+        # Tool results are evidence, not a second instruction hierarchy.
+        # Keep the existing research-specific scroll admission policy.
+        research_scroll_gate = bool(
+            getattr(self, "_research_output_role", None)
+            or getattr(self, "is_deep_research", False)
+        )
 
         page_url = (
             arguments_dict.get("url")
@@ -687,7 +709,10 @@ class WebSearchMixin:
             yield emit("Validation failed.", status="error")
 
             error_feedback = self._format_web_tool_error(
-                tool_name, f"Validation Error: {validation_error}", arguments_dict
+                tool_name,
+                f"Validation Error: {validation_error}",
+                arguments_dict,
+                research_guidance=False,
             )
 
             try:
@@ -743,14 +768,6 @@ class WebSearchMixin:
                     force_refresh=arguments_dict.get("force_refresh", False),
                 )
 
-                if getattr(self, "_research_output_role", None):
-                    await self._native_exec.research_control(
-                        run_id,
-                        operation="retrieval",
-                        url=target_url,
-                        success=self._is_tool_response_usable(raw_content),
-                    )
-
                 if not self._is_tool_response_usable(raw_content):
                     is_soft_failure = True
                     final_content = (
@@ -766,19 +783,7 @@ class WebSearchMixin:
                             f"(Tier {session.get('query_tier', 'N/A')} query)"
                         )
 
-                    tier = session.get("query_tier", 1)
-                    min_sources = {1: 2, 2: 3, 3: 5}.get(tier, 2)
-                    progress_note = (
-                        f"\n\n📊 RESEARCH PROGRESS: {session['sources_read']}/{min_sources} "
-                        f"sources read (Tier {tier} query)\n"
-                        f"⚡ NEXT STEP: Call search_web_page('{target_url}', '<your query>') "
-                        f"to extract facts. Do NOT scroll."
-                    )
-
-                    final_content = (
-                        self._inject_navigation_guidance(raw_content, target_url)
-                        + progress_note
-                    )
+                    final_content = raw_content
 
             # ----------------------------------------------------------------
             # scroll_web_page — NativeExecutionService → browserless / Redis
@@ -789,7 +794,7 @@ class WebSearchMixin:
 
                 # --- SCROLL GUARD ---
                 scroll_block_msg = self._check_scroll_allowed(
-                    run_id, target_url, page_num
+                    run_id, target_url, page_num, research_guidance=research_scroll_gate
                 )
                 if scroll_block_msg:
                     LOG.warning(
@@ -834,7 +839,10 @@ class WebSearchMixin:
 
                 if not self._is_tool_response_usable(raw_content):
                     is_soft_failure = True
-                    final_content = f"Tool execution returned no scroll content for page {page_num}."
+                    final_content = (
+                        raw_content
+                        or f"Tool execution returned no scroll content for page {page_num}."
+                    )
                 else:
                     session["url_scroll_counts"][target_url] = attempted_scroll
                     scroll_count = session["url_scroll_counts"][target_url]
@@ -844,22 +852,7 @@ class WebSearchMixin:
                         f"accepted (scroll {scroll_count}/{SCROLL_LIMIT_PER_URL})"
                     )
 
-                    remaining = SCROLL_LIMIT_PER_URL - scroll_count
-                    scroll_budget_note = (
-                        f"\n\n📜 SCROLL BUDGET: {scroll_count}/{SCROLL_LIMIT_PER_URL} successful "
-                        f"scrolls used on this URL ({remaining} remaining).\n"
-                        + (
-                            "⚠️ BUDGET EXHAUSTED after this scroll. "
-                            "Run search_web_page or get a new URL."
-                            if remaining == 0
-                            else "Prefer search_web_page over further scrolling unless reading a narrative."
-                        )
-                    )
-
-                    final_content = (
-                        self._inject_navigation_guidance(raw_content, target_url)
-                        + scroll_budget_note
-                    )
+                    final_content = raw_content
 
             # ----------------------------------------------------------------
             # search_web_page — NativeExecutionService → Redis cache
@@ -877,7 +870,10 @@ class WebSearchMixin:
 
                 if not self._is_tool_response_usable(raw_content):
                     is_soft_failure = True
-                    final_content = f"Tool execution returned no search results for query '{query_val}'."
+                    final_content = (
+                        raw_content
+                        or f"Tool execution returned no search results for query '{query_val}'."
+                    )
                 else:
                     session = self._get_or_create_session(run_id)
                     session["urls_searched"].add(target_url)
@@ -902,6 +898,7 @@ class WebSearchMixin:
                         query=query_val,
                         count=10,
                         query_tier=query_tier,
+                        research_guidance=False,
                     )
                     text_ok = self._is_tool_response_usable(raw_content)
                     text_content = (
@@ -992,7 +989,10 @@ class WebSearchMixin:
             if is_soft_failure:
                 yield emit("Encountered external error...", status="warning")
                 final_content = self._format_web_tool_error(
-                    tool_name, final_content, arguments_dict
+                    tool_name,
+                    final_content,
+                    arguments_dict,
+                    research_guidance=False,
                 )
             else:
                 favicon = None
@@ -1009,7 +1009,7 @@ class WebSearchMixin:
                 )
 
             # --- [5] SUBMIT OUTPUT ---
-            await self._native_exec.submit_tool_output(
+            persisted_output = await self._native_exec.submit_tool_output(
                 thread_id=thread_id,
                 assistant_id=assistant_id,
                 tool_call_id=tool_call_id,
@@ -1034,6 +1034,29 @@ class WebSearchMixin:
                     ),
                 )
 
+            # Register evidence only after the actual tool message and its
+            # successful Action are durable. SERP snippets never enter this path.
+            if getattr(self, "_research_output_role", None) and (
+                tool_name == "read_web_page"
+                or (
+                    tool_name in {"search_web_page", "scroll_web_page"}
+                    and not is_soft_failure
+                )
+            ):
+                await self._native_exec.research_control(
+                    run_id,
+                    operation=(
+                        "retrieval" if tool_name == "read_web_page" else "excerpt"
+                    ),
+                    url=target_url,
+                    success=not is_soft_failure,
+                    tool_name=tool_name,
+                    action_id=action.id,
+                    message_id=persisted_output.id,
+                    call_id=tool_call_id,
+                    content=final_content,
+                )
+
             LOG.info(
                 "[%s] %s completed in %.2fs",
                 run_id,
@@ -1050,7 +1073,10 @@ class WebSearchMixin:
             )
 
             error_hint = self._format_web_tool_error(
-                tool_name, public_text(exc, TOOL_FAILED), arguments_dict
+                tool_name,
+                public_text(exc, TOOL_FAILED),
+                arguments_dict,
+                research_guidance=False,
             )
 
             try:
