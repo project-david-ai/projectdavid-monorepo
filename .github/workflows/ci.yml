@@ -272,6 +272,8 @@ jobs:
     with:
       components: ${{ needs.changes.outputs.core_matrix }}
       any_image: ${{ needs.changes.outputs.core_any_image }}
+    secrets:
+      DOCKERHUB_CI_TOKEN: ${{ secrets.DOCKERHUB_CI_TOKEN }}
 
   # The domain invariant suite (tests/invariants) minus its mutation kill list: every invariant, every
   # known gap (a strict expected failure) and the registry checks that keep the catalogue, the specs
