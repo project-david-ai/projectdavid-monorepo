@@ -1,41 +1,56 @@
 # Project David - Platform Engineering Instructions
 
-## Canonical Governance
+## Governance
 
-Before commencing work, retrieve, read and adhere to the
-following organisation-wide policies.
+The organisation's governance is kept in a private repository, `project-david-ai/.github-private`:
+the agent rules for the project board, the engineering workflow, and the engineering and design
+philosophy. Those documents are authoritative and are not copied into this repository. This
+section says in short what they require of work here, so that a session that cannot read them
+still follows them.
 
-### Agent Governance
+If you can read the private repository, read the three documents before commencing work (they are
+`AGENTS.md`, `docs/ENGINEERING_WORKFLOW.md` and `docs/DESIGN_PHILOSOPHY.md`, for example with
+`gh api repos/project-david-ai/.github-private/contents/<path> --jq '.content | @base64d'`); where
+they differ from this file, they win. If you cannot read them, say so to the maintainer in your
+first message and carry on under this summary unless you are told to wait.
 
-gh api repos/project-david-ai/.github-private/contents/AGENTS.md --jq '.content | @base64d'
+### The project board
 
-### Engineering and Design Philosophy
+The board is https://github.com/orgs/project-david-ai/projects/1
+(`gh project item-list 1 --owner project-david-ai --limit 100 --format json` reads it with a token
+that has the project scope).
 
-gh api repos/project-david-ai/.github-private/contents/docs/DESIGN_PHILOSOPHY.md --jq '.content | @base64d'
+- It decides what is planned. Look at it before commencing implementation, respect the owner,
+  priority and dependencies of an item, and work only on an objective that a maintainer has
+  authorised. Do not widen an authorised objective and do not start work that nobody asked for.
+- Never move an item to Done before its acceptance has been verified. Never print or commit a
+  credential of the GitHub CLI.
+- You may propose work. Draft items in Backlog for defects, technical debt, architectural
+  proposals, dependencies, risks and findings, each with a title, the problem, the justification and
+  proposed acceptance criteria. Look for a duplicate first, keep observations apart from confirmed
+  defects, and leave the item in Backlog. Never promote an item to Ready or In Progress:
+  maintainers decide the priority, the assignment, whether to implement it and whether the work is
+  accepted.
+- Record on the item what you implemented and how you verified it.
 
-### Engineering Workflow
+### The workflow
 
-gh api repos/project-david-ai/.github-private/contents/docs/ENGINEERING_WORKFLOW.md --jq '.content | @base64d'
+Work is done on a feature branch from `dev`, in a pull request into `dev`, validated by CI and
+reviewed by a person before it is merged into `dev`. After that, automation takes over: static
+analysis and tests, staging images, the promotion pull request from `dev` to `main`, release
+versions, production images and the platform's image pins. A successful staging build is not
+authority to release; promoting to `main` is a maintainer's decision. The credentials for staging,
+production and automation are managed apart from ordinary engineering access, so neither an
+engineer nor an agent needs or asks for them.
 
-These documents are authoritative.
+### Principles
 
-If any required policy cannot be accessed, notify the
-maintainer before commencing implementation.
-
-## Project Board
-
-https://github.com/orgs/project-david-ai/projects/1
-
-Retrieve current project state:
-
-gh project item-list 1 --owner project-david-ai --limit 100 --format json
-
-- Consult the board before commencing implementation.
-- Respect work item ownership and dependencies.
-- Work only on authorised objectives.
-- Contribute justified proposals to the Backlog.
-- Do not independently authorise additional work.
-- Record implementation and verification evidence.
+Prefer the simplest design that solves the demonstrated problem, and reuse what exists. Diagnose
+root causes instead of masking symptoms, preserve existing behaviour and backward compatibility
+where practical, and verify behaviour before declaring success. Treat security, reliability and
+maintainability as requirements. Keep interfaces predictable and errors actionable, for people and
+for agents alike. Keep to the authorised scope: note unrelated discoveries on the board as drafts,
+and raise any material security or data-integrity risk with the maintainer.
 
 ## Pull Request Governance
 
@@ -89,6 +104,6 @@ has been demonstrated to work, unless explicitly instructed.
 
 ## Scope Discipline
 
-Mission stated.
-Mission met.
-Report to the maintainer.
+Pursue the authorised objective until its acceptance criteria are met, then report to the
+maintainer. Do not add features, refactor unrelated code or build infrastructure that nobody asked
+for.

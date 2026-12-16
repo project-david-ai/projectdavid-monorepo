@@ -27,15 +27,22 @@ Sync Impact Report (1.5.0)
   (medium, the training application skipped the erasure fence), GAP-38 to GAP-43 (low), all closed
   with it, each with regression tests and required mutants. The catalogue has no open gap (44
   closed).
-- Sections unchanged: Domain model and invariant catalogue; Governance; Development workflow and
-  repository boundaries (the stale first bullet is still left for the maintainer, as the 1.4.0
-  report says; so are the instruction files that agents read).
+- Section modified: Development workflow and repository boundaries. Its first two bullets still
+  said that `packages/` and `apps/` mirror the legacy repositories until the cutover, that a gap is
+  remediated in a legacy repository and that `main` is frozen. The cutover is done, so they now say
+  how the repository works: it is the source of truth, `main` follows `dev` through the promotion
+  pull request, and an agent never starts a release or changes a switch. The maintainer decided to
+  correct them in the pull request that carries this amendment (the 1.4.0 report had left them
+  for the maintainer). It states the practice of the repository and changes no principle, so it is
+  a clarification of the amendment that this pull request already carries and the version stays
+  1.5.0. The root `AGENTS.md` and the instruction files of Core, common, the SDK and the platform
+  package were corrected with it.
+- Sections unchanged: Domain model and invariant catalogue; Governance.
 - Templates: .specify/templates/plan-template.md reads these principles and needs no edit.
 - Deferred: the confirmations that belong to the maintainer (the read-only kind of key, the
-  standalone sandbox token route, what a share carries, the instruction files), the rotation of
-  any credential that was ever real, the audit of old Runs and the releases of other packages are
-  listed in specs/015-execution-authority/research.md (section 8) and in tasks T035 to T042 of its
-  tasks.md.
+  standalone sandbox token route, what a share carries), the rotation of any credential that was
+  ever real, the audit of old Runs and the releases of other packages are listed in
+  specs/015-execution-authority/research.md (section 8) and in tasks T035 to T044 of its tasks.md.
 -->
 
 <!--
@@ -385,14 +392,17 @@ Invariants: INV-AUT-01 to 22.
 
 ## Development workflow and repository boundaries
 
-- Until the cutover, `packages/` and `apps/` mirror the legacy repositories and are not edited
-  here (AGENTS.md); remediation of a gap lands in the legacy repository and arrives through the
-  catch-up import. Specs, the constitution and the invariant suite live outside those
+- Since the cutover this repository is the source of truth: `packages/` and `apps/` are changed
+  here, in pull requests into `dev`, like any other code, and the legacy repositories are archived
+  and never touched (AGENTS.md). Specs, the constitution and the invariant suite live outside those
   directories.
-- Work lands on `dev` through pull requests; `main` is frozen until the cutover. Nothing is
-  published from this repository (`RELEASES_ENABLED` and `PUBLISH_ENABLED` stay unset).
+- Work lands on `dev` through pull requests; `main` follows `dev` only through the promotion pull
+  request, which a maintainer merges. Releases and publications run only through the promotion and
+  release workflows, behind the repository switches and protected environments; an agent never
+  starts one and never changes a switch (AGENTS.md).
 - Nothing from the private portal repositories or the private organisation governance
-  repository is copied here.
+  repository is copied here; a governance rule is paraphrased when it must be stated, never
+  quoted.
 - A change to production code that touches an invariant runs the invariant suite including the
   kill list (`cd tests/invariants && python -m pytest`) before review.
 
