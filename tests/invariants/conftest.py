@@ -217,9 +217,19 @@ class Factory:
             row.users.append(user)
         return self._add(row)
 
-    def run(self, owner, thread, assistant, *, status="queued", created_at=None):
+    def run(
+        self,
+        owner,
+        thread,
+        assistant,
+        *,
+        status="queued",
+        created_at=None,
+        agent_mode=None,
+    ):
         from projectdavid_orm.enums import StatusEnum
 
+        extra = {} if agent_mode is None else {"agent_mode": agent_mode}
         return self._add(
             projectdavid_orm.Run(
                 id=new_id("run"),
@@ -230,6 +240,7 @@ class Factory:
                 object="thread.run",
                 model=assistant.model,
                 created_at=created_at or int(time.time()),
+                **extra,
             )
         )
 

@@ -223,3 +223,8 @@ Full model: [data-model.md](data-model.md).
   who can see the thread, is told 403 when they try to change it or to use its messages.
 - Message content, tool calls and run linkage are written by Run execution and are specified
   there; this spec covers who may write and read messages and how they are attributed.
+- The harness of an Agent Mode Run ([014](../014-agent-harness/spec.md)) reads the thread and
+  writes to it almost nothing: a checkpoint commits to the identities, roles and order of the
+  rows since the previous checkpoint (INV-HRN-04), and the one message it adds, a tool message in
+  fixed words for an Action that a lost worker left open, goes through the path that every tool
+  message uses; it edits and deletes none.

@@ -1,0 +1,82 @@
+# Tasks: Agent harness (Agent Mode execution)
+
+**Input**: Design documents from `/specs/014-agent-harness/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/
+
+**Tests**: requested (every invariant needs a test and the suite needs a required kill list).
+
+**Organization**: this context is new: it was not part of the baseline. Phase 1 records what this
+change delivered (done). Phase 2 (Convergence) holds one task per gap of this context; all four
+are closed. The gaps were registered and closed in the same change: the investigation that the
+request asked for found that the loop had no durable record of its steps, no owner for a Run that
+was executing, no explicit end for a Run that its engine could not finish and a turn budget that
+every call started again, and the request asked for all of it to be built, so none was left open.
+The same work is ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under
+the id given as "001: Tnnn". The follow-ups at the end are decisions and operations that belong to
+the maintainer, listed in [research.md](research.md) as M1 to M10; none of them blocks the context.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependency)
+- **[Story]**: the user story in spec.md (US1 to US6)
+
+## Phase 1: Delivered with this change (done)
+
+- [X] T001 Catalogue the context `harness` with INV-HRN-01 to INV-HRN-10 and PI-15 in `tests/invariants/invariants.yaml` (aggregates AgentSession, ExecutionLease, AgentCheckpoint)
+- [X] T002 [US2] The investigation that the request asked for: twelve capabilities classified from the source with a command that reproduces each, the acceptance criteria mapped to tests, eleven decisions and ten items for the maintainer, in [research.md](research.md)
+- [X] T003 [US1] Activation in `apps/core/src/api/entities_api/harness/activation.py`: the Run's snapshot of `Assistant.agent_mode` is the only input, ordinary chat gets no session, attempt, actor, event or turn number (INV-HRN-01, INV-HRN-02)
+- [X] T004 [US3] The record: the vocabulary and the recorder (`vocabulary.py`, `recorder.py`), hooks at the write points of `RunService`, `ActionService` and `NativeExecutionService` (`hooks.py`), `Action.turn_index` written for Agent Mode Runs, two allow-listed detail keys in the ledger service (INV-HRN-03)
+- [X] T005 [US3] The checkpoint: one event per turn boundary with an identifier and a SHA-256 over the identities of the thread's rows since the previous checkpoint and the turn's Actions, recomputable (`recorder.record_checkpoint`, `verify_checkpoint`), a known-answer test that pins the canonical form (INV-HRN-04)
+- [X] T006 [US4] The explicit end: the engine and the Run service end an Agent Mode Run in a status of the existing lifecycle with a fixed text and a reason code, close its open Actions, end its attempt and retire its actor in the transaction of the transition, whichever process ends it; the cancel is honoured from any process (INV-HRN-05, INV-HRN-06, PI-15)
+- [X] T007 [US5] The lease and the fence in `session.py`, `lease.py` and `hooks.assert_current`: one attempt is one epoch and its number is the generation, a heartbeat renews it, a second call is refused while it is held, a stalled one is taken over, every engine write carries its attempt and is refused under the attempt's lock once a newer one exists, an engine that cannot open its session does not execute the Run (INV-HRN-08)
+- [X] T008 [US5] Recovery that never replays: the Actions that a lost worker left open are closed as failed with an unknown outcome, the model is told once, the ledger records `agent_action_unresolved`, and an Action that waits for its client is left alone (INV-HRN-09)
+- [X] T009 [US5] The recovery program `apps/core/src/api/entities_api/daemons/agent_run_recovery.py`: a dry run by default, `--apply` fails the Runs whose lease stayed stalled (reason code `worker_lost`), rereads the lease under the Run's lock, never touches a held, released or recent Run (INV-HRN-08, INV-HRN-05)
+- [X] T010 [US6] The progress read model and `GET /v1/runs/{run_id}/harness` (owner-scoped, no content) in `progress.py` and `routers/runs_router.py` (INV-HRN-07, INV-HRN-10)
+- [X] T011 [P] [US1] The proofs in `tests/invariants/test_agent_harness.py`: 55 test functions, 72 cases, none an expected failure; they run the real `OrchestratorCore.process_conversation` over the suite's database with a scripted provider and scripted tools. Four existing unit-test files copy the engine's loop with a stand-in for `self` (`test_research_turn_patch.py`, `test_research_completion_patch.py`, `test_research_worker_budget_path.py`, `test_run_reactivation_quarantine.py`); the engine now reads `assistant_config` once per call, so each stand-in gained `assistant_config = {}` (an Assistant that is not in Agent Mode) and the two that run the loop's source gained the two harness errors the loop's handlers name. No expectation of those tests changed. `apps/core/tests/` then gives 2179 passed and 103 skipped on the base and with this change, in an environment built from the pinned requirements as CI builds it
+- [X] T012 Required mutants M-HRN01-01 to M-HRN10-07 and M-PI15-01 to M-PI15-06 (103) in `tests/invariants/mutation/kill_list.yaml`, the fixed texts in `utilities/safe_errors.py`, constitution v1.3.0 (principle X), this specification and its generated [contracts/invariants.md](contracts/invariants.md) (`python tests/invariants/render_contracts.py`)
+
+**Checkpoint**: 11 invariants proved by 55 test functions (72 cases), 4 gaps registered and
+closed, 103 of 103 mutants killed, registry green.
+
+## Phase 2: Convergence (remediation of registered gaps)
+
+### Closed
+
+- [X] T013 [US3] GAP-27 (high): record every step of an Agent Mode Run, in order, in the transaction that makes it, and commit to each turn boundary with a checkpoint that can be recomputed [done in `apps/core`, 2026-12-15: a session opens an attempt and a non-ephemeral actor, `hooks.action_created` and `action_status_changed` write the Action's events in the Action's transaction, the engine writes the turn and the boundary, `recorder.record_checkpoint`; M-HRN03-01 to M-HRN03-10, M-HRN04-01 to M-HRN04-12] (INV-HRN-03, INV-HRN-04) (001: T060)
+- [X] T014 [US5] GAP-28 (high): give a Run that is executing an owner, notice a lost one and fence it out [done in `apps/core`, 2026-12-15: `open_session`, the heartbeat on the attempt, the takeover, `hooks.assert_current` under the attempt's lock in the three services, no replay of the Actions that were open, the recovery program; M-HRN08-01 to M-HRN08-28, M-HRN09-01 to M-HRN09-11] (INV-HRN-08, INV-HRN-09) (001: T061)
+- [X] T015 [US4] GAP-29 (medium): end the Actions and the attempt of a Run that failed or was cancelled, in the transaction that ends the Run [done in `apps/core`, 2026-12-15: `hooks.run_transitioned` is called by `RunService._transition_with_artifact_recovery`, the one place every status change passes; M-HRN05-01 to M-HRN05-04, M-HRN05-07 to M-HRN05-11, M-HRN06-01 to M-HRN06-05, M-PI15-01 to M-PI15-06] (INV-HRN-05, INV-HRN-06, PI-15) (001: T062)
+- [X] T016 [US4] GAP-30 (medium): count the turns of a Run, not of a call [done in `apps/core`, 2026-12-15: the session reads the Run's durable `current_turn` and the engine starts its counter from it, because the Run read model that the engine reads has no such field (the first counter of every call was 0); the engine's `max_turns` is now the Run's budget; M-HRN05-05, M-HRN05-06] (INV-HRN-05) (001: T063)
+
+### Follow-ups that are not registered gaps
+
+Each is a decision or an operation for the maintainer; the number is the item in
+[research.md](research.md) section 6.
+
+- [ ] T017 (M1) Decide whether `Assistant.max_turns` becomes a limit for every Run. Today the engine's default of 200 is the only budget outside research workers, and the harness counts against it. Making the field a limit changes ordinary chat, so it is not done here
+- [ ] T018 (M4) Publish `current_turn` on the Run read model in `projectdavid-common`, so that ordinary chat counts its turns across calls too. The harness reads the column itself and does not wait for it; the change releases a package
+- [ ] T019 (M2) Decide whether the route `deepseek-ai/deepseek-flash` (`stream_flash`, tools disabled, outside the loop) should enter the loop. Until then Agent Mode does not apply to it
+- [ ] T020 (M8) Schedule `python /app/src/api/entities_api/daemons/agent_run_recovery.py --apply` where the operator schedules the other daemons (cron, a Kubernetes CronJob or a supervisord program); it is not started by anything today, and a Run that its owner continues is taken over without it
+- [ ] T021 (M5) An SDK method for `GET /v1/runs/{run_id}/harness`; an SDK change releases a package
+- [ ] T022 (M3, M9) Decide the retention of Agent Mode Runs and of the Actions that a completed Run keeps: the purge daemon skips Runs that have ledger events (their structured events are kept 365 days), so an Assistant that already has Agent Mode on now keeps its Runs; and a `completed` Run keeps an Action that still waits for its client
+- [ ] T023 (M10) Correct the stale rule in the root `AGENTS.md` ("Do not edit anything under `packages/` or `apps/`", the cutover is done and every pull request of this series edits `apps/core`) and the pointers of `apps/core/AGENTS.md` to governance documents in a private repository that this work could not read
+- [ ] T024 (M6, M7) Run the lease and the fence against MySQL, the engine that Core uses (a concurrency harness; the suite's SQLite has no row locks, so it proves the refusal and the order of the writes but not the locking), and, where a tool has an external effect, agree an idempotency key with it before recovery may repeat a call
+
+**Checkpoint (2026-12-15)**: all eleven invariants are enforced; GAP-27 to GAP-30 are closed and
+none is open. Nothing in this context needs a table, a column, a status, a process or a
+dependency. The follow-ups T017 to T024 are the maintainer's: three decisions about ordinary chat
+(T017 to T019), one scheduling choice (T020), two releases of other packages (T018, T021), one
+retention question (T022), one repository clean-up (T023) and the one proof that this suite
+cannot give (T024).
+
+## Dependencies and execution order
+
+- Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task
+  refers to; T003 before T004 to T010 (nothing runs without activation); T004 before T005 (a
+  checkpoint is an event of the record); T007 before T008 and T009 (recovery needs the lease).
+- Phase 2 is complete, and its tasks are the same work as Phase 1 seen from the gap: each gap was
+  registered, then closed with its resolution, its regression tests and its required mutants in
+  the same change.
+- T017 to T024 are independent of each other. T018 and T021 release other packages (`projectdavid-common`,
+  the SDK) and follow their release flow; T020 and T024 need infrastructure that this repository
+  does not hold.

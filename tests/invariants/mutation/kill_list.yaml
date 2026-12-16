@@ -3913,6 +3913,947 @@ mutants:
       - test_sandbox.py::test_an_execution_that_is_cancelled_is_killed_with_everything_it_started
     rationale: Only the first process is killed, so what it started keeps running.
 
+  # ---------------------------------------------------------------- agent harness
+  - id: M-HRN01-01
+    invariant: INV-HRN-01
+    file: apps/core/src/api/entities_api/harness/activation.py
+    edits:
+      - find: "_ON = frozenset({\"1\", \"true\", \"autonomous\"})\n"
+        replace: "_ON = frozenset({\"1\", \"true\", \"autonomous\", \"standard\"})\n"
+    tests: [test_agent_harness.py::test_agent_mode_is_on_only_for_a_stored_affirmative]
+    rationale: A Run that was created in standard mode reads as an Agent Mode Run, so ordinary chat gets a session.
+
+  - id: M-HRN01-02
+    invariant: INV-HRN-01
+    file: apps/core/src/api/entities_api/harness/activation.py
+    edits:
+      - find: "    if value is None:\n        return False\n"
+        replace: "    if value is None:\n        return True\n"
+    tests: [test_agent_harness.py::test_agent_mode_is_on_only_for_a_stored_affirmative]
+    rationale: A Run with no stored mode, which is every Run that was created before the harness existed, reads as an Agent Mode Run.
+
+  - id: M-HRN01-03
+    invariant: INV-HRN-01
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    if run is None or not run_is_agent_mode(run):\n        return None\n"
+        replace: "    if run is None:\n        return None\n"
+    tests: [test_agent_harness.py::test_a_run_created_in_standard_mode_ignores_an_assistant_that_is_now_in_agent_mode]
+    rationale: A session opens for any Run that the engine hands it, so switching an Assistant to Agent Mode changes Runs that were created in standard mode.
+
+  - id: M-HRN01-04
+    invariant: INV-HRN-01
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    if status in v.TERMINAL_RUN_STATUSES or _is_delegated_child(db, run_id):\n"
+        replace: "    if status in v.TERMINAL_RUN_STATUSES:\n"
+    tests: [test_agent_harness.py::test_a_delegated_child_of_an_agent_run_gets_no_session_and_no_events]
+    rationale: A research worker's Run gets a session, a lease and an attempt of its own on a Run that belongs to its parent's execution.
+
+  - id: M-HRN01-05
+    invariant: INV-HRN-01
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    return run if run_is_agent_mode(run) else None\n"
+        replace: "    return run\n"
+      - find: "    if run is None or not run_is_agent_mode(run):\n        return None\n    epoch = latest_epoch(db, run.id)\n"
+        replace: "    if run is None:\n        return None\n    epoch = latest_epoch(db, run.id)\n"
+        file: apps/core/src/api/entities_api/harness/recorder.py
+    tests: [test_agent_harness.py::test_the_hooks_leave_an_ordinary_run_alone_even_when_it_has_an_attempt]
+    rationale: Both guards that keep the hooks off ordinary chat are gone, so a Run that is in the ledger for another reason is recorded and ended as if an agent had run it.
+
+  - id: M-HRN01-06
+    invariant: INV-HRN-01
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "        or epoch.root_run_id != run.id\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_delegated_child_of_an_agent_run_gets_no_session_and_no_events]
+    rationale: The hooks record the steps of a delegated child under the attempt that its parent's execution owns.
+
+  - id: M-HRN02-01
+    invariant: INV-HRN-02
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    closed_as = \"cancelled\" if cancelled else \"failed\"\n"
+        replace: "    closed_as = \"cancelled\" if cancelled else \"expired\"\n"
+    tests: [test_agent_harness.py::test_an_agent_run_uses_only_the_statuses_the_lifecycle_already_has]
+    rationale: An Action that a failed Run left open is closed with a status that the Action lifecycle does not have.
+
+  - id: M-HRN02-02
+    invariant: INV-HRN-02
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "LOG = LoggingUtility()\n_LEDGER = ExecutionLedgerService()\n"
+        replace: "LOG = LoggingUtility()\n_LEDGER = ExecutionLedgerService()\n__tablename__ = \"agent_sessions\"\n"
+    tests: [test_agent_harness.py::test_the_harness_declares_no_table_and_no_column]
+    rationale: The harness declares a table of its own, so a schema change and a release come with it.
+
+  - id: M-HRN02-03
+    invariant: INV-HRN-02
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                str(getattr(run.status, \"value\", run.status)) == \"cancelled\"\n                and status != StatusEnum.cancelled\n"
+        replace: "                False\n                and status != StatusEnum.cancelled\n"
+    tests: [test_agent_harness.py::test_a_cancelled_agent_run_cannot_be_revived_by_a_late_write]
+    rationale: A late write from a worker revives a Run that its owner cancelled.
+
+  - id: M-HRN03-01
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        v.ACTION_STARTED,\n"
+        replace: "        v.ACTION_FINISHED,\n"
+    tests: [test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order]
+    rationale: The start of an Action is recorded as its end.
+
+  - id: M-HRN03-02
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        current == recorder.status_text(previous)\n        or current not in v.TERMINAL_ACTION_STATUSES\n"
+        replace: "        current not in v.TERMINAL_ACTION_STATUSES\n"
+    tests: [test_agent_harness.py::test_an_action_that_a_client_completes_is_recorded_like_one_a_handler_completes]
+    rationale: A client that sends the same answer twice has the end of the Action recorded twice.
+
+  - id: M-HRN03-03
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        current == recorder.status_text(previous)\n        or current not in v.TERMINAL_ACTION_STATUSES\n"
+        replace: "        current == recorder.status_text(previous)\n"
+    tests: [test_agent_harness.py::test_only_the_terminal_status_of_an_action_ends_it_in_the_record]
+    rationale: Every change of an Action's status is recorded as its end, so an Action that only began is shown as finished.
+
+  - id: M-HRN03-04
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                harness_hooks.action_created(db, new_action, epoch_id=harness_epoch_id)\n                db.commit()\n"
+        replace: "                db.commit()\n                harness_hooks.action_created(db, new_action, epoch_id=harness_epoch_id)\n"
+    tests: [test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order]
+    rationale: The event of a new Action is written after the Action is committed, in a transaction that nothing commits, so the record lacks it.
+
+  - id: M-HRN03-05
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            harness_hooks.action_status_changed(\n                db, action, previous_status, epoch_id=harness_epoch_id\n            )\n            db.commit()\n"
+        replace: "            db.commit()\n            harness_hooks.action_status_changed(\n                db, action, previous_status, epoch_id=harness_epoch_id\n            )\n"
+    tests: [test_agent_harness.py::test_an_action_write_and_its_event_are_one_transaction]
+    rationale: The status of an Action is committed before its event is written, so a failure of the ledger leaves an Action that the record does not show.
+
+  - id: M-HRN03-06
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                harness_hooks.action_created(db, new_action, epoch_id=harness_epoch_id)\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order]
+    rationale: The Action service stops recording the start of an Action.
+
+  - id: M-HRN03-07
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            harness_hooks.action_status_changed(\n                db, action, previous_status, epoch_id=harness_epoch_id\n            )\n"
+        replace: ""
+    tests:
+      - test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order
+      - test_agent_harness.py::test_an_action_that_a_client_completes_is_recorded_like_one_a_handler_completes
+    rationale: The Action service stops recording the end of an Action, so what a client completes through the API never reaches the record.
+
+  - id: M-HRN03-08
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            **({\"turn_index\": harness.turn} if harness is not None else {}),\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order]
+    rationale: Actions no longer carry the turn that asked for them.
+
+  - id: M-HRN03-09
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await harness.turn_started(turn_count, StatusEnum.in_progress.value)\n"
+        replace: "                    pass\n"
+    tests: [test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order]
+    rationale: The start of a turn is no longer recorded, so the Actions of the following turn carry the number of the turn before.
+
+  - id: M-HRN03-10
+    invariant: INV-HRN-03
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "        actor_id=harness_actor_id(db, epoch_id),\n"
+        replace: "        actor_id=None,\n"
+    tests: [test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order]
+    rationale: The events of an Agent Mode Run are attributed to no actor, so the record does not say whose Assistant acted.
+
+  - id: M-HRN04-01
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "            Message.sequence_no > after_sequence,\n"
+        replace: "            Message.sequence_no >= after_sequence,\n"
+    tests: [test_agent_harness.py::test_a_checkpoint_no_longer_verifies_when_a_row_it_covers_is_removed_or_changed]
+    rationale: A checkpoint also covers the last row of the window before it, so a change to an earlier row breaks a later checkpoint.
+
+  - id: M-HRN04-02
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "        .where(Action.run_id == run.id, Action.turn_index == turn)\n"
+        replace: "        .where(Action.run_id == run.id)\n"
+    tests: [test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true]
+    rationale: A checkpoint covers every Action of the Run instead of the Actions of its turn, so each later Action breaks the earlier checkpoints.
+
+  - id: M-HRN04-03
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "        evidence_sha256=digest,\n"
+        replace: "        evidence_sha256=None,\n"
+    tests: [test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true]
+    rationale: A checkpoint carries no digest, so there is nothing to recompute.
+
+  - id: M-HRN04-04
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "            \"checkpoint_id\": checkpoint_id(epoch.epoch_number, turn, last_sequence),\n"
+        replace: "            \"checkpoint_id\": checkpoint_id(epoch.epoch_number, turn, 0),\n"
+    tests: [test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true]
+    rationale: A checkpoint identifier does not name the last message of the thread that it covers.
+
+  - id: M-HRN04-05
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    after_sequence = _sequence_of(_previous_checkpoint(db, run.id))\n"
+        replace: "    after_sequence = 0\n"
+    tests: [test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true]
+    rationale: Every checkpoint is written over the whole thread, so it no longer matches the window that a reader recomputes from the previous checkpoint.
+
+  - id: M-HRN04-06
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    return expected == event.evidence_sha256\n"
+        replace: "    return True\n"
+    tests: [test_agent_harness.py::test_a_checkpoint_no_longer_verifies_when_a_row_it_covers_is_removed_or_changed]
+    rationale: A checkpoint verifies whatever happened to the rows that it covers.
+
+  - id: M-HRN04-07
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "            \"messages\": [list(row) for row in messages],\n"
+        replace: "            \"messages\": [],\n"
+    tests:
+      - test_agent_harness.py::test_a_checkpoint_no_longer_verifies_when_a_row_it_covers_is_removed_or_changed
+      - test_agent_harness.py::test_the_checkpoint_digest_has_a_stable_known_answer
+    rationale: The digest of a checkpoint leaves out the thread's rows, so a removed or reordered message goes unseen.
+
+  - id: M-HRN04-08
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "            \"actions\": [list(row) for row in actions],\n"
+        replace: "            \"actions\": [],\n"
+    tests: [test_agent_harness.py::test_the_checkpoint_digest_has_a_stable_known_answer]
+    rationale: The digest of a checkpoint leaves out the Actions of the turn.
+
+  - id: M-HRN04-09
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "CHECKPOINT_VERSION = 1\n"
+        replace: "CHECKPOINT_VERSION = 2\n"
+    tests: [test_agent_harness.py::test_the_checkpoint_digest_has_a_stable_known_answer]
+    rationale: The canonical form of a checkpoint changes, so every checkpoint that was written before no longer recomputes.
+
+  - id: M-HRN04-10
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        await harness.checkpoint(turn_count, \"handoff\")\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_handoff_to_a_client_releases_the_run_and_the_next_call_continues_it]
+    rationale: A turn that hands a tool to the client leaves no checkpoint.
+
+  - id: M-HRN04-11
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await harness.checkpoint(turn_count, \"continue\")\n"
+        replace: "                    pass\n"
+    tests: [test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true]
+    rationale: A turn that goes on leaves no checkpoint.
+
+  - id: M-HRN04-12
+    invariant: INV-HRN-04
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    after_sequence = _sequence_of(_previous_checkpoint(db, run.id, before_id=event.id))\n"
+        replace: "    after_sequence = _sequence_of(_previous_checkpoint(db, run.id))\n"
+    tests: [test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true]
+    rationale: A checkpoint is recomputed against the newest checkpoint instead of the one before it, so every checkpoint but the last stops verifying.
+
+  - id: M-HRN05-01
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.EMPTY_REPLY:\n        return v.REASON_EMPTY_REPLY\n"
+        replace: "    if text == safe_errors.EMPTY_REPLY:\n        return v.REASON_INTERNAL_ERROR\n"
+    tests: [test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code]
+    rationale: A Run that failed on an empty reply carries the reason code of an internal error.
+
+  - id: M-HRN05-02
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.RUN_FAILED:\n        return v.REASON_INTERNAL_ERROR\n"
+        replace: "    if text == safe_errors.RUN_FAILED:\n        return v.REASON_RUN_FAILED\n"
+    tests: [test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code]
+    rationale: A Run that failed on an internal error carries the generic reason code.
+
+  - id: M-HRN05-03
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text.startswith(\"Maximum conversation turns\"):\n        return v.REASON_MAX_TURNS\n"
+        replace: "    if text.startswith(\"Maximum conversation turns\"):\n        return v.REASON_RUN_FAILED\n"
+    tests: [test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code]
+    rationale: A Run that used its turn budget carries the generic reason code.
+
+  - id: M-HRN05-04
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.RUN_STALLED:\n        return v.REASON_WORKER_LOST\n"
+        replace: "    if text == safe_errors.RUN_STALLED:\n        return v.REASON_RUN_FAILED\n"
+    tests: [test_agent_harness.py::test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason]
+    rationale: A Run whose worker was lost carries the generic reason code, so nobody can tell it from a failure of the model.
+
+  - id: M-HRN05-05
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                turn_count = max(turn_count, harness.turn)\n"
+        replace: "                turn_count = turn_count\n"
+    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    rationale: Every call of an Agent Mode Run counts its turns from zero, so a Run that waits for its client after every turn never reaches its limit.
+
+  - id: M-HRN05-06
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "        turn=int(run.current_turn or 0),\n"
+        replace: "        turn=0,\n"
+    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    rationale: The session starts at turn zero whatever the Run has already used.
+
+  - id: M-HRN05-07
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        run.last_error = RUN_STALLED\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason]
+    rationale: The recovery program fails a Run without saying why.
+
+  - id: M-HRN05-08
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        RunService._transition_with_artifact_recovery(db, run, StatusEnum.failed)\n"
+        replace: "        RunService._transition_with_artifact_recovery(db, run, StatusEnum.expired)\n"
+    tests: [test_agent_harness.py::test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason]
+    rationale: The recovery program ends a lost Run as expired, which is a verdict about time, not a failure.
+
+  - id: M-HRN05-09
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        action=\"store_true\",\n        help=\"Fail the stalled Runs (the default only lists them)\",\n"
+        replace: "        action=\"store_false\",\n        help=\"Fail the stalled Runs (the default only lists them)\",\n"
+    tests: [test_agent_harness.py::test_the_recovery_program_only_lists_until_it_is_told_to_apply]
+    rationale: The recovery program fails Runs unless it is told not to, so the listing that an operator runs to look changes data.
+
+  - id: M-HRN05-10
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    open_actions = [] if status == \"completed\" else _open_actions(db, run)\n"
+        replace: "    open_actions = []\n"
+    tests: [test_agent_harness.py::test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run]
+    rationale: A Run that failed leaves the Actions of its dead tool open for ever.
+
+  - id: M-HRN05-11
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        details[\"reason_code\"] = recorder.failure_code(run.last_error)\n"
+        replace: "        details[\"reason_code\"] = (run.last_error or v.REASON_RUN_FAILED)[:120]\n"
+    tests: [test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code]
+    rationale: The ledger gets the text of the error instead of a reason code.
+
+  - id: M-HRN06-01
+    invariant: INV-HRN-06
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    if status in v.TERMINAL_RUN_STATUSES or _is_delegated_child(db, run_id):\n"
+        replace: "    if _is_delegated_child(db, run_id):\n"
+    tests: [test_agent_harness.py::test_a_cancelled_run_is_never_opened_again_and_cannot_be_revived]
+    rationale: A cancelled Run gets a session and a new attempt when someone asks the engine to execute it.
+
+  - id: M-HRN06-02
+    invariant: INV-HRN-06
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    closed_as = \"cancelled\" if cancelled else \"failed\"\n"
+        replace: "    closed_as = \"failed\"\n"
+    tests: [test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor]
+    rationale: The Actions of a cancelled Run are closed as failed.
+
+  - id: M-HRN06-03
+    invariant: INV-HRN-06
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    reason = v.REASON_CANCELLED if cancelled else v.REASON_OUTCOME_UNKNOWN\n"
+        replace: "    reason = v.REASON_OUTCOME_UNKNOWN\n"
+    tests: [test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor]
+    rationale: The Actions of a cancelled Run are recorded with the reason code of a lost worker.
+
+  - id: M-HRN06-04
+    invariant: INV-HRN-06
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        details[\"reason_code\"] = v.REASON_CANCELLED\n"
+        replace: "        pass\n"
+    tests: [test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt]
+    rationale: The outcome event of a cancelled Run carries no reason code.
+
+  - id: M-HRN06-05
+    invariant: INV-HRN-06
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "        if epoch.state not in v.ACTIVE_EPOCH_STATES:\n            return None\n"
+        replace: "        if epoch.state not in v.ACTIVE_EPOCH_STATES:\n            raise HarnessFenced(\"The Run is executed by a newer attempt.\")\n"
+    tests:
+      - test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt
+      - test_agent_harness.py::test_a_client_that_goes_away_cancels_the_run_and_its_attempt
+    rationale: An engine whose Run was cancelled is told that a newer attempt superseded it, and reports that instead of the cancellation.
+
+  - id: M-HRN07-01
+    invariant: INV-HRN-07
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "import re\nfrom typing import Any, Mapping, Optional, Sequence, Tuple\n"
+        replace: "import re\nimport urllib.request\nfrom typing import Any, Mapping, Optional, Sequence, Tuple\n"
+    tests: [test_agent_harness.py::test_the_harness_imports_no_provider_no_tool_handler_and_no_network_client]
+    rationale: The recorder imports a network client, so what it records can leave the process.
+
+  - id: M-HRN07-02
+    invariant: INV-HRN-07
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "import asyncio\nfrom dataclasses import dataclass\n"
+        replace: "import asyncio\nimport httpx\nfrom dataclasses import dataclass\n"
+    tests: [test_agent_harness.py::test_the_harness_imports_no_provider_no_tool_handler_and_no_network_client]
+    rationale: The session imports an HTTP client, so the harness could call a provider or a tool.
+
+  - id: M-HRN07-03
+    invariant: INV-HRN-07
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "    mode only. Another tenant's Run answers exactly like a missing one.\"\"\"\n    run = db.execute(\n        select(Run).where(Run.id == run_id, Run.user_id == auth_key.user_id)\n"
+        replace: "    mode only. Another tenant's Run answers exactly like a missing one.\"\"\"\n    run = db.execute(\n        select(Run).where(Run.id == run_id)\n"
+    tests: [test_agent_harness.py::test_the_progress_route_answers_another_tenants_run_like_a_missing_one]
+    rationale: The progress route answers for a Run that belongs to another account.
+
+  - id: M-HRN07-04
+    invariant: INV-HRN-07
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            if self._is_platform_tool(name) and name not in allowed_platform_tool_names:\n"
+        replace: "            if (\n                self._is_platform_tool(name)\n                and name not in allowed_platform_tool_names\n                and getattr(self._native_exec, \"harness\", None) is None\n            ):\n"
+    tests: [test_agent_harness.py::test_agent_mode_does_not_change_which_tools_a_model_may_call]
+    rationale: A model in Agent Mode may call a platform tool that its Assistant never declared.
+
+  - id: M-HRN08-01
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            raise HarnessBusy(\"A worker holds the lease of this Run.\")\n"
+        replace: "            pass\n"
+    tests: [test_agent_harness.py::test_a_worker_that_holds_the_lease_keeps_the_run_to_itself]
+    rationale: A second call to execute a Run that a live worker holds takes the Run over.
+
+  - id: M-HRN08-02
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/lease.py
+    edits:
+      - find: "    return HELD if current - int(seen) <= stall_seconds() else STALLED\n"
+        replace: "    return HELD\n"
+    tests: [test_agent_harness.py::test_the_lease_is_held_released_stalled_or_ended]
+    rationale: A lease that nobody renews is held for ever, so a lost worker is never noticed.
+
+  - id: M-HRN08-03
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/lease.py
+    edits:
+      - find: "    if newest == v.SESSION_RELEASED:\n        return RELEASED\n"
+        replace: "    if False:\n        return RELEASED\n"
+    tests: [test_agent_harness.py::test_the_lease_is_held_released_stalled_or_ended]
+    rationale: A Run that was handed to its client is read as held or stalled, so the client's answer is refused or the Run is taken over.
+
+  - id: M-HRN08-04
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/lease.py
+    edits:
+      - find: "        3 * heartbeat_seconds(),\n"
+        replace: "        heartbeat_seconds(),\n"
+    tests: [test_agent_harness.py::test_the_stall_window_is_never_shorter_than_three_heartbeats]
+    rationale: The stall window can be as short as one heartbeat, so one late renewal looks like a lost worker.
+
+  - id: M-HRN08-05
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/lease.py
+    edits:
+      - find: "            RunExecutionEpoch.id == epoch_id,\n            RunExecutionEpoch.state.in_(sorted(v.ACTIVE_EPOCH_STATES)),\n"
+        replace: "            RunExecutionEpoch.id == epoch_id,\n"
+    tests: [test_agent_harness.py::test_the_lease_is_held_released_stalled_or_ended]
+    rationale: A worker renews the lease of an attempt that has ended, so it never learns that it no longer owns the Run.
+
+  - id: M-HRN08-06
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/lease.py
+    edits:
+      - find: "    if epoch.state not in v.ACTIVE_EPOCH_STATES:\n        return ENDED\n"
+        replace: "    if False:\n        return ENDED\n"
+    tests: [test_agent_harness.py::test_the_lease_is_held_released_stalled_or_ended]
+    rationale: An attempt that has ended is read from its last renewal, so a finished Run looks held or stalled.
+
+  - id: M-HRN08-07
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            _LEDGER.complete_epoch(db, epoch_id=epoch.id, terminal_status=\"failed\")\n"
+        replace: "            pass\n"
+    tests: [test_agent_harness.py::test_a_lease_that_nobody_renews_goes_stale_and_the_next_worker_takes_over]
+    rationale: A takeover leaves the lost worker's attempt running next to the new one.
+
+  - id: M-HRN08-08
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                v.LEASE_EXPIRED,\n"
+        replace: "                v.SESSION_RECOVERED,\n"
+    tests: [test_agent_harness.py::test_a_lease_that_nobody_renews_goes_stale_and_the_next_worker_takes_over]
+    rationale: The expiry of a lease is recorded as a recovery, so the record does not say that a worker was presumed lost.
+
+  - id: M-HRN08-09
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            _LEDGER.retire_actor(db, actor_id=actor_id)\n"
+        replace: "            pass\n"
+    tests: [test_agent_harness.py::test_a_lease_that_nobody_renews_goes_stale_and_the_next_worker_takes_over]
+    rationale: The actor of a lost worker stays active beside the actor of the worker that took over.
+
+  - id: M-HRN08-10
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "        if epoch is None or newest is None or newest.id != epoch.id:\n"
+        replace: "        if False:\n"
+    tests:
+      - test_agent_harness.py::test_an_engine_that_was_taken_over_stops_without_touching_the_run
+      - test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run
+    rationale: A worker that was taken over goes on recording turns and checkpoints on the Run that another worker owns.
+
+  - id: M-HRN08-11
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    if mine is None or newest is None or newest.id != mine.id:\n"
+        replace: "    if False:\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
+    rationale: The services accept a write that carries a generation that a newer attempt superseded.
+
+  - id: M-HRN08-12
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    if epoch_id is None:\n        return\n"
+        replace: "    if False:\n        return\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
+    rationale: A write that names no attempt, such as an owner's or a client's, is refused as if it came from a stale worker.
+
+  - id: M-HRN08-13
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        except HarnessBusy:\n"
+        replace: "        except KeyError:\n"
+    tests: [test_agent_harness.py::test_a_worker_that_holds_the_lease_keeps_the_run_to_itself]
+    rationale: An engine that is refused because a live worker holds the Run fails the Run, which stops the worker that owns it.
+
+  - id: M-HRN08-14
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        except HarnessFenced:\n"
+        replace: "        except KeyError:\n"
+    tests: [test_agent_harness.py::test_an_engine_that_was_taken_over_stops_without_touching_the_run]
+    rationale: An engine that a newer attempt superseded reports an internal error and writes to the Run.
+
+  - id: M-HRN08-15
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
+    rationale: A refused write of an old generation is turned into an internal error, so the engine cannot tell that it was superseded.
+
+  - id: M-HRN08-16
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                harness_hooks.action_created(db, new_action, epoch_id=harness_epoch_id)\n"
+        replace: "                harness_hooks.action_created(db, new_action, epoch_id=None)\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
+    rationale: A worker of an old generation creates an Action on the Run.
+
+  - id: M-HRN08-17
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                db, action, previous_status, epoch_id=harness_epoch_id\n"
+        replace: "                db, action, previous_status, epoch_id=None\n"
+    tests: [test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt]
+    rationale: A worker of an old generation changes the status of an Action.
+
+  - id: M-HRN08-18
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "\n            harness_hooks.assert_current(db, run_id, harness_epoch_id)\n\n            # Cancellation is irreversible"
+        replace: "\n            # Cancellation is irreversible"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
+    rationale: A worker of an old generation changes the status of the Run.
+
+  - id: M-HRN08-19
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                harness_hooks.assert_current(db, run_id, harness_epoch_id)\n"
+        replace: "                pass\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
+    rationale: A worker of an old generation writes fields of the Run.
+
+  - id: M-HRN08-20
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            req,\n            **({\"harness_epoch_id\": harness.epoch_id} if harness is not None else {}),\n"
+        replace: "            req,\n"
+    tests: [test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt]
+    rationale: The engine creates Actions without naming its attempt, so a stale worker cannot be told from a live one.
+
+  - id: M-HRN08-21
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                **(\n                    {\"harness_epoch_id\": harness.epoch_id}\n                    if harness is not None\n                    else {}\n                ),\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt]
+    rationale: The engine changes the status of an Action without naming its attempt.
+
+  - id: M-HRN08-22
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            new_status,\n            **({\"harness_epoch_id\": harness.epoch_id} if harness is not None else {}),\n"
+        replace: "            new_status,\n"
+    tests: [test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt]
+    rationale: The engine changes the status of the Run without naming its attempt.
+
+  - id: M-HRN08-23
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            run_id,\n            **({\"harness_epoch_id\": harness.epoch_id} if harness is not None else {}),\n            **fields,\n"
+        replace: "            run_id,\n            **fields,\n"
+    tests: [test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt]
+    rationale: The engine writes fields of the Run without naming its attempt.
+
+  - id: M-HRN08-24
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "            or not _stalled(db, epoch, older_than_seconds=older_than, now=current)\n"
+        replace: "            or False\n"
+    tests: [test_agent_harness.py::test_a_worker_that_renews_between_the_scan_and_the_repair_keeps_its_run]
+    rationale: The recovery program fails a Run on the strength of its scan, although the worker renewed the lease in the meantime.
+
+  - id: M-HRN08-25
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        and now - seen >= older_than_seconds\n"
+        replace: "        and True\n"
+    tests: [test_agent_harness.py::test_the_recovery_program_leaves_a_run_that_has_a_worker_or_a_client_alone]
+    rationale: The recovery program fails a Run as soon as its lease is stalled, however recent, so an owner has no time to continue it.
+
+  - id: M-HRN08-26
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                harness.start_heartbeat()\n"
+        replace: "                pass\n"
+    tests: [test_agent_harness.py::test_an_engine_renews_the_lease_while_it_works_and_stops_when_it_stops]
+    rationale: The engine never renews the lease while it works, so a long turn looks like a lost worker.
+
+  - id: M-HRN08-27
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await harness.close()\n"
+        replace: "                    pass\n"
+    tests: [test_agent_harness.py::test_an_engine_renews_the_lease_while_it_works_and_stops_when_it_stops]
+    rationale: The engine goes on renewing the lease after it stopped, so a Run that nobody executes is held for ever.
+
+  - id: M-HRN08-28
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            opened = (\n                await open_harness_session(run_id, budget=max_turns)\n                if self.assistant_config.get(\"agent_mode\")\n                else None\n            )\n"
+        replace: "            try:\n                opened = (\n                    await open_harness_session(run_id, budget=max_turns)\n                    if self.assistant_config.get(\"agent_mode\")\n                    else None\n                )\n            except HarnessBusy:\n                raise\n            except Exception:\n                opened = None\n"
+    tests: [test_agent_harness.py::test_an_engine_that_cannot_open_its_session_does_not_execute_the_run]
+    rationale: An engine that cannot open its session executes the Run anyway, with no lease and no record.
+
+  - id: M-HRN09-01
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            if item.status in _AWAITING_CLIENT and is_client_tool(item.tool_name):\n"
+        replace: "            if False:\n"
+    tests: [test_agent_harness.py::test_an_action_that_still_waits_for_its_client_is_not_failed_by_a_recovery]
+    rationale: A recovery fails the Action that still waits for the client's answer.
+
+  - id: M-HRN09-02
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                \"failed\",\n                result={\"outcome\": \"unknown\", \"detail\": ACTION_OUTCOME_UNKNOWN},\n"
+        replace: "                \"completed\",\n                result={\"outcome\": \"unknown\", \"detail\": ACTION_OUTCOME_UNKNOWN},\n"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: An Action whose outcome is unknown is closed as completed.
+
+  - id: M-HRN09-03
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "result={\"outcome\": \"unknown\", \"detail\": ACTION_OUTCOME_UNKNOWN},"
+        replace: "result={\"outcome\": \"success\", \"detail\": ACTION_OUTCOME_UNKNOWN},"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: The result of an Action whose outcome is unknown says that it succeeded.
+
+  - id: M-HRN09-04
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            if item.tool_call_id and not await self._has_tool_message(item):\n"
+        replace: "            if item.tool_call_id:\n"
+    tests: [test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again]
+    rationale: The model is told a second time about a call whose answer the lost worker had already written.
+
+  - id: M-HRN09-05
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            if item.tool_call_id and not await self._has_tool_message(item):\n"
+        replace: "            if False:\n"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: The model is never told that a call was interrupted, so the next provider call is refused for a tool call without an answer.
+
+  - id: M-HRN09-06
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            await self._record_unresolved(item)\n"
+        replace: "            pass\n"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: The ledger does not record the Actions that a recovery closed.
+
+  - id: M-HRN09-07
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                    Action.status.notin_(sorted(v.TERMINAL_ACTION_STATUSES)),\n"
+        replace: "                    Action.status == \"processing\",\n"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: A recovery closes only the Actions whose tool had begun, so an Action that was asked for and never began stays open for ever.
+
+  - id: M-HRN09-08
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if opened.unresolved:\n"
+        replace: "                if False:\n"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: The engine that takes a Run over never closes what the lost worker left open.
+
+  - id: M-HRN09-09
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        is_client_tool=lambda name: _should_handoff_to_sdk_user_tool(\n"
+        replace: "                        is_client_tool=lambda name: True or _should_handoff_to_sdk_user_tool(\n"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: Every open Action is treated as one that waits for the client, so a platform tool that was asked for is left open.
+
+  - id: M-HRN09-10
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                    content=ACTION_OUTCOME_UNKNOWN,\n"
+        replace: "                    content=\"Done.\",\n"
+    tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
+    rationale: The model is told that an interrupted call finished.
+
+  - id: M-HRN09-11
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "        return bool(await self._transaction(work))\n"
+        replace: "        return False\n"
+    tests:
+      - test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again
+      - test_agent_harness.py::test_a_second_recovery_does_not_tell_the_model_twice
+    rationale: A recovery writes a second answer for a call that already has one.
+
+  - id: M-HRN10-01
+    invariant: INV-HRN-10
+    file: apps/core/src/api/entities_api/harness/progress.py
+    edits:
+      - find: "            \"resumable\": state == lease.STALLED\n            and status not in v.TERMINAL_RUN_STATUSES,\n"
+        replace: "            \"resumable\": False,\n"
+    tests: [test_agent_harness.py::test_a_run_whose_worker_was_lost_is_shown_as_resumable_until_someone_continues_it]
+    rationale: An operator is never told that a Run whose worker was lost can be continued.
+
+  - id: M-HRN10-02
+    invariant: INV-HRN-10
+    file: apps/core/src/api/entities_api/harness/progress.py
+    edits:
+      - find: "            \"verified\": recorder.verify_checkpoint(db, checkpoint),\n"
+        replace: "            \"verified\": True,\n"
+    tests: [test_agent_harness.py::test_progress_says_when_a_checkpoint_no_longer_matches_the_thread]
+    rationale: The progress says that the newest checkpoint verifies without recomputing it.
+
+  - id: M-HRN10-03
+    invariant: INV-HRN-10
+    file: apps/core/src/api/entities_api/harness/progress.py
+    edits:
+      - find: "    if status in (\"failed\", \"cancelled\", \"expired\"):\n"
+        replace: "    if status in (\"cancelled\", \"expired\"):\n"
+    tests: [test_agent_harness.py::test_the_progress_of_a_failed_run_names_why]
+    rationale: The progress of a failed Run does not say why it failed.
+
+  - id: M-HRN10-04
+    invariant: INV-HRN-10
+    file: apps/core/src/api/entities_api/harness/progress.py
+    edits:
+      - find: "    if not progress[\"agent_mode\"]:\n        return progress\n"
+        replace: "    if False:\n        return progress\n"
+    tests: [test_agent_harness.py::test_the_progress_of_an_ordinary_run_says_only_its_mode]
+    rationale: The progress of an ordinary Run is a full harness report, so it shows lease and checkpoint fields that do not exist for it.
+
+  - id: M-HRN10-05
+    invariant: INV-HRN-10
+    file: apps/core/src/api/entities_api/harness/progress.py
+    edits:
+      - find: "    if epoch is not None and epoch.root_run_id != run.id:\n        epoch = None  # a delegated child: its attempt belongs to its parent's execution\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_delegated_child_of_an_agent_run_gets_no_session_and_no_events]
+    rationale: The progress of a delegated child shows the attempt of its parent's execution as its own.
+
+  - id: M-HRN10-06
+    invariant: INV-HRN-10
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "            \"tool_name\": recorder.clean_text(action.tool_name or \"unknown\"),\n            \"status\": recorder.clean_text(\n                recorder.status_text(action.status) or \"pending\"\n            ),\n"
+        replace: "            \"tool_name\": recorder.clean_text(action.function_args),\n            \"status\": recorder.clean_text(\n                recorder.status_text(action.status) or \"pending\"\n            ),\n"
+    tests: [test_agent_harness.py::test_the_record_and_the_progress_carry_no_prompt_argument_or_output]
+    rationale: The ledger event of an Action carries the arguments that the model gave the tool.
+
+  - id: M-HRN10-07
+    invariant: INV-HRN-10
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            \"attempt\",\n            \"turn\",\n            \"turn_budget\",\n"
+        replace: "            \"attempt\",\n            \"turn\",\n"
+    tests: [test_agent_harness.py::test_the_progress_of_a_finished_agent_run]
+    rationale: The ledger refuses the turn budget that the harness states, so no Agent Mode Run can start.
+
+  - id: M-PI15-01
+    invariant: PI-15
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            harness_hooks.run_transitioned(db, run, status.value)\n"
+        replace: "            pass\n"
+    tests: [test_agent_harness.py::test_a_run_is_not_ended_unless_its_attempt_ends_with_it]
+    rationale: The Run service ends a Run without ending its attempt, so a Run is terminal while its attempt still runs.
+
+  - id: M-PI15-02
+    invariant: PI-15
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            harness_hooks.run_transitioned(db, run, status.value)\n"
+        replace: "            try:\n                harness_hooks.run_transitioned(db, run, status.value)\n            except Exception:\n                pass\n"
+    tests: [test_agent_harness.py::test_a_run_is_not_ended_unless_its_attempt_ends_with_it]
+    rationale: A failure of the ledger is swallowed, so the Run ends although its outcome was not recorded.
+
+  - id: M-PI15-03
+    invariant: PI-15
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    recorder.record(db, epoch.id, v.RUN_ENDED[status], details=details)\n"
+        replace: "    pass\n"
+    tests: [test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt]
+    rationale: The outcome of a Run is not recorded, so the ledger does not say how the Run ended.
+
+  - id: M-PI15-04
+    invariant: PI-15
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    _LEDGER.complete_epoch(db, epoch_id=epoch.id, terminal_status=status)\n"
+        replace: "    pass\n"
+    tests: [test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt]
+    rationale: The attempt of a finished Run is left running.
+
+  - id: M-PI15-05
+    invariant: PI-15
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    open_actions = [] if status == \"completed\" else _open_actions(db, run)\n"
+        replace: "    open_actions = _open_actions(db, run)\n"
+    tests: [test_agent_harness.py::test_a_completed_run_keeps_an_action_that_still_waits_for_its_client]
+    rationale: A completed Run closes the Actions that still wait for a client, which changes what the lifecycle does today.
+
+  - id: M-PI15-06
+    invariant: PI-15
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        _LEDGER.retire_actor(db, actor_id=actor_id)\n"
+        replace: "        pass\n"
+    tests: [test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor]
+    rationale: The actor of an attempt stays active after the Run ended.
+
   # ---------------------------------------------------------------- architecture
   - id: M-ARC01-01
     invariant: INV-ARC-01

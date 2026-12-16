@@ -12,6 +12,7 @@ from projectdavid_common.validation import StatusEnum
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.models.models import Assistant, Run, Thread
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.threads_service import ThreadService
@@ -462,6 +463,9 @@ class RunService:
             )
 
             recover_terminal_generated_artifacts(db, run)
+            # Spec 014: an Agent Mode Run ends its ledger attempt in this transaction, so the
+            # Run's status and its recorded outcome cannot differ, whoever ends the Run.
+            harness_hooks.run_transitioned(db, run, status.value)
 
     @staticmethod
     def _lock_thread_for_status_write(db: Session, thread_id: Optional[str]) -> None:
@@ -502,8 +506,17 @@ class RunService:
                 detail="Thread already has a non-terminal run.",
             )
 
-    def update_run_status(self, run_id: str, new_status: str) -> validator.Run:
+    def update_run_status(
+        self,
+        run_id: str,
+        new_status: str,
+        *,
+        harness_epoch_id: Optional[str] = None,
+    ) -> validator.Run:
         """Canonical Run execution-epoch status transition writer.
+
+        ``harness_epoch_id`` is the execution attempt of the engine that writes (spec 014): a
+        write from an attempt that a newer one superseded is refused.
 
         User-facing access control is enforced by the router. Internal
         orchestration callers use the same transition primitive so status
@@ -556,6 +569,10 @@ class RunService:
                     .one()
                 )
 
+            # A writer of a superseded generation (spec 014) stops here, under the Run lock and
+            # before anything else is decided on its behalf.
+            harness_hooks.assert_current(db, run_id, harness_epoch_id)
+
             # Cancellation is irreversible for this logical Run. A stale
             # provider thread must not revive it or overwrite it with success.
             if (
@@ -583,6 +600,7 @@ class RunService:
         run_id: str,
         *,
         user_id: Optional[str] = None,
+        harness_epoch_id: Optional[str] = None,
         **kwargs,
     ) -> validator.Run:
         """
@@ -624,6 +642,16 @@ class RunService:
 
         with SessionLocal() as db:
             run = self._get_run_or_404(run_id, db)
+            if harness_epoch_id is not None:
+                # Spec 014 lock order: the Run, then the attempt that the check takes.
+                run = (
+                    db.query(Run)
+                    .filter(Run.id == run_id)
+                    .populate_existing()
+                    .with_for_update()
+                    .one()
+                )
+                harness_hooks.assert_current(db, run_id, harness_epoch_id)
 
             # ── Ownership check (user-facing calls only) ─────────────────────
             if user_id is not None:

@@ -94,6 +94,7 @@ writes, because the service keeps them redundant with the epoch guard; the datab
 | Execution ledger ([006](../006-execution-ledger/spec.md)) | Downstream conformist: one epoch per run attempt; reconciliation (PI-05) and lineage (PI-07) |
 | Inference accounting ([007](../007-inference-accounting/spec.md)) | Downstream: attempts carry run lineage; usage flows back as a read model |
 | Client SDK ([012](../012-client-sdk/spec.md)) | Downstream conformist: polls runs and must recognise every status |
+| Agent harness ([014](../014-agent-harness/spec.md)) | Downstream extension, for a Run in Agent Mode only: the Run and Action services call it (the attempt's end in `_transition_with_artifact_recovery`, the fence and the record in `create_action` and `update_action_status`, `current_turn`, `Action.turn_index`); no table, column or status is added; PI-15 spans both contexts |
 
 ## Locks (reviewed, not tested)
 
@@ -108,4 +109,6 @@ the lock, and would not show a run admitted in between. SQLite ignores `SELECT .
 so the locks are reviewed rather than proved (task T043 in
 [001 tasks](../001-platform-baseline/tasks.md)); the Core unit test
 `test_run_resume_beside_active_run.py` pins the order of the locking statements and the session
-of the check.
+of the check. For an Agent Mode Run the harness takes two more locks after the Run row, the Run's
+open Actions and then the attempt (the ledger epoch), in that order everywhere
+([014](../014-agent-harness/data-model.md)).

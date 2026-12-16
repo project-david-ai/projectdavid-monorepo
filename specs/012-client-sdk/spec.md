@@ -97,3 +97,6 @@ Full model: [data-model.md](data-model.md).
 - The suite drives the monitor against an in-process stand-in for the run API; no network.
 - Other SDK clients (threads, files, vector stores, MCP) carry no catalogued invariant; they
   inherit the server's rules.
+- The agent harness ([014](../014-agent-harness/spec.md)) adds no status, so PI-11 is unchanged,
+  and the SDK has no method for its progress route (`GET /v1/runs/{run_id}/harness`); adding one
+  releases the package (014 tasks, T021).

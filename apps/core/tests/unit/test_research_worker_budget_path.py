@@ -58,6 +58,7 @@ def test_worker_budget_reaches_durable_orchestrator(current_turn):
         _resolve_authorized_consumer_tool_names=AsyncMock(return_value=frozenset()),
         _get_mcp_tool_executor=lambda _: None,
         assistant_id="assistant_1",
+        assistant_config={},
         _decision_payload=None,
         stream=stream,
         process_tool_calls=tools,
