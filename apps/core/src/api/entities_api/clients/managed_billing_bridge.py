@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from src.api.entities_api.utilities.safe_errors import InsufficientManagedCredit
+
 from .bedrock_models import MODELS
 
 _UNAVAILABLE = "Managed billing unavailable."
@@ -88,6 +90,8 @@ class ManagedBillingBridge:
                     json=body,
                     headers={"Authorization": f"Bearer {self.secret}"},
                 )
+                if action == "admit" and response.status_code == 402:
+                    raise InsufficientManagedCredit()
                 if response.status_code != 200:
                     raise RuntimeError(_UNAVAILABLE)
                 return response.json()

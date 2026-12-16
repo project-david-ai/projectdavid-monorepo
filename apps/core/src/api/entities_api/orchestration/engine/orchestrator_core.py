@@ -82,6 +82,7 @@ from src.api.entities_api.utilities.safe_errors import (
     RUN_FAILED,
     RUN_SUPERSEDED,
     STREAM_FAILED,
+    InsufficientManagedCredit,
     SafeError,
     fail_run,
     public_text,
@@ -980,9 +981,18 @@ class OrchestratorCore(
                         {
                             "type": "error",
                             "content": (
-                                f"Stream failure: {authored}"
-                                if authored
-                                else STREAM_FAILED
+                                authored
+                                if isinstance(stream_exc, InsufficientManagedCredit)
+                                else (
+                                    f"Stream failure: {authored}"
+                                    if authored
+                                    else STREAM_FAILED
+                                )
+                            ),
+                            **(
+                                {"code": stream_exc.code}
+                                if isinstance(stream_exc, InsufficientManagedCredit)
+                                else {}
                             ),
                             "run_id": run_id,
                         }
@@ -1364,6 +1374,11 @@ class OrchestratorCore(
                 {
                     "type": "error",
                     "content": authored or STREAM_FAILED,
+                    **(
+                        {"code": exc.code}
+                        if isinstance(exc, InsufficientManagedCredit)
+                        else {}
+                    ),
                     "run_id": run_id,
                 }
             )

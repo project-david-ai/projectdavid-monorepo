@@ -402,8 +402,15 @@ class AsyncUnifiedInferenceClient:
                     getattr(usage_meter.usage, field) is None
                     for field in spec.required_usage
                 )
+                # GPT-OSS cache reads are a subset of aggregate input tokens.
+                # The meter validates that subset and Portal prices all input
+                # at the existing aggregate rate. Cache writes remain rejected.
                 or (
-                    spec.family in {"gpt_oss", "qwen"}
+                    spec.family == "gpt_oss"
+                    and usage_meter.usage.cache_write_input_tokens
+                )
+                or (
+                    spec.family == "qwen"
                     and (
                         usage_meter.usage.cached_input_tokens
                         or usage_meter.usage.cache_write_input_tokens

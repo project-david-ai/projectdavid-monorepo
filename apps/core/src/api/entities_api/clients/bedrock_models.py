@@ -44,12 +44,12 @@ MODELS = MappingProxyType(
         ),
         # Verified native SSE and aggregate usage; commissioned managed model.
         "qwen.qwen3-next-80b-a3b": BedrockModel(
-            "qwen", 2048, r"aggregate-v1-[0-9a-f]{64}", _TOTALS
+            "qwen", 8192, r"aggregate-v1-[0-9a-f]{64}", _TOTALS
         ),
         # London standard inference; commissioned managed model.
         "qwen.qwen3-coder-next": BedrockModel(
             "qwen",
-            2048,
+            16384,
             r"aggregate-v1-[0-9a-f]{64}",
             _TOTALS,
             runtime_region="eu-west-2",
