@@ -8,6 +8,14 @@ other.
 
 * A read-only key (prefix ``ro_``) may only use the safe methods.
 * A key whose owner has an erasure receipt is refused like an invalid key (constitution II).
+
+It also asks nothing of the ORM that the image's release may lack. The image pins ``bcrypt==3.2.0``
+and every release of the ORM from 1.18.0, the first with the erasure receipts, requires
+``bcrypt==4.0.1``, so the image resolves an older release (1.13.0 when this was written) that has
+no ``AccountErasure`` model. The receipts are therefore read through a description of the table
+that this module carries: its name and the two columns it reads. A proof checks that the
+description names what the model names. The table is created by Core's migrations, in the database
+that both applications share.
 """
 
 from __future__ import annotations
@@ -16,14 +24,15 @@ import hashlib
 from typing import Any
 
 from fastapi import HTTPException, status
-from projectdavid_orm.projectdavid_orm.models import AccountErasure
-from sqlalchemy import select
+from sqlalchemy import column, select, table
 from sqlalchemy.orm import Session
 
 READ_ONLY_KEY_PREFIX = "ro_"
 SAFE_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
 
-_erasures = AccountErasure.__table__
+# The durable erasure receipts: the table of the ORM's ``AccountErasure`` model, with the two
+# columns that the key check reads (see the note above on why the model itself is not imported).
+_erasures = table("account_erasures", column("subject_hash"), column("state"))
 
 
 def is_read_only_key(prefix: Any) -> bool:
