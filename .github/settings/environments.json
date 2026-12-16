@@ -48,6 +48,18 @@
         "main"
       ],
       "reviewers": true
+    },
+    "core-production": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
+    },
+    "core-production": {
+      "branches": [
+        "main"
+      ],
+      "reviewers": true
     }
   }
 }

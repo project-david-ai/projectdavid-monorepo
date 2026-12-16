@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Host-local Core deployment. No cloud credentials, no builds, no volume operations."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path('/home/ubuntu/projectdavid-runtime')
+STATE = Path('/var/lib/projectdavid-core-deploy')
+SERVICES = ('sandbox', 'api', 'router')
+REPO = 'thanosprime/projectdavid-core-'
+DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
+VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
+REVISION = re.compile(r'^([0-9a-f]+)(?: \(head\))?$', re.M)
+# Run inside the API images; do not read env files or connect to the DB.
+MIGRATION_HASH = '''import hashlib,pathlib
+root=pathlib.Path('/app')
+paths=sorted((root/'migrations').rglob('*.py'))+[root/'alembic.ini']
+assert any(p.parent.name=='versions' for p in paths)
+h=hashlib.sha256()
+for p in paths:
+    h.update(str(p.relative_to(root)).encode()+b'\\0'+p.read_bytes()+b'\\0')
+print(h.hexdigest())'''
+
+
+def run(*args, timeout=300):
+    result = subprocess.run(args, cwd=ROOT, text=True, capture_output=True, timeout=timeout, check=False)
+    if result.returncode:
+        # Compose errors can contain interpolated credentials. Do not log raw output.
+        raise RuntimeError(f'{args[0]} {args[1]} failed (exit {result.returncode})')
+    return result.stdout.strip()
+
+
+def compose(*args, timeout=300):
+    return run('docker', 'compose', '-p', 'projectdavid-runtime', '-f', 'docker-compose.yml',
+               '-f', 'docker-compose.override.yml', *args, timeout=timeout)
+
+
+def image_id(ref):
+    return run('docker', 'image', 'inspect', '--format', '{{.Id}}', ref)
+
+
+def container(service):
+    cid = compose('ps', '-q', service)
+    if not cid or '\n' in cid:
+        raise RuntimeError(f'{service}: expected exactly one running container')
+    return cid
+
+
+def live_id(service):
+    return run('docker', 'inspect', '--format', '{{.Image}}', container(service))
+
+
+def refs(version, digests):
+    if not VERSION.fullmatch(version) or set(digests) != set(SERVICES):
+        raise ValueError('Invalid version or service set')
+    if not all(DIGEST.fullmatch(d) for d in digests.values()):
+        raise ValueError('Invalid image digest')
+    return {s: f'{REPO}{s}:{version}@{digests[s]}' for s in SERVICES}
+
+
+def replace_images(text, targets):
+    for service, ref in targets.items():
+        pattern = rf'(?m)^(    image: ){re.escape(REPO + service)}:[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:@sha256:[0-9a-f]{{64}})?[ \t]*$'
+        text, count = re.subn(pattern, lambda m: m[1] + ref, text)
+        if count != 1:
+            raise RuntimeError(f'{service}: expected exactly one image pin in base compose')
+    return text
+
+
+def config():
+    return json.loads(compose('config', '--format', 'json'))
+
+
+def atomic_write(path, data):
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or path.is_symlink():
+        raise RuntimeError('Compose file must be a regular file')
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix='.core-deploy-')
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            os.fchmod(stream.fileno(), stat.S_IMODE(info.st_mode))
+            os.fchown(stream.fileno(), info.st_uid, info.st_gid)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def db_revision():
+    current = run('docker', 'exec', '-w', '/app', container('api'), 'alembic', 'current')
+    revisions = REVISION.findall(current)
+    if len(revisions) != 1:
+        raise RuntimeError('Expected exactly one current database revision')
+    return revisions[0]
+
+
+def healthy(expected):
+    for service, iid in expected.items():
+        if live_id(service) != iid:
+            raise RuntimeError(f'{service}: unexpected running image')
+    health = json.loads(run('curl', '-fsS', '--max-time', '10', 'http://127.0.0.1/v1/health'))
+    if health.get('status') != 'healthy' or health.get('database') is not True:
+        raise RuntimeError('API/database health failed')
+    if run('docker', 'exec', container('router'), 'curl', '-fsS', '--max-time', '10',
+           'http://localhost:9100/_router/health') != 'ok':
+        raise RuntimeError('Router health failed')
+    status = run('docker', 'exec', container('sandbox'), 'supervisorctl', 'status')
+    if not re.search(r'^fastapi\s+RUNNING\b', status, re.M):
+        raise RuntimeError('Sandbox supervisor health failed')
+    # Check the sandbox listener from the API container over the Compose network.
+    run('docker', 'exec', container('api'), 'python', '-c',
+        "import socket; socket.create_connection(('sandbox',8000),5).close()")
+
+
+def wait_healthy(expected, seconds=240):
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            healthy(expected)
+            return
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Readiness deadline exceeded') from None
+            time.sleep(5)
+
+
+def recreate(service):
+    compose('up', '-d', '--no-deps', '--pull', 'never', '--force-recreate', service, timeout=240)
+
+
+def deploy(version, digests, apply=False):
+    target = refs(version, digests)
+    base = ROOT / 'docker-compose.yml'
+    original = base.read_bytes()
+    proposed = replace_images(original.decode(), target).encode()
+    before = config()
+    old = {s: live_id(s) for s in SERVICES}
+    for s in SERVICES:
+        old_ref = before['services'][s]['image']
+        match = re.fullmatch(re.escape(REPO + s) + r':([0-9]+\.[0-9]+\.[0-9]+)(?:@sha256:[0-9a-f]{64})?', old_ref)
+        if not match or tuple(map(int, version.split('.'))) < tuple(map(int, match[1].split('.'))):
+            raise RuntimeError(f'{s}: invalid current version or downgrade refused')
+        if image_id(old_ref) != old[s]:
+            raise RuntimeError(f'{s}: configured image does not match running image')
+        drift = run('docker', 'diff', container(s))
+        if re.search(r'^[ACD] /app/.*\.py$', drift, re.M):
+            raise RuntimeError(f'{s}: Python runtime drift; review before recreation')
+    healthy(old)
+    revision = db_revision()
+    old_hash = run('docker', 'exec', container('api'), 'python', '-c', MIGRATION_HASH)
+    if shutil.disk_usage(ROOT).free < 5 * 1024**3:
+        raise RuntimeError('Less than 5 GiB free before pull')
+    for s in SERVICES:
+        print(f'Pulling {target[s]}', flush=True)
+        run('docker', 'pull', target[s], timeout=600)
+    new = {s: image_id(target[s]) for s in SERVICES}
+    if shutil.disk_usage(ROOT).free < 5 * 1024**3:
+        raise RuntimeError('Less than 5 GiB free after pull')
+    new_hash = run('docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python',
+                   target['api'], '-c', MIGRATION_HASH)
+    heads = run('docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'alembic',
+                '-w', '/app', target['api'], 'heads')
+    if old_hash != new_hash or REVISION.findall(heads) != [revision]:
+        raise RuntimeError('Migration files or head changed; separate migration approval required')
+    changed = [s for s in SERVICES if old[s] != new[s]]
+    print(f'Preflight passed: database {revision}; recreate {changed}; image IDs {new}', flush=True)
+    if not apply:
+        return
+    if base.read_bytes() != original or config() != before or any(live_id(s) != old[s] for s in SERVICES):
+        raise RuntimeError('Production configuration changed during preflight')
+    backup = Path(tempfile.mkdtemp(prefix='deployment-', dir=STATE))
+    (backup / 'docker-compose.yml').write_bytes(original)
+    (backup / 'state.json').write_text(json.dumps({'old': old, 'new': new, 'revision': revision,
+                                                  'version': version}, indent=2))
+    print(f'Rollback state: {backup}', flush=True)
+    attempted = []
+    try:
+        atomic_write(base, proposed)
+        expected_config = json.loads(json.dumps(before))
+        for s in SERVICES:
+            expected_config['services'][s]['image'] = target[s]
+        if config() != expected_config:
+            raise RuntimeError('Effective Compose configuration changed beyond approved image pins')
+        for s in changed:
+            attempted.append(s)
+            recreate(s)
+        wait_healthy(new)
+        if db_revision() != revision:
+            raise RuntimeError('Database revision unexpectedly changed')
+    except Exception:
+        print('Deployment failed; restoring previous Compose pins', flush=True)
+        atomic_write(base, original)
+        if attempted:
+            # Migration scripts/head were identical, but do not downgrade the database.
+            # An unexpected revision or unavailable DB needs operator intervention.
+            try:
+                if db_revision() != revision:
+                    raise RuntimeError('Database revision changed')
+            except Exception:
+                raise RuntimeError(f'Automatic rollback blocked: database revision unverified; {backup}') from None
+            for s in attempted:
+                if image_id(before['services'][s]['image']) != old[s]:
+                    raise RuntimeError(f'Rollback image unavailable: {s}; {backup}') from None
+                recreate(s)
+            wait_healthy(old)
+        print('Previous configuration restored; deployment remains failed', flush=True)
+        raise
+    print(f'Core {version} deployed; readiness passed', flush=True)
+
+
+def main():
+    if sys.platform != "linux":
+        raise SystemExit("Core production deployment must run on Linux")
+    import fcntl
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version', required=True)
+    for s in SERVICES:
+        parser.add_argument(f'--{s}', required=True)
+    parser.add_argument('--apply', action='store_true', help='Recreate after preflight; otherwise only pull and inspect')
+    args = parser.parse_args()
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / 'deploy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        deploy(args.version, {s: getattr(args, s) for s in SERVICES}, args.apply)
+
+
+if __name__ == '__main__':
+    main()

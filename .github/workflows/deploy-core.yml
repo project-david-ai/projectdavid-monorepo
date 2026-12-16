@@ -1,0 +1,94 @@
+name: Deploy Core production
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: Successful main Release run ID (no downgrades)
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: core-production
+  cancel-in-progress: false
+jobs:
+  resolve:
+    if: >-
+      vars.CORE_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      has_core: ${{ steps.release.outputs.has_core }}
+      version: ${{ steps.release.outputs.version }}
+      api: ${{ steps.release.outputs.api }}
+      router: ${{ steps.release.outputs.router }}
+      sandbox: ${{ steps.release.outputs.sandbox }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: release
+        name: Resolve verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ inputs.release_run_id || github.event.workflow_run.id }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: python tools/deploy/resolve-core-release.py
+  deploy:
+    needs: resolve
+    if: >-
+      vars.CORE_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
+      needs.resolve.outputs.has_core == 'true'
+    name: Deploy Core ${{ needs.resolve.outputs.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: core-production
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Deploy through restricted SSM document
+        env:
+          AWS_REGION: ${{ vars.CORE_AWS_REGION }}
+          AWS_DEFAULT_REGION: ${{ vars.CORE_AWS_REGION }}
+          AWS_ROLE_ARN: ${{ vars.CORE_AWS_ROLE_ARN }}
+          INSTANCE_ID: ${{ vars.CORE_INSTANCE_ID }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          API: ${{ needs.resolve.outputs.api }}
+          ROUTER: ${{ needs.resolve.outputs.router }}
+          SANDBOX: ${{ needs.resolve.outputs.sandbox }}
+        run: |
+          set -euo pipefail
+          : "${AWS_REGION:?}" "${AWS_ROLE_ARN:?}" "${INSTANCE_ID:?}"
+          umask 077
+          token_file="$(mktemp)"
+          trap 'rm -f "$token_file"' EXIT
+          curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -er .value > "$token_file"
+          export AWS_WEB_IDENTITY_TOKEN_FILE="$token_file"
+          export AWS_ROLE_SESSION_NAME="core-deploy-$GITHUB_RUN_ID"
+          params="$(jq -cn --arg v "$VERSION" --arg a "$API" --arg r "$ROUTER" --arg s "$SANDBOX" \
+            '{Version:[$v],ApiDigest:[$a],RouterDigest:[$r],SandboxDigest:[$s]}')"
+          command_id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name ProjectDavid-CoreProductionDeploy --document-version 1 \
+            --timeout-seconds 600 --parameters "$params" --query Command.CommandId --output text)"
+          echo "SSM command: $command_id"
+          for ((i=0; i<240; i++)); do
+            if result="$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --output json 2>/dev/null)"; then
+              status="$(jq -r .Status <<<"$result")"
+              case "$status" in
+                Pending|InProgress|Delayed|Cancelling) ;;
+                *) jq -r '.StandardOutputContent,.StandardErrorContent' <<<"$result"
+                   [[ "$status" == Success ]]; exit ;;
+              esac
+            fi
+            sleep 10
+          done
+          echo 'SSM polling deadline exceeded; check the existing command before retrying.' >&2
+          exit 1
