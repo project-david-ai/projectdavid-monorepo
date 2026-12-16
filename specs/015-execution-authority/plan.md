@@ -59,8 +59,13 @@ already ran
 **Constraints**: reuse the Assistant's declaration and the Run row; no new infrastructure, no
 parallel authorisation system; preserve tenant isolation and the tool opt-in; no change to the SDK,
 the status vocabulary or any route; no edit to the code of a package (one paragraph of
-`packages/platform/SECURITY.md` is corrected) and no ORM or common release; the only
-client-visible change is a 422 for a reserved Run metadata key
+`packages/platform/SECURITY.md` is corrected) and no ORM or common release. What a caller or an
+operator can see changes in five places: a 422 for a reserved Run metadata key; an Assistant update
+that names another tenant's vector store answers like a missing one; a Run that named an endpoint
+of its own goes to the registered route or the configured server (`VLLM_BASE_URL`,
+`OLLAMA_BASE_URL`); the computer ticket route needs `SANDBOX_AUTH_SECRET` and answers 500 in a
+fixed message without it; and a model that calls a scratchpad or delegation tool its Assistant did
+not declare, or whose file search fails, gets the platform's fixed refusal or failure text
 
 **Scale/Scope**: 3 aggregates, 12 routed tool names, 6 reserved metadata keys, 8 open routes,
 10 invariants, 6 gaps (all closed), 40 mutants
