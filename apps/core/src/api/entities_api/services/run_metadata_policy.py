@@ -1,0 +1,48 @@
+"""Run metadata that belongs to the engine and cannot be written by a client.
+
+``Run.meta_data`` is a field a client fills when it creates or changes a Run. The engine keeps
+its own bookkeeping in the same field: who owns a delegated child Run, which scratchpad it
+shares with its parent, where it sits in a delegation tree, which model it was delegated. The
+engine reads those entries back as facts. A key a client can write is not a fact, so the
+engine's keys are reserved: a client that names one is refused (the same answer as for the
+reserved message metadata, INV-CNV-06), and the engine takes the identity of a Run from the
+Run row, never from this field (constitution XI).
+
+The engine itself writes through the internal entry points (``NativeExecutionService``), which
+carry no caller identity; the user-facing entry points (the Run routes) always do.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException
+
+# Written by the engine when it delegates work to a child Run, or when a Run starts. Read by
+# the engine as its own bookkeeping. Never a client field.
+ENGINE_OWNED_RUN_METADATA: frozenset[str] = frozenset(
+    {
+        "batfish_owner_user_id",
+        "scratch_pad_thread",
+        "root_run_id",
+        "parent_run_id",
+        "parent_action_id",
+        "delegated_model",
+    }
+)
+
+
+def reject_engine_owned_metadata(meta_data: Any) -> None:
+    """Refuse a client write that names a key the engine owns."""
+    if not isinstance(meta_data, dict):
+        return
+    named = sorted(
+        key
+        for key in meta_data
+        if isinstance(key, str) and key in ENGINE_OWNED_RUN_METADATA
+    )
+    if named:
+        raise HTTPException(
+            status_code=422,
+            detail="Reserved Run metadata: " + ", ".join(named),
+        )

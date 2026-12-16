@@ -8,6 +8,10 @@ from contextlib import aclosing
 from typing import AsyncGenerator, Dict, List, Optional, Union
 
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.tool_authority import (
+    ROUTED_TOOL_NAMES,
+    authorised_tool_names,
+)
 
 LOG = LoggingUtility()
 
@@ -55,8 +59,10 @@ class ToolRoutingMixin:
         OrchestratorCore.process_conversation() — do not reset inside this mixin.
 
     Platform tool gating:
-        Platform tools (code_interpreter, computer, file_search, web_search suite)
-        are gated at dispatch time against the assistant's opted-in tools array.
+        Every tool the dispatcher routes to a platform handler (code_interpreter,
+        computer, file_search, the web_search suite, the scratchpad and the delegation
+        tools) is gated at dispatch time against the assistant's declared tools array,
+        by the one decision in services/tool_authority.py (spec 015).
         Models cannot fabricate access to platform tools that weren't declared —
         rejected calls return an error message to the model via
         submit_tool_output() so the next turn knows to stop attempting.
@@ -74,21 +80,11 @@ class ToolRoutingMixin:
     _function_calls: List[Dict] = []
     _tools_called: List[str] = []
 
-    # Names of all platform tool functions the dispatcher routes explicitly,
-    # derived from PLATFORM_TOOL_MAP entries in
-    # src/api/entities_api/constants/tools.py. Tool names here MUST match the
-    # `function.name` in each platform tool definition.
-    _PLATFORM_TOOL_NAMES: frozenset = frozenset(
-        {
-            "code_interpreter",
-            "computer",
-            "file_search",
-            "read_web_page",
-            "scroll_web_page",
-            "search_web_page",
-            "perform_web_search",
-        }
-    )
+    # Names of all tool functions the dispatcher routes to a platform handler. One set,
+    # derived from PLATFORM_TOOL_MAP plus the delegation tools in
+    # services/tool_authority.py, so that a handler added to the dispatcher is gated
+    # without anyone remembering to add its name here (INV-AUT-01).
+    _PLATFORM_TOOL_NAMES: frozenset = ROUTED_TOOL_NAMES
 
     # ------------------------------------------------------------------
     # State Management
@@ -256,11 +252,12 @@ class ToolRoutingMixin:
             → allowed = {"read_web_page", "scroll_web_page",
                          "search_web_page", "perform_web_search"}
 
+        The decision itself is services/tool_authority.authorised_tool_names; this
+        method only loads the Assistant's configuration for it.
+
         Fails closed: any error loading the assistant config results in an
         empty allow-set, causing all platform tool calls to be rejected.
         """
-        from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
-
         try:
             cache = self.get_assistant_cache()
             cfg = await cache.retrieve(assistant_id)
@@ -273,24 +270,7 @@ class ToolRoutingMixin:
             )
             return frozenset()
 
-        raw_tools = cfg.get("tools") or []
-        opted_in_types = {
-            t.get("type")
-            for t in raw_tools
-            if isinstance(t, dict) and t.get("type") in PLATFORM_TOOL_MAP
-        }
-
-        allowed: set = set()
-        for t_type in opted_in_types:
-            defn = PLATFORM_TOOL_MAP[t_type]
-            defs = defn if isinstance(defn, (list, tuple)) else [defn]
-            for d in defs:
-                try:
-                    allowed.add(d["function"]["name"])
-                except (KeyError, TypeError):
-                    continue
-
-        return frozenset(allowed)
+        return authorised_tool_names(cfg.get("tools"))
 
     # ------------------------------------------------------------------
     # Tool Processing & Dispatching (Level 3 Batch Enabled)

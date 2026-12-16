@@ -46,7 +46,8 @@ ASSISTANT_ID = config.get("assistant_id", "asst_YscCYmaK7xCVzGylYFe1pN")
 # Must match exactly what /v1/models returns
 MODEL_ID = "vllm/Qwen/Qwen2.5-3B-Instruct"
 
-# vLLM server URL — passed via meta_data so the worker knows where to connect
+# vLLM server URL, for display only: the server picks its own endpoint (VLLM_BASE_URL in its
+# environment or a registered route); a request cannot choose it (spec 015, INV-AUT-05).
 VLLM_BASE_URL = os.getenv("VLLM_BASE_URL", "http://vllm_server:8000")
 
 TEST_PROMPT = "Please provide the flight times for a trip departing from Tokyo and arriving in Sydney?"
@@ -108,8 +109,6 @@ global_start = last_tick
 try:
     for event in stream.stream_events(
         model=MODEL_ID,
-        # Pass vLLM URL dynamically — worker picks this up from meta_data
-        meta_data={"vllm_base_url": VLLM_BASE_URL},
     ):
         now = time.perf_counter()
         delta = now - last_tick

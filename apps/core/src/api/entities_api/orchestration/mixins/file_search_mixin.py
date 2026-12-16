@@ -218,7 +218,11 @@ class FileSearchMixin:
             for vid, results, exc in outcomes:
                 if exc is not None:
                     LOG.error("FileSearch ▸ Store %s raised an exception: %s", vid, exc)
-                    store_errors.append(f"Store '{vid}': {exc}")
+                    # What a store raised is for the log: the model and the caller read
+                    # only words written for them (INV-ARC-03).
+                    store_errors.append(
+                        f"Store '{vid}': {public_text(exc, TOOL_FAILED)}"
+                    )
                 elif results:
                     aggregated.extend(results)
 

@@ -24,6 +24,7 @@ from src.api.entities_api.services.mcp_registration_service import (
     McpRegistrationService,
 )
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.tool_authority import ROUTED_TOOL_NAMES
 from src.api.entities_api.services.web_media_selection import (
     media_events,
     selected_media_ids,
@@ -199,22 +200,9 @@ class ConsumerToolHandlersMixin:
     # ------------------------------------------------------------------
     # ASYNC TOOL CALL PROCESSOR (Reactive Mode)
     # ------------------------------------------------------------------
-    _MCP_RESERVED_ROUTED_NAMES: frozenset[str] = frozenset(
-        {
-            "code_interpreter",
-            "computer",
-            "file_search",
-            "read_web_page",
-            "scroll_web_page",
-            "search_web_page",
-            "perform_web_search",
-            "delegate_research_task",
-            "delegate_engineer_task",
-            "read_scratchpad",
-            "update_scratchpad",
-            "append_scratchpad",
-        }
-    )
+    # The names the dispatcher routes to a platform handler (services/tool_authority.py):
+    # an MCP alias may not take one of them.
+    _MCP_RESERVED_ROUTED_NAMES: frozenset[str] = ROUTED_TOOL_NAMES
 
     def _mcp_executor_registry(self) -> dict[str, McpToolExecutor]:
         """Return ephemeral MCP bindings owned by this orchestrator instance."""

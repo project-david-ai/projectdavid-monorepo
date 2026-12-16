@@ -526,8 +526,8 @@ class VLLMDefaultBaseWorker(
             await self._ensure_config_loaded()
 
             # ── Model Config / Metadata ──────────────────────────────────
-            request_meta = kwargs.get("meta_data", {}) or {}
-            custom_vllm_url = request_meta.get("vllm_base_url")
+            # The endpoint is never read from the request or from the Run's metadata: both
+            # are written by the caller (INV-AUT-05).
             run_metadata = {}
 
             try:
@@ -535,8 +535,6 @@ class VLLMDefaultBaseWorker(
                 self._run_user_id = run.user_id
                 meta = run.meta_data or {}
                 run_metadata = meta
-                if not custom_vllm_url:
-                    custom_vllm_url = meta.get("vllm_base_url")
             except Exception as exc:
                 self._run_user_id = None
                 run_metadata = {"_q_local_model_capabilities": None}
@@ -553,41 +551,40 @@ class VLLMDefaultBaseWorker(
             )
 
             mesh_resolved_url = None
-            if not custom_vllm_url:
-                db_session = SessionLocal()
-                try:
-                    mesh_route = InferenceResolver.resolve_vllm_route(db_session, model)
-                    mesh_resolved_url = mesh_route.get("url") if mesh_route else None
-                    local_max_model_len = (
-                        mesh_route.get("max_model_len") if mesh_route else None
+            db_session = SessionLocal()
+            try:
+                mesh_route = InferenceResolver.resolve_vllm_route(db_session, model)
+                mesh_resolved_url = mesh_route.get("url") if mesh_route else None
+                local_max_model_len = (
+                    mesh_route.get("max_model_len") if mesh_route else None
+                )
+                if mesh_resolved_url:
+                    LOG.info("🌐 Mesh Resolver: %s -> %s", model, mesh_resolved_url)
+                if local_max_model_len:
+                    LOG.info(
+                        "LOCAL CONTEXT CAPACITY ▸ model=%s max_model_len=%d",
+                        model,
+                        local_max_model_len,
                     )
-                    if mesh_resolved_url:
-                        LOG.info("🌐 Mesh Resolver: %s -> %s", model, mesh_resolved_url)
-                    if local_max_model_len:
-                        LOG.info(
-                            "LOCAL CONTEXT CAPACITY ▸ model=%s max_model_len=%d",
-                            model,
-                            local_max_model_len,
-                        )
-                except Exception as e:
-                    LOG.error("❌ Mesh Resolution Error: %s", e)
-                    if InferenceResolver.requires_registered_route(model):
-                        raise
-                finally:
-                    db_session.close()
+            except Exception as e:
+                LOG.error("❌ Mesh Resolution Error: %s", e)
+                if InferenceResolver.requires_registered_route(model):
+                    raise
+            finally:
+                db_session.close()
 
-            if (
-                not custom_vllm_url
-                and not mesh_resolved_url
-                and InferenceResolver.requires_registered_route(model)
+            if not mesh_resolved_url and InferenceResolver.requires_registered_route(
+                model
             ):
                 raise ValueError(
                     "MODEL_ROUTE_UNAVAILABLE: no active registered endpoint "
                     "for the requested model; activate it before sending"
                 )
 
-            # Final Target Logic: 1. Kwargs | 2. Mesh Ledger | 3. Hardcoded Env
-            target_url = custom_vllm_url or mesh_resolved_url or self.base_url
+            # Final Target Logic: 1. Mesh Ledger | 2. Configured server. The operator's
+            # registry and configuration choose the destination; nothing a tenant writes does
+            # (constitution VI, INV-AUT-05).
+            target_url = mesh_resolved_url or self.base_url
 
             # ── Context Setup ────────────────────────────────────────────
             self.max_context_window = (

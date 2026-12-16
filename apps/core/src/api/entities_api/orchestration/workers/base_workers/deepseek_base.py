@@ -324,11 +324,10 @@ class DeepSeekBaseWorker(
 
                 meta = run.meta_data or {}
 
-                meta_owner = meta.get("batfish_owner_user_id")
                 meta_scratchpad = meta.get("scratch_pad_thread")
 
                 if self._batfish_owner_user_id is None:
-                    self._batfish_owner_user_id = meta_owner or run.user_id
+                    self._batfish_owner_user_id = run.user_id
 
                 if self._scratch_pad_thread is None and meta_scratchpad:
                     self._scratch_pad_thread = meta_scratchpad

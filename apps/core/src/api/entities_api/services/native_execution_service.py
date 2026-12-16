@@ -393,7 +393,9 @@ class NativeExecutionService:
         )
 
         def _create():
-            return self.run_svc.create_run(req, user_id=user_id)
+            return self.run_svc.create_run(
+                req, user_id=user_id, trusted_metadata=trusted_metadata
+            )
 
         return await run_tracked_sync(_create)
 

@@ -1,0 +1,79 @@
+"""Which tools an Assistant has authorised: the decision a model cannot make.
+
+A model asks for a tool by name. The name is a request and never a grant: whether the call may
+run is decided here, from the Assistant's own configuration (which only its owner writes),
+before any handler runs. Every name that the dispatcher routes to a platform handler goes
+through this one decision, so a handler cannot be added to the dispatcher and forgotten by the
+gate. Nothing in this module reads the model's output, the arguments of a call or the metadata
+of a Run (constitution XI).
+
+An Assistant authorises a routed tool in one of two ways:
+
+* it declares a platform tool type (``{"type": "web_search"}``), which authorises every function
+  that type provides (``PLATFORM_TOOL_MAP``);
+* it declares a function definition with exactly the name of an orchestration tool (the
+  scratchpad and the delegation tools): the platform's own ephemeral assistants and the
+  Network Engineer registries declare them that way.
+
+A function definition never authorises a sandboxed or outbound tool (``code_interpreter``,
+``computer``, ``file_search`` and the web tools): those need their platform type.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Mapping
+
+from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
+
+SCRATCHPAD_TOOL_NAMES: frozenset[str] = frozenset(
+    {"read_scratchpad", "update_scratchpad", "append_scratchpad"}
+)
+DELEGATION_TOOL_NAMES: frozenset[str] = frozenset(
+    {"delegate_research_task", "delegate_engineer_task"}
+)
+
+# Orchestration tools an Assistant may declare as a plain function definition.
+FUNCTION_DECLARABLE_TOOL_NAMES: frozenset[str] = (
+    SCRATCHPAD_TOOL_NAMES | DELEGATION_TOOL_NAMES
+)
+
+
+def _function_names(definition: Any) -> frozenset[str]:
+    definitions = definition if isinstance(definition, (list, tuple)) else [definition]
+    names: set[str] = set()
+    for item in definitions:
+        try:
+            names.add(item["function"]["name"])
+        except (KeyError, TypeError):
+            continue
+    return frozenset(names)
+
+
+# Platform tool type -> the function names that type provides.
+PLATFORM_TYPE_TOOL_NAMES: Mapping[str, frozenset[str]] = {
+    tool_type: _function_names(definition)
+    for tool_type, definition in PLATFORM_TOOL_MAP.items()
+}
+
+# Every name the dispatcher routes to a platform handler. The dispatcher, the MCP alias
+# collision check and the tests all read this one set.
+ROUTED_TOOL_NAMES: frozenset[str] = (
+    frozenset().union(*PLATFORM_TYPE_TOOL_NAMES.values()) | DELEGATION_TOOL_NAMES
+)
+
+
+def authorised_tool_names(tools: Any) -> frozenset[str]:
+    """The routed tool names that this ``tools`` array of an Assistant authorises."""
+    allowed: set[str] = set()
+    for tool in tools if isinstance(tools, (list, tuple)) else ():
+        if not isinstance(tool, dict):
+            continue
+        kind = tool.get("type")
+        if isinstance(kind, str) and kind in PLATFORM_TYPE_TOOL_NAMES:
+            allowed |= PLATFORM_TYPE_TOOL_NAMES[kind]
+        elif kind == "function":
+            function = tool.get("function")
+            name = function.get("name") if isinstance(function, dict) else None
+            if isinstance(name, str) and name in FUNCTION_DECLARABLE_TOOL_NAMES:
+                allowed.add(name)
+    return frozenset(allowed)

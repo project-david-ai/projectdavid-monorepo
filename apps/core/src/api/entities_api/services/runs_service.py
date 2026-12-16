@@ -15,6 +15,9 @@ from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.models.models import Assistant, Run, Thread
 from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.run_metadata_policy import (
+    reject_engine_owned_metadata,
+)
 from src.api.entities_api.services.threads_service import ThreadService
 
 validator = ValidationInterface()
@@ -245,7 +248,13 @@ class RunService:
         *,
         user_id: str,
         is_protected_key: bool = False,
+        trusted_metadata: bool = False,
     ) -> validator.Run:
+        # A client may not write the keys the engine keeps its own bookkeeping in. Only the
+        # engine, creating a delegated child Run, writes them (INV-AUT-03).
+        if not trusted_metadata:
+            reject_engine_owned_metadata(getattr(run_data, "meta_data", None))
+
         with SessionLocal() as db:
             # Serialize admission against account quarantine in this transaction.
             # Canonical lock order: User -> erasure receipt -> Thread.
@@ -632,6 +641,11 @@ class RunService:
 
         safe = {k: v for k, v in kwargs.items() if k in MUTABLE_RUN_FIELDS}
 
+        # A user-facing write (it carries the caller) may not name an engine-owned key; the
+        # engine's own writes carry no caller (INV-AUT-03).
+        if user_id is not None:
+            reject_engine_owned_metadata(safe.get("meta_data"))
+
         if not safe:
             self.logger.warning(
                 "update_run_fields called for %s with no valid fields: %s",
@@ -785,6 +799,9 @@ class RunService:
         *,
         user_id: Optional[str] = None,
     ) -> validator.Run:
+        if user_id is not None:
+            reject_engine_owned_metadata(new_metadata)
+
         with SessionLocal() as db:
             run = self._get_run_or_404(run_id, db)
 
