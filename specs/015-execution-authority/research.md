@@ -10,11 +10,12 @@ numbers are not quoted because the change moves them; a symbol and a command fin
 `git grep -n PATTERN 6943406 -- PATH` shows the base without checking it out.
 
 **Scope.** Core (`apps/core`) and the published contracts it enforces (`packages/orm`,
-`packages/common`) at the base commit. Not examined: the private portal repositories and the
-private governance repository (out of reach by rule), production infrastructure (network, cloud
-roles, host settings) and any live system. Every dynamic probe ran against the in-process
-application of the invariant suite, with its in-memory database and stand-ins for the file store
-and the model providers; nothing was sent over a network.
+`packages/common`) at the base commit. Not examined: production infrastructure (network, cloud
+roles, host settings) and any live system. The private portal was read on 2026-12-16 for its
+calls into Core only, and the governance documents that `apps/core/AGENTS.md` refers to were read
+the same day; nothing from either is copied here (section 7). Every dynamic probe ran against the
+in-process application of the invariant suite, with its in-memory database and stand-ins for the
+file store and the model providers; nothing was sent over a network.
 
 ## 1. The question
 
@@ -53,7 +54,7 @@ How to reproduce: the command in the last column. "Base" means 6943406, before t
 | 4 | Tenant isolation: a resource named in the path | A second tenant that names the first tenant's id gets the answer for an id that does not exist, in status and in words. The proof was one service at a time (GAP-10, closed 2026-12-12). **Measured** over the whole route table: 71 route and method pairs that take a path parameter were called as a second tenant with a foreign id and with a missing id, and the two answers were equal in status and text on all 71 (404 or 403 for both; an empty list for the two list routes). Three kinds of id the suite cannot create (an MCP registration, a provider key, an inference attempt) are proved by their own aggregates (INV-TOL-03, INV-INF-05, INV-INF-02, INV-INF-03) | **Verified** (INV-IAM-08, GAP-10); **proof extended** to the route table | The walk is a permanent test: a route that is added with a kind of path parameter it cannot fill fails until the walk learns it or the parameter is listed with the proof that covers it | `pytest test_iam.py -k every_route_that_names_a_resource` |
 | 5 | Tenant isolation: ids inside a request body or query | Creating a Run, a message or an Action with another tenant's thread, assistant or Run answers 404 (`RunService._assert_assistant_access`, the thread lock, the message and Action services; INV-RUN-02, INV-CNV-04); a list filtered by a foreign thread returns nothing. **Measured** with a throwaway probe of the in-process application, not kept: the existing invariants prove the same through the services. One lookup did not carry the owner: an Assistant update that named a vector store looked it up by id alone and answered with the store's record (GAP-34) | **Verified** for admission and lists. **Gap, fixed**: GAP-34 (low) | The lookup filters on the caller's ownership, so a foreign store answers like a missing one (INV-AUT-06) | `pytest test_runs.py test_conversation.py`; `pytest test_execution_authority.py -k vector_store` |
 | 6 | Agent identity: which user an execution acts as | The Run row's `user_id` is the owner. At the base the workers took the acting user from a key of the Run's metadata before the Run's owner, and the metadata is a field the client fills when it creates or changes a Run (`POST /v1/runs`, `PUT /v1/runs/{run_id}/metadata`, `PATCH /v1/runs/{run_id}/fields`). The flag that separates the engine's writes from a client's (`trusted_metadata`) existed in `NativeExecutionService.create_run` and was never passed on | **Gap, fixed**: GAP-32 (high) | The engine's keys are reserved: a client write that names one is refused (422) and changes nothing (INV-AUT-03); every worker takes its identity from the Run's owner and nothing reads it from the metadata (INV-AUT-04) | `git grep -n "meta_data" 6943406 -- apps/core/src/api/entities_api/orchestration/workers/base_workers`; `pytest test_execution_authority.py -k "bookkeeping or reserved_key or owner_of_a_run"` |
-| 7 | Delegated permissions: child Runs and ephemeral workers | A delegated child Run is created by the engine under the parent's owner, with the tools that the platform chose for the ephemeral worker (`create_ephemeral_worker_assistant`: the model cannot add one); `link_research_delegation` refuses a link whose owners differ; the child's epoch sits under the root's and the lineage is readable by the owner only (PI-07). What delegation spends is the caller's own account. The model a delegation uses was read from the parent's metadata (`delegated_model`) | **Verified** (INV-LED-01 to INV-LED-04, INV-LED-07, PI-05, PI-07, PI-12). Two edges fixed: the delegation tools were not behind the gate (GAP-31) and the delegated model was a client field (GAP-32) | INV-AUT-01 and INV-AUT-03 | `pytest test_execution_ledger.py`; `git grep -n "def link_research_delegation" 6943406 -- apps/core/src/api/entities_api/services/native_execution_service.py` |
+| 7 | Delegated permissions: child Runs and ephemeral workers | A delegated child Run is created by the engine under the parent's owner, with the tools that the platform chose for the ephemeral worker (`create_ephemeral_worker_assistant`: the model cannot add one); `link_research_delegation` refuses a link whose owners differ; the child's epoch sits under the root's and the lineage is readable by the owner only (PI-07). What delegation spends is the caller's own account. The model a delegation uses was read from the parent's metadata (`delegated_model`) | **Verified** (INV-LED-01 to INV-LED-04, INV-LED-07, PI-05, PI-07, PI-12). Two edges fixed: the delegation tools were not behind the gate (GAP-31) and the delegated model was a client field (GAP-32) | INV-AUT-01 (with a proof that the platform's own research roles keep exactly the tools they use) and INV-AUT-03 | `pytest test_execution_ledger.py`; `git grep -n "def link_research_delegation" 6943406 -- apps/core/src/api/entities_api/services/native_execution_service.py` |
 | 8 | Native tools: who may call which tool | `ToolRoutingMixin.process_tool_calls` refuses a platform tool that the Assistant did not declare (`_resolve_allowed_platform_tool_names`, which fails closed when the configuration cannot be read). The gate compared seven names (`_PLATFORM_TOOL_NAMES`) with a dispatcher that routes twelve: the three scratchpad tools and the two delegation tools reached their handlers with no declaration, and even when the configuration could not be read. The dispatcher's own description said that a model cannot get a platform tool its Assistant did not declare | **Gap, fixed**: GAP-31 (medium) | One registry of routed names and one decision (`services/tool_authority.py`); the dispatcher's gate, the MCP alias check and the platform's tool lists read it, and the dispatcher's branches are proved equal to it (INV-AUT-01, INV-AUT-02) | `git grep -n -A 10 "_PLATFORM_TOOL_NAMES: frozenset" 6943406 -- apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py`; `pytest test_execution_authority.py -k "platform_tool or declaration or one_set_of_names"` |
 | 9 | Native tools: what each tool may touch once it runs | `file_search` takes its store ids only from the Assistant's `tool_resources` (the model supplies `query_text` and nothing else) and `query_text_store` checks the Run's owner against the store (INV-KNW-03, INV-KNW-04); attachments are admitted through the ingestion lifecycle with an ownership check (INV-KNW-05); the web tools pass the outbound policy on every request (PI-06, INV-TOL-01); the scratchpad is the thread's own and owner-checked (INV-CNV-09); the code interpreter and the computer run in the sandbox ([013](../013-execution-sandbox/spec.md)) after Core's admission, which resolves only signed identities and an active Run (`_resolve_sandbox_owner`). Two edges: the computer-ticket signer fell back to a published default when its secret was missing (GAP-35), and file search put the text of a vector-store exception into the output that the model and the caller read (GAP-36) | **Verified**. **Gaps, fixed**: GAP-35 (low), GAP-36 (low) | INV-AUT-07 (no signer without a secret, and a scan: no production code reads a secret from the environment with a literal default); GAP-36 closes under INV-ARC-03 | `pytest test_knowledge.py test_tooling.py test_sandbox.py`; `pytest test_execution_authority.py -k "ticket_signer or secret or not_described"` |
 | 10 | MCP integrations: registration, credential, destination | A registration, and the attachment of its tools to an Assistant, are owner-scoped (`McpRegistrationService`, `_assert_assistant_owner`; INV-TOL-03). A registration holds a credential id, and Core resolves the credential only when it opens the connection (`CredentialService`); the destination must be HTTPS and resolve to public addresses unless an operator allow-list names its exact origin (`resolve_mcp_destination`; INV-TOL-01, INV-TOL-02, INV-TOL-04) and is pinned to one origin and address for its lifetime (INV-TOL-05). An MCP alias cannot take the name of a routed tool (`_MCP_RESERVED_ROUTED_NAMES`), a second literal copy of the routed names | **Verified** | The copy of the routed names is replaced by the registry, so it cannot drift (INV-AUT-02) | `pytest test_tooling.py`; `git grep -n "def resolve_mcp_destination" 6943406 -- apps/core/src/api/entities_api/services/outbound_network_policy.py` |
@@ -183,8 +184,8 @@ request in the wild used the reserved Run metadata before the change (see M5).
   guard, and read no table.
 - **The route walk**: 71 route and method pairs, about 7 seconds.
 - **The proofs against the base**: run with `INVARIANTS_CODE_ROOT` pointing at a checkout of
-  6943406, 3 of the 18 proofs of `test_execution_authority.py` pass (INV-AUT-08 and the two of
-  INV-AUT-09: controls that existed and had no proof) and 15 fail, which is what a gap is: the
+  6943406, 3 of the 19 proofs of `test_execution_authority.py` pass (INV-AUT-08 and the two of
+  INV-AUT-09: controls that existed and had no proof) and 16 fail, which is what a gap is: the
   modules of the fix are missing, an unreserved key is stored, the endpoint of the worker is
   the metadata's, a foreign store is read back, the signer has a default.
 - **The kill list**: 40 new mutants (39 of the context and one in INV-ARC-03), all killed; one
@@ -223,9 +224,12 @@ request in the wild used the reserved Run metadata before the change (see M5).
   selects the vLLM or Ollama worker by the prefix of a model name; what stands in front of Core
   and what Core's network can reach in a given deployment were out of reach, so the gap was rated
   by what the code allows and not exercised against a real server.
-- The private portal and governance repositories, production and the cloud account were out of
-  reach and were not examined (the portal's calls into Core are a consumer of the contracts that
-  this change keeps).
+- Production and the cloud account were out of reach and were not examined. The private portal
+  was read on 2026-12-16 for its calls into Core only (code reading, no live run): none of the
+  five changes that a caller or an operator can see (plan.md, Constraints) breaks a call that it
+  makes, and the roles that the platform builds for deep research keep exactly the tools they use
+  (INV-AUT-01). The governance documents that `apps/core/AGENTS.md` refers to were read the same
+  day.
 
 ## 8. Left to the maintainer
 
@@ -271,7 +275,9 @@ request in the wild used the reserved Run metadata before the change (see M5).
 - **M10.** Repository rules: the root `AGENTS.md` still says that `packages/` and `apps/` are not
   edited until the cutover (this and earlier pull requests edit `apps/core`), and
   `apps/core/AGENTS.md` points to governance documents and a project board in a private
-  repository that this work could not read.
+  repository. A cloud session's GitHub access does not reach them; this work read them on
+  2026-12-16, at the maintainer's request, after first concluding that they were out of reach.
+  Decide how an agent session is meant to reach them.
 
 ## 9. Alternatives considered
 

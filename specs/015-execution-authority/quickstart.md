@@ -8,7 +8,7 @@ change the rules safely. Setup for the invariant suite is in
 
 ```bash
 cd tests/invariants
-python -m pytest test_execution_authority.py           # 18 passed (INV-AUT-01 to 10 and the INV-ARC-03 proof of GAP-36)
+python -m pytest test_execution_authority.py           # 19 passed (INV-AUT-01 to 10 and the INV-ARC-03 proof of GAP-36)
 python -m pytest test_iam.py -k every_route_that_names_a_resource   # the route walk, 71 route and method pairs, about 7 s
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
 python mutation/run_kill_list.py --context authority   # 39 mutants, about 1 min with 4 jobs
@@ -21,7 +21,7 @@ suite's SQLite database with stand-ins for the file store and the model provider
 network, no credential. Run the kill list as an unprivileged user, as CI does. One story at a time:
 
 ```bash
-python -m pytest test_execution_authority.py -k "platform_tool or declared_tool_type or function_declaration or one_set_of_names or consumer_or_mcp or declaration_cannot_be_read"   # US1: the model proposes, the declaration decides
+python -m pytest test_execution_authority.py -k "platform_tool or declared_tool_type or function_declaration or one_set_of_names or consumer_or_mcp or declaration_cannot_be_read or ephemeral_assistants"   # US1: the model proposes, the declaration decides
 python -m pytest test_execution_authority.py -k "bookkeeping or reserved_key or owner_of_a_run"      # US2: a client's field is not the engine's fact
 python -m pytest test_execution_authority.py -k "where_the_server_sends or model_endpoint or ticket_signer or secret_has_a_default"   # US3: destination and signer
 python -m pytest test_execution_authority.py -k every_route_authenticates                            # US4: the closed list of open routes
@@ -63,8 +63,8 @@ git grep -n "sandbox/authorize" 6943406 -- apps packages                        
 ```
 
 To see the gaps as the base had them, check out 6943406 beside this tree and run this tree's suite
-against it: `INVARIANTS_CODE_ROOT=/path/to/base python -m pytest test_execution_authority.py`. 15
-of the 18 proofs fail there; the 3 that pass (INV-AUT-08 and the two of INV-AUT-09) prove controls
+against it: `INVARIANTS_CODE_ROOT=/path/to/base python -m pytest test_execution_authority.py`. 16
+of the 19 proofs fail there; the 3 that pass (INV-AUT-08 and the two of INV-AUT-09) prove controls
 that already existed.
 
 ## 4. Legacy Runs

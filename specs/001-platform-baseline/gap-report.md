@@ -1348,10 +1348,11 @@ before and after (measured).
 
 ## What was verified and what was not
 
-- **Verified offline**: 621 invariant test cases against the real production code (106
+- **Verified offline**: 622 invariant test cases against the real production code (106
   invariants, 15 contexts), 579 required mutants (all killed), registry checks for catalogue,
   markers, kill list, closed gaps and rendered contracts. The tests take about 2 minutes on 4
-  cores (124, 126 and 141 seconds for the 971 tests on 2026-12-16; 92 seconds for 931 on 2026-12-15) and
+  cores (124, 126, 141 and 133 seconds for 971 and then 972 tests on 2026-12-16; 92 seconds for 931 on
+  2026-12-15) and
   the kill list 11 minutes as an unprivileged user (685 seconds for the 579 mutants on 2026-12-16
   while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7 minutes 22 seconds
   for the 436 of 2026-12-14; both vary with the load of the machine), so the whole suite takes
@@ -1392,7 +1393,9 @@ before and after (measured).
   of a given deployment refuses a model name that selects the vLLM or Ollama worker and what its
   network lets Core reach (which set the reach of GAP-33), whether any Run in a database carries a
   reserved metadata key that a client wrote (M5), a real MCP server
-  and a real vector database behind the gates, and the private portal's own authorisation, which
-  is a consumer of the contracts that this change keeps. The governance documents and the project
-  board that `apps/core/AGENTS.md` refers to are in a private repository and could not be read.
+  and a real vector database behind the gates, and the private portal's own authorisation (its
+  calls into Core were read on 2026-12-16 and none of them breaks under this change; the portal is
+  a consumer of the contracts that this change keeps). The governance documents and the project
+  board that `apps/core/AGENTS.md` refers to are in a private repository; they were read on
+  2026-12-16, after the first version of this work, and nothing from them is copied here.
 - **Reproduce**: see [quickstart.md](quickstart.md).

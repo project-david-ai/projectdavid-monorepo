@@ -20,7 +20,7 @@ quality. It does not mean implementation work is complete.
 - [x] CHK001 Requirements state outcomes for owners, operators and deployers (a model that cannot grant itself a tool, a Run whose identity cannot be forged, a route list that cannot grow silently), not implementation steps
 - [x] CHK002 Every user story has a priority, an independent test that selects its tests, and acceptance scenarios
 - [x] CHK003 Mandatory sections (scenarios, requirements, success criteria) are complete
-- [x] CHK004 Assumptions say what was not verified: the reach of GAP-33 in a given deployment, rows written before the change, the private repositories, production, and the lack of any live probe
+- [x] CHK004 Assumptions say what was not verified: the reach of GAP-33 in a given deployment, rows written before the change, the private portal beyond its calls into Core, production, and the lack of any live probe
 
 ## Requirement completeness
 

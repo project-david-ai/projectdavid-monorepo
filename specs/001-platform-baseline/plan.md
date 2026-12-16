@@ -102,8 +102,8 @@ services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in about 2 minutes and the whole suite, kill list included, in
 under 15 minutes on 4 cores (measured 2026-12-16, as an unprivileged user as in CI: 124, 126 and
-141 seconds for the 971 tests that run on every change, and 11 minutes 25 seconds for the kill
-list of 579 mutants (8 minutes 11 seconds for 539 on 2026-12-15 and 7 minutes 22 seconds for 436 on
+141 and 133 seconds for the 971 and then 972 tests that run on every change, and 11 minutes 25
+seconds for the kill list of 579 mutants (8 minutes 11 seconds for 539 on 2026-12-15 and 7 minutes 22 seconds for 436 on
 2026-12-14), about 13 minutes for the whole suite; both vary with the load of the machine, the 5
 minutes that the baseline fitted into ended with the mutants that the fixes added, and the kill
 list runs every night, not on every change)
@@ -114,7 +114,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 15 contexts, 106 invariants, 621 invariant test cases (1550 with the registry, harness and kill-list cases), 579 mutants, 36 gaps (0 open, 36 closed)
+**Scale/Scope**: 15 contexts, 106 invariants, 622 invariant test cases (1551 with the registry, harness and kill-list cases), 579 mutants, 36 gaps (0 open, 36 closed)
 
 ## Constitution Check
 

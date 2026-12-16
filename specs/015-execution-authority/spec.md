@@ -51,7 +51,7 @@ gate that covers seven of twelve routed names is not a gate.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_execution_authority.py -k
 "platform_tool or declared_tool_type or function_declaration or own_declaration or
-one_set_of_names or consumer_or_mcp or declaration_cannot_be_read"`.
+one_set_of_names or consumer_or_mcp or declaration_cannot_be_read or ephemeral_assistants"`.
 
 **Acceptance Scenarios**:
 

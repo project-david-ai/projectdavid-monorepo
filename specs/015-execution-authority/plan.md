@@ -144,7 +144,7 @@ passes.
 | Departure | Why it is needed |
 |---|---|
 | Edits under `apps/core` although the root `AGENTS.md` still says `apps/` and `packages/` are not edited | the legacy repositories are archived and this monorepo is the source of truth since the cutover; earlier convergence work (PR 17, 27, 29, 31, 35) edited `apps/core` the same way. The rule in `AGENTS.md` and the matching line in the constitution's workflow section are stale and are left for the maintainer to correct (research.md, M10) |
-| `apps/core/AGENTS.md` names governance documents and a project board in a private repository | not reachable from this work; the rules of the public `AGENTS.md`, the constitution and the Spec Kit conventions of this repository were followed instead (research.md, M10) |
+| `apps/core/AGENTS.md` names governance documents and a project board in a private repository | read on 2026-12-16, after the first version of this work, at the maintainer's request (nothing from them is copied here). The work follows the workflow they describe: a short-lived branch, a pull request into `dev`, CI, a human reviewer, and no merge by an agent. How an agent session is meant to reach them is left for the maintainer (research.md, M10) |
 | A new principle XI in the constitution | see the Constitution Check above |
 | A 422 for a client write of a reserved Run metadata key | the field is a client's and the engine's at once; refusing the engine's keys is what separates them, and the client is told which key and why |
 | The override of the inference endpoint is removed | it was a destination that a tenant could name, outside the outbound policy; an operator that used it sets `VLLM_BASE_URL` or `OLLAMA_BASE_URL` or registers the route (research.md, D6) |
