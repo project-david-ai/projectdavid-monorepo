@@ -366,10 +366,10 @@ mutants:
 
   - id: M-IAM-37
     invariant: INV-IAM-08
-    file: apps/core/src/api/entities_api/services/runs_service.py
+    file: apps/core/src/api/entities_api/services/assistant_access.py
     edits:
-      - find: "            # Neither owner nor shared user: the answer for an id that does not exist,\n            # so a run request never confirms that another tenant's assistant exists.\n            raise HTTPException(status_code=404, detail=\"Assistant not found\")\n"
-        replace: "            raise HTTPException(\n                status_code=403,\n                detail=\"You do not have access to this assistant.\",\n            )\n"
+      - find: "        # Neither owner nor shared user: the answer for an id that does not exist.\n        raise HTTPException(status_code=404, detail=\"Assistant not found\")\n"
+        replace: "        raise HTTPException(\n            status_code=403,\n            detail=\"You do not have access to this assistant.\",\n        )\n"
     tests: [test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
     rationale: A run request on an assistant that is not the caller's is refused with 403, which confirms that it exists.
 
@@ -778,10 +778,10 @@ mutants:
 
   - id: M-RUN-03
     invariant: INV-RUN-02
-    file: apps/core/src/api/entities_api/services/runs_service.py
+    file: apps/core/src/api/entities_api/services/assistant_access.py
     edits:
-      - find: "if not is_owner and not is_shared:"
-        replace: "if False:"
+      - find: "    if not any(u.id == user_id for u in assistant.users):\n"
+        replace: "    if False:\n"
     tests: [test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access]
     rationale: A run may use an assistant the caller neither owns nor was shared.
 
@@ -4976,8 +4976,8 @@ mutants:
     invariant: INV-AUT-03
     file: apps/core/src/api/entities_api/services/run_metadata_policy.py
     edits:
-      - find: "    if named:\n        raise HTTPException(\n"
-        replace: "    if False:\n        raise HTTPException(\n"
+      - find: "    if named:\n        raise HTTPException(\n            status_code=422,\n            detail=\"Reserved Run metadata: \""
+        replace: "    if False:\n        raise HTTPException(\n            status_code=422,\n            detail=\"Reserved Run metadata: \""
     tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
     rationale: The policy names the reserved keys and never refuses a write.
 
@@ -4994,8 +4994,8 @@ mutants:
     invariant: INV-AUT-03
     file: apps/core/src/api/entities_api/services/runs_service.py
     edits:
-      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n"
-        replace: "        pass\n"
+      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n            reject_engine_owned_fields(safe)\n"
+        replace: "        if user_id is not None:\n            reject_engine_owned_fields(safe)\n"
     tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
     rationale: Patching a Run's fields does not check its metadata.
 
@@ -5012,8 +5012,8 @@ mutants:
     invariant: INV-AUT-03
     file: apps/core/src/api/entities_api/services/runs_service.py
     edits:
-      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n"
-        replace: "        if True:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n"
+      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n            reject_engine_owned_fields(safe)\n"
+        replace: "        if True:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n            reject_engine_owned_fields(safe)\n"
     tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
     rationale: The engine's own writes are refused as well as a client's, so a delegation cannot record its model.
 
@@ -5216,6 +5216,610 @@ mutants:
         replace: "from fastapi import HTTPException\n\nfrom src.api.entities_api.services.runs_service import RunService\n"
     tests: [test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes]
     rationale: The reserved-metadata list starts to depend on the service that applies it, so a second service cannot reuse it without the first.
+
+  - id: M-AUT11-01
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/services/api_key_policy.py
+    edits:
+      - find: "SAFE_METHODS: frozenset[str] = frozenset({\"GET\", \"HEAD\", \"OPTIONS\"})\n"
+        replace: "SAFE_METHODS: frozenset[str] = frozenset({\"GET\", \"HEAD\", \"OPTIONS\", \"POST\"})\n"
+    tests: [test_execution_authority_boundaries.py::test_a_read_only_key_is_made_on_request_and_may_read_but_not_change]
+    rationale: A read-only key may create things, because POST joins the methods that change nothing.
+
+  - id: M-AUT11-02
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/services/api_key_policy.py
+    edits:
+      - find: "    if is_read_only_key(prefix) and str(method or \"\").upper() not in SAFE_METHODS:\n"
+        replace: "    if is_read_only_key(prefix) and str(method or \"\").upper() in SAFE_METHODS:\n"
+    tests: [test_execution_authority_boundaries.py::test_a_read_only_key_is_made_on_request_and_may_read_but_not_change]
+    rationale: The rule is inverted, so a read-only key may change things and may not read.
+
+  - id: M-AUT11-03
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/services/api_key_policy.py
+    edits:
+      - find: "    if is_read_only_key(prefix) and str(method or \"\").upper() not in SAFE_METHODS:\n"
+        replace: "    if is_read_only_key(prefix) and str(method or \"GET\").upper() not in SAFE_METHODS:\n"
+    tests: [test_execution_authority_boundaries.py::test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key]
+    rationale: A handler that authenticates for itself has no method to offer, and a missing method counts as a read, so a read-only key passes there.
+
+  - id: M-AUT11-04
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/services/api_key_policy.py
+    edits:
+      - find: "    return isinstance(prefix, str) and prefix.startswith(READ_ONLY_KEY_PREFIX)\n"
+        replace: "    return isinstance(prefix, str) and prefix == READ_ONLY_KEY_PREFIX\n"
+    tests: [test_execution_authority_boundaries.py::test_a_read_only_key_is_made_on_request_and_may_read_but_not_change]
+    rationale: The kind is read from an exact match of the prefix, which no stored prefix equals, so every key is an ordinary key.
+
+  - id: M-AUT11-05
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    enforce_key_kind(key.prefix, getattr(request, \"method\", None))\n"
+        replace: ""
+    tests: [test_execution_authority_boundaries.py::test_a_read_only_key_is_made_on_request_and_may_read_but_not_change]
+    rationale: The dependency stops asking whether this kind of key may make this request.
+
+  - id: M-AUT11-06
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    enforce_key_kind(key.prefix, getattr(request, \"method\", None))\n"
+        replace: "    enforce_key_kind(key.prefix, \"GET\")\n"
+    tests: [test_execution_authority_boundaries.py::test_a_read_only_key_is_made_on_request_and_may_read_but_not_change]
+    rationale: The dependency judges every request as a read, whatever method it is.
+
+  - id: M-AUT11-07
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    enforce_key_kind(key.prefix, getattr(request, \"method\", None))\n"
+        replace: "    if not str(getattr(getattr(request, \"url\", None), \"path\", \"\")).startswith(\"/v1/threads\"):\n        enforce_key_kind(key.prefix, getattr(request, \"method\", None))\n"
+    tests: [test_execution_authority_boundaries.py::test_no_route_that_changes_anything_lets_a_read_only_key_through]
+    rationale: One family of routes is left out of the check, so a read-only key changes what that family holds.
+
+  - id: M-AUT11-08
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/routers/api_key_router.py
+    edits:
+      - find: "        kind = {\"key_prefix\": READ_ONLY_KEY_PREFIX} if read_only else {}\n"
+        replace: "        kind = {}\n"
+    tests: [test_execution_authority_boundaries.py::test_a_read_only_key_is_made_on_request_and_may_read_but_not_change]
+    rationale: The route accepts the read-only option and makes an ordinary key.
+
+  - id: M-AUT11-09
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        authenticated_key = await get_api_key(api_key_header=api_key_header, db=db)\n"
+        replace: "        authenticated_key = await get_api_key(\n            api_key_header=api_key_header,\n            db=db,\n            request=__import__(\"types\").SimpleNamespace(method=\"GET\"),\n        )\n"
+    tests: [test_execution_authority_boundaries.py::test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key]
+    rationale: The stateless completion handler tells the key check that its request is a read, so a read-only key can run a model.
+
+  - id: M-AUT11-10
+    invariant: INV-AUT-11
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                api_key_header=project_api_key,\n                db=db,\n            )\n"
+        replace: "                api_key_header=project_api_key,\n                db=db,\n                request=__import__(\"types\").SimpleNamespace(method=\"GET\"),\n            )\n"
+    tests: [test_execution_authority_boundaries.py::test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key]
+    rationale: The stateful completion handler tells the key check that its request is a read, so a read-only key can run a Run's model.
+
+  - id: M-AUT12-01
+    invariant: INV-AUT-12
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "TOKEN_EXPIRATION_SECONDS = 60  # Short life! Client must connect immediately."
+        replace: "TOKEN_EXPIRATION_SECONDS = 3600  # Short life! Client must connect immediately."
+    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
+    rationale: The standalone sandbox token lives an hour instead of a minute.
+
+  - id: M-AUT12-02
+    invariant: INV-AUT-12
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        \"type\": \"sandbox_access\",\n    }\n"
+        replace: "        \"type\": \"sandbox_access\",\n        \"scopes\": [\"execution\", \"shell\"],\n    }\n"
+    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
+    rationale: The token carries scopes that nobody asked for, which a later check could read as a wider right.
+
+  - id: M-AUT12-03
+    invariant: INV-AUT-12
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "    elif request.room is not None or request.role != \"executor\":\n        _deny_sandbox()\n"
+        replace: "    elif False:\n        _deny_sandbox()\n"
+    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
+    rationale: A token that admits one thing (running code) is admitted for a room or a viewer's role as well.
+
+  - id: M-AUT12-04
+    invariant: INV-AUT-12
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            options={\"require\": [\"sub\", \"exp\", \"iat\"]},\n"
+        replace: "            options={\"verify_signature\": False},\n"
+    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
+    rationale: The admission check stops verifying the signature, so a token signed by anyone names its owner.
+
+  - id: M-AUT13-01
+    invariant: INV-AUT-13
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "        if isinstance(name, str) and name in FUNCTION_DECLARABLE_TOOL_NAMES:\n            raise HTTPException(\n"
+        replace: "        if False:\n            raise HTTPException(\n"
+    tests: [test_execution_authority_boundaries.py::test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool]
+    rationale: A reserved name is no longer refused, so a tenant's function takes the name of an orchestration tool.
+
+  - id: M-AUT13-02
+    invariant: INV-AUT-13
+    file: apps/core/src/api/entities_api/routers/assistants_router.py
+    edits:
+      - find: "    reject_reserved_function_names(assistant.tools)\n"
+        replace: ""
+    tests: [test_execution_authority_boundaries.py::test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool]
+    rationale: Creating an Assistant stops checking the names of its functions.
+
+  - id: M-AUT13-03
+    invariant: INV-AUT-13
+    file: apps/core/src/api/entities_api/routers/assistants_router.py
+    edits:
+      - find: "    reject_reserved_function_names(assistant_update.tools)\n"
+        replace: ""
+    tests: [test_execution_authority_boundaries.py::test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool]
+    rationale: Changing an Assistant stops checking the names of its functions, so a name that was refused at creation is added by an update.
+
+  - id: M-AUT13-04
+    invariant: INV-AUT-13
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "    {\"delegate_research_task\", \"delegate_engineer_task\"}\n"
+        replace: "    {\"delegate_research_task\"}\n"
+    tests: [test_execution_authority_boundaries.py::test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool, test_execution_authority_boundaries.py::test_a_reserved_name_declared_inside_the_platform_still_authorises_its_tool]
+    rationale: One orchestration name drops out of the reserved set, so a tenant may declare it and the platform no longer authorises it.
+
+  - id: M-AUT14-01
+    invariant: INV-AUT-14
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "ENGINE_OWNED_RUN_FIELDS: frozenset[str] = frozenset({\"current_turn\"})\n"
+        replace: "ENGINE_OWNED_RUN_FIELDS: frozenset[str] = frozenset()\n"
+    tests: [test_execution_authority_boundaries.py::test_a_client_cannot_write_the_turn_counter_but_the_engine_can]
+    rationale: The turn counter is no longer reserved, so a client sets its own turn budget back.
+
+  - id: M-AUT14-02
+    invariant: INV-AUT-14
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            reject_engine_owned_fields(safe)\n"
+        replace: ""
+    tests: [test_execution_authority_boundaries.py::test_a_client_cannot_write_the_turn_counter_but_the_engine_can]
+    rationale: The Run service stops refusing a client patch that names the counter.
+
+  - id: M-AUT14-03
+    invariant: INV-AUT-14
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n            reject_engine_owned_fields(safe)\n"
+        replace: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n        reject_engine_owned_fields(safe)\n"
+    tests: [test_execution_authority_boundaries.py::test_a_client_cannot_write_the_turn_counter_but_the_engine_can]
+    rationale: The check of the counter no longer waits for a caller, so the engine is refused its own counter and a Run's turns stop being counted.
+
+  - id: M-AUT15-01
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if assistant is None:\n            raise HTTPException(status_code=404, detail=\"Assistant not found\")\n        assert_assistant_access(assistant, user_id, is_protected_key=is_protected_key)\n"
+        replace: "        if assistant is None:\n            return\n        assert_assistant_access(assistant, user_id, is_protected_key=is_protected_key)\n"
+    tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
+    rationale: A message that names no Assistant, or one that does not exist, is accepted.
+
+  - id: M-AUT15-02
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            self._assert_may_name_assistant(\n                db, message.assistant_id, user_id, is_protected_key\n            )\n            self._reject_reserved_metadata(message)\n            self._assert_attachment_owners(\n"
+        replace: "            self._reject_reserved_metadata(message)\n            self._assert_attachment_owners(\n"
+    tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
+    rationale: Creating a message stops checking the Assistant it names.
+
+  - id: M-AUT15-03
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            self._assert_may_name_assistant(\n                db, message.assistant_id, user_id, is_protected_key\n            )\n            self._reject_reserved_metadata(message)\n            db_message = Message(\n"
+        replace: "            self._reject_reserved_metadata(message)\n            db_message = Message(\n"
+    tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
+    rationale: Answering with a tool output stops checking the Assistant the message names.
+
+  - id: M-AUT15-04
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                self._assert_may_name_assistant(\n                    db, assistant_id, user_id, is_protected_key\n                )\n"
+        replace: ""
+    tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
+    rationale: Saving an assistant message over HTTP stops checking the Assistant it names, so a caller signs a message with another tenant's Assistant.
+
+  - id: M-AUT15-05
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            if user_id is not None:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
+        replace: "            if True:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
+    tests: [test_execution_authority_boundaries.py::test_the_engine_still_records_the_assistant_it_runs_for]
+    rationale: The engine's own write is held to the caller's rule, although it carries no caller.
+
+  - id: M-AUT15-06
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/assistant_access.py
+    edits:
+      - find: "        if not is_protected_key or assistant.owner_id != user_id:\n"
+        replace: "        if assistant.owner_id != user_id:\n"
+    tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
+    rationale: A protected Assistant is open to its owner's ordinary keys, so the service key that guards it is no longer needed.
+
+  - id: M-AUT15-07
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/assistant_access.py
+    edits:
+      - find: "    if not any(u.id == user_id for u in assistant.users):\n"
+        replace: "    if False:\n"
+    tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
+    rationale: Any caller may name any Assistant that exists.
+
+  - id: M-AUT15-09
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/services/assistant_access.py
+    edits:
+      - find: "    if is_owner:\n        # The owner is let through before the share list is read, so the common case costs the\n        # Assistant's own row and nothing else.\n        return\n"
+        replace: "    if False:\n        return\n"
+    tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
+    rationale: The owner of an Assistant is let through only if the Assistant was also shared with them, so a caller cannot name its own Assistant.
+
+  - id: M-AUT15-08
+    invariant: INV-AUT-15
+    file: apps/core/src/api/entities_api/routers/messages_router.py
+    edits:
+      - find: "            is_protected_key=bool(auth_key.is_protected),\n"
+        replace: "            is_protected_key=True,\n"
+        count: 3
+    tests: [test_execution_authority_boundaries.py::test_the_message_routes_hand_the_key_kind_to_the_service]
+    rationale: The message routes tell the service that every key is the protected service key.
+
+  - id: M-AUT16-01
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "        return f\"t{digest[:32]}\"\n"
+        replace: "        return \"shared\"\n"
+    tests: [test_execution_authority_boundaries.py::test_what_one_tenant_loaded_is_not_what_another_tenant_scrolls_searches_or_sees]
+    rationale: Every tenant's view of the cache has the same scope, so a page one tenant loaded is the page another reads.
+
+  - id: M-AUT16-02
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "        return WebSessionCache(self.redis, tenant=tenant)\n"
+        replace: "        return self\n"
+    tests: [test_execution_authority_boundaries.py::test_what_one_tenant_loaded_is_not_what_another_tenant_scrolls_searches_or_sees]
+    rationale: The view of a tenant is the shared cache.
+
+  - id: M-AUT16-03
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "        return f\"web_session:v4:{self._scope()}:{url_hash}\"\n"
+        replace: "        return f\"web_session:v4:shared:{url_hash}\"\n"
+    tests: [test_execution_authority_boundaries.py::test_what_one_tenant_loaded_is_not_what_another_tenant_scrolls_searches_or_sees]
+    rationale: The pages are keyed by the URL alone again.
+
+  - id: M-AUT16-04
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "            f\"web_favicon:v2:{self._scope()}:\"\n"
+        replace: "            f\"web_favicon:v2:shared:\"\n"
+    tests: [test_execution_authority_boundaries.py::test_what_one_tenant_loaded_is_not_what_another_tenant_scrolls_searches_or_sees]
+    rationale: The page icons are keyed by the URL alone again, so one tenant sees what another loaded.
+
+  - id: M-AUT16-05
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "        view.cache = self.cache.for_tenant(tenant)\n"
+        replace: "        view.cache = self.cache\n"
+    tests: [test_execution_authority_boundaries.py::test_the_engines_web_tools_read_the_cache_of_the_owner_of_the_run]
+    rationale: The reader's view of a tenant keeps the shared cache.
+
+  - id: M-AUT16-06
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    return UniversalWebReader(cache_service=cache.for_tenant(auth_key.user_id))\n"
+        replace: "    return UniversalWebReader(cache_service=cache)\n"
+    tests: [test_execution_authority_boundaries.py::test_the_http_web_tools_read_the_cache_of_the_keys_owner]
+    rationale: The HTTP web tools read the shared cache, whoever the key belongs to.
+
+  - id: M-AUT16-07
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "        return self.web_reader.for_tenant(owner)\n"
+        replace: "        return self.web_reader\n"
+    tests: [test_execution_authority_boundaries.py::test_the_engines_web_tools_read_the_cache_of_the_owner_of_the_run]
+    rationale: The engine's web tools read the shared cache, whoever owns the Run.
+
+  - id: M-AUT16-08
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "        reader = await self._web_reader_for(run_id)\n        return await reader.scroll(url, page)\n"
+        replace: "        return await self.web_reader.scroll(url, page)\n"
+    tests: [test_execution_authority_boundaries.py::test_the_web_reader_is_reached_only_through_a_view_of_one_tenant]
+    rationale: One of the engine's web tools reaches the reader without a tenant's view.
+
+  - id: M-AUT16-09
+    invariant: INV-AUT-16
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "                    force_refresh=arguments_dict.get(\"force_refresh\", False),\n                    run_id=run_id,\n"
+        replace: "                    force_refresh=arguments_dict.get(\"force_refresh\", False),\n"
+    tests: [test_execution_authority_boundaries.py::test_the_web_reader_is_reached_only_through_a_view_of_one_tenant]
+    rationale: The web tool stops saying which Run it reads for, so the engine cannot name the tenant.
+
+  - id: M-AUT17-01
+    invariant: INV-AUT-17
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                .filter(McpServerRegistration.owner_id == user_id)\n                .order_by(\n"
+        replace: "                .order_by(\n"
+    tests: [test_execution_authority_boundaries.py::test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credential]
+    rationale: A listing of registrations is no longer the caller's own, so a sharee lists the owner's integrations.
+
+  - id: M-AUT17-02
+    invariant: INV-AUT-17
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            McpServerRegistration.id == server_id,\n            McpServerRegistration.owner_id == user_id,\n        )\n        if lock:\n"
+        replace: "            McpServerRegistration.id == server_id,\n        )\n        if lock:\n"
+    tests: [test_execution_authority_boundaries.py::test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credential]
+    rationale: A registration is found by its id alone, so a sharee reads and changes the owner's integration.
+
+  - id: M-AUT17-03
+    invariant: INV-AUT-17
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        if is_associated:\n            raise HTTPException(\n                status_code=403,\n                detail=(\"You do not have permission to modify this assistant.\"),\n            )\n"
+        replace: "        if is_associated:\n            return\n"
+    tests: [test_execution_authority_boundaries.py::test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credential]
+    rationale: A user the Assistant is shared with may read and change its integrations.
+
+  - id: M-AUT17-04
+    invariant: INV-AUT-17
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                credential_id = registration.credential_id\n                service = self\n"
+        replace: "                credential_id = None\n                service = self\n"
+    tests: [test_execution_authority_boundaries.py::test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credential]
+    rationale: The executor of a shared Assistant is built without the registration's credential.
+
+  - id: M-AUT17-05
+    invariant: INV-AUT-17
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                owner_id = registration.owner_id\n                auth_type = registration.auth_type\n"
+        replace: "                owner_id = assistant.id\n                auth_type = registration.auth_type\n"
+    tests: [test_execution_authority_boundaries.py::test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credential]
+    rationale: The executor does not act as the owner of the registration it uses.
+
+  - id: M-AUT18-01
+    invariant: INV-AUT-18
+    file: packages/common/src/projectdavid_common/constants/platform.py
+    edits:
+      - find: "DIRECT_DATABASE_URL = os.getenv(\"DIRECT_DATABASE_URL\", \"\")\n"
+        replace: "DIRECT_DATABASE_URL = os.getenv(\n    \"DIRECT_DATABASE_URL\",\n    \"mysql+pymysql://app_user:not-a-real-password@localhost:3307/app_db\",\n)\n"
+    tests: [test_execution_authority_boundaries.py::test_no_file_of_a_package_or_an_application_carries_a_password_in_a_url, test_execution_authority_boundaries.py::test_the_constants_of_the_platform_hold_no_database_credential]
+    rationale: A ready-made database URL with a password comes back into the shared constants.
+
+  - id: M-AUT18-02
+    invariant: INV-AUT-18
+    file: apps/core/docker/api/Dockerfile
+    edits:
+      - find: "ENV PYTHONPATH=/app:/app/src/api\n"
+        replace: "ENV PYTHONPATH=/app:/app/src/api\nENV DATABASE_URL=mysql+pymysql://app_user:not-a-real-password@localhost:3307/app_db\n"
+    tests: [test_execution_authority_boundaries.py::test_no_file_of_a_package_or_an_application_carries_a_password_in_a_url]
+    rationale: An image bakes a database URL with a password into its environment.
+
+  - id: M-AUT19-01
+    invariant: INV-AUT-19
+    file: packages/orm/src/projectdavid_orm/projectdavid_orm/models.py
+    edits:
+      - find: "    tool_configs = Column(JSON)\n    meta_data = Column(JSON)\n"
+        replace: "    tool_configs = Column(JSON)\n    webhook_url = Column(String(2048), nullable=True)\n    meta_data = Column(JSON)\n"
+    tests: [test_execution_authority_boundaries.py::test_nothing_stores_or_reads_the_webhook_fields_an_assistant_accepts]
+    rationale: An Assistant gets a column for the webhook address that its schema accepts, so something can come to read it.
+
+  - id: M-AUT19-02
+    invariant: INV-AUT-19
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "logging_utility = LoggingUtility()\n"
+        replace: "logging_utility = LoggingUtility()\n\n\ndef _notify_webhook(assistant, payload):\n    import httpx\n\n    return httpx.post(assistant.webhook_url, json=payload)\n"
+    tests: [test_execution_authority_boundaries.py::test_nothing_stores_or_reads_the_webhook_fields_an_assistant_accepts]
+    rationale: A sender posts to the address that a tenant wrote into its Assistant, outside the outbound network policy.
+
+  - id: M-AUT20-01
+    invariant: INV-AUT-20
+    file: apps/core/src/api/entities_api/daemons/run_metadata_audit.py
+    edits:
+      - find: "                findings.append(Finding(\"endpoint\", run.id, run.user_id, key))\n"
+        replace: "                findings.append(\n                    Finding(\"endpoint\", run.id, run.user_id, key, str(meta.get(key)))\n                )\n"
+    tests: [test_execution_authority_boundaries.py::test_the_audit_prints_ids_and_key_names_and_never_what_a_client_wrote]
+    rationale: The audit prints the endpoint that a client wrote, so its output carries a hostile address.
+
+  - id: M-AUT20-02
+    invariant: INV-AUT-20
+    file: apps/core/src/api/entities_api/daemons/run_metadata_audit.py
+    edits:
+      - find: "    return json.dumps(str(value)[:64])\n"
+        replace: "    return str(value)\n"
+    tests: [test_execution_authority_boundaries.py::test_the_audit_prints_ids_and_key_names_and_never_what_a_client_wrote]
+    rationale: The audit prints a client's text as it is, so a Run id with a line break forges a finding.
+
+  - id: M-AUT20-03
+    invariant: INV-AUT-20
+    file: apps/core/src/api/entities_api/daemons/run_metadata_audit.py
+    edits:
+      - find: "        found = scan(db, batch_size=args.batch_size, max_runs=args.max_runs)\n"
+        replace: "        found = scan(db, batch_size=args.batch_size, max_runs=args.max_runs)\n        db.commit()\n"
+    tests: [test_execution_authority_boundaries.py::test_the_audit_program_has_no_way_to_write]
+    rationale: The audit commits a transaction, so a read-only program has a way to write.
+
+  - id: M-AUT20-04
+    invariant: INV-AUT-20
+    file: apps/core/src/api/entities_api/daemons/run_metadata_audit.py
+    edits:
+      - find: "    parser.add_argument(\"--batch-size\", type=int, default=DEFAULT_BATCH_SIZE)\n"
+        replace: "    parser.add_argument(\"--apply\", action=\"store_true\")\n    parser.add_argument(\"--batch-size\", type=int, default=DEFAULT_BATCH_SIZE)\n"
+    tests: [test_execution_authority_boundaries.py::test_the_audit_program_has_no_way_to_write]
+    rationale: The audit grows an option that is meant to change rows.
+
+  - id: M-AUT20-05
+    invariant: INV-AUT-20
+    file: apps/core/src/api/entities_api/daemons/run_metadata_audit.py
+    edits:
+      - find: "        if claimed_owner is not None and claimed_owner != run.user_id:\n"
+        replace: "        if False:\n"
+    tests: [test_execution_authority_boundaries.py::test_the_audit_names_the_runs_a_client_wrote_into_and_nobody_else]
+    rationale: The audit no longer finds a Run whose metadata names another owner.
+
+  - id: M-AUT20-06
+    invariant: INV-AUT-20
+    file: apps/core/src/api/entities_api/daemons/run_metadata_audit.py
+    edits:
+      - find: "            if other is not None and other != run.user_id:\n"
+        replace: "            if other is not None:\n"
+    tests: [test_execution_authority_boundaries.py::test_the_audit_names_the_runs_a_client_wrote_into_and_nobody_else]
+    rationale: The audit reports a child of the owner's own Run as a finding.
+
+  - id: M-AUT21-01
+    invariant: INV-AUT-21
+    file: apps/core/src/api/training/services/key_policy.py
+    edits:
+      - find: "SAFE_METHODS: frozenset[str] = frozenset({\"GET\", \"HEAD\", \"OPTIONS\"})\n"
+        replace: "SAFE_METHODS: frozenset[str] = frozenset({\"GET\", \"HEAD\", \"OPTIONS\", \"POST\"})\n"
+    tests: [test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses, test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one]
+    rationale: The training copy of the rule lets a read-only key create a job.
+
+  - id: M-AUT21-02
+    invariant: INV-AUT-21
+    file: apps/core/src/api/training/services/key_policy.py
+    edits:
+      - find: "        (\"core-account-erasure:v1:\" + user_id).encode(\"utf-8\")\n"
+        replace: "        (\"core-account-erasure:v2:\" + user_id).encode(\"utf-8\")\n"
+    tests: [test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses]
+    rationale: The training copy looks for an erasure receipt under another subject, so it finds none.
+
+  - id: M-AUT21-03
+    invariant: INV-AUT-21
+    file: apps/core/src/api/training/dependencies.py
+    edits:
+      - find: "    if owner_is_being_erased(db, key_record.user_id):\n        raise HTTPException(\n"
+        replace: "    if False:\n        raise HTTPException(\n"
+    tests: [test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses]
+    rationale: The training application accepts the key of an account that is being erased.
+
+  - id: M-AUT21-04
+    invariant: INV-AUT-21
+    file: apps/core/src/api/training/dependencies.py
+    edits:
+      - find: "    enforce_key_kind(key_record.prefix, getattr(request, \"method\", None))\n"
+        replace: ""
+    tests: [test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses]
+    rationale: The training application accepts a read-only key for a write.
+
+  - id: M-AUT21-05
+    invariant: INV-AUT-21
+    file: apps/core/src/api/training/services/key_policy.py
+    edits:
+      - find: "import hashlib\nfrom typing import Any\n"
+        replace: "import hashlib\nfrom typing import Any\n\nfrom src.api.entities_api.services.erasure_state import erasure_state  # noqa: F401\n"
+    tests: [test_execution_authority_boundaries.py::test_the_training_application_imports_nothing_from_the_main_api]
+    rationale: The training application imports the main API, which its image does not contain.
+
+  - id: M-AUT22-01
+    invariant: INV-AUT-22
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "            error_message=ENGINEER_DELEGATION_UNAVAILABLE,\n"
+        replace: "            error_message=ENGINEER_DELEGATION_UNAVAILABLE + \" \" + str(arguments_dict),\n"
+    tests: [test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words]
+    rationale: The answer to the model repeats the arguments of the call, which are a client's text.
+
+  - id: M-AUT22-02
+    invariant: INV-AUT-22
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "            tool_name=\"delegate_engineer_task\",\n"
+        replace: "            tool_name=\"delegate_research_task\",\n"
+    tests: [test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words]
+    rationale: The refusal is recorded under the name of another tool.
+
+  - id: M-AUT22-03
+    invariant: INV-AUT-22
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "    async def handle_delegate_engineer_task(\n"
+        replace: "    async def handle_delegate_engineer_task_(\n"
+    tests: [test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words]
+    rationale: The handler is gone again, so the dispatcher raises on the call.
+
+  - id: M-AUT06-02
+    invariant: INV-AUT-06
+    file: apps/core/src/api/entities_api/services/vectors_service.py
+    edits:
+      - find: "    def get_vector_stores_for_assistant(\n"
+        replace: "    def attach_vector_store_to_assistant(\n        self, vector_store_id: str, assistant_id: str\n    ) -> bool:\n        store = self.db.get(VectorStore, vector_store_id)\n        assistant = self.db.get(Assistant, assistant_id)\n        assistant.vector_stores.append(store)\n        self.db.commit()\n        return True\n\n    def get_vector_stores_for_assistant(\n"
+    tests: [test_execution_authority_boundaries.py::test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check]
+    rationale: A method that writes the link between an Assistant and a vector store by id alone is back.
+
+  - id: M-AUT10-03
+    invariant: INV-AUT-10
+    file: apps/core/src/api/entities_api/services/api_key_policy.py
+    edits:
+      - find: "from fastapi import HTTPException, status\n"
+        replace: "from fastapi import HTTPException, status\n\nfrom src.api.entities_api.services.erasure_state import erasure_state  # noqa: F401\n"
+    tests: [test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes]
+    rationale: The rule for what a key may do starts to depend on a service, so a second way of authenticating cannot reuse it without that service.
+
+  - id: M-AUT10-04
+    invariant: INV-AUT-10
+    file: apps/core/src/api/entities_api/services/assistant_access.py
+    edits:
+      - find: "from fastapi import HTTPException\n"
+        replace: "from fastapi import HTTPException\n\nfrom src.api.entities_api.services.threads_service import ThreadService  # noqa: F401\n"
+    tests: [test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes]
+    rationale: The rule for which Assistant a caller may use starts to depend on a service that executes.
+
+  - id: M-AUT10-05
+    invariant: INV-AUT-10
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "from src.api.entities_api.services.api_key_policy import enforce_key_kind\n"
+        replace: "\n\ndef enforce_key_kind(prefix, method):\n    return None\n\n\n"
+    tests: [test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes]
+    rationale: The key dependency carries a copy of the rule instead of reading it, so another path can carry a different one.
+
+  - id: M-AUT10-06
+    invariant: INV-AUT-10
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "from src.api.entities_api.services.assistant_access import assert_assistant_access\n"
+        replace: "\n\ndef assert_assistant_access(assistant, user_id, *, is_protected_key=False):\n    return None\n\n\n"
+    tests: [test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes]
+    rationale: The message service carries a copy of the Assistant rule instead of reading it, so the two services can drift apart.
 
   # ---------------------------------------------------------------- architecture
   - id: M-ARC01-01

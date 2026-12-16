@@ -172,6 +172,8 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access
+      - apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access
+      - apps/core/src/api/entities_api/services/message_service.py::_assert_may_name_assistant
       - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/threads_service.py::_is_reader
       - apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner
@@ -424,8 +426,8 @@ invariants:
     rule: >-
       Only the owner reads (a run or a list of runs), patches or cancels a run, through the
       service and through every route (each route hands the caller's id to the service, which
-      checks it only when it gets one); only lifecycle fields are writable and usage is
-      read-only (it comes from the attempt ledger).
+      checks it only when it gets one); only lifecycle fields are writable (the turn counter
+      only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
@@ -1393,9 +1395,12 @@ invariants:
       An Assistant answers with what its owner owns. When an update names vector stores, a store
       that the caller does not own is not attached and nothing of it (its identity, name,
       collection or configuration) is read back; it answers exactly as an id that does not exist.
+      The Assistant service is the only code that attaches a vector store to an Assistant or
+      detaches one: no other method writes the link, so no path skips the ownership check.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+      - apps/core/src/api/entities_api/services/vectors_service.py::VectorStoreDBService
   - id: INV-AUT-07
     kind: aggregate
     context: authority
@@ -1448,15 +1453,200 @@ invariants:
     aggregate: ExecutionBoundary
     rule: >-
       What an execution may do is decided by code that depends on nothing that executes. The modules
-      that hold the decision (the registry of routed tools and the list of reserved Run metadata)
-      import no engine, harness, provider, router, client or service, only the tool definitions
-      their names come from, so ordinary chat, an Agent Mode Run, a research worker and any
-      execution mode that is added later are authorised by the same code, and the dispatcher and
-      the Run service read it from there.
+      that hold the decision (the registry of routed tools, the list of reserved Run metadata and
+      columns, the rule for what a kind of key may do and the rule for which Assistant a caller may
+      use) import no engine, harness, provider, router, client or service, only the tool
+      definitions their names come from, so ordinary chat, an Agent Mode Run, a research worker
+      and any execution mode that is added later are authorised by the same code, and the
+      dispatcher, the Run service, the message service and the key dependency read it from there.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/tool_authority.py
       - apps/core/src/api/entities_api/services/run_metadata_policy.py
+      - apps/core/src/api/entities_api/services/api_key_policy.py
+      - apps/core/src/api/entities_api/services/assistant_access.py
+  - id: INV-AUT-11
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      What a key may do is part of the key. A read-only key is made on request by the key route
+      and carries its own prefix, which the server issues and the key's hash covers, so a holder
+      cannot turn it into an ordinary key and no field a client writes decides it. It may use the
+      safe methods (GET, HEAD, OPTIONS) and every other method is refused with 403 in fixed words,
+      in every place that resolves a key: the dependency that every route that changes anything
+      uses, the handlers that authenticate for themselves (a handler has no method to offer, so
+      it refuses a read-only key) and the training API. The method is the request's own, and a
+      key is judged by the prefix that is stored with it, never by the string a caller sends.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/api_key_policy.py::enforce_key_kind
+      - apps/core/src/api/entities_api/services/api_key_policy.py::READ_ONLY_KEY_PREFIX
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
+      - apps/core/src/api/entities_api/routers/api_key_router.py::create_api_key
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+  - id: INV-AUT-12
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      The standalone sandbox token names its owner and may only execute. The route that hands it
+      out takes nothing from the caller but the authenticated key, so the token carries the
+      owner, its issue and expiry times (sixty seconds apart) and its type, and no scope, room,
+      Run or Assistant that could widen it; the admission check takes the owner from the signed
+      subject alone and admits the token for running code only, not for a computer session, a
+      room or a viewer's role. A token signed with another secret admits nobody, and a read-only
+      key cannot ask for one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::authorize_sandbox_execution
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner
+  - id: INV-AUT-13
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      The platform keeps the orchestration names for itself. A tenant that creates or changes an
+      Assistant through the API cannot declare a function that takes the name of a scratchpad or
+      delegation tool (422, naming the name, before anything is stored), because the platform's
+      handler would answer the call instead of the tenant's client. The platform's own ephemeral
+      Assistants are built inside Core, declare these functions on purpose and still authorise
+      their tools (INV-AUT-01); ordinary names and the platform's tool types are untouched.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_authority.py::reject_reserved_function_names
+      - apps/core/src/api/entities_api/routers/assistants_router.py::create_assistant
+      - apps/core/src/api/entities_api/routers/assistants_router.py::update_assistant
+  - id: INV-AUT-14
+    kind: aggregate
+    context: authority
+    aggregate: RunBookkeeping
+    rule: >-
+      The engine's turn counter belongs to the engine. A client's patch of a Run's fields that
+      names the counter the turn budget is counted against is refused whole (422, naming the
+      field) and changes nothing, so a client cannot move its own limit; the engine writes the
+      counter through the entry point that carries no caller, unchanged, and the fields a client
+      may write are still stored.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_fields
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+  - id: INV-AUT-15
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      A message names only an Assistant its writer may use. A message that is created, answered
+      with a tool output or saved as an assistant message over HTTP is held to the rule of a Run's
+      Assistant: the caller owns it, it was shared with the caller, or (for a protected one) the
+      caller's protected key owns it. A message that names no Assistant, a deleted one or another
+      tenant's answers 404 exactly as an id that does not exist and nothing is stored. The engine,
+      which writes with no caller, records the Assistant it runs for as before.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+      - apps/core/src/api/entities_api/routers/messages_router.py::create_message
+  - id: INV-AUT-16
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      The web cache is not shared between tenants. Every key of the cache carries the tenant that
+      read the page, so what one tenant loaded is not what another tenant scrolls, searches or
+      reads the icon of. The engine takes the tenant from the owner of the Run (the Run row, never
+      a tool argument), the HTTP web tools take it from the owner of the key, and no code that
+      serves a caller or a Run reaches the reader other than through a view of one tenant.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/cache/web_cache.py::WebSessionCache
+      - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/dependencies.py::get_web_reader
+  - id: INV-AUT-17
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      A share carries the use of an Assistant, never the credential behind its tools. A user an
+      Assistant is shared with can use it and its MCP integrations run for them, and nothing the
+      sharee can read returns a token, a header or a reference to a stored credential: the
+      configuration and the attachments of the Assistant and the registrations are the owner's to
+      read, and the executor acts as the owner of the registration it uses, with that
+      registration's own credential.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::McpRegistrationService
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+  - id: INV-AUT-18
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      No source file carries a credential. No file of an application or a package holds a password
+      inside a connection URL (a placeholder that a person replaces, a value read from the
+      environment and a name that says it is an example are not passwords), and the platform's
+      constants hold no database URL: it is read from the environment and is empty when the
+      environment sets none.
+    status: enforced
+    code:
+      - packages/common/src/projectdavid_common/constants/platform.py::DIRECT_DATABASE_URL
+      - apps/core/src/api/entities_api/constants/platform.py
+      - apps/core/alembic.ini
+  - id: INV-AUT-19
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      Nothing acts on the webhook fields an Assistant accepts. The schemas take a URL and a secret
+      and no column stores them, and no production code reads them, so an Assistant cannot make
+      the server call an address that a tenant chose; a sender that is added must send only where
+      the outbound network policy allows and must change this invariant with it.
+    status: enforced
+    code:
+      - packages/common/src/projectdavid_common/schemas/assistants_schema.py
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::Assistant
+  - id: INV-AUT-20
+    kind: aggregate
+    context: authority
+    aggregate: RunBookkeeping
+    rule: >-
+      An operator can learn which old Runs a client wrote the engine's bookkeeping into, and
+      nothing more. The audit program only reads (no option, no statement and no session call
+      writes), and it prints Run ids, owner ids and the names of the keys, never what a client
+      wrote: the claimed owner is quoted and cut short, and an endpoint is never printed.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/daemons/run_metadata_audit.py::scan
+      - apps/core/src/api/entities_api/daemons/run_metadata_audit.py::main
+  - id: INV-AUT-21
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      The training API applies the fences of the main API. A key whose owner has an erasure
+      receipt is refused like an invalid key, and a read-only key is refused for every method that
+      changes anything. The application ships alone, so it carries its own copy of the two rules
+      and imports nothing from the main API, and a proof compares the copies, so one cannot
+      drift from the other.
+    status: enforced
+    code:
+      - apps/core/src/api/training/dependencies.py::get_current_user_id
+      - apps/core/src/api/training/services/key_policy.py::enforce_key_kind
+      - apps/core/src/api/training/services/key_policy.py::owner_is_being_erased
+  - id: INV-AUT-22
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      A tool the platform no longer has is answered in fixed words. A call to the removed engineer
+      delegation is recorded as a failed Action whose text names only the tool (never its
+      arguments), the model is told not to call it again and the Run goes on; nothing is
+      delegated and no Run is created.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::ENGINEER_DELEGATION_UNAVAILABLE
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture
@@ -2600,3 +2790,207 @@ gaps:
       fixed-words filter, and the exception stays in the log.
     regression_tests:
       - test_execution_authority.py::test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns
+  - id: GAP-37
+    severity: high
+    status: closed
+    title: The source carried a database credential
+    invariants: [INV-AUT-18]
+    observed:
+      - packages/common/src/projectdavid_common/constants/platform.py::DIRECT_DATABASE_URL
+      - apps/core/src/api/entities_api/constants/platform.py
+      - apps/core/alembic.ini
+    impact: >-
+      Two constants files of the platform (the shared library's and Core's) held the same database
+      URL with a literal password, and two commented lines of the migration tool's configuration
+      held another. Nothing read the constants. The repository is public, so anyone could read the
+      values, and a value that was ever used for a real database has to be treated as published:
+      removing a line does not remove it from the history. The constitution keeps secrets out of
+      source (V).
+    remediation: >-
+      Remove the literal values, read the URL from the environment, and fail the build on a
+      password in a URL.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: the shared library's constant reads `DIRECT_DATABASE_URL` from the
+      environment and is empty when it is unset, Core's constants file no longer defines it, the
+      migration configuration's comments show a placeholder, and a scan of every source file of
+      the applications and the packages fails on a literal password in a URL. Rotating a value
+      that was ever real is the operator's step and is listed as a maintainer item (specs/015).
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_no_file_of_a_package_or_an_application_carries_a_password_in_a_url
+      - test_execution_authority_boundaries.py::test_the_constants_of_the_platform_hold_no_database_credential
+  - id: GAP-38
+    severity: low
+    status: closed
+    title: A message could name an Assistant that its writer could not use
+    invariants: [INV-AUT-15]
+    observed:
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+      - apps/core/src/api/entities_api/routers/messages_router.py::create_message
+    impact: >-
+      A Run is admitted only on an Assistant that the caller owns or that was shared with them
+      (INV-IAM-08). The message routes held the writer to the owner of the thread and never looked
+      at the Assistant that a message names, so the id of another tenant's Assistant, or of none,
+      could be stored as the one a message is for or the one that said it. The same rule was
+      written once, for Runs, and not shared.
+    remediation: >-
+      Hold the Assistant that a message names to the rule of a Run's Assistant, in one function
+      that both read, and answer a failure like a missing id.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: `services/assistant_access.py` holds the rule that Run admission used
+      (owner, shared user, protected key, deleted); creating a message, answering with a tool
+      output and saving an assistant message over HTTP call it for the Assistant that the message
+      names, and an id that is not the caller's to use answers 404 and stores nothing. The engine
+      writes with no caller and is unchanged.
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use
+      - test_execution_authority_boundaries.py::test_the_message_routes_hand_the_key_kind_to_the_service
+      - test_execution_authority_boundaries.py::test_the_engine_still_records_the_assistant_it_runs_for
+  - id: GAP-39
+    severity: low
+    status: closed
+    title: A client could write the counter the engine counts its turn budget against
+    invariants: [INV-AUT-14]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields
+    impact: >-
+      The field patch of a Run accepted `current_turn`, the column that the harness's turn budget
+      is counted against (GAP-30 made it the Run's durable counter). A client could set it back, so
+      that a Run it owns ran past the budget, or forward, to fail its own Run. It is the owner's
+      own Run, so what moved was the limit and not another tenant's data.
+    remediation: >-
+      Refuse a client write of the counter, as a client write of the engine's metadata keys is
+      refused, and keep the engine's own write unchanged.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: `reject_engine_owned_fields` answers 422, naming the field, for a client
+      patch that names `current_turn`, and nothing is changed; the engine's own writes carry no
+      caller and are unchanged, and the fields a client may write are still stored.
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_a_client_cannot_write_the_turn_counter_but_the_engine_can
+  - id: GAP-40
+    severity: low
+    status: closed
+    title: One tenant could read a web page that another tenant loaded
+    invariants: [INV-AUT-16]
+    observed:
+      - apps/core/src/api/entities_api/cache/web_cache.py::WebSessionCache
+      - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/dependencies.py::get_web_reader
+    impact: >-
+      The cache of the web reader was keyed by the URL alone. A page that one tenant's Run read
+      (and the icon of the page) was what another tenant's scroll, search or read of the same URL
+      returned until the entry expired, so a page that one tenant had the server fetch (a URL can
+      carry a token in its query string) was readable by anyone who named the same URL, and a hit
+      told the second tenant that someone had read it.
+    remediation: Key the cache by the tenant.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: every key of the cache carries the tenant (`web_session:v4:<tenant>:`,
+      `web_favicon:v2:<tenant>:`); the engine's web tools take the tenant from the owner of the
+      Run and the HTTP web tools from the owner of the key, and the reader is reached only through
+      a view of one tenant. The shared entries of the earlier key version are never read again and
+      expire within the hour.
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_what_one_tenant_loaded_is_not_what_another_tenant_scrolls_searches_or_sees
+      - test_execution_authority_boundaries.py::test_the_engines_web_tools_read_the_cache_of_the_owner_of_the_run
+      - test_execution_authority_boundaries.py::test_the_http_web_tools_read_the_cache_of_the_keys_owner
+      - test_execution_authority_boundaries.py::test_the_web_reader_is_reached_only_through_a_view_of_one_tenant
+  - id: GAP-41
+    severity: low
+    status: closed
+    title: A tenant could declare a function with the name of an orchestration tool
+    invariants: [INV-AUT-13]
+    observed:
+      - apps/core/src/api/entities_api/routers/assistants_router.py::create_assistant
+      - apps/core/src/api/entities_api/routers/assistants_router.py::update_assistant
+      - apps/core/src/api/entities_api/services/tool_authority.py::reject_reserved_function_names
+    impact: >-
+      A function definition authorises the scratchpad and delegation tools (INV-AUT-01), which is
+      right for the platform's own ephemeral Assistants and wrong for a tenant: a tenant that named
+      its own function `update_scratchpad` or `delegate_research_task` had the platform's handler
+      answer the call instead of its client. The names that the Assistant routes refused were the
+      platform's tool types, and these five were not among them.
+    remediation: >-
+      Reserve the names where a tenant declares a function: refuse them when an Assistant is created
+      or changed.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: `reject_reserved_function_names` answers 422, naming the name, before
+      anything is stored. The platform's own ephemeral Assistants are built inside Core, do not
+      pass through the routes and still authorise their tools.
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool
+      - test_execution_authority_boundaries.py::test_a_reserved_name_declared_inside_the_platform_still_authorises_its_tool
+  - id: GAP-42
+    severity: low
+    status: closed
+    title: The dispatcher routed a tool to a handler that no code defined
+    invariants: [INV-AUT-22]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin
+    impact: >-
+      The dispatcher routes `delegate_engineer_task` (the Network Engineer feature, which was backed
+      out of the platform) to a method that no class defined, so a call to it from a model whose
+      Assistant still declared the function raised an AttributeError inside the dispatcher instead
+      of being answered.
+    remediation: >-
+      Answer the call in fixed words and let the Run go on, until the feature is decided.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: the delegation mixin defines the handler; it records a failed Action in
+      fixed words that name only the tool and tells the model not to call it again. Nothing is
+      delegated and no Run is created. Whether the feature returns is a maintainer decision.
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words
+  - id: GAP-43
+    severity: low
+    status: closed
+    title: Two methods attached and detached vector stores with no ownership check
+    invariants: [INV-AUT-06]
+    observed:
+      - apps/core/src/api/entities_api/services/vectors_service.py::VectorStoreDBService
+    impact: >-
+      `attach_vector_store_to_assistant` and `detach_vector_store_from_assistant` looked the store
+      and the Assistant up by id alone and wrote the link. No route and no service called them, so
+      nothing reached them, but they were the shortest way for a later change to skip the
+      ownership check that the Assistant service applies (GAP-34).
+    remediation: >-
+      Remove the unused methods, so that the Assistant service is the only writer of the link.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: the two methods are removed. A proof reads the sources and fails if a
+      method with such a name returns, or if any module other than the Assistant service writes
+      an Assistant's vector stores.
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check
+  - id: GAP-44
+    severity: medium
+    status: closed
+    title: The training API skipped the erasure fence and the kind of key
+    invariants: [INV-AUT-21]
+    observed:
+      - apps/core/src/api/training/dependencies.py::get_current_user_id
+      - apps/core/src/api/training/services/key_policy.py::owner_is_being_erased
+    impact: >-
+      The main API refuses a key whose owner has an erasure receipt (constitution II) and a
+      read-only key for every method that changes anything. The training application, which
+      authenticates a key by reading the shared database itself, applied neither, so a key of an
+      account that was being erased still started and read training jobs, and a read-only key could
+      change them.
+    remediation: >-
+      Apply the same two rules in the training application, in its own copy (it ships alone and
+      imports nothing from the main API), and prove that the copies agree.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency
+      calls them after it has validated the key, and the proofs compare the copies, drive the
+      training dependency itself and fail if the application imports the main API.
+    regression_tests:
+      - test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses
+      - test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one
+      - test_execution_authority_boundaries.py::test_the_training_application_imports_nothing_from_the_main_api

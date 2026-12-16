@@ -792,6 +792,11 @@ def test_a_runs_metadata_cannot_choose_where_the_server_sends_the_prompt(monkeyp
     assert _vllm_target(monkeypatch, "vllm/opaque-id", names_an_endpoint) == []
 
 
+# The one file that names the removed keys: the read-only audit of old Run metadata looks for the
+# Runs that carry them. It prints no value (proved in test_execution_authority_boundaries.py).
+AUDIT_PROGRAM = "apps/core/src/api/entities_api/daemons/run_metadata_audit.py"
+
+
 @pytest.mark.invariant("INV-AUT-05")
 def test_no_production_code_reads_a_model_endpoint_from_metadata(code_root):
     names = ("vllm_base_url", "ollama_base_url")
@@ -800,6 +805,8 @@ def test_no_production_code_reads_a_model_endpoint_from_metadata(code_root):
     for root in roots:
         for path in sorted(root.rglob("*.py")):
             if "/tests/" in path.as_posix():
+                continue
+            if path.relative_to(code_root).as_posix() == AUDIT_PROGRAM:
                 continue
             text = path.read_text(encoding="utf-8-sig", errors="replace")
             for name in names:
@@ -1019,6 +1026,8 @@ def test_every_route_authenticates_its_caller_or_is_on_the_public_list():
 DECISION_MODULES = (
     "apps/core/src/api/entities_api/services/tool_authority.py",
     "apps/core/src/api/entities_api/services/run_metadata_policy.py",
+    "apps/core/src/api/entities_api/services/api_key_policy.py",
+    "apps/core/src/api/entities_api/services/assistant_access.py",
 )
 # What a decision module may import from the platform itself: the tool definitions it derives its
 # names from, and nothing else.
@@ -1048,17 +1057,35 @@ def test_the_modules_that_decide_import_nothing_that_executes(code_root):
         # no engine, harness, provider, router, client or service: only the tool definitions
         assert _platform_imports(path) <= DECISION_MAY_IMPORT, relative
 
-    # and the code that executes reads the decision from them: the dispatcher and the Run service
-    callers = {
-        "apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py": (
-            "services.tool_authority"
+    # and the code that executes reads the decision from them: the dispatcher, the Run service,
+    # the message service and the key dependency
+    callers = (
+        (
+            "apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py",
+            "services.tool_authority",
         ),
-        "apps/core/src/api/entities_api/services/runs_service.py": (
-            "services.run_metadata_policy"
+        (
+            "apps/core/src/api/entities_api/services/runs_service.py",
+            "services.run_metadata_policy",
         ),
-    }
-    for relative, module in callers.items():
-        assert module in (code_root / relative).read_text(encoding="utf-8"), relative
+        (
+            "apps/core/src/api/entities_api/services/runs_service.py",
+            "services.assistant_access",
+        ),
+        (
+            "apps/core/src/api/entities_api/services/message_service.py",
+            "services.assistant_access",
+        ),
+        (
+            "apps/core/src/api/entities_api/dependencies.py",
+            "services.api_key_policy",
+        ),
+    )
+    for relative, module in callers:
+        assert module in (code_root / relative).read_text(encoding="utf-8"), (
+            relative,
+            module,
+        )
 
 
 # --- INV-ARC-03: a failing store is not described to the model --------------------------------------

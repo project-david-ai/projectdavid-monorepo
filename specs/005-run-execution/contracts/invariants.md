@@ -73,7 +73,7 @@ The owner's cancellation refuses a finished run, and cancellation is irreversibl
 
 ### INV-RUN-06: aggregate Run, enforced
 
-Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable and usage is read-only (it comes from the attempt ledger).
+Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable (the turn counter only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger).
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/routers/runs_router.py`
 - Tests: `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
@@ -149,7 +149,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 |---|---|---|---|---|
 | M-RUN-01 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | A second run starts on a thread whose run is still active. | `test_a_thread_has_at_most_one_non_terminal_run` |
 | M-RUN-02 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Finished runs count as active, so a thread can never run again. | `test_a_finished_run_does_not_block_the_next_one` |
-| M-RUN-03 | INV-RUN-02 | `apps/core/src/api/entities_api/services/runs_service.py` | A run may use an assistant the caller neither owns nor was shared. | `test_run_admission_requires_thread_ownership_and_assistant_access` |
+| M-RUN-03 | INV-RUN-02 | `apps/core/src/api/entities_api/services/assistant_access.py` | A run may use an assistant the caller neither owns nor was shared. | `test_run_admission_requires_thread_ownership_and_assistant_access` |
 | M-RUN-04 | INV-RUN-02 | `apps/core/src/api/entities_api/services/runs_service.py` | A run may start on another user's thread. | `test_run_admission_requires_thread_ownership_and_assistant_access` |
 | M-RUN-05 | INV-RUN-03 | `apps/core/src/api/entities_api/services/runs_service.py` | An explicit empty model override silently falls back to the assistant's model. | `test_the_effective_model_is_resolved_once_and_never_blank` |
 | M-RUN-06 | INV-RUN-03 | `apps/core/src/api/entities_api/services/runs_service.py` | Whitespace-only or padded model names are accepted as given. | `test_the_effective_model_is_resolved_once_and_never_blank` |
