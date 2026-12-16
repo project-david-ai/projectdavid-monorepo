@@ -586,7 +586,10 @@ def test_only_lifecycle_fields_are_writable_and_usage_is_read_only(db, make):
     assert stored.model == "model-x" and stored.thread_id == run.thread_id
     assert stored.last_error == "boom" and stored.meta_data == {"k": "v"}
     # The counter the engine keeps its limit against is not a field a client writes (INV-AUT-14).
-    assert http_status(service.update_run_fields, run.id, user_id=owner.id, current_turn=2) == 422
+    assert (
+        http_status(service.update_run_fields, run.id, user_id=owner.id, current_turn=2)
+        == 422
+    )
     assert "usage" not in MUTABLE_RUN_FIELDS and "status" not in MUTABLE_RUN_FIELDS
 
 

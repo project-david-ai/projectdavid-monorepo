@@ -26,11 +26,10 @@ from invariant_support import answer, http_status, outcome, principal
 validator = ValidationInterface()
 
 
-def _message(
-    thread, *, content="hello", role="user", assistant_id="asst_any", **extra
-):
+def _message(thread, *, content="hello", role="user", assistant_id="asst_any", **extra):
     """A message for ``thread``. One that is written must name an Assistant its writer may use
-    (INV-AUT-15), so those tests pass a real one; a refused write never reaches that check."""
+    (INV-AUT-15), so those tests pass a real one; a refused write never reaches that check.
+    """
     return validator.MessageCreate(
         content=content,
         thread_id=thread.id,

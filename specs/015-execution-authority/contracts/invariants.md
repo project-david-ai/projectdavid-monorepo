@@ -14,7 +14,7 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 22 | 0 | 0 | 22 |
 | **all** | 22 | 0 | 0 | 22 |
 
-47 test functions prove them, 0 open gaps touch them (13 closed) and 106 mutants are required to be killed.
+47 test functions prove them, 0 open gaps touch them (13 closed) and 107 mutants are required to be killed.
 
 ## Verify
 
@@ -203,12 +203,12 @@ An operator can learn which old Runs a client wrote the engine's bookkeeping int
 
 ### INV-AUT-21: aggregate ExecutionBoundary, enforced
 
-The training API applies the fences of the main API. A key whose owner has an erasure receipt is refused like an invalid key, and a read-only key is refused for every method that changes anything. The application ships alone, so it carries its own copy of the two rules and imports nothing from the main API, and a proof compares the copies, so one cannot drift from the other.
+The training API applies the fences of the main API. A key whose owner has an erasure receipt is refused like an invalid key, and a read-only key is refused for every method that changes anything. The application ships alone, so it carries its own copy of the two rules and imports nothing from the main API, and a proof compares the copies, so one cannot drift from the other. Its image carries an older release of the ORM than the main API's (it pins a library that every newer release of the ORM pins differently), so the key check takes nothing but the key model from the ORM: the erasure receipts are read through a description of their table, which the proof of the copies checks against the model.
 
 - Code: `apps/core/src/api/training/dependencies.py::get_current_user_id`, `apps/core/src/api/training/services/key_policy.py::enforce_key_kind`, `apps/core/src/api/training/services/key_policy.py::owner_is_being_erased`
-- Tests: `test_execution_authority_boundaries.py::test_the_training_application_imports_nothing_from_the_main_api`, `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`
+- Tests: `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack`, `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`
 - Closed gaps: GAP-44 (medium)
-- Mutants: M-AUT21-01, M-AUT21-02, M-AUT21-03, M-AUT21-04, M-AUT21-05
+- Mutants: M-AUT21-01, M-AUT21-02, M-AUT21-03, M-AUT21-04, M-AUT21-05, M-AUT21-06
 
 ### INV-AUT-22: aggregate ToolAuthority, enforced
 
@@ -241,7 +241,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-41 | low | INV-AUT-13 | A tenant could declare a function with the name of an orchestration tool | Closed 2026-12-16: `reject_reserved_function_names` answers 422, naming the name, before anything is stored. The platform's own ephemeral Assistants are built inside Core, do not pass through the routes and still authorise their tools. | `test_execution_authority_boundaries.py::test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool`, `test_execution_authority_boundaries.py::test_a_reserved_name_declared_inside_the_platform_still_authorises_its_tool` |
 | GAP-42 | low | INV-AUT-22 | The dispatcher routed a tool to a handler that no code defined | Closed 2026-12-16: the delegation mixin defines the handler; it records a failed Action in fixed words that name only the tool and tells the model not to call it again. Nothing is delegated and no Run is created. Whether the feature returns is a maintainer decision. | `test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words` |
 | GAP-43 | low | INV-AUT-06 | Two methods attached and detached vector stores with no ownership check | Closed 2026-12-16: the two methods are removed. A proof reads the sources and fails if a method with such a name returns, or if any module other than the Assistant service writes an Assistant's vector stores. | `test_execution_authority_boundaries.py::test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check` |
-| GAP-44 | medium | INV-AUT-21 | The training API skipped the erasure fence and the kind of key | Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency calls them after it has validated the key, and the proofs compare the copies, drive the training dependency itself and fail if the application imports the main API. | `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_execution_authority_boundaries.py::test_the_training_application_imports_nothing_from_the_main_api` |
+| GAP-44 | medium | INV-AUT-21 | The training API skipped the erasure fence and the kind of key | Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency calls them after it has validated the key, and the proofs compare the copies, drive the training dependency itself and fail if the application imports the main API or takes anything but the key model from the ORM (the first version of the fix imported the ORM's model of the receipts, and the build of the training image showed that the release of the ORM that the image resolves does not have it). | `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack` |
 
 ## Required mutants
 
@@ -346,7 +346,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT21-02 | INV-AUT-21 | `apps/core/src/api/training/services/key_policy.py` | The training copy looks for an erasure receipt under another subject, so it finds none. | `test_the_training_application_refuses_what_the_main_api_refuses` |
 | M-AUT21-03 | INV-AUT-21 | `apps/core/src/api/training/dependencies.py` | The training application accepts the key of an account that is being erased. | `test_the_training_application_refuses_what_the_main_api_refuses` |
 | M-AUT21-04 | INV-AUT-21 | `apps/core/src/api/training/dependencies.py` | The training application accepts a read-only key for a write. | `test_the_training_application_refuses_what_the_main_api_refuses` |
-| M-AUT21-05 | INV-AUT-21 | `apps/core/src/api/training/services/key_policy.py` | The training application imports the main API, which its image does not contain. | `test_the_training_application_imports_nothing_from_the_main_api` |
+| M-AUT21-05 | INV-AUT-21 | `apps/core/src/api/training/services/key_policy.py` | The training application imports the main API, which its image does not contain. | `test_the_training_application_depends_on_nothing_its_image_may_lack` |
+| M-AUT21-06 | INV-AUT-21 | `apps/core/src/api/training/services/key_policy.py` | The training key check asks the ORM for a model that the release in its image does not have. | `test_the_training_application_depends_on_nothing_its_image_may_lack` |
 | M-AUT22-01 | INV-AUT-22 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | The answer to the model repeats the arguments of the call, which are a client's text. | `test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words` |
 | M-AUT22-02 | INV-AUT-22 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | The refusal is recorded under the name of another tool. | `test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words` |
 | M-AUT22-03 | INV-AUT-22 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | The handler is gone again, so the dispatcher raises on the call. | `test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words` |

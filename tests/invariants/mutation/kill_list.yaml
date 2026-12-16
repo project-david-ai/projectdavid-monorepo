@@ -5746,8 +5746,17 @@ mutants:
     edits:
       - find: "import hashlib\nfrom typing import Any\n"
         replace: "import hashlib\nfrom typing import Any\n\nfrom src.api.entities_api.services.erasure_state import erasure_state  # noqa: F401\n"
-    tests: [test_execution_authority_boundaries.py::test_the_training_application_imports_nothing_from_the_main_api]
+    tests: [test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack]
     rationale: The training application imports the main API, which its image does not contain.
+
+  - id: M-AUT21-06
+    invariant: INV-AUT-21
+    file: apps/core/src/api/training/services/key_policy.py
+    edits:
+      - find: "from sqlalchemy.orm import Session\n"
+        replace: "from sqlalchemy.orm import Session\nfrom projectdavid_orm.projectdavid_orm.models import AccountErasure  # noqa: F401\n"
+    tests: [test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack]
+    rationale: The training key check asks the ORM for a model that the release in its image does not have.
 
   - id: M-AUT22-01
     invariant: INV-AUT-22

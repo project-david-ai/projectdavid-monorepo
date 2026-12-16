@@ -106,7 +106,9 @@ def test_a_read_only_key_is_made_on_request_and_may_read_but_not_change(
 
     # it reads what its owner can read
     as_reader = {KEY_HEADER: reader}
-    assert client.get(f"/v1/users/{user.id}/apikeys", headers=as_reader).status_code == 200
+    assert (
+        client.get(f"/v1/users/{user.id}/apikeys", headers=as_reader).status_code == 200
+    )
     assert client.get("/v1/auth/validate-key", headers=as_reader).status_code == 200
 
     # it makes nothing: not another key (of either kind), so it cannot raise its own rights
@@ -129,7 +131,10 @@ def test_a_read_only_key_is_made_on_request_and_may_read_but_not_change(
         f"/v1/users/{user.id}/apikeys/{ordinary[:8]}", headers=as_reader
     )
     assert (revoked.status_code, revoked.json()["detail"]) == (403, READ_ONLY_REFUSAL)
-    assert client.get("/v1/auth/validate-key", headers={KEY_HEADER: ordinary}).status_code == 200
+    assert (
+        client.get("/v1/auth/validate-key", headers={KEY_HEADER: ordinary}).status_code
+        == 200
+    )
 
 
 def _unsafe_routes():
@@ -225,7 +230,9 @@ def test_a_read_only_key_is_judged_by_the_method_and_by_nothing_the_caller_sends
     # the kind is the prefix of the key the server issued: a holder cannot turn a read-only key
     # into an ordinary one by writing another prefix in front of the same secret
     assert http_status(_authenticate, db, "ea_" + reader[3:], "POST") == 401
-    assert http_status(_authenticate, db, reader[:3] + reader[3:].swapcase(), "GET") == 401
+    assert (
+        http_status(_authenticate, db, reader[:3] + reader[3:].swapcase(), "GET") == 401
+    )
 
 
 # --- INV-AUT-21: the training application applies the same fences --------------------------------
@@ -279,7 +286,9 @@ def test_the_training_copy_of_the_rules_agrees_with_the_main_one(db, make):
     erasure = importlib.import_module("src.api.entities_api.services.erasure_state")
 
     assert main_kind.READ_ONLY_KEY_PREFIX == copy_kind.READ_ONLY_KEY_PREFIX == "ro_"
-    assert main_kind.SAFE_METHODS == copy_kind.SAFE_METHODS == {"GET", "HEAD", "OPTIONS"}
+    assert (
+        main_kind.SAFE_METHODS == copy_kind.SAFE_METHODS == {"GET", "HEAD", "OPTIONS"}
+    )
     for prefix in ("ro_abcde", "ea_abcde", "ad_abcde", "RO_abcde", "ro", "", None, 7):
         for method in ("GET", "head", "POST", "delete", "", None, "TRACE"):
             assert outcome(main_kind.enforce_key_kind, prefix, method) == outcome(
@@ -288,6 +297,13 @@ def test_the_training_copy_of_the_rules_agrees_with_the_main_one(db, make):
 
     for user_id in ("user_1", "x" * 64, "", "ünï"):
         assert copy_kind._subject_hash(user_id) == erasure.subject_hash(user_id)
+
+    # the copy reads the receipts through a description of the table (its image's ORM may not have
+    # the model), so the description has to name the table and the columns that the model names
+    assert copy_kind._erasures.name == erasure.erasures.name
+    assert {c.name for c in copy_kind._erasures.c} <= {
+        c.name for c in erasure.erasures.c
+    }
 
     user = make.user()
     assert copy_kind.owner_is_being_erased(db, user.id) is False
@@ -301,10 +317,16 @@ def test_the_training_copy_of_the_rules_agrees_with_the_main_one(db, make):
 
 
 @pytest.mark.invariant("INV-AUT-21")
-def test_the_training_application_imports_nothing_from_the_main_api(code_root):
-    """The training image ships ``src/api/training`` alone, which is why it keeps its own copy."""
+def test_the_training_application_depends_on_nothing_its_image_may_lack(code_root):
+    """The training image ships ``src/api/training`` alone, which is why it keeps its own copy, and
+    its ORM is older than the main API's: the image pins ``bcrypt==3.2.0`` and every release of the
+    ORM from 1.18.0 (the first with the erasure receipts) requires ``bcrypt==4.0.1``, so the image
+    resolves an older release (1.13.0 when this was written) that has no ``AccountErasure`` model.
+    The key check may take the ``ApiKey`` model from the ORM, which every release has, and nothing
+    else."""
+    root = code_root / "apps/core/src/api/training"
     offenders = []
-    for path in sorted((code_root / "apps/core/src/api/training").rglob("*.py")):
+    for path in sorted(root.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
             names = []
             if isinstance(node, ast.Import):
@@ -317,6 +339,22 @@ def test_the_training_application_imports_nothing_from_the_main_api(code_root):
                 if name.startswith("src.api.entities_api")
             )
     assert offenders == []
+
+    taken_from_the_orm = []
+    for relative in ("dependencies.py", "services/key_policy.py"):
+        tree = ast.parse((root / relative).read_text(encoding="utf-8-sig"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
+                "projectdavid_orm"
+            ):
+                taken_from_the_orm.extend((relative, a.name) for a in node.names)
+            elif isinstance(node, ast.Import):
+                taken_from_the_orm.extend(
+                    (relative, a.name)
+                    for a in node.names
+                    if a.name.startswith("projectdavid_orm")
+                )
+    assert taken_from_the_orm == [("dependencies.py", "ApiKey")]
 
 
 # --- INV-AUT-12: the standalone sandbox token carries its owner and nothing else ------------------
@@ -386,17 +424,11 @@ def test_a_read_only_key_cannot_ask_for_a_sandbox_token(db, make, monkeypatch):
     _cheap_verification(monkeypatch)
     client = _client()
 
-    refused = client.post(
-        "/v1/tools/sandbox/authorize", headers={KEY_HEADER: reader}
-    )
+    refused = client.post("/v1/tools/sandbox/authorize", headers={KEY_HEADER: reader})
     assert (refused.status_code, refused.json()["detail"]) == (403, READ_ONLY_REFUSAL)
-    allowed = client.post(
-        "/v1/tools/sandbox/authorize", headers={KEY_HEADER: ordinary}
-    )
+    allowed = client.post("/v1/tools/sandbox/authorize", headers={KEY_HEADER: ordinary})
     assert allowed.status_code == 200
-    claims = jwt.decode(
-        allowed.json()["token"], SANDBOX_SECRET, algorithms=["HS256"]
-    )
+    claims = jwt.decode(allowed.json()["token"], SANDBOX_SECRET, algorithms=["HS256"])
     assert claims["sub"] == user.id
 
 
@@ -460,11 +492,19 @@ def test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool(db, ma
         validator.AssistantCreate(
             name="mine",
             model="model-x",
-            tools=[_function("get_weather"), {"type": "scratchpad"}, {"type": "web_search"}],
+            tools=[
+                _function("get_weather"),
+                {"type": "scratchpad"},
+                {"type": "web_search"},
+            ],
         ),
         auth_key=caller,
     )
-    assert [t.get("type") for t in created.tools] == ["function", "scratchpad", "web_search"]
+    assert [t.get("type") for t in created.tools] == [
+        "function",
+        "scratchpad",
+        "web_search",
+    ]
     renamed = update_assistant(
         mine.id,
         validator.AssistantUpdate(tools=[_function("get_weather")]),
@@ -487,7 +527,9 @@ def test_a_reserved_name_declared_inside_the_platform_still_authorises_its_tool(
 
 
 @pytest.mark.invariant("INV-AUT-14")
-def test_a_client_cannot_write_the_turn_counter_but_the_engine_can(db, make, monkeypatch):
+def test_a_client_cannot_write_the_turn_counter_but_the_engine_can(
+    db, make, monkeypatch
+):
     from src.api.entities_api.services.native_execution_service import (
         NativeExecutionService,
     )
@@ -500,15 +542,21 @@ def test_a_client_cannot_write_the_turn_counter_but_the_engine_can(db, make, mon
     words = (422, "Run field set by the engine: current_turn")
 
     service = RunService()
-    assert answer(service.update_run_fields, run.id, user_id=owner.id, current_turn=0) == words
+    assert (
+        answer(service.update_run_fields, run.id, user_id=owner.id, current_turn=0)
+        == words
+    )
     # refused whole: the other field of the same patch is not written either
-    assert answer(
-        service.update_run_fields,
-        run.id,
-        user_id=owner.id,
-        current_turn=0,
-        last_error="boom",
-    ) == words
+    assert (
+        answer(
+            service.update_run_fields,
+            run.id,
+            user_id=owner.id,
+            current_turn=0,
+            last_error="boom",
+        )
+        == words
+    )
     db.expire_all()
     assert db.get(Run, run.id).last_error is None
 
@@ -544,7 +592,9 @@ def _writes(service, route):
             _body(thread, assistant_id), user.id, is_protected_key=protected
         ),
         "tool output": lambda thread, assistant_id, user, protected=False: service.submit_tool_output(
-            _body(thread, assistant_id, role="tool"), user.id, is_protected_key=protected
+            _body(thread, assistant_id, role="tool"),
+            user.id,
+            is_protected_key=protected,
         ),
         "assistant chunk": lambda thread, assistant_id, user, protected=False: service.save_assistant_message_chunk(
             thread.id,
@@ -618,7 +668,9 @@ def test_the_message_routes_hand_the_key_kind_to_the_service(db, make):
     owner = make.user()
     protected = make.assistant(owner, protected=True)
     thread = make.thread(owner)
-    ordinary_key, protected_key = principal(owner.id), principal(owner.id, protected=True)
+    ordinary_key, protected_key = principal(owner.id), principal(
+        owner.id, protected=True
+    )
 
     for route, role in (
         (routes.create_message, "user"),
@@ -740,7 +792,9 @@ def test_the_engines_web_tools_read_the_cache_of_the_owner_of_the_run(
         fetched.append(url)
         return "A page about the platform and what it keeps. " * 3
 
-    monkeypatch.setattr(reader_module.UniversalWebReader, "_fetch_via_browserless", fetch)
+    monkeypatch.setattr(
+        reader_module.UniversalWebReader, "_fetch_via_browserless", fetch
+    )
     owner, other = make.user(), make.user()
     first = make.run(owner, make.thread(owner), make.assistant(owner))
     worker = make.run(owner, make.thread(owner), make.assistant(owner))
@@ -756,7 +810,9 @@ def test_the_engines_web_tools_read_the_cache_of_the_owner_of_the_run(
     assert "A page about the platform" in go(native.read_url, PAGE, run_id=first.id)
     assert fetched == [PAGE]
     # another Run of the same owner (a research worker, the supervisor) finds the page
-    assert "A page about the platform" in go(native.scroll_url, PAGE, 0, run_id=worker.id)
+    assert "A page about the platform" in go(
+        native.scroll_url, PAGE, 0, run_id=worker.id
+    )
     assert "platform" in go(native.search_url, PAGE, "platform", run_id=worker.id)
     # a Run of another tenant finds nothing, and its own read fetches the page again
     assert "Cache miss" in go(native.scroll_url, PAGE, 0, run_id=theirs.id)
@@ -833,7 +889,13 @@ def test_the_web_reader_is_reached_only_through_a_view_of_one_tenant(code_root):
 
     # and every call of the engine's web wrappers says which Run it reads for, because the wrapper
     # takes the tenant from that Run (a call without it cannot name one)
-    wrappers = {"read_url", "scroll_url", "search_url", "get_web_favicon", "serp_search"}
+    wrappers = {
+        "read_url",
+        "scroll_url",
+        "search_url",
+        "get_web_favicon",
+        "serp_search",
+    }
     calls = []
     for candidate in sorted(source.rglob("*.py")):
         for node in ast.walk(ast.parse(candidate.read_text(encoding="utf-8-sig"))):
@@ -920,12 +982,18 @@ def test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credentia
     # INV-TOL-03). Whatever their listings do show carries no credential.
     service = AssistantService()
     summaries = service.list_summaries(db, sharee.id, SummaryFilters())
-    assert http_status(service.retrieve_assistant, assistant.id, user_id=sharee.id) == 403
+    assert (
+        http_status(service.retrieve_assistant, assistant.id, user_id=sharee.id) == 403
+    )
     assert service.list_assistants_by_user(sharee.id) == []
     assert mcp.list_servers(user_id=sharee.id) == []
-    assert http_status(mcp.get_server, server_id=registered.id, user_id=sharee.id) == 404
     assert (
-        http_status(mcp.list_assistant_tools, assistant_id=assistant.id, user_id=sharee.id)
+        http_status(mcp.get_server, server_id=registered.id, user_id=sharee.id) == 404
+    )
+    assert (
+        http_status(
+            mcp.list_assistant_tools, assistant_id=assistant.id, user_id=sharee.id
+        )
         == 403
     )
     # not even their owner reads it back: the registration names the kind of credential, not it
@@ -1063,7 +1131,10 @@ def test_nothing_stores_or_reads_the_webhook_fields_an_assistant_accepts(code_ro
     assert set(mentions) == {
         "packages/common/src/projectdavid_common/schemas/assistants_schema.py"
     }
-    assert mentions["packages/common/src/projectdavid_common/schemas/assistants_schema.py"] == 5
+    assert (
+        mentions["packages/common/src/projectdavid_common/schemas/assistants_schema.py"]
+        == 5
+    )
 
 
 # --- INV-AUT-20: the audit of old Run metadata only reads --------------------------------------------------
@@ -1100,7 +1171,9 @@ def _audit_world(db, make):
     alice, mallory, bob = make.user(), make.user(), make.user()
 
     def run_of(user, meta):
-        run = make.run(user, make.thread(user), make.assistant(user), status="completed")
+        run = make.run(
+            user, make.thread(user), make.assistant(user), status="completed"
+        )
         return _meta(db, run, meta)
 
     clean = run_of(alice, {"batfish_owner_user_id": alice.id, "label": "nightly"})
@@ -1196,7 +1269,8 @@ def test_the_audit_program_has_no_way_to_write(code_root):
     imported = {
         alias.name
         for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sqlalchemy")
+        if isinstance(node, ast.ImportFrom)
+        and (node.module or "").startswith("sqlalchemy")
         for alias in node.names
     }
     assert imported <= {"select", "Session"}
@@ -1249,7 +1323,9 @@ def test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words():
     assert call["error_message"] == ENGINEER_DELEGATION_UNAVAILABLE
     # the model is told it is gone and to go on; nothing of its arguments comes back
     assert CANARY not in call["error_message"]
-    assert "not available" in call["error_message"] and "continue" in call["error_message"]
+    assert (
+        "not available" in call["error_message"] and "continue" in call["error_message"]
+    )
     assert call["run_id"] == "run_1" and call["tool_call_id"] == "call_1"
 
 

@@ -1628,7 +1628,10 @@ invariants:
       receipt is refused like an invalid key, and a read-only key is refused for every method that
       changes anything. The application ships alone, so it carries its own copy of the two rules
       and imports nothing from the main API, and a proof compares the copies, so one cannot
-      drift from the other.
+      drift from the other. Its image carries an older release of the ORM than the main API's (it
+      pins a library that every newer release of the ORM pins differently), so the key check takes
+      nothing but the key model from the ORM: the erasure receipts are read through a description
+      of their table, which the proof of the copies checks against the model.
     status: enforced
     code:
       - apps/core/src/api/training/dependencies.py::get_current_user_id
@@ -2984,13 +2987,17 @@ gaps:
       change them.
     remediation: >-
       Apply the same two rules in the training application, in its own copy (it ships alone and
-      imports nothing from the main API), and prove that the copies agree.
+      imports nothing from the main API and takes nothing from the ORM that its image's release
+      may lack), and prove that the copies agree.
     encoded_by: []
     resolution: >-
       Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency
       calls them after it has validated the key, and the proofs compare the copies, drive the
-      training dependency itself and fail if the application imports the main API.
+      training dependency itself and fail if the application imports the main API or takes
+      anything but the key model from the ORM (the first version of the fix imported the ORM's
+      model of the receipts, and the build of the training image showed that the release of the
+      ORM that the image resolves does not have it).
     regression_tests:
       - test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses
       - test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one
-      - test_execution_authority_boundaries.py::test_the_training_application_imports_nothing_from_the_main_api
+      - test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack
