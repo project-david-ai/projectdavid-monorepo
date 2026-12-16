@@ -378,4 +378,5 @@ Full model: [data-model.md](data-model.md).
   not write, are made by two modules that import nothing that executes, so the harness consumes
   them and owns no copy ([015-execution-authority](../015-execution-authority/spec.md),
   INV-AUT-10). The proof here that Agent Mode changes no tool rule (INV-HRN-07) passes unchanged.
-  `current_turn` stays among the fields that a Run's owner may patch (015 research, M9).
+  `current_turn` is the engine's: a field patch that names it is refused whole with a 422, so the
+  turn budget binds the Run's owner as well (INV-AUT-14, GAP-39).

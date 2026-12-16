@@ -98,3 +98,9 @@ Full model: [data-model.md](data-model.md).
   monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - Datasets, fine-tuned models, deployments and compute nodes share the training service but
   carry no catalogued invariant yet; they are candidates for a later amendment of this spec.
+- The training application ships alone and authenticates a key by reading the shared database
+  itself. It now applies the two fences that the main API applies: a key whose owner has an
+  erasure receipt is refused like an invalid key, and a read-only key is refused for every method
+  that changes anything, from its own small copy of the two rules (it imports nothing from the
+  main API, and a proof compares the copies) ([015](../015-execution-authority/spec.md),
+  INV-AUT-21, GAP-44). The invariants of this context are unchanged.

@@ -1,4 +1,44 @@
 <!--
+Sync Impact Report (1.5.0)
+- Version change: 1.4.0 -> 1.5.0 (MINOR: principle XI extended with three rules, cross-references
+  added to principles I, II, III and V; nothing removed or weakened). It takes effect when the pull
+  request that carries it merges, which is the pull request that carries 1.4.0.
+- Principle modified: XI says, besides what 1.4.0 said, that what a credential may do is part of
+  the credential that the platform issued and never a field that a client sends (a key made to
+  read carries a prefix that the server issued, covered by the key's hash, and is refused for
+  every method that changes anything wherever a key is resolved: the key dependency, a handler
+  that authenticates for itself and an application that ships alone); that every write which names
+  an Assistant follows the one rule that decides which Assistant a caller may use, and that a
+  share of an Assistant carries its use and never the credential behind its tools; that the
+  counter a turn budget is counted against is reserved like the engine's metadata; and that no
+  source file carries a credential, with a build that fails on one.
+  Why: the maintainer asked why the findings that the investigation had left for later were not
+  fixed in the same pull request. Fixing them showed that three of them are not edges of the first
+  six but rules of their own that bind every route, every writer and every file: a kind of key
+  that no client can claim, a rule that two writers must share, and a public tree that must not
+  hold a password. They are part of the principle and not a feature note.
+- Principles modified: I gets INV-AUT-15 (a message names only an Assistant its writer may use),
+  INV-AUT-16 (the web reader's cache is a tenant's) and INV-AUT-17 (a share carries the use, never
+  the credential); II gets INV-AUT-21 (the training application applies the erasure fence); III
+  gets INV-AUT-14 (the turn counter is the engine's); V gets INV-AUT-18 (no credential in source).
+- Invariants ratified by XI: INV-AUT-01 to INV-AUT-22 (context `authority`), all enforced; none
+  carries an open gap.
+- Gaps registered with the amendment: GAP-37 (high, a credential in a public source tree), GAP-44
+  (medium, the training application skipped the erasure fence), GAP-38 to GAP-43 (low), all closed
+  with it, each with regression tests and required mutants. The catalogue has no open gap (44
+  closed).
+- Sections unchanged: Domain model and invariant catalogue; Governance; Development workflow and
+  repository boundaries (the stale first bullet is still left for the maintainer, as the 1.4.0
+  report says; so are the instruction files that agents read).
+- Templates: .specify/templates/plan-template.md reads these principles and needs no edit.
+- Deferred: the confirmations that belong to the maintainer (the read-only kind of key, the
+  standalone sandbox token route, what a share carries, the instruction files), the rotation of
+  any credential that was ever real, the audit of old Runs and the releases of other packages are
+  listed in specs/015-execution-authority/research.md (section 8) and in tasks T035 to T042 of its
+  tasks.md.
+-->
+
+<!--
 Sync Impact Report (1.4.0)
 - Version change: 1.3.0 -> 1.4.0 (MINOR: one principle added, cross-references added to principles
   I, III, V and VI; nothing removed or weakened). It takes effect when the pull request that
@@ -38,8 +78,9 @@ Sync Impact Report (1.4.0)
 - Deferred: none in this file. The decisions that belong to the maintainer (scopes for API keys,
   the sandbox token route, what a share of an Assistant carries, reserved tool names, Runs written
   before the change, the code that nothing reaches, the web reader's cache key, future senders to
-  tenant URLs, the turn field, and the repository rules) are listed in
-  specs/015-execution-authority/research.md and in tasks T020 to T029 of its tasks.md.
+  tenant URLs, the turn field, and the repository rules) were listed in
+  specs/015-execution-authority/research.md; the pull request then fixed or decided all but the
+  repository rules (see the 1.5.0 report above).
 -->
 
 <!--
@@ -169,7 +210,7 @@ conversations, files and credentials of many customers in one database; one miss
 cross-tenant breach.
 Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-CNV-01 to 05, INV-CNV-07, INV-CNV-09,
 INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06, INV-KNW-01 to 05,
-INV-TOL-03, INV-TRN-01, INV-AUT-04, INV-AUT-06, PI-07.
+INV-TOL-03, INV-TRN-01, INV-AUT-04, INV-AUT-06, INV-AUT-15 to 17, PI-07.
 
 ### II. Erasure is fenced and durable
 
@@ -180,7 +221,7 @@ ledger, inference accounting, credential issuance) MUST refuse new work for the 
 same transaction and lock order (user, receipt, resource). Quarantine deletes nothing; deletion
 is a later, retryable step. Rationale: erasure must not race with new work, and a failed
 erasure must leave enough state to finish it.
-Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, PI-01, PI-02, PI-03.
+Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, INV-AUT-21, PI-01, PI-02, PI-03.
 
 ### III. Aggregates own their invariants
 
@@ -192,7 +233,7 @@ clients; every accepted change is persisted, and a change that cannot be persist
 rather than acknowledged. Rationale: these rules are what clients, workers and reconcilers rely
 on when they act concurrently.
 Invariants: INV-RUN-01 to 07, INV-CNV-06, INV-CNV-08, INV-AGT-02 to 04, INV-IAM-09, INV-TRN-02,
-INV-LED-01 to 04, INV-LED-07, INV-AUT-03.
+INV-LED-01 to 04, INV-LED-07, INV-AUT-03, INV-AUT-14.
 
 ### IV. Evidence is append-only and verifiable
 
@@ -218,7 +259,7 @@ public field are fixed messages: no raw exception text, hosts, credentials or ot
 identifiers. Rationale: a leak through a log line, an error message or a default secret is
 still a leak.
 Invariants: INV-IAM-01, INV-IAM-03, INV-INF-04, INV-INF-06, INV-INF-07, PI-09, PI-10, INV-ARC-03,
-INV-DST-01, INV-DST-02, INV-AUT-07.
+INV-DST-01, INV-DST-02, INV-AUT-07, INV-AUT-18.
 
 ### VI. Outbound access is policy-gated
 
@@ -303,20 +344,27 @@ grant: a tool call runs only if the Assistant's own declaration authorises that 
 whatever its arguments or its wording, and a declaration that cannot be read or is malformed
 authorises nothing. A function that a consumer or an MCP integration provides is authorised the
 same way, and a refused call runs nothing and creates nothing. A field that a client can write is
-not a fact that the engine may act on: the keys that the engine keeps in a Run's metadata are
-reserved, the identity an execution acts under is the owner on the Run row, the destination of a
-model call is the operator's registry or configuration, a signer has no default secret, and an
-Assistant answers only with resources its owner owns. Every route authenticates its caller or is
-on a closed list of open routes, each with its reason. The modules that hold these decisions
-import nothing that executes, so ordinary chat, an Agent Mode Run, a research worker and a mode
-that is added later are authorised by the same code and none carries a copy of its own.
+not a fact that the engine may act on: the keys that the engine keeps in a Run's metadata and the
+counter that its turn budget is counted against are reserved, the identity an execution acts under
+is the owner on the Run row, the destination of a model call is the operator's registry or
+configuration, a signer has no default secret, and an Assistant answers only with resources its
+owner owns. Every route authenticates its caller or is on a closed list of open routes, each with
+its reason. What a credential may do is part of the credential that the platform issued, never a
+field that a client sends: a key made to read is refused for every method that changes anything,
+wherever a key is resolved (the key dependency, a handler that authenticates for itself, an
+application that ships alone). Every write that names an Assistant follows the one rule that
+decides which Assistant a caller may use, and a share of an Assistant carries its use and never
+the credential behind its tools. No source file carries a credential, and the build fails on one.
+The modules that hold these decisions import nothing that executes, so ordinary chat, an Agent
+Mode Run, a research worker and a mode that is added later are authorised by the same code and
+none carries a copy of its own.
 Rationale: the model is steered by a tenant, or by a prompt injected into what the tenant
 reads, and a client can write any field of a Run; both are untrusted inputs to an engine that
 spends the owner's account and reaches the sandbox, the network and the owner's files, so the
 gates that make that safe must be independent of both and must not depend on which loop is
 running. Where a rule needs a new check it extends the existing gate; it does not add a second
 authorisation system.
-Invariants: INV-AUT-01 to 10.
+Invariants: INV-AUT-01 to 22.
 
 ## Domain model and invariant catalogue
 
@@ -359,4 +407,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.4.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-16
+**Version**: 1.5.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-16

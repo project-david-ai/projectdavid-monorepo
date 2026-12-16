@@ -170,5 +170,8 @@ Full model: [data-model.md](data-model.md).
   ([015](../015-execution-authority/spec.md), INV-AUT-01 and INV-AUT-09): the declared tool types
   and the declared functions, read when the model asks. A Run's own `tools` list is stored and
   returned and authorises nothing. An update that names a vector store reaches only a store that
-  the caller owns, and a foreign id answers like a missing one (INV-AUT-06, GAP-34). Which tool
-  names a tenant may declare as a function is the maintainer's decision (015 research, M4).
+  the caller owns, and a foreign id answers like a missing one; the Assistant service is the only
+  writer of the link between an Assistant and a vector store (INV-AUT-06, GAP-34, GAP-43). Creating
+  or changing an Assistant with a function named like a scratchpad or delegation tool answers 422
+  and stores nothing; the platform's own ephemeral Assistants are built inside Core and still
+  declare them (INV-AUT-13, GAP-41).

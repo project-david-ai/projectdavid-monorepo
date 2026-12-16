@@ -319,4 +319,8 @@ Full model: [data-model.md](data-model.md).
   data model): a create, an update or a field patch that names one is refused with a 422 and
   changes nothing, and the engine's own entry point writes them as trusted (INV-AUT-03). The user
   that a worker acts as is the Run's owner and is never read from the metadata (INV-AUT-04). Runs
-  written before 2026-12-16 keep their metadata (015 research, M5).
+  written before 2026-12-16 keep their metadata; a read-only program lists the ones that a client
+  wrote the engine's keys into (INV-AUT-20, 015 research, M5). `current_turn` is the engine's
+  too: a field patch that names it is refused whole with a 422 (INV-AUT-14, GAP-39). The rule that
+  says which Assistant a caller may use for a Run moved to `services/assistant_access.py`, where
+  the message service reads it as well (INV-AUT-15).

@@ -205,10 +205,12 @@ training image's import boundary). No gap remains open.
   David Agent Harness": GAP-27 to GAP-30 were registered and closed in the same change, and the
   decisions that belong to the maintainer are the follow-ups T017 to T024 of
   [014 tasks](../014-agent-harness/tasks.md).
-- Phase 16 (T065 to T072) is a new context, `authority` (2026-12-16), from the request "Agent
+- Phase 16 (T065 to T082) is a new context, `authority` (2026-12-16), from the request "Agent
   Execution Security and Authorisation": GAP-31 to GAP-36 were registered and closed in the same
-  change, and the decisions that belong to the maintainer are the follow-ups T020 to T029 of
-  [015 tasks](../015-execution-authority/tasks.md).
+  change, and GAP-37 to GAP-44 (T073 to T082), the findings that its investigation had left for the
+  maintainer, in the same pull request after the maintainer asked why they were not fixed with the
+  rest; the confirmations and operations that belong to the maintainer are the follow-ups T035 to
+  T042 of [015 tasks](../015-execution-authority/tasks.md).
 
 ## Phase 10: Convergence
 
@@ -316,12 +318,24 @@ operations are left to the maintainer (T017 to T024 of
 - [X] T070 LOW [US4] GAP-35: no default secret in the computer-ticket signer [done in `apps/core`, 2026-12-16: the signer reads `SANDBOX_AUTH_SECRET` when it signs and the route answers a fixed 500 without it; a scan keeps every production read of a secret free of a literal default; M-AUT07-01 to M-AUT07-03] (INV-AUT-07) [context tasks: 015: T018]
 - [X] T071 LOW [US4] GAP-36: say fixed words when a vector store fails in file search [done in `apps/core`, 2026-12-16: the output that the model and the caller read no longer carries the exception's text; M-ARC03-48] (INV-ARC-03) [context tasks: 015: T019]
 - [X] T072 LOW Bring the hand-written baseline documents in line with the new context: the context map, the aggregates and the lock-order note in `data-model.md`, the counts and the new row in `spec.md`, `plan.md`, `quickstart.md`, `research.md` and `tests/invariants/README.md`, GAP-31 to GAP-36 in `gap-report.md`, the corrections of `apps/core/SECURITY.md` (the open routes, and keys that carry no scope), and the references from the specs of the contexts that this one touches (002 to 009, 012 to 014) [done 2026-12-16]
+- [X] T073 HIGH [US1] Catalogue the extension of the context `authority`: INV-AUT-11 to INV-AUT-22 and the extended INV-AUT-06 and INV-AUT-10, the proofs in `tests/invariants/test_execution_authority_boundaries.py` (29 test functions), 67 required mutants (M-AUT11-01 to M-AUT22-03, M-AUT06-02 and M-AUT10-03 to M-AUT10-06), the three decisions built in the safest form that keeps existing behaviour (a read-only kind of key by prefix, the standalone sandbox token kept and bounded, a share that carries the use and never the credential), `specs/015-execution-authority` rewritten for the second step and constitution v1.5.0 [done 2026-12-16: `services/api_key_policy.py` and `services/assistant_access.py`, `get_api_key`, the key and message routes, the training application's copy of the key rules; no table, column, status, process or dependency] (INV-AUT-11, INV-AUT-12, INV-AUT-17, INV-AUT-19, INV-AUT-20) [context tasks: 015: T028 to T033]
+- [X] T074 HIGH [US4] GAP-37: no credential in source [done in `apps/core` and `packages/common`, 2026-12-16: the database URL with a literal password is removed from the two platform constants (the common package's reads the environment) and from the comment of `alembic.ini`; a scan of `apps` and `packages` fails on a password inside a connection URL and never prints it; rotating a value that was ever real is the owner of the database's step; M-AUT18-01, M-AUT18-02] (INV-AUT-18) [context tasks: 015: T020]
+- [X] T075 LOW [US1] GAP-38: a message names only an Assistant its writer may use [done in `apps/core`, 2026-12-16: the Run admission's rule moved to `services/assistant_access.py` and the message service reads it; M-AUT15-01 to M-AUT15-09] (INV-AUT-15) [context tasks: 015: T021]
+- [X] T076 LOW [US3] GAP-39: a client cannot write the turn counter [done in `apps/core`, 2026-12-16: `current_turn` joins the reserved fields; M-AUT14-01 to M-AUT14-03] (INV-AUT-14) [context tasks: 015: T022]
+- [X] T077 LOW [US1] GAP-40: the web reader's cache is a tenant's view [done in `apps/core`, 2026-12-16: every key carries the tenant; M-AUT16-01 to M-AUT16-09] (INV-AUT-16) [context tasks: 015: T023]
+- [X] T078 LOW [US4] GAP-41: a tenant cannot give a function the name of an orchestration tool [done in `apps/core`, 2026-12-16: the Assistant routes refuse the five names before anything is stored; M-AUT13-01 to M-AUT13-04] (INV-AUT-13) [context tasks: 015: T024]
+- [X] T079 LOW [US4] GAP-42: a call of the removed engineer delegation is answered in fixed words [done in `apps/core`, 2026-12-16: M-AUT22-01 to M-AUT22-03] (INV-AUT-22) [context tasks: 015: T025]
+- [X] T080 LOW [US1] GAP-43: nothing attaches a vector store to an Assistant without the owner's check [done in `apps/core`, 2026-12-16: the two unguarded methods are removed; M-AUT06-02] (INV-AUT-06) [context tasks: 015: T026]
+- [X] T081 MEDIUM [US2] GAP-44: the training application applies the erasure fence and the kind of a key [done in `apps/core`, 2026-12-16: its own copy of the two rules, compared with the main API's; M-AUT21-01 to M-AUT21-05] (INV-AUT-21) [context tasks: 015: T027]
+- [X] T082 LOW Bring the hand-written baseline documents in line with the extension: the counts, the context map and the aggregates in `spec.md`, `plan.md`, `data-model.md`, `quickstart.md` and `tests/invariants/README.md`, GAP-37 to GAP-44 in `gap-report.md`, the corrections of `apps/core/SECURITY.md` and `packages/platform/SECURITY.md` (the kinds of key, the standalone sandbox token), and the references from the specs of the contexts that the extension touches (002 to 005, 008, 009, 010, 012, 013) [done 2026-12-16]
 
 **Checkpoint (2026-12-16, execution authority)**: the context `authority` is catalogued and
-proved: all ten invariants are enforced and none is encoded as an expected failure; GAP-31 to
-GAP-36 are closed with their regression tests and 579 of 579 mutants are killed (the 40 new ones).
-No gap of any severity is open. The counts are 106 invariants, 622 invariant test cases, 972
-without the mutants, 1551 collected, 579 mutants and 36 gaps (0 open, 36 closed). Ten decisions
-and operations are left to the maintainer (T020 to T029 of
-[015 tasks](../015-execution-authority/tasks.md)). The change made here leaves ordinary chat with
-the same number of SQL statements as before (measured on both trees).
+proved: all twenty-two invariants are enforced and none is encoded as an expected failure; GAP-31
+to GAP-44 are closed with their regression tests and 646 of 646 mutants are killed (the 107 new
+ones: 40 for the first step and 67 for the extension). No gap of any severity is open. The counts
+are 118 invariants, 653 invariant test cases, 1031 without the mutants, 1677 collected, 646
+mutants and 44 gaps (0 open, 44 closed). Eight confirmations and operations are left to the
+maintainer (T035 to T042 of [015 tasks](../015-execution-authority/tasks.md)). The change made
+here leaves ordinary chat with the same number of SQL statements as before (measured on both
+trees); a client's message write pays one read of the Assistant and the first web tool call of a
+Run one read of its owner, and a Run creation pays one statement fewer.

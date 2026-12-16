@@ -40,7 +40,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter isolation) | INV-SBX-01 to INV-SBX-09, PI-14 | none (GAP-20 to GAP-25 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30 closed) |
-| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-10 | none (GAP-31 to GAP-35 closed; GAP-36 closed under INV-ARC-03) |
+| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35 and GAP-37 to GAP-44 closed; GAP-36 closed under INV-ARC-03) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
@@ -275,9 +275,12 @@ The platform CLI validates an offline license signed by Project David.
   in a Run's metadata cannot be written by a client, and the user that a worker acts as is the
   Run's owner; the destination of a model call is the registry's or the operator's and never a
   field of the request; every route authenticates or is on a closed list, and a foreign id
-  answers like a missing one on every route; a signer has no default secret and a tool failure
-  says nothing about its cause. The decision is the same in every execution mode. Invariants:
-  INV-AUT-01 to INV-AUT-10. Constitution principle XI.
+  answers like a missing one on every route; a key can be made to read and nothing else, in the
+  main API and in the training application; a message names only an Assistant its writer may use;
+  a tenant cannot give a function the name of an orchestration tool or move the counter of its
+  own turn budget; the web cache is kept per tenant; no source file carries a credential; a signer
+  has no default secret and a tool failure says nothing about its cause. The decision is the same
+  in every execution mode. Invariants: INV-AUT-01 to INV-AUT-22. Constitution principle XI.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -303,12 +306,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (106) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (118) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (579) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (646) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (36) is either open, and then encoded as a strict expected
-  failure (none today), or closed (36), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (44) is either open, and then encoded as a strict expected
+  failure (none today), or closed (44), and then guarded by its regression tests and at least one
   required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -320,10 +323,13 @@ Full model: [data-model.md](data-model.md).
   (GAP-29, GAP-30), closed in the same change: still no gap of any severity is open. The
   execution authority context registered on 2026-12-16 added one critical gap (GAP-33), one high
   gap (GAP-32), one medium gap (GAP-31) and three low ones (GAP-34, GAP-35, GAP-36), closed in the
-  same change: again no gap of any severity is open.
-- **SC-005**: The suite runs offline on a 4-core machine: the tests in about 2 minutes and the
-  whole suite, kill list included, in under 15 minutes (the baseline's 5 minutes ended with the
-  mutants that the fixes added).
+  same change; the same pull request then closed the findings that the investigation had left for
+  the maintainer, one high gap (GAP-37, a credential in a public source tree), one medium (GAP-44)
+  and six low ones (GAP-38 to GAP-43): again no gap of any severity is open.
+- **SC-005**: The suite runs offline on a 4-core machine: the tests in about 2 to 3 minutes and
+  the whole suite, kill list included, in under 20 minutes (the baseline's 5 minutes ended with the
+  mutants that the fixes added, and the 15 minutes that followed ended with the extension of the
+  execution authority change).
 
 ## Assumptions
 
@@ -339,8 +345,9 @@ Full model: [data-model.md](data-model.md).
   did not come from a convergence pass: GAP-19 (an empty model turn, 2026-12-13) and GAP-26 (the
   playground assistant's token cap, 2026-12-14) from a run that was read, GAP-20 to GAP-25
   (2026-12-14) from the sandbox story, GAP-27 to GAP-30 (2026-12-15) from the agent harness
-  request and GAP-31 to GAP-36 (2026-12-16) from the investigation of who decides what an
-  execution may do ([015 research](../015-execution-authority/research.md)).
+  request, GAP-31 to GAP-36 (2026-12-16) from the investigation of who decides what an
+  execution may do ([015 research](../015-execution-authority/research.md)) and GAP-37 to GAP-44
+  (2026-12-16) from the findings that investigation had left for the maintainer.
 - Owner-scoped 404 for foreign ids is the intended contract: the services package's own
   docstring promises non-disclosure and the training context already behaves that way.
 - Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process

@@ -231,4 +231,9 @@ Full model: [data-model.md](data-model.md).
 - The scratchpad that the platform's tools read and write is the thread's own and is owner-checked
   (INV-CNV-09), and its three tools are now behind the same gate as every other platform tool
   ([015](../015-execution-authority/spec.md), INV-AUT-01). The reserved message metadata of
-  INV-CNV-06 is the model for the Run metadata that a client may not write (INV-AUT-03).
+  INV-CNV-06 is the model for the Run metadata that a client may not write (INV-AUT-03). A message
+  that is created, answered with a tool output or saved as an assistant message over HTTP names
+  only an Assistant that its writer owns or that was shared with them (a protected service key
+  reaches the protected Assistants it owns), by the rule that Run admission uses and now shares
+  with the message service; any other id answers 404 as an id that does not exist, and the engine,
+  which writes with no caller, is unchanged (INV-AUT-15, GAP-38).

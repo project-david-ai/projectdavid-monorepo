@@ -243,5 +243,11 @@ Full model: [data-model.md](data-model.md).
   controls. The routes that do not authenticate are a closed list with a reason each (INV-AUT-08),
   and the walk of the whole route table, in which a second tenant names a first tenant's id and
   gets the answer for an id that does not exist on every route that names a resource, is one more
-  proof of INV-IAM-08. An API key carries no scope: it acts with all the rights of its owner, and
-  least-privilege keys are the maintainer's decision (015 research, M1).
+  proof of INV-IAM-08. An API key made without further ado acts with all the rights of its owner;
+  a key made with `read_only=true` carries the prefix `ro_` that the key service issues, may use
+  GET, HEAD and OPTIONS and is refused with a 403 for every other method wherever a key is
+  resolved: the key dependency, the handlers that authenticate for themselves (which have no
+  method to offer and so refuse it) and the training application, which also applies the erasure
+  fence that it used to skip (INV-AUT-11, INV-AUT-21, GAP-44). The kind of a key is its stored
+  prefix, covered by the key's hash, so no column was added; finer scopes are the maintainer's
+  decision (015 research, M1).
