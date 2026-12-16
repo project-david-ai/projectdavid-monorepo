@@ -1,0 +1,172 @@
+"""Offline deployment contract tests; no Docker daemon or AWS account required."""
+import importlib.util
+import json
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+import _paths
+import check_publish_guards as guards
+
+ROOT = _paths.ROOT
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'tools/deploy' / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+host = load('core-production')
+resolver = load('resolve-core-release')
+MANIFEST = json.loads((ROOT / 'tools/deploy/core-1.74.1-bootstrap.json').read_text())
+DIGESTS = {s: MANIFEST['images'][host.REPO + s] for s in host.SERVICES}
+BASE = ''.join(f'  {s}:\n    image: {host.REPO}{s}:1.72.0\n' for s in host.SERVICES)
+BASE += '  ingestion-worker:\n    image: thanosprime/projectdavid-core-ingestion-worker:1.70\n'
+
+
+class DeploymentTests(unittest.TestCase):
+    def test_import_does_not_require_linux_lock_module(self):
+        with patch.dict(sys.modules, {'fcntl': None}):
+            load('core-production')
+
+    def test_host_entrypoint_rejects_non_linux(self):
+        with patch.object(host.sys, 'platform', 'win32'):
+            with self.assertRaisesRegex(SystemExit, 'must run on Linux'):
+                host.main()
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux host filesystem contract')
+    def test_atomic_write_preserves_permissions_and_ownership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'docker-compose.yml'
+            path.write_bytes(b'old')
+            path.chmod(0o640)
+            before = path.stat()
+            host.atomic_write(path, b'new')
+            after = path.stat()
+            self.assertEqual(path.read_bytes(), b'new')
+            self.assertEqual(stat.S_IMODE(after.st_mode), 0o640)
+            self.assertEqual((after.st_uid, after.st_gid), (before.st_uid, before.st_gid))
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+
+    def test_only_three_image_pins_change(self):
+        targets = host.refs('1.74.1', DIGESTS)
+        result = host.replace_images(BASE, targets)
+        for ref in targets.values():
+            self.assertIn(ref, result)
+        self.assertIn('ingestion-worker:1.70', result)
+        self.assertEqual(host.replace_images(result, targets), result)
+
+    def test_reject_missing_or_duplicate_pin(self):
+        targets = host.refs('1.74.1', DIGESTS)
+        for base in (BASE.replace('core-api:1.72.0', 'other/api:1.72.0'), BASE + BASE):
+            with self.assertRaises(RuntimeError):
+                host.replace_images(base, targets)
+
+    def test_reject_injected_parameters(self):
+        for version in ('latest', '1.74.1; id', '1.74'):
+            with self.assertRaises(ValueError):
+                host.refs(version, DIGESTS)
+        with self.assertRaises(ValueError):
+            host.refs('1.74.1', {**DIGESTS, 'api': 'sha256:bad'})
+
+    def test_recreate_does_not_start_dependencies(self):
+        with patch.object(host, 'compose') as compose:
+            host.recreate('api')
+            compose.assert_called_once_with('up', '-d', '--no-deps', '--pull', 'never',
+                                            '--force-recreate', 'api', timeout=240)
+
+    def test_preflight_and_apply_fail_closed_on_migration_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = root / 'docker-compose.yml'
+            base.write_bytes(BASE.encode())
+            config = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
+            with (patch.object(host, 'ROOT', root), patch.object(host, 'config', return_value=config),
+                  patch.object(host, 'live_id', return_value='old'), patch.object(host, 'image_id', return_value='old'),
+                  patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
+                  patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
+                  patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
+                  patch.object(host, 'run', side_effect=['', '', '', 'oldhash', '', '', '', 'newhash', 'f2b7c91e4a63 (head)']),
+                  patch.object(host, 'recreate') as recreate):
+                with self.assertRaisesRegex(RuntimeError, 'Migration files or head changed'):
+                    host.deploy('1.74.1', DIGESTS, apply=True)
+                recreate.assert_not_called()
+                self.assertEqual(base.read_text(), BASE)
+
+    def test_success_and_rollback_only_changed_services(self):
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                base = root / 'docker-compose.yml'
+                base.write_bytes(BASE.encode())
+                before = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
+                after = {'services': {s: {'image': ref} for s, ref in host.refs('1.74.1', DIGESTS).items()}}
+                old = {s: f'old-{s}' for s in host.SERVICES}
+                new = {**old, 'api': 'new-api', 'sandbox': 'new-sandbox'}
+                ids = {**{v['image']: old[s] for s, v in before['services'].items()},
+                       **{v['image']: new[s] for s, v in after['services'].items()}}
+                calls = []
+
+                def fake_config():
+                    return before if base.read_text() == BASE else after
+
+                def fake_recreate(service):
+                    calls.append(service)
+
+                with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
+                      patch.object(host, 'config', side_effect=fake_config),
+                      patch.object(host, 'live_id', side_effect=old.__getitem__),
+                      patch.object(host, 'image_id', side_effect=ids.__getitem__),
+                      patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
+                      patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
+                      patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
+                      patch.object(host, 'run', side_effect=['', '', '', 'hash', '', '', '', 'hash', 'f2b7c91e4a63 (head)']),
+                      patch.object(host, 'recreate', side_effect=fake_recreate),
+                      patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
+                      patch.object(host, 'wait_healthy', side_effect=[RuntimeError('readiness'), None] if fail else None)):
+                    if fail:
+                        with self.assertRaisesRegex(RuntimeError, 'readiness'):
+                            host.deploy('1.74.1', DIGESTS, apply=True)
+                        self.assertEqual(base.read_text(), BASE)
+                        self.assertEqual(calls, ['sandbox', 'api', 'sandbox', 'api'])
+                    else:
+                        host.deploy('1.74.1', DIGESTS, apply=True)
+                        self.assertEqual(base.read_text(), host.replace_images(BASE, host.refs('1.74.1', DIGESTS)))
+                        self.assertEqual(calls, ['sandbox', 'api'])
+
+    def test_manifest_binding(self):
+        run = {'id': int(MANIFEST['run_id']), 'head_sha': 'a' * 40}
+        manifest = {**MANIFEST, 'sha': run['head_sha']}
+        self.assertEqual(resolver.validate(manifest, run), manifest)
+        for invalid in ({**manifest, 'sha': 'b' * 40}, {**manifest, 'run_id': '0'},
+                        {**manifest, 'images': {}}, {**manifest, 'version': 'latest'}):
+            with self.assertRaises(ValueError):
+                resolver.validate(invalid, run)
+
+    def test_deployment_guard(self):
+        workflow = (ROOT / '.github/workflows/deploy-core.yml').read_text()
+        self.assertEqual(guards.check_workflow('deploy-core.yml', yaml.safe_load(workflow)), [])
+        for old, new in (("vars.CORE_DEPLOY_ENABLED == 'true'", 'true'),
+                         ('environment: core-production', 'environment: release'),
+                         ('id-token: write', 'id-token: read')):
+            self.assertTrue(guards.check_workflow('deploy-core.yml', yaml.safe_load(workflow.replace(old, new))))
+
+    def test_ssm_document_accepts_no_shell_parameter(self):
+        document = json.loads((ROOT / 'tools/deploy/core-ssm-document.json').read_text())
+        self.assertEqual(set(document['parameters']), {'Version', 'ApiDigest', 'RouterDigest', 'SandboxDigest'})
+        for parameter in document['parameters'].values():
+            self.assertNotRegex("1.2.3'; id; #", parameter['allowedPattern'])
+        policy = json.loads((ROOT / 'tools/deploy/core-iam-policy.json').read_text())
+        self.assertEqual(policy['Statement'][0]['Action'], 'ssm:SendCommand')
+        self.assertNotIn('*', policy['Statement'][0]['Resource'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -40,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROMOTIONS = "vars.PROMOTIONS_ENABLED == 'true'"
 RELEASES = "vars.RELEASES_ENABLED == 'true'"
 PUBLISH = "vars.PUBLISH_ENABLED == 'true'"
+CORE_DEPLOY = "vars.CORE_DEPLOY_ENABLED == 'true'"
 REQUIRED = {"repo": [RELEASES], "registry": [RELEASES, PUBLISH]}
 
 # `uses:` values (prefixes) and shell fragments that upload to a package registry or image registry.
@@ -135,6 +136,16 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
     problems: list[str] = []
     on_pr = bool(events(workflow) & {"pull_request", "pull_request_target"})
     for job_id, job in (workflow.get("jobs") or {}).items():
+        # Production authority is separate from publication authority.
+        deploy = any(re.search(r"\baws\s+ssm\s+send-command\b", str(step.get("run", "")))
+                     for step in job.get("steps") or [])
+        if deploy or (name == "deploy-core.yml" and job_id == "deploy"):
+            condition = str(job.get("if", ""))
+            if (name != "deploy-core.yml" or job_id != "deploy" or on_pr
+                    or job.get("environment") != "core-production"
+                    or CORE_DEPLOY not in condition or "github.ref == 'refs/heads/main'" not in condition
+                    or (job.get("permissions") or {}).get("id-token") != "write"):
+                problems.append(f"{name}: job {job_id!r} lacks Core production deployment guards")
         level = job_level(job)
         if not level:
             continue
