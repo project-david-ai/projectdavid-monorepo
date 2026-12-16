@@ -299,12 +299,12 @@ jobs:
         with:
           docker-to-mnt: ${{ matrix.component == 'inference' }}
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Reject a stale autonomous image build
         if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
@@ -354,12 +354,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Reject a stale autonomous retag
         if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
@@ -401,6 +401,12 @@ jobs:
       (needs.release.outputs.core_any_image == 'false' && needs.core-images.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
+      - name: Authenticate Docker Hub for pulls only
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ vars.DOCKERHUB_CI_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_CI_TOKEN }}
+
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Verify every exact and rolling minor tag

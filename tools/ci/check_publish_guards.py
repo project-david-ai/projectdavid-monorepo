@@ -22,6 +22,8 @@ The rules:
 
 What counts as writing is listed in REPO_USES / REPO_RUN and REGISTRY_USES / REGISTRY_RUN below.
 A dry run of release-please (`--dry-run`) is allowed everywhere because it only reads.
+The two explicitly named pull-only Docker Hub login steps use a separate read-only token;
+all other registry logins still count as publishing authority.
 
 Needs PyYAML (`pip install pyyaml`). Usage: python tools/ci/check_publish_guards.py [workflow...]
 """
@@ -99,9 +101,31 @@ def step_level(step: dict) -> tuple[str, str] | None:
     return None
 
 
-def job_level(job: dict) -> tuple[str, str] | None:
+def pull_only_login(name: str, job_id: str, step: dict) -> bool:
+    """Exempt only the dedicated pull credential in the two known read-only jobs."""
+    if (name, job_id) not in {("_core.yml", "images"), ("release.yml", "core-verified")}:
+        return False
+    expected = {
+        "name": "Authenticate Docker Hub for pulls only",
+        "uses": "docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9",
+        "with": {
+            "username": "${{ vars.DOCKERHUB_CI_USERNAME }}",
+            "password": "${{ secrets.DOCKERHUB_CI_TOKEN }}",
+        },
+    }
+    if name == "_core.yml":
+        expected["if"] = (
+            "github.event_name == 'push' || github.event_name == 'workflow_dispatch' || "
+            "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository "
+            "&& github.actor != 'dependabot[bot]')"
+        )
+    return step == expected
+
+
+def job_level(job: dict, name: str = "", job_id: str = "") -> tuple[str, str] | None:
     """The strictest level any step of the job needs, with the reason."""
-    found = [lvl for step in (job.get("steps") or []) if (lvl := step_level(step))]
+    found = [lvl for step in (job.get("steps") or [])
+             if not pull_only_login(name, job_id, step) and (lvl := step_level(step))]
     if not found:
         return None
     return next((f for f in found if f[0] == "registry"), found[0])
@@ -146,7 +170,7 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
                     or CORE_DEPLOY not in condition or "github.ref == 'refs/heads/main'" not in condition
                     or (job.get("permissions") or {}).get("id-token") != "write"):
                 problems.append(f"{name}: job {job_id!r} lacks Core production deployment guards")
-        level = job_level(job)
+        level = job_level(job, name, job_id)
         if not level:
             continue
         kind, why = level

@@ -106,6 +106,17 @@ class SafeError(RuntimeError):
         self.public_message = public_message
 
 
+class InsufficientManagedCredit(SafeError):
+    """A managed billing admission refusal, not a provider failure."""
+
+    code = "insufficient_credit"
+
+    def __init__(self):
+        super().__init__(
+            "Insufficient available credit for this request. Reduce maximum tokens or add credit."
+        )
+
+
 def public_text(exc: BaseException, fixed: str) -> str:
     """The words ``exc`` may show a caller: its own when it was raised for that, else ``fixed``.
 

@@ -9,7 +9,8 @@
         "src/**", "!src/api/sandbox/pyproject.toml", "docker/api/**", "api_reqs_hashed.txt",
         "api_unhashed_reqs.txt", "api_requirements.in", "migrations/**", "alembic.ini",
         "setup.py", "setup.cfg", "rust/delta_normalizer/**", "rust/fc_parser/**", "rust/request_router/**"
-      ]
+      ],
+      "repo_paths": [".github/workflows/_core.yml", "tools/ci/core_components.py", "tools/ci/core_components.json"]
     },
     "sandbox": {
       "dockerfile": "docker/sandbox/Dockerfile",
