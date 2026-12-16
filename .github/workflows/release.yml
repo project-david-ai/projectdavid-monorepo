@@ -416,12 +416,25 @@ jobs:
           digest() {
             docker buildx imagetools inspect "$1" | awk '$1 == "Digest:" && !found { print $2; found=1 }'
           }
+          images='{}'
           for repo in $(jq -r '.[]' <<<"$repos"); do
             exact="$(digest "$repo:$VERSION")"
             rolling="$(digest "$repo:$minor")"
             [[ "$exact" =~ ^sha256:[0-9a-f]{64}$ && "$exact" == "$rolling" ]]
             echo "$repo:$VERSION and :$minor verified at $exact"
+            images="$(jq -c --arg repo "$repo" --arg digest "$exact" '. + {($repo): $digest}' <<<"$images")"
           done
+          jq -n --arg version "$VERSION" --arg run_id "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
+            --argjson images "$images" '{version:$version,run_id:$run_id,sha:$sha,images:$images}' > core-deploy-manifest.json
+
+      - name: Retain verified Core deployment manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: core-deploy-manifest
+          path: core-deploy-manifest.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
 
   pin-platform:
     name: Pin core images in the platform (pull request)

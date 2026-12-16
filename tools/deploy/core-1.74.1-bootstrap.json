@@ -1,0 +1,13 @@
+{
+  "version": "1.74.1",
+  "run_id": "49730304450",
+  "images": {
+    "thanosprime/projectdavid-core-api": "sha256:8cb441f97e1f2432461f6e08555d2f7e18607cc23c4ebb340842b641a2bf0494",
+    "thanosprime/projectdavid-core-router": "sha256:527be0c480bbe36dd39773a3205c29a9ba2004dc65110fd98018210cab96955d",
+    "thanosprime/projectdavid-core-sandbox": "sha256:6c19555b696257e71e8b38169673e68ee18d363574820d728337cefeefdf047f",
+    "thanosprime/projectdavid-core-ingestion-worker": "sha256:26466ca922c0afe2057cf8f4be324866d055bce539d6ea335634a4e05cbd87d0",
+    "thanosprime/projectdavid-core-inference-worker": "sha256:2983742be62c5eb379c4e3b589a4e80858c9ee490fe6ff70d64be19acd829ccf",
+    "thanosprime/projectdavid-core-training-api": "sha256:2b6da7bf631291984b30c291361f4531b921b45e3a1aa1d8e395d464fc79c18c",
+    "thanosprime/projectdavid-core-training-worker": "sha256:2b6da7bf631291984b30c291361f4531b921b45e3a1aa1d8e395d464fc79c18c"
+  }
+}
