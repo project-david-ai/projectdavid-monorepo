@@ -166,3 +166,9 @@ Full model: [data-model.md](data-model.md).
   the next call (014 research, M3). `Assistant.max_turns` stays
   advisory (only the research workers read it); making it a limit changes ordinary chat and is
   the maintainer's decision (014 tasks, T017).
+- The Assistant's declaration is the one input of the decision about which tools a model may call
+  ([015](../015-execution-authority/spec.md), INV-AUT-01 and INV-AUT-09): the declared tool types
+  and the declared functions, read when the model asks. A Run's own `tools` list is stored and
+  returned and authorises nothing. An update that names a vector store reaches only a store that
+  the caller owns, and a foreign id answers like a missing one (INV-AUT-06, GAP-34). Which tool
+  names a tenant may declare as a function is the maintainer's decision (015 research, M4).

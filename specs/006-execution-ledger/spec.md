@@ -223,3 +223,8 @@ Full model: [data-model.md](data-model.md).
   two more allow-listed detail keys (`turn`, `turn_budget`). The reconciler is unchanged: it
   still repairs only what is already terminal, and a stale lease is never a reason for it to end
   a Run.
+- The delegation links, the epochs that sit under a root and the owner-scoped lineage are the
+  controls that keep a delegated Run inside its parent's owner ([015](../015-execution-authority/spec.md),
+  research row 7); that context changes none of them. The keys that name a child Run's parent and
+  root in its metadata are reserved, so a client cannot write them (INV-AUT-03), and the user a
+  child acts as is its owner (INV-AUT-04).

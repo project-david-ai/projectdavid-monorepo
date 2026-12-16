@@ -181,3 +181,8 @@ Full model: [data-model.md](data-model.md).
 - A model call of an Agent Mode Run is accounted by its own attempt records, as before. It is not
   an Action, and the agent harness ([014](../014-agent-harness/spec.md)) records the turn, not the
   call: its events and the attempts only share the Run id.
+- Where a model call is sent is the platform's choice and never a field of the Run or of the
+  request: the vLLM and Ollama workers take the endpoint from the registry of routes or from the
+  operator's configuration, and a model that needs a registered route and has none is refused
+  before any request is made ([015](../015-execution-authority/spec.md), INV-AUT-05, GAP-33).
+  Admission, settlement and the attempt records are untouched.

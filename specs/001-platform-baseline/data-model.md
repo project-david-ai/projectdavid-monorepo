@@ -24,6 +24,7 @@ published request and response language), `apps/core` (the services that enforce
 | Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py` | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
+| Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `native_execution_service.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
@@ -146,6 +147,21 @@ several contexts at once.
   `GET /v1/runs/{run_id}/harness` (INV-HRN-07, INV-HRN-10). The model, the fourteen event types
   and the settings are in [014](../014-agent-harness/spec.md).
 
+### Execution authority
+
+- **ToolAuthority** (root): what an Assistant has authorised a model to call. It is the
+  Assistant's `tools` array read by one decision (`authorised_tool_names`) against one registry of
+  the twelve names that the dispatcher routes; a model's request is never a grant, and a refused
+  call runs nothing and creates no Action (INV-AUT-01, INV-AUT-02, INV-AUT-09).
+- **RunBookkeeping** (entity of the Run): the keys that the engine keeps in a Run's metadata are
+  reserved, so a client write that names one is refused, and the user that a worker acts as is the
+  Run's owner (INV-AUT-03, INV-AUT-04).
+- **ExecutionBoundary** (policy): where a tenant's or a model's input meets something that
+  executes: the destination of a model call is the platform's, an Assistant update names only the
+  caller's stores, a signer has no default secret, the open routes are a closed list, and the
+  decision modules import nothing that executes (INV-AUT-05 to INV-AUT-08, INV-AUT-10). No new
+  table; the model and the reserved keys are in [015](../015-execution-authority/data-model.md).
+
 ### Training, distribution, SDK
 
 - **TrainingJob** (root): owner, status, cancellation (INV-TRN-01, INV-TRN-02).
@@ -187,3 +203,8 @@ of a Run and a client's tool output take the locks in that order, so a cancel an
 that meet cannot wait for each other. The suite proves that a write of an old generation is
 refused and in which order the writes happen; that the refusal is linearisable on MySQL is read,
 not run ([014 research](../014-agent-harness/research.md), M6).
+
+The execution authority context adds no lock and no SQL statement: its checks are set membership
+and string comparison over data that is already in memory, which the suite measured as the same
+number of statements on a plain chat turn before and after ([015 research](../015-execution-authority/research.md),
+section 5).

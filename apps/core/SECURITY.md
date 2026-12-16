@@ -49,9 +49,11 @@ The Ray dashboard (port 8265) and Ray client server (port 10001) are not exposed
 
 ### API Key Authentication
 
-Every API endpoint requires a valid API key passed in the request. Keys are validated via a FastAPI dependency (`get_api_key`) injected at the router level — there is no unauthenticated surface on the core API. The validated key object is passed directly into every route handler, making the authenticated user identity available throughout the request lifecycle.
+Every API endpoint except the eight listed below requires a valid API key passed in the request. Keys are validated via a FastAPI dependency (`get_api_key`) injected at the router level. The validated key object is passed directly into every route handler, making the authenticated user identity available throughout the request lifecycle.
 
-API keys are stored hashed in the database. The plain key is returned exactly once at creation time and is never stored or logged. Keys can be scoped, named, and revoked independently.
+The routes that carry no API-key dependency are a closed list, and the invariant suite fails when the application gains a route that authenticates nothing and is not on it with a reason (INV-AUT-08): the root greeting (`GET /`), the health probe (`GET /v1/health`), the API description and its documentation pages (`GET /openapi.json`, `GET /mydocs`, `GET /altredoc`, `GET /docs/oauth2-redirect`), the signed file download (`GET /v1/files/download`, where the link's signature is the credential and its lifetime is bounded) and the completions route (`POST /v1/completions`, which authenticates inside its handler before it looks anything up).
+
+API keys are stored hashed in the database. The plain key is returned exactly once at creation time and is never stored or logged. Keys can be named, given an expiry and revoked independently. A key carries no scope: it acts with all the rights of its owner, an administrator's included when the owner holds admin status (read from the database on every request); a protected service key (`is_protected`) additionally reaches the Playground's own assistants. Least-privilege keys are not implemented.
 
 **Admin vs user scoping** — a subset of endpoints (user provisioning, admin operations, model registry management) require the authenticated key's owner to hold admin status. This is checked via `_is_admin()` against the database on each request — there is no ambient admin session. Regular user keys are rejected with HTTP 403 on admin-scoped routes.
 

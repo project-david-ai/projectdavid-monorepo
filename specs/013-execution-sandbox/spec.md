@@ -316,3 +316,9 @@ Full model: [data-model.md](data-model.md).
 - Recovery of a lost worker ([014](../014-agent-harness/spec.md)) never runs generated code again:
   the Action of a code interpreter call that was open is closed as an unknown outcome, so no
   execution of this context is repeated (INV-HRN-09).
+- The signer of the computer ticket refuses to sign when its secret is not configured; it no
+  longer falls back to a default that the source published ([015](../015-execution-authority/spec.md),
+  INV-AUT-07, GAP-35). The sandbox's isolation and Core's admission are unchanged. Whether the
+  sandbox token route (`POST /v1/tools/sandbox/authorize`), which nothing in this repository calls,
+  should be removed or bound to an Assistant's declaration is the maintainer's decision (015
+  research, M2).

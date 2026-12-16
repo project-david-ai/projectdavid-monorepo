@@ -1,4 +1,48 @@
 <!--
+Sync Impact Report (1.4.0)
+- Version change: 1.3.0 -> 1.4.0 (MINOR: one principle added, cross-references added to principles
+  I, III, V and VI; nothing removed or weakened). It takes effect when the pull request that
+  carries it merges.
+- Principle added: XI Authority is decided by the platform, never by the model or by a field a
+  client can write.
+  Why: the rules existed in pieces. III says that server-owned fields and reserved metadata are
+  never writable by clients, VI says that a destination a tenant or a model can influence passes
+  the outbound policy, and the dispatcher's own description said that a model cannot get a
+  platform tool its Assistant did not declare. Nothing said, as a rule that every execution mode
+  must keep, that a tool call is authorised by the Assistant's declaration and by nothing else,
+  that the identity an execution acts under is the owner of the Run, or that the decision is made
+  by one body of code that depends on nothing that executes. The feature request "Agent Execution
+  Security & Authorisation" asked for independent authorisation controls across the sensitive
+  execution boundaries, cross-cutting to the agent harness, and for the existing controls to be
+  told from the genuine gaps first (specs/015-execution-authority/research.md). Six edges where a
+  control that exists at the neighbour was missing (GAP-31 to GAP-36) have one shape, and the
+  rules that close them bind the dispatcher, the Run service, every worker and every execution
+  mode that is added, so they are a principle and not a feature note.
+- Principles modified: I gets INV-AUT-04 and INV-AUT-06 in its list (the identity of an execution
+  is the Run's owner; an Assistant answers with the caller's own stores) and the route walk of
+  INV-IAM-08; III gets INV-AUT-03 (the engine's keys in a Run's metadata are reserved, which is
+  the reserved metadata it already named); V gets INV-AUT-07 (no signer has a default secret);
+  VI gets INV-AUT-05 (the destination of a model call is the platform's).
+- Invariants ratified by XI: INV-AUT-01 to INV-AUT-10 (context `authority`), all enforced; none
+  carries an open gap.
+- Gaps registered with the amendment: GAP-31 (medium), GAP-32 (high), GAP-33 (critical, by the
+  scale of this constitution: a server-side request forgery reachable by any tenant), GAP-34,
+  GAP-35 and GAP-36 (low), all closed with it, each with regression tests and required mutants.
+  The catalogue has no open gap (36 closed).
+- Sections unchanged: Domain model and invariant catalogue; Governance; Development workflow and
+  repository boundaries (its first bullet still says that `packages/` and `apps/` are not edited
+  until the cutover; the cutover is done and the pull request that carries this amendment edits
+  `apps/core` as earlier ones did, so the bullet is stale and is left for the maintainer to
+  correct).
+- Templates: .specify/templates/plan-template.md reads these principles and needs no edit.
+- Deferred: none in this file. The decisions that belong to the maintainer (scopes for API keys,
+  the sandbox token route, what a share of an Assistant carries, reserved tool names, Runs written
+  before the change, the code that nothing reaches, the web reader's cache key, future senders to
+  tenant URLs, the turn field, and the repository rules) are listed in
+  specs/015-execution-authority/research.md and in tasks T020 to T029 of its tasks.md.
+-->
+
+<!--
 Sync Impact Report (1.3.0)
 - Version change: 1.2.0 -> 1.3.0 (MINOR: one principle added, one cross-reference added to
   principle IV; nothing removed or weakened). It takes effect when the pull request that carries
@@ -125,7 +169,7 @@ conversations, files and credentials of many customers in one database; one miss
 cross-tenant breach.
 Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-CNV-01 to 05, INV-CNV-07, INV-CNV-09,
 INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06, INV-KNW-01 to 05,
-INV-TOL-03, INV-TRN-01, PI-07.
+INV-TOL-03, INV-TRN-01, INV-AUT-04, INV-AUT-06, PI-07.
 
 ### II. Erasure is fenced and durable
 
@@ -148,7 +192,7 @@ clients; every accepted change is persisted, and a change that cannot be persist
 rather than acknowledged. Rationale: these rules are what clients, workers and reconcilers rely
 on when they act concurrently.
 Invariants: INV-RUN-01 to 07, INV-CNV-06, INV-CNV-08, INV-AGT-02 to 04, INV-IAM-09, INV-TRN-02,
-INV-LED-01 to 04, INV-LED-07.
+INV-LED-01 to 04, INV-LED-07, INV-AUT-03.
 
 ### IV. Evidence is append-only and verifiable
 
@@ -174,7 +218,7 @@ public field are fixed messages: no raw exception text, hosts, credentials or ot
 identifiers. Rationale: a leak through a log line, an error message or a default secret is
 still a leak.
 Invariants: INV-IAM-01, INV-IAM-03, INV-INF-04, INV-INF-06, INV-INF-07, PI-09, PI-10, INV-ARC-03,
-INV-DST-01, INV-DST-02.
+INV-DST-01, INV-DST-02, INV-AUT-07.
 
 ### VI. Outbound access is policy-gated
 
@@ -186,7 +230,7 @@ platform runs inside private networks and cloud hosts with metadata services; an
 fetch is a server-side request forgery.
 Code that a model wrote is not an outbound fetch of the platform: it has no network at all
 (principle IX).
-Invariants: INV-TOL-01 to 05, PI-06.
+Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06.
 
 ### VII. One published language
 
@@ -251,6 +295,29 @@ it is where a lost process, a second worker or a silent stop does the most damag
 make it stoppable, attributable and recoverable without repeating anything.
 Invariants: INV-HRN-01 to 10, PI-15.
 
+### XI. Authority is decided by the platform, never by the model or by a field a client can write
+
+What an execution may do is decided by the platform, from what the owner of the account
+configured, in code that every execution mode shares. A model's output is a request and never a
+grant: a tool call runs only if the Assistant's own declaration authorises that exact name,
+whatever its arguments or its wording, and a declaration that cannot be read or is malformed
+authorises nothing. A function that a consumer or an MCP integration provides is authorised the
+same way, and a refused call runs nothing and creates nothing. A field that a client can write is
+not a fact that the engine may act on: the keys that the engine keeps in a Run's metadata are
+reserved, the identity an execution acts under is the owner on the Run row, the destination of a
+model call is the operator's registry or configuration, a signer has no default secret, and an
+Assistant answers only with resources its owner owns. Every route authenticates its caller or is
+on a closed list of open routes, each with its reason. The modules that hold these decisions
+import nothing that executes, so ordinary chat, an Agent Mode Run, a research worker and a mode
+that is added later are authorised by the same code and none carries a copy of its own.
+Rationale: the model is steered by a tenant, or by a prompt injected into what the tenant
+reads, and a client can write any field of a Run; both are untrusted inputs to an engine that
+spends the owner's account and reaches the sandbox, the network and the owner's files, so the
+gates that make that safe must be independent of both and must not depend on which loop is
+running. Where a rule needs a new check it extends the existing gate; it does not add a second
+authorisation system.
+Invariants: INV-AUT-01 to 10.
+
 ## Domain model and invariant catalogue
 
 - The domain model (bounded contexts, aggregates, value objects, process invariants) is
@@ -292,4 +359,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-15
+**Version**: 1.4.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-16

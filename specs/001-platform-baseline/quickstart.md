@@ -11,8 +11,8 @@ grep -hv '^projectdavid' apps/core/api_unhashed_reqs.txt apps/core/api_requireme
 pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
-python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 1 min)
-python -m pytest                       # everything, including the 539 required mutants (about 10 min on 4 cores)
+python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 2 min)
+python -m pytest                       # everything, including the 579 required mutants (about 13 min on 4 cores)
 ```
 
 Run it as a normal user, as CI does: the sandbox proofs include directories without permission

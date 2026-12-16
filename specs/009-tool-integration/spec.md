@@ -175,3 +175,10 @@ Full model: [data-model.md](data-model.md).
   platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
   ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent
   again, to an MCP server or anywhere else (INV-HRN-09).
+- The registry of routed tools, the platform gate and the consumer and MCP gate are specified and
+  proved in [015](../015-execution-authority/spec.md) (INV-AUT-01, INV-AUT-02, INV-AUT-09). The
+  gate compares all twelve names that the dispatcher routes (it compared seven until GAP-31
+  closed), and a function that the model names and its Assistant did not declare gets a refusal in
+  fixed words and creates no Action. The outbound policy and the MCP registration of this context
+  are consumed unchanged. The destination of a model call, the other outbound path that a tenant
+  could influence, is the platform's choice (INV-AUT-05, GAP-33), so SC-004 holds for it too.

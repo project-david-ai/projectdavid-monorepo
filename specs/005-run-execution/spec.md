@@ -314,3 +314,9 @@ Full model: [data-model.md](data-model.md).
   (PI-15, which this context takes part in). The statuses, the routes and the rules above are
   unchanged; `RunService._transition_with_artifact_recovery` calls the harness for such Runs
   only, and the `Run` read model still has no `current_turn` (014 tasks, T018).
+- The metadata of a Run is a field that a client writes, and the engine keeps some of its own
+  bookkeeping in it. [015](../015-execution-authority/spec.md) reserves those keys (listed in its
+  data model): a create, an update or a field patch that names one is refused with a 422 and
+  changes nothing, and the engine's own entry point writes them as trusted (INV-AUT-03). The user
+  that a worker acts as is the Run's owner and is never read from the metadata (INV-AUT-04). Runs
+  written before 2026-12-16 keep their metadata (015 research, M5).
