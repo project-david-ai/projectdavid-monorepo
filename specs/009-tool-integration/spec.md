@@ -171,3 +171,7 @@ Full model: [data-model.md](data-model.md).
 - The code interpreter is not an outbound fetch of the platform: code that a model wrote has no
   network under an isolating runtime, so it is governed by principle IX and the execution sandbox
   ([013](../013-execution-sandbox/spec.md)), not by the outbound policy of this context.
+- The agent harness ([014](../014-agent-harness/spec.md)) changes no tool rule: the opt-in gate of
+  platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
+  ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent
+  again, to an MCP server or anywhere else (INV-HRN-09).

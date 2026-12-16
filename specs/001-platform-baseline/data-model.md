@@ -23,6 +23,7 @@ published request and response language), `apps/core` (the services that enforce
 | Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
 | Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py` | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
+| Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
@@ -128,6 +129,23 @@ several contexts at once.
   acknowledgement; `DISABLE_FIREJAIL` chooses nothing for the Code Interpreter. Control
   inventory, threat model and the six closed gaps are in [013](../013-execution-sandbox/spec.md).
 
+### Agent harness
+
+- **AgentSession** (root): one Agent Mode Run while an engine executes it. It is the Run, its
+  Actions and the events of its attempts, not a table: the mode is the Run's snapshot of the
+  Assistant's setting (the only input), the turn is the Run's `current_turn`, every step is an
+  event of the attempt, and the end is a terminal status with a reason code (INV-HRN-01,
+  INV-HRN-02, INV-HRN-03, INV-HRN-05, INV-HRN-06, PI-15).
+- **ExecutionLease** (entity): who may execute the Run now: its newest attempt (ledger epoch),
+  kept alive by a heartbeat; the attempt number is the generation and every write of the engine
+  carries it and is refused under the attempt's lock once a newer one exists (INV-HRN-08,
+  INV-HRN-09).
+- **AgentCheckpoint** (value object): the commitment at a turn boundary, an identifier and a
+  SHA-256 over the identities of the thread's rows since the previous checkpoint and the turn's
+  Actions, recomputable (INV-HRN-04). The read model of all three, without content, is
+  `GET /v1/runs/{run_id}/harness` (INV-HRN-07, INV-HRN-10). The model, the fourteen event types
+  and the settings are in [014](../014-agent-harness/spec.md).
+
 ### Training, distribution, SDK
 
 - **TrainingJob** (root): owner, status, cancellation (INV-TRN-01, INV-TRN-02).
@@ -152,7 +170,8 @@ several contexts at once.
 | PI-11 | The SDK monitor recognises every published status | runs, sdk | enforced (GAP-09 closed) |
 | PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
 | PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
-| PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 and GAP-25 closed; the runtime default, GAP-21 to GAP-24, is a decision for the maintainer) |
+| PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 to GAP-25 closed) |
+| PI-15 | Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery program) its status, its open Actions, its outcome event, its actor and its attempt change in one transaction; a Run is never terminal while its attempt is running or an Action of it is open, and an attempt is never ended while its Run is not | runs, ledger | enforced (GAP-29 closed) |
 
 ## Lock order (reviewed, not tested)
 
@@ -161,3 +180,10 @@ erasure receipt, then the resource** (thread, run, credential). Run admission ad
 the thread before reading active runs, and provider key resolution locks the key row against
 revocation. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`, so these orders are
 recorded here and in research.md rather than proved.
+
+The agent harness adds one order inside the run context: the Run, then its open Actions, then the
+attempt (the ledger epoch). The engine's fenced writes, the takeover of a stalled lease, the end
+of a Run and a client's tool output take the locks in that order, so a cancel and a completion
+that meet cannot wait for each other. The suite proves that a write of an old generation is
+refused and in which order the writes happen; that the refusal is linearisable on MySQL is read,
+not run ([014 research](../014-agent-harness/research.md), M6).

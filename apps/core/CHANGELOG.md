@@ -30,6 +30,13 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.74.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.73.1...core-v1.74.0) (2026-12-15)
+
+
+### Features
+
+* **core:** run Agent Mode Runs under a harness with a lease, a fence and checkpoints ([c62851c](https://github.com/project-david-ai/projectdavid-monorepo/commit/c62851cb913651477159fc616d464bb6a67bc0a5))
+
 ## [1.73.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.73.0...core-v1.73.1) (2026-12-15)
 
 

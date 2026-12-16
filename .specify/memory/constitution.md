@@ -1,4 +1,38 @@
 <!--
+Sync Impact Report (1.3.0)
+- Version change: 1.2.0 -> 1.3.0 (MINOR: one principle added, one cross-reference added to
+  principle IV; nothing removed or weakened). It takes effect when the pull request that carries
+  it merges.
+- Principle added: X Agent execution is explicit, bounded and durable.
+  Why: none of I to IX governs a Run that executes as an agent. III says how a Run's status
+  moves and IV how evidence is written, but nothing said who may execute a Run, what happens to
+  the steps of a Run whose process dies, or that a Run which loops for hundreds of turns, calls
+  tools that have side effects and may outlive its process must leave a record and a way to stop
+  it. The feature request "Project David Agent Harness" (the short-term deliverable "Agent Mode
+  MVP", draft of 2026-12-04) asked for a first-class, provider-independent harness that reuses the
+  Run and Action lifecycle. The rules that make it safe bind the engine, the Run and Action
+  services, the ledger and every future worker alike, so they are a principle and not a feature
+  note (specs/014-agent-harness).
+- Principle modified: IV gets one sentence (the steps and checkpoints of an Agent Mode Run are
+  evidence of the same standard) and its list names INV-HRN-03 and INV-HRN-04.
+- Invariants ratified by X: INV-HRN-01 to INV-HRN-10 and PI-15 (context `harness`), all enforced;
+  none carries an open gap.
+- Gaps registered with the amendment: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30
+  (medium), all closed with it, each with regression tests and required mutants. The catalogue
+  has no open gap (30 closed).
+- Sections unchanged: Domain model and invariant catalogue; Governance; Development workflow and
+  repository boundaries (its first bullet still says that `packages/` and `apps/` are not edited
+  until the cutover; the cutover is done and the pull request that carries this amendment edits
+  `apps/core` as earlier convergence pull requests did, so the bullet is stale and is left for
+  the maintainer to correct).
+- Templates: .specify/templates/plan-template.md reads these principles and needs no edit.
+- Deferred: none in this file. The decisions that belong to the maintainer (the Flash route, the
+  advisory `Assistant.max_turns`, the `Run` read model that lacks `current_turn`, a scheduler for
+  the recovery program, an SDK method for the progress route) are listed in
+  specs/014-agent-harness/research.md and in tasks T017 to T024 of its tasks.md.
+-->
+
+<!--
 Sync Impact Report (1.2.0)
 - Version change: 1.1.0 -> 1.2.0 (MINOR: principle IX materially expanded; nothing removed or
   weakened). Governance names MAJOR (removing or weakening), MINOR (adding a principle or a
@@ -123,9 +157,12 @@ identity snapshot and an attempt's identity are immutable; events form a per-epo
 evidence references are opaque; usage counts are never self-contradictory and never invented;
 dispatch happens at most once per attempt; recovery needs explicit proof of inactivity;
 reconciliation repairs only what is already terminal; retention purge never deletes a run that
-anchors evidence, a hold or a delegation. Rationale: billing, audits and incident reviews depend
-on this record being both complete and honest.
-Invariants: INV-LED-05, INV-LED-06, INV-INF-01, INV-INF-03, PI-04, PI-05, PI-12.
+anchors evidence, a hold or a delegation. The steps and the checkpoints of an Agent Mode Run
+(principle X) are evidence of the same standard: written by the transaction that makes the step,
+naming identities and never content, and recomputable from the rows. Rationale: billing, audits
+and incident reviews depend on this record being both complete and honest.
+Invariants: INV-LED-05, INV-LED-06, INV-INF-01, INV-INF-03, INV-HRN-03, INV-HRN-04, PI-04, PI-05,
+PI-12.
 
 ### V. Secrets never leave and errors say nothing
 
@@ -188,6 +225,32 @@ what it does; the sandbox is the only boundary between it and another tenant, an
 an operator has to ask for is one that most deployments do not get.
 Invariants: INV-SBX-01 to 09, PI-14.
 
+### X. Agent execution is explicit, bounded and durable
+
+A Run executes as an agent only because its Assistant was in Agent Mode when the Run was created:
+the Run carries that snapshot, no request and no later change of the Assistant starts the harness
+for a Run that was created without it, and ordinary chat gets no session, attempt, actor, event or
+turn number. The harness reuses the
+lifecycle that exists, the Run and Action statuses and the ledger's epochs, actors and events; it
+adds no table, no status, no queue and no process, and the engine stays the one loop that
+executes a Run. One worker executes a Run at a time: the newest attempt in the ledger is its
+lease and its number is the generation; a worker that stops renewing the lease is presumed lost,
+and a worker that was taken over is fenced out, because every write to the Run or to an Action
+carries its attempt and is refused, under the attempt's row lock, once a newer one exists. What a
+lost worker left open is closed as an unknown outcome and told to the model, and is never run
+again: recovery is at most once, because a tool may have taken effect and the platform cannot
+know. Every turn, every Action and every turn boundary is recorded by the transaction that makes
+it, under one actor, and a turn boundary is a checkpoint that can be recomputed from the rows; the
+record states what happened and never what was said (no prompt, tool argument, tool output,
+reasoning or error text). An Agent Mode Run never ends silently: it is terminal with a fixed text
+and a machine-readable reason code, or it waits for its client; its Actions and its attempt end
+in the transaction that ends the Run, whichever process ends it; its turn budget is the Run's and
+not the call's; and a cancel is honoured from any process and is final. Rationale: a Run that
+loops for hundreds of turns, calls tools with side effects and can outlive the process that began
+it is where a lost process, a second worker or a silent stop does the most damage; these rules
+make it stoppable, attributable and recoverable without repeating anything.
+Invariants: INV-HRN-01 to 10, PI-15.
+
 ## Domain model and invariant catalogue
 
 - The domain model (bounded contexts, aggregates, value objects, process invariants) is
@@ -229,4 +292,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-14
+**Version**: 1.3.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-15

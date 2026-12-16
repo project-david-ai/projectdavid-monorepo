@@ -6,15 +6,16 @@ GAP-07, GAP-14 and GAP-16 closed, GAP-18 registered; GAP-09 closed; GAP-05 and G
 GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed), 2026-12-13 (GAP-19
 registered and closed with PI-13), 2026-12-14 (the sandbox context: GAP-20 to GAP-25 registered and
 closed, GAP-21 to GAP-24 after the maintainer decided that gVisor becomes the default; GAP-26
-registered and closed with INV-AGT-05) |
-**Constitution**: v1.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (85 invariants, 26 gaps: 0 open, 26 closed)
+registered and closed with INV-AGT-05), 2026-12-15 (the agent harness context: GAP-27 to GAP-30
+registered and closed) |
+**Constitution**: v1.3.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (96 invariants, 30 gaps: 0 open, 30 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 436 of 436 required mutants of those guards are killed by the suite. The
+enforced in code, and 539 of 539 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -22,13 +23,15 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   thread by id (GAP-01), a model could make the web reader fetch internal and cloud metadata
   addresses (GAP-04), and the configuration that the platform generated ran the code a model
   wrote with no isolation (GAP-21, sandbox context).
-- **6 high, all closed** (four on 2026-12-12, two on 2026-12-14): thread enumeration of any user
-  (GAP-02), forgeable message senders that also corrupt erasure (GAP-03), soft-deleted files that
-  stayed readable (GAP-06), an SDK run monitor that never saw tool calls or completion (GAP-09),
-  and the two runtimes that an operator could select besides gVisor, which did not separate
-  tenants (GAP-22) and showed the host to the code (GAP-23).
-- **16 medium** and **1 low**, all closed (GAP-20, GAP-24, GAP-25 and GAP-26 on 2026-12-14,
-  GAP-19 on 2026-12-13, the others on 2026-12-12): an
+- **8 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15): thread
+  enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
+  soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
+  or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
+  not separate tenants (GAP-22) and showed the host to the code (GAP-23), and, for a Run that
+  executes as an agent, no durable record of its steps (GAP-27) and nothing that owned the Run
+  while it executed, so two workers could run it and a lost one was never noticed (GAP-28).
+- **18 medium** and **1 low**, all closed (GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
+  GAP-25 and GAP-26 on 2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain, a run that completed although its model had said nothing and a default token
@@ -49,9 +52,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   context. The Playground assistant that was created with a 2048-token cap (GAP-26),
   which a model that thinks spends on its reasoning before it says a word, was closed on
   2026-12-14 in a commit of its own; the Core log of three failed runs showed it, and PI-13 had
-  already turned the empty turns it caused into failed runs.
+  already turned the empty turns it caused into failed runs. The Actions and the ledger attempt
+  that a failed or cancelled Agent Mode Run left open (GAP-29) and the turn budget that every
+  call of such a Run started again (GAP-30) were closed on 2026-12-15 with the agent harness
+  context; the request asked for the investigation first, and found that the lifecycle, the loop,
+  the delegation, the epochs and the hash chain already existed and that these four things did not.
 
-All 26 gaps are registered and all 26 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 30 gaps are registered and all 30 are closed. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -60,7 +67,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 26 closed ones keep their entries
+catalogue is updated. The 30 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -81,6 +88,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-09 | high | closed 2026-12-12 | VII | PI-11 | The SDK `HttpRunMonitor` never recognised `action_required` or a terminal status |
 | GAP-22 | high | closed 2026-12-14 | IX | INV-SBX-04 | The runtimes an operator could select besides gVisor did not separate tenants |
 | GAP-23 | high | closed 2026-12-14 | IX | INV-SBX-04 | The legacy runtimes showed the host to the code |
+| GAP-27 | high | closed 2026-12-15 | IV, X | INV-HRN-03, INV-HRN-04 | An agent run left no durable, ordered, verifiable record of its steps |
+| GAP-28 | high | closed 2026-12-15 | X | INV-HRN-08, INV-HRN-09 | Nothing owned a Run that was executing, so two workers could execute it and a lost one was never noticed |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -97,6 +106,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
 | GAP-26 | medium | closed 2026-12-14 | III | INV-AGT-05 | The Playground assistant was created with a 2048-token cap that counts a thinking model's hidden reasoning |
+| GAP-29 | medium | closed 2026-12-15 | III, X | INV-HRN-05, INV-HRN-06, PI-15 | A Run that failed or was cancelled left its Actions open and its ledger attempt unfinished |
+| GAP-30 | medium | closed 2026-12-15 | X | INV-HRN-05 | The turn budget of a Run restarted at every call |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 
 ## Critical gaps (both closed on 2026-12-11)
@@ -924,6 +935,114 @@ what production runs was not checked. The exploit-level detail of the probes is 
   are not part of it, because the maintainer has not approved them: no second identical request
   when the finish reason is `length`, and an error text that names the cap.
 
+## Agent harness gaps (closed on 2026-12-15)
+
+The request "Project David Agent Harness" asked first for an investigation: which of twelve
+capabilities the loop already has, and which are absent. The classification, with the source and a
+command for each, is in [../014-agent-harness/research.md](../014-agent-harness/research.md);
+these are the four things it found missing, all for a Run whose Assistant has Agent Mode on
+(`Assistant.agent_mode`, copied onto the Run). Ordinary chat is unchanged on purpose. None of the
+four is a leak between tenants: they are the evidence, ownership and ending of the one kind of Run
+that loops longest and calls tools with side effects.
+
+### GAP-27: an agent run left no record of its steps (closed)
+
+- **Where it was**: `OrchestratorCore.process_conversation`, `ActionService` and
+  `NativeExecutionService` wrote the Run and its Actions, and the execution ledger got events for
+  research delegation only. `Action.turn_index` existed and was never written (every Action said
+  turn 0).
+- **Impact**: after a crash, a cancellation or a dispute, what an agent run did could be read only
+  from its Action rows and its thread. Nothing committed to the state of the thread at a turn
+  boundary, so nothing could show that a row had been removed or reordered, and the hash chain
+  that exists to make evidence verifiable was empty for the Runs that run longest.
+- **Resolution**: a session opens an attempt (a ledger epoch) and one actor for the Run; hooks in
+  the Action service write an event when an Action begins and when it reaches a terminal status,
+  in the Action's own transaction (an Action that a client completes is recorded like one that a
+  handler completes, once); the engine records the start of each turn and each turn boundary, and
+  a boundary is a checkpoint event with an identifier and a SHA-256 over the identities, roles and
+  order of the thread's rows since the previous checkpoint and over the turn's Actions. Every
+  Action carries the turn that asked for it. No table or column was added, and no event holds a
+  prompt, a tool argument, a tool output or the text of an error (INV-HRN-10).
+- **Regression tests**: five functions in `test_agent_harness.py` (the record is in order, the
+  events form a verifiable chain, an Action and its event are one transaction, a checkpoint
+  recomputes true, and stops verifying when a row it covers is removed or changed); a known-answer
+  test pins the canonical form.
+- **Guard**: M-HRN03-01 to M-HRN03-10 and M-HRN04-01 to M-HRN04-12.
+- **What it does not do**: a checkpoint commits to identities and order, not to content, so it
+  shows a removed, added, reordered or renamed row and not a message whose text was edited in
+  place (the thread's own rules govern that, INV-CNV-04); nothing is restored from it; and ordinary
+  chat records nothing more than it did.
+
+### GAP-28: nothing owned a Run that was executing (closed)
+
+- **Where it was**: the engine set `in_progress` and went on; it took no lease, kept no
+  heartbeat and carried no generation. The lifecycle reconciler repairs only what is already
+  terminal (inactivity is not proof of abandonment, PI-05) and the purge daemon never touches an
+  `in_progress` Run.
+- **Impact**: an owner could start the stream of a Run again while it was still executing and two
+  streams would execute it, each calling the model and the tools, so a tool with a side effect
+  ran twice. A
+  worker that died left its Run `in_progress` and its Actions open for ever. A worker that was
+  slow, not dead, could write to a Run that another worker had taken over.
+- **Resolution**: the newest attempt of an Agent Mode Run is its lease and its number is the
+  generation. A worker renews `last_seen_at` on it while it works; a second call is refused in
+  fixed words while it is held; a Run that was handed to a client is continued in the same attempt;
+  a lease that nobody renewed for the stall window is taken over by a new attempt. Every write of
+  the engine to the Run or to an Action carries its attempt and is refused, under the attempt's row
+  lock, once a newer attempt exists. What a lost worker left open is closed as an unknown outcome,
+  the model is told once, and no tool runs again. A Run that nobody continues is failed with the
+  reason code `worker_lost` by the recovery program (a dry run unless `--apply`).
+- **Regression tests**: six functions in `test_agent_harness.py` (the lease keeps the Run to one
+  worker, goes stale and is taken over, an old generation can no longer write the Run, every engine
+  write carries its attempt, an engine that was taken over stops without touching the Run, and what
+  a lost worker left open is closed unknown and never run again).
+- **Guard**: M-HRN08-01 to M-HRN08-28 and M-HRN09-01 to M-HRN09-11.
+- **What it does not do**: recovery is at most once. Exactly-once for a tool with an external
+  effect needs an idempotency key that the tool honours, and MCP defines none. The refusal of an
+  old generation and the order of the writes are proved on SQLite; that they are linearisable on
+  MySQL (row locks) is read, not run. The stall window (120 s) and the heartbeat (15 s) were not
+  measured against production latencies. Nothing schedules the recovery program.
+
+### GAP-29: a failed or cancelled Run left its Actions and its attempt open (closed)
+
+- **Where it was**: `RunService._transition_with_artifact_recovery`, the one function that applies
+  every status change, wrote the Run's status and clocks and nothing else.
+- **Impact**: an Action whose tool had begun when the Run failed or was cancelled kept its
+  `pending` or `processing` status for ever, so a client that lists the Run's Actions waited for a
+  result that nobody would write, and the ledger did not say how the Run ended. Where a Run had an
+  attempt, the engine that owned it ended the attempt in a later transaction, which is lost when
+  the process dies in between.
+- **Resolution**: the function calls the harness inside the caller's transaction: it locks the
+  Run's open Actions, closes them (cancelled for a cancelled Run, failed with the reason code
+  `outcome_unknown` otherwise), writes the outcome event with its reason code, retires the actor
+  and completes the attempt, so whichever process ends the Run (the engine, the owner's cancel from
+  another process, the recovery program) ends all of it together (PI-15). A failure of the ledger
+  leaves the Run in its old status. An Action that still waits for its client is kept by a
+  `completed` Run, as the lifecycle always did.
+- **Regression tests**: four functions in `test_agent_harness.py`.
+- **Guard**: M-HRN05-01 to M-HRN05-04, M-HRN05-07 to M-HRN05-11, M-HRN06-01 to M-HRN06-05 and
+  M-PI15-01 to M-PI15-06.
+- **What it does not do**: it applies to Agent Mode Runs. An ordinary Run that fails still leaves
+  its Actions as they were.
+
+### GAP-30: the turn budget restarted at every call (closed)
+
+- **Where it was**: the engine writes the turn it reached to the Run (`current_turn`) and reads it
+  back at the start of the next call through the read model of `projectdavid_common`
+  (`schemas/runs_schema.Run`), which does not declare the field, so the value that came back was
+  always 0.
+- **Impact**: every call of the same Run counted from zero and got the whole budget. A Run that
+  hands a tool to its client after every turn, which is the usual loop of an agent whose tools run
+  in the client, never reached its limit however many calls it made. The Assistant's own
+  `max_turns` is read by the research workers only, so the engine's 200 is the one budget.
+- **Resolution**: for an Agent Mode Run the session reads `current_turn` from the Run row and the
+  engine starts its counter from it, so the turns of every call count against the budget.
+- **Regression tests**: `test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`.
+- **Guard**: M-HRN05-05 and M-HRN05-06.
+- **What it does not do**: ordinary chat keeps its counting, because publishing `current_turn` on
+  the read model releases a package and changes ordinary chat (follow-up T018 of
+  [014 tasks](../014-agent-harness/tasks.md)); and `Assistant.max_turns` stays advisory (T017).
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1027,15 +1146,26 @@ what production runs was not checked. The exploit-level detail of the probes is 
 - Several guards are layered (query filter plus post-check, service check plus unique
   constraint, owner check before and after root resolution). Good practice; the kill list
   removes both layers where removing one is invisible.
+- Found by the agent harness investigation (2026-12-15) and left to the maintainer, each with its
+  item in [../014-agent-harness/research.md](../014-agent-harness/research.md): `Assistant.max_turns`
+  is stored and read by the research workers only, so the engine's default of 200 is the one turn
+  budget of every other Run (M1); the model route `deepseek-ai/deepseek-flash` calls
+  `stream_flash` outside the loop with tools disabled, so Agent Mode does not apply to it (M2);
+  the `Run` read model of `projectdavid_common` has no `current_turn`, so ordinary chat counts its
+  turns from zero at every call as well (M4); `delegate_engineer_task` routes to a handler that
+  does not exist (the Network Engineer feature was backed out in February 2026); and the purge
+  daemon skips a Run that has ledger events, so an Agent Mode Run, which now has them, is kept for
+  the 365 days of its structured events instead of being purged at its expiry (M3).
 
 ## What was verified and what was not
 
-- **Verified offline**: 489 invariant test cases against the real production code (85
-  invariants, 13 contexts), 415 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. The tests take about a minute on 4
-  cores and the kill list 6 to 7 minutes as an unprivileged user (6 minutes 0 seconds for the 415
-  mutants on 2026-12-14; it varies with the load of the machine), so the whole suite takes 7 to 8
-  minutes; the kill list runs every night, the tests on every change.
+- **Verified offline**: 602 invariant test cases against the real production code (96
+  invariants, 14 contexts), 539 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. The tests take about a minute and a half
+  on 4 cores and the kill list 8 minutes as an unprivileged user (8 minutes 11 seconds for the 539
+  mutants on 2026-12-15 and 7 minutes 22 seconds for the 436 of 2026-12-14; it varies with the load
+  of the machine), so the whole suite takes about 10 minutes; the kill list runs every night, the
+  tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
@@ -1043,7 +1173,11 @@ what production runs was not checked. The exploit-level detail of the probes is 
   governance repositories (out of scope by rule). Core's own unit tests were run as a baseline,
   where 11 failed for want of the compiled Rust extension that the environment lacked, not
   because of this work; with the extension built as CI builds it, all of them pass (1697 passed,
-  9 skipped on 2026-12-13).
+  9 skipped on 2026-12-13). On 2026-12-15, in an environment built from the pinned requirements
+  with the extension built as CI builds it, the whole `apps/core/tests` directory gave 2179 passed
+  and 103 skipped on the base (78a3ad7) and the same with the agent harness change, after four test
+  files that copy the engine's loop with a stand-in for `self` were given the attribute that the
+  loop now reads (014 tasks, T011).
 - **Not verified (sandbox, 2026-12-14)**: what the production sandbox container runs
   (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`, the Firejail version) and whether its host can run
   rootless gVisor as the image is composed, gVisor on the `kvm` platform,
@@ -1052,4 +1186,11 @@ what production runs was not checked. The exploit-level detail of the probes is 
   every cost figure that combines a published price with an assumption (the cost model labels each
   figure as measured, published or estimated). The governance documents that `apps/core/AGENTS.md`
   refers to are in a private repository and were not read.
+- **Not verified (agent harness, 2026-12-15)**: that the lease and the fence are linearisable on
+  MySQL (the suite proves the refusal of an old generation and the order of the writes on SQLite,
+  and the lock order is read), the stall window and the heartbeat against production latencies, a
+  Run executed by two real Core processes, the recovery program under a scheduler, and exactly-once
+  recovery of a tool that has an external effect (recovery is at most once by design). The
+  private repositories were not read; the governance documents that `apps/core/AGENTS.md` refers
+  to are still unreachable.
 - **Reproduce**: see [quickstart.md](quickstart.md).

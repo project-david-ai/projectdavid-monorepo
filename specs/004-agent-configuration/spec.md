@@ -159,3 +159,10 @@ Full model: [data-model.md](data-model.md).
   gets 404 for every read, change, share and use of an assistant, and a user the assistant is
   shared with, who can see it, gets 403 when they try to change it. Neither is a gap of this
   context.
+- `Assistant.agent_mode` is the explicit activation of the agent harness
+  ([014](../014-agent-harness/spec.md)): a Run copies it when it is created and keeps it, so
+  switching the Assistant on later starts nothing for a Run that exists (INV-HRN-01); the engine
+  reads the setting once per call, so switching it off in the middle of a Run opens no session for
+  the next call (014 research, M3). `Assistant.max_turns` stays
+  advisory (only the research workers read it); making it a limit changes ordinary chat and is
+  the maintainer's decision (014 tasks, T017).

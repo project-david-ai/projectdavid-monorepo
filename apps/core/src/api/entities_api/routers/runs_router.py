@@ -19,6 +19,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette import status
 
 from src.api.entities_api.dependencies import get_api_key, get_db
+from src.api.entities_api.harness.progress import build_progress
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run
 from src.api.entities_api.models.models import User as UserModel
@@ -652,3 +653,22 @@ def list_run_execution_events(
         root,
         events[-1].id if more else None,
     )
+
+
+@router.get("/runs/{run_id}/harness")
+def get_run_harness(
+    run_id: str,
+    db: Session = Depends(get_db),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    """The progress of an Agent Mode Run (specs/014-agent-harness): mode, turn, attempt, lease,
+    Actions, newest checkpoint and outcome. A Run that is not in Agent Mode answers with its
+    mode only. Another tenant's Run answers exactly like a missing one."""
+    run = db.execute(
+        select(Run).where(Run.id == run_id, Run.user_id == auth_key.user_id)
+    ).scalar_one_or_none()
+
+    if run is None:
+        raise HTTPException(404, "Run not found.")
+
+    return build_progress(db, run)

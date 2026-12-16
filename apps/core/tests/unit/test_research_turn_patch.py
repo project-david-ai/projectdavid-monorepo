@@ -22,6 +22,7 @@ from urllib.parse import urldefrag  # noqa: F401
 from src.api.entities_api.clients.inference_accounting_context import (  # noqa: F401
     inference_accounting_turn,
 )
+from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced  # noqa: F401
 from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
     RUN_FAILED,
     STREAM_FAILED,
@@ -110,6 +111,7 @@ Core = extracted_class(
     {
         "process_conversation",
         "_bounded_tool_calls",
+        "_research_citation_failure",
         "_schedule_research_synthesis_retry",
         "_web_media_before_completion",
         "_take_web_media_events",
@@ -219,6 +221,8 @@ class FakeWorker(Core, Context):
         )
         self._run_user_id = "owner"
         self.assistant_id = "a"
+        # Ordinary chat: the Assistant is not in Agent Mode, so the engine opens no harness session.
+        self.assistant_config = {}
         self.final_tools = final_tools
         self.natural = natural
         self.dispatched = 0
@@ -428,7 +432,12 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         )
         await w.go(9)
         self.assertEqual((w.dispatched, len(w.contexts)), (0, 2))
-        self.assertIn("did not cite", w.contexts[-1][-1]["content"])
+        self.assertIn(
+            "Correct the draft: cite at least one successfully read source",
+            w.contexts[-1][0]["content"],
+        )
+        _, tools = w.prepare_native_tool_context(w.contexts[-1])
+        self.assertIsNone(tools)
         self.assertEqual(w._native_exec.run.status, "completed")
         self.assertEqual(w.saved, [(REPORT, "t", "a", "r")])
 

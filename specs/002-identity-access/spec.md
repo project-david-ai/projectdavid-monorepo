@@ -235,3 +235,7 @@ Full model: [data-model.md](data-model.md).
 - The workspaces that the code interpreter keeps for an account are part of what the erasure
   drain removes, and the drain refuses to finish while one is left (INV-SBX-07, GAP-25); that
   rule is specified in [013](../013-execution-sandbox/spec.md).
+- An Agent Mode Run ([014](../014-agent-harness/spec.md)) stays inside this context's rules: the
+  progress route answers a Run that the caller does not own like a missing one (INV-HRN-07), and
+  an attempt is admitted through the ledger's erasure fence, so a quarantined account's Agent Mode
+  Run gets no session and no model call (INV-LED-08, INV-HRN-08).

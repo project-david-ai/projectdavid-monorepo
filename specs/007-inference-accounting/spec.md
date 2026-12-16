@@ -178,3 +178,6 @@ Full model: [data-model.md](data-model.md).
 - The encryption key (`PROJECT_DAVID_CREDENTIAL_KEY`, a Fernet key) and the fingerprint key
   (`PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY`) are deployment configuration; their rotation is out of
   scope.
+- A model call of an Agent Mode Run is accounted by its own attempt records, as before. It is not
+  an Action, and the agent harness ([014](../014-agent-harness/spec.md)) records the turn, not the
+  call: its events and the attempts only share the Run id.
