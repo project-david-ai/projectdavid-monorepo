@@ -2274,7 +2274,7 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                            \"content\": (\n                                f\"Stream failure: {authored}\"\n                                if authored\n                                else STREAM_FAILED\n                            ),\n"
+      - find: "                            \"content\": (\n                                authored\n                                if isinstance(stream_exc, InsufficientManagedCredit)\n                                else (\n                                    f\"Stream failure: {authored}\"\n                                    if authored\n                                    else STREAM_FAILED\n                                )\n                            ),\n"
         replace: "                            \"content\": f\"Stream failure: {stream_exc}\",\n"
     tests: [test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words, test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
     rationale: The error frame of a failed provider stream streams the raw text to the caller.

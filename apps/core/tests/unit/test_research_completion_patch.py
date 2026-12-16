@@ -26,6 +26,7 @@ from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced  # no
 from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
     RUN_FAILED,
     STREAM_FAILED,
+    InsufficientManagedCredit,
     SafeError,
     fail_run,
     public_text,
