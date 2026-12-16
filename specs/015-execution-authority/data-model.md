@@ -99,7 +99,7 @@ The points where something that executes meets something that a tenant or a mode
 | web cache | the Redis keys of `WebSessionCache` | `web_session:v4:<tenant>:<hash of the URL>` and `web_favicon:v2:<tenant>:<hash of the URL>`, where `<tenant>` is a digest of the tenant's id; the engine's tenant is the Run's owner (read once per Run from the Run row), the HTTP tools' the key's owner; the reader is reached only through a view of one tenant (INV-AUT-16) |
 | webhook fields | `webhook_url` and `webhook_secret`, accepted by the Assistant schemas | stored in no column and read by nothing; a sender must pass the outbound network policy and change the proof with it (INV-AUT-19) |
 | credentials in source | every file of the applications and the packages | none holds a password in a connection URL; the platform's constants hold no database URL (INV-AUT-18) |
-| the training application | `src/api/training/dependencies.py` and its own `services/key_policy.py` | refuses a key whose owner has an erasure receipt like an invalid key, and a read-only key for every unsafe method; imports nothing from the main API; a proof compares the two copies of the rules (INV-AUT-21) |
+| the training application | `src/api/training/dependencies.py` and its own `services/key_policy.py` | refuses a key whose owner has an erasure receipt like an invalid key, and a read-only key for every unsafe method; imports nothing from the main API and takes only the key model from the ORM (its image's release is older); a proof compares the two copies of the rules (INV-AUT-21) |
 
 ## Reuse
 

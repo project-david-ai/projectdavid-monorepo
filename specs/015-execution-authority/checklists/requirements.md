@@ -26,7 +26,7 @@ quality. It does not mean implementation work is complete.
 
 - [x] CHK005 Every functional requirement names the invariant that makes it testable, or says why none does (FR-024)
 - [x] CHK006 Every acceptance scenario that failed before this change names the gap it closed
-- [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain; what is left is the maintainer's confirmations and operations (T035 to T042, M1 to M13 of research.md), none of which blocks the context
+- [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain; what is left is the maintainer's confirmations and operations (T035 to T043, M1 to M14 of research.md), none of which blocks the context
 - [x] CHK008 The eight deliverables of the request are answered, each control is classified (verified, verified with proof added, gap fixed, decision built, left to the maintainer, by design) with the state of the code at the base, what this change does and a command that reproduces it
 - [x] CHK009 The existing controls were distinguished from the genuine gaps before anything was changed: each of the twenty-six rows of research.md says which of the six it is, the first six gaps are the edges of rows 5, 6, 8, 9 and 13 and the next eight those of rows 17 to 23
 - [x] CHK010 No parallel authentication or authorisation system was built: the declaration is the Assistant's `tools` array, the identity is the Run row, the open-route list is the route table, the kind of a key is the prefix the key service already stored, the rule for a message's Assistant is the one Run admission already applied; the new modules are a registry, two lists and two rules

@@ -11,7 +11,7 @@ cd tests/invariants
 python -m pytest test_execution_authority.py test_execution_authority_boundaries.py   # 50 passed (48 test functions: INV-AUT-01 to 22 and the INV-ARC-03 proof of GAP-36)
 python -m pytest test_iam.py -k every_route_that_names_a_resource   # the route walk, 71 route and method pairs, about 7 s
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context authority   # 106 mutants, about 3 min with 4 jobs
+python mutation/run_kill_list.py --context authority   # 107 mutants, about 3 min with 4 jobs
 python mutation/run_kill_list.py --check               # fragments still match the code
 ```
 
@@ -107,11 +107,10 @@ git grep -l -F DIRECT_DATABASE_URL 6943406 -- apps packages                     
 Never print the lines that the last command finds: they are the thing the gap is about. To see the
 gaps as the base had them, check out 6943406 beside this tree and run this tree's suite against it:
 `INVARIANTS_CODE_ROOT=/path/to/base python -m pytest test_execution_authority.py
-test_execution_authority_boundaries.py`. 41 of the 50 cases fail there (16 of 19 in the first file,
-25 of 31 in the second); the 9 that pass prove controls or behaviour that already existed (the
+test_execution_authority_boundaries.py`. 42 of the 50 cases fail there (16 of 19 in the first file,
+26 of 31 in the second); the 8 that pass prove controls or behaviour that already existed (the
 open-route list, the consumer gate, the sandbox token's contents, the share, the webhook fields, the
-training application's independence, the engine's own Assistant record and the password matcher's
-own check).
+engine's own Assistant record and the password matcher's own check).
 
 ## 4. Legacy Runs
 

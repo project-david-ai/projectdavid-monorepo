@@ -55,7 +55,7 @@ is for the maintainer, in [014 research](../014-agent-harness/research.md) (M1 t
 
 New context (2026-12-16): the request "Agent Execution Security and Authorisation" (independent
 authorisation controls across the sensitive execution boundaries, without coupling them to one
-execution implementation) added `specs/015-execution-authority` (22 invariants, 14 gaps, 106
+execution implementation) added `specs/015-execution-authority` (22 invariants, 14 gaps, 107
 mutants; principle XI of the constitution, which that change adds as v1.4.0 and extends in
 v1.5.0). Its investigation (26 rows in [015 research](../015-execution-authority/research.md),
 each with a source reference and a command) found that authentication, the privilege levels, the
@@ -81,8 +81,8 @@ fence and the kind of a key (GAP-44, medium). Three product decisions were built
 form that keeps existing behaviour (a read-only kind of key, the standalone sandbox token kept
 and bounded, a share that carries the use and never the credential) and are for the maintainer to
 confirm. What is left is for the maintainer, in
-[015 research](../015-execution-authority/research.md) (M1, M2, M3, M5, M10 to M13) and
-[015 tasks](../015-execution-authority/tasks.md) (T035 to T042).
+[015 research](../015-execution-authority/research.md) (M1, M2, M3, M5, M10 to M14) and
+[015 tasks](../015-execution-authority/tasks.md) (T035 to T043).
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/015-execution-authority`, that narrows this baseline to one context with its own plan and
@@ -113,10 +113,10 @@ services, SDK) and a CLI (platform)
 
 **Performance Goals**: the tests in about 2 to 3 minutes and the whole suite, kill list included,
 in under 20 minutes on 4 cores (measured 2026-12-16, as an unprivileged user as in CI: 124, 126 and
-141 and 133 seconds for the 971 and then 972 tests that run on every change and 169 seconds for
-the 1031 of the final tree, and 837 seconds for the kill list of 646 mutants (11 minutes 25
+141 and 133 seconds for the 971 and then 972 tests that run on every change and 165 to 188 seconds
+for the 1031 of the final tree, and 878 seconds for the kill list of 647 mutants (11 minutes 25
 seconds for 579 before the extension, 8 minutes 11 seconds for 539 on 2026-12-15 and 7 minutes 22
-seconds for 436 on 2026-12-14), about 17 minutes for the whole suite; both vary with the load of
+seconds for 436 on 2026-12-14), about 18 minutes for the whole suite; both vary with the load of
 the machine, the 5 minutes that the baseline fitted into ended with the mutants that the fixes
 added, the 15 minutes that followed ended with the extension of the execution authority change,
 and the kill list runs every night, not on every change)
@@ -127,7 +127,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 15 contexts, 118 invariants, 653 invariant test cases (1677 with the registry, harness and kill-list cases), 646 mutants, 44 gaps (0 open, 44 closed)
+**Scale/Scope**: 15 contexts, 118 invariants, 653 invariant test cases (1678 with the registry, harness and kill-list cases), 647 mutants, 44 gaps (0 open, 44 closed)
 
 ## Constitution Check
 
@@ -143,7 +143,7 @@ v1.5.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05) |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 646 of 646 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 647 of 647 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-09 and PI-14: GAP-20 to GAP-25 closed 2026-12-14 (see [013 plan](../013-execution-sandbox/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)) |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
@@ -204,7 +204,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 646 required mutants
+    ├── kill_list.yaml           # 647 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

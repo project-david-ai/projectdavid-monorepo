@@ -37,7 +37,7 @@ function that the message service reads as well (`services/assistant_access.py`)
 prefix carries the kind of a key (`services/api_key_policy.py`), so no column is needed; the web
 cache's keys carry the tenant. Make the rules executable: 22 invariants on three aggregates, proved
 by 47 test functions of their own (48 with the proof of GAP-36 under INV-ARC-03) and the route walk
-of INV-IAM-08, guarded by 106 required mutants, with every gap of the context closed (GAP-31 to
+of INV-IAM-08, guarded by 107 required mutants, with every gap of the context closed (GAP-31 to
 GAP-44). The shared method is recorded in [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -94,7 +94,7 @@ can be made read-only; and each tenant's web pages are cached apart
 
 **Scale/Scope**: 3 aggregates, 12 routed tool names, 6 reserved metadata keys and 1 reserved
 column, 8 open routes, 72 routes that change something and depend on the key dependency, 22
-invariants, 14 gaps (all closed), 106 mutants
+invariants, 14 gaps (all closed), 107 mutants
 
 ## Constitution Check
 
@@ -110,7 +110,7 @@ v1.5.0, which this work amends (see the Sync Impact Report in that file).*
 | V Secrets never leave, errors say nothing | Passes | a signer has no default secret and a scan keeps every production read of a secret free of one (INV-AUT-07, GAP-35); no source file carries a password in a URL and a scan fails the build on one (INV-AUT-18, GAP-37); a failing vector store says fixed words (INV-ARC-03, GAP-36); a refusal names only the tool that was asked for (INV-AUT-09, INV-AUT-22); the audit program prints ids and never what a client wrote (INV-AUT-20) |
 | VI Outbound access policy-gated | Passes | the destination of a model call is the registry's or the configuration's and no tenant field names it (INV-AUT-05, GAP-33 closed); the webhook fields that the schemas accept are read by nothing (INV-AUT-19); MCP and the web reader are unchanged |
 | VII One published language | Passes | no status, route or schema field is added; a write of a reserved Run metadata key or of the turn counter answers 422 with the key named, and a read-only key answers 403 in fixed words |
-| VIII Invariants are executable | Passes | 22 of 22 invariants proved, 106 of 106 mutants of the context killed |
+| VIII Invariants are executable | Passes | 22 of 22 invariants proved, 107 of 107 mutants of the context killed |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes, unchanged | the sandbox is as before; the computer-ticket signer refuses without its secret (INV-AUT-07) and the standalone token admits running code for its owner and nothing else (INV-AUT-12) |
 | X Agent execution is explicit, bounded and durable | Passes, unchanged | the harness consumes the decision and owns none of it (INV-AUT-10, INV-HRN-07); a client can no longer move the counter its turn budget is counted against (INV-AUT-14) |
 | XI Authority is decided by the platform, never by the model or by a field a client can write | Passes | INV-AUT-01 to INV-AUT-22; GAP-31 to GAP-44 closed; the kind of a key is the prefix that the server issued, not a field a client sets |
@@ -178,7 +178,10 @@ they are the only writers and routers of what the checks govern: the dispatcher 
 every platform tool call passes, `RunService` is the one place every client write of a Run passes,
 `MessageService` the one place every message passes and `get_api_key` the one place every key is
 resolved. The training application ships alone and imports nothing from `src/api/entities_api`, so it
-carries its own copy of the two key rules and a proof compares the copies.
+carries its own copy of the two key rules and a proof compares the copies; its image pins `bcrypt`
+to a version that every release of the ORM from 1.18.0 refuses, so it resolves an older release and
+the application takes nothing from the ORM but the key model and reads the erasure receipts through a
+description of their table.
 
 ## Complexity Tracking
 
@@ -190,7 +193,7 @@ carries its own copy of the two key rules and a proof compares the copies.
 | A 422 for a client write of a reserved Run metadata key or of the turn counter, a 404 for a message that names an Assistant its writer may not use, a 422 for a reserved function name | the field is a client's and the engine's (or the platform's) at once; refusing what the platform owns is what separates them, and the client is told which key and why (a 404 for the Assistant, because an id that is not yours answers as one that does not exist) |
 | The override of the inference endpoint is removed | it was a destination that a tenant could name, outside the outbound policy; an operator that used it sets `VLLM_BASE_URL` or `OLLAMA_BASE_URL` or registers the route (research.md, D6) |
 | One optional query parameter on key creation (`read_only`) and a 403 for a read-only key | the kind of a key has to be chosen by the owner and issued by the server; the prefix that the service already stores carries it, so no column, no release of the ORM and no change to the SDK is needed (research.md, D13) |
-| A second copy of the two key rules in the training application | the application ships alone and imports nothing from the main API; the copy is small and a proof compares it with the original (INV-AUT-21) |
+| A second copy of the two key rules in the training application | the application ships alone, imports nothing from the main API and has an older ORM in its image; the copy is small and a proof compares it with the original (INV-AUT-21) |
 | An edit to `packages/common/src/projectdavid_common/constants/platform.py` | it held a database URL with a literal password that nothing read; the constant now reads the environment and is empty when it is unset. The commit is non-releasing, so the published wheels keep the old value until the next release of the package: rotating a value that was ever real is the remedy (research.md, D16, M11) |
 | Edits to `apps/core/SECURITY.md` and `packages/platform/SECURITY.md` | two sentences described a stronger control than the code had ("no unauthenticated surface", keys "can be scoped"); a security document must say what is true |
 

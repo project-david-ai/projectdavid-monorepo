@@ -88,7 +88,7 @@ A `git grep -l` lists file names only, on purpose (row 22).
 | 20 | The Assistant a message names | A message created, answered with a tool output or saved as an assistant message over HTTP stored the Assistant id it was given and checked nothing about it, while Run admission applies a rule to the same id (the caller owns the Assistant or it was shared with them, and anything else answers like an id that does not exist) | **Gap, fixed**: GAP-38 (low) | The rule moves to one function (`services/assistant_access.py`) that Run admission and the message service both read; the routes hand over the kind of key, so a protected service key keeps reaching its own Assistants; the engine, which writes with no caller, is unchanged (INV-AUT-15, D17) | `git grep -n "assistant_id" 6943406 -- apps/core/src/api/entities_api/services/message_service.py`; `pytest test_execution_authority_boundaries.py -k "names_only_an_assistant or message_routes or engine_still_records"` |
 | 21 | The web reader's cache | The cache key carried the URL and no tenant (`web_session:v3:<hash>`, `web_favicon:<hash>`), so two tenants that read the same page shared one cached copy, and a tenant could scroll, search or fetch the icon of a page that only another tenant had loaded. The value was what the server had fetched from a public address for someone else (the outbound policy admits public addresses only), and a hit told the second tenant that the page had been read | **Gap, fixed**: GAP-40 (low) | Every key carries a digest of the tenant (`web_session:v4:<tenant>:<hash>`, `web_favicon:v2:<tenant>:<hash>`); the engine takes the tenant from the owner of the Run (one read per Run, never a tool argument), the HTTP web tools from the owner of the key, and a scan proves that nothing reaches the reader without a view of one tenant (INV-AUT-16, D18) | `git grep -n -e "web_session:" -e "web_favicon:" 6943406 -- apps/core/src`; `pytest test_execution_authority_boundaries.py -k "tenant_loaded or engines_web_tools or http_web_tools or web_reader_is_reached"` |
 | 22 | Credentials in source | Two constants files (Core's `constants/platform.py` and the common package's) carried a database connection URL with a literal password, which no code read, and two commented lines of the migration tool's configuration (`alembic.ini`) carried another. The value is in the history of this repository and in the published releases of the common package | **Gap, fixed**: GAP-37 (high, a credential in a public source tree) | Both constants are gone (the common package's reads `DIRECT_DATABASE_URL` from the environment and is empty when it is unset), the comment uses a placeholder, and a scan of `apps` and `packages` fails the build on a password inside a connection URL, naming the file and the line and never the password (INV-AUT-18, D16). Removing a value from the tree does not remove it from history or from published releases: whoever owns a database that the value ever opened has to rotate it (M11) | `git grep -l -F DIRECT_DATABASE_URL 6943406 -- apps packages` (file names only: never print the lines); `pytest test_execution_authority_boundaries.py -k "matcher or password_in_a_url or no_database_credential"` |
-| 23 | The training application's key check | The training application ships alone and authenticates a key on its own (`api/training/dependencies.py`): it looked the key up by prefix, verified the hash and stopped there. It did not apply the erasure fence of the main API (INV-IAM-02) and had no notion of the kind of a key | **Gap, fixed**: GAP-44 (medium) | The application refuses a key whose owner has an erasure receipt like an invalid key and a read-only key for every unsafe method, from its own small copy of the two rules (it imports nothing from the main API, as it ships alone), and a proof compares the copies (INV-AUT-21, D19) | `git grep -n -E "ApiKey|is_active|verify_key" 6943406 -- apps/core/src/api/training/dependencies.py`; `pytest test_execution_authority_boundaries.py -k "training_application or training_copy"` |
+| 23 | The training application's key check | The training application ships alone and authenticates a key on its own (`api/training/dependencies.py`): it looked the key up by prefix, verified the hash and stopped there. It did not apply the erasure fence of the main API (INV-IAM-02) and had no notion of the kind of a key | **Gap, fixed**: GAP-44 (medium) | The application refuses a key whose owner has an erasure receipt like an invalid key and a read-only key for every unsafe method, from its own small copy of the two rules (it imports nothing from the main API, as it ships alone, and takes only the key model from an ORM whose release in the image is older than the main API's), and a proof compares the copies (INV-AUT-21, D19) | `git grep -n -E "ApiKey|is_active|verify_key" 6943406 -- apps/core/src/api/training/dependencies.py`; `pytest test_execution_authority_boundaries.py -k "training_application or training_copy"` |
 | 24 | Webhook fields | The Assistant schemas accept `webhook_url` and `webhook_secret`; Core has no column and no sender for them | **Verified, proof added** | INV-AUT-19: nothing stores or reads the two fields, so no sender exists; one that is added must pass the outbound policy (constitution VI) and change the proof (M8) | `git grep -n -E "webhook_(url\|secret)" 6943406 -- apps/core/src packages/orm packages/common`; `pytest test_execution_authority_boundaries.py -k webhook_fields` |
 | 25 | Runs written before the change | A Run keeps the metadata it was written with. The engine no longer reads an owner out of it, but it still reads `scratch_pad_thread` (bounded by the scratchpad's owner check, INV-CNV-09) and `delegated_model` (a model name for the owner's own child Run) | **Decision, built** (M5): a read-only way to find out | `daemons/run_metadata_audit.py` lists the Runs a client wrote into (an owner that is not the Run's, a lineage that belongs to someone else, a removed endpoint override); it only reads and prints ids and key names (INV-AUT-20) | `pytest test_execution_authority_boundaries.py -k audit` |
 | 26 | The instruction files for agents | The root `AGENTS.md` still says that `packages/` and `apps/` are not edited until the cutover (this and every earlier pull request of the series edits `apps/core`), and `apps/core/AGENTS.md` and the constitution's workflow section point to governance documents and a project board in a private repository | **Left to the maintainer** (M10) | Nothing: these files govern agents, so they are not edited without the maintainer's word | `git grep -n -e "until the cutover" -e "private" 6943406 -- AGENTS.md apps/core/AGENTS.md` |
@@ -269,10 +269,23 @@ counter before the change (rows 6, 19 and 25: the audit program is how an operat
 - **D19. The training application keeps its own copy of the two key rules (GAP-44).** It ships
   alone and imports nothing from the main API (a proof says so), so the erasure fence and the kind
   of a key are two small functions that it carries itself, and a proof compares them with the main
-  API's, so the copies cannot drift. The fence reads the erasure receipts through the ORM's model
-  (`AccountErasure`, in the ORM since 1.18.0), so the application's requirement file now names
-  `projectdavid-orm>=1.18.0` where it named 1.8.1; an image that is built from it takes the latest
-  release anyway, and the floor says what the code needs.
+  API's, so the copies cannot drift. The copy also asks nothing of the ORM that the image's release
+  may lack, and this was learned the hard way: the first version imported the ORM's model of the
+  receipts (`AccountErasure`, in the ORM since 1.18.0) and raised the requirement file's floor to
+  match, and the build of the training image in CI failed, because the image pins `bcrypt==3.2.0`
+  and every release of the ORM from 1.18.0 requires `bcrypt==4.0.1`. The image has therefore been
+  resolving an older release (a resolver run on 2026-12-16 gave 1.13.0), which has no such model, so
+  the first version would have built with the old floor and failed when the application started.
+  To reproduce the resolution: `uv pip install --dry-run 'bcrypt==3.2.0' 'projectdavid-orm>=1.18.0'`
+  finds no solution, and with `'projectdavid-orm>=1.8.1' 'projectdavid-common>=0.64.1'
+  'projectdavid-services>=1.3.0'` instead it resolves `projectdavid-orm==1.13.0`. In a virtual
+  environment built that way, with the image's web and database lines, the first version failed at
+  import (`cannot import name 'AccountErasure'`) and this one admits, refuses and fences keys as
+  the proofs say (run on 2026-12-16 against SQLite, with the training application's own modules).
+  The floor is back where it was, the receipts are read through a description of their table (its
+  name and the two columns that are read, which a proof checks against the model), and a proof
+  fails if the key check takes anything but the key model from the ORM. Raising the pin of
+  `bcrypt` so that the image can take a newer ORM is a separate decision (M14).
 - **D20. Reserve the orchestration names in Core, not in the common package (GAP-41).** Reserving
   them in `packages/common` would be a release of a published package, and the platform's own
   ephemeral Assistants declare them as functions on purpose. Core's Assistant routes refuse the
@@ -326,13 +339,15 @@ counter before the change (rows 6, 19 and 25: the audit program is how an operat
   the metadata's, a foreign store is read back, the signer has a default. The proofs of
   `test_execution_authority_boundaries.py` were run against the same base in the same way (see
   [quickstart.md](quickstart.md) section 3).
-- **The kill list**: 106 required mutants of the context and the one of INV-ARC-03, all killed.
+- **The kill list**: 107 required mutants of the context and the one of INV-ARC-03, all killed.
   Survivors found on the way were fixed in the proof, not in the mutant (the scan for a secret with
   a default missed `os.getenv(name, "literal")`; a web wrapper that dropped the Run it was called
   for was not seen until the gateway test read every call site).
 - **On the final tree** (`dev` at ef5b9ac merged into the branch, all fourteen gaps closed): the
-  fast suite gave 1031 passed in 169 seconds (118 invariants in 15 contexts, 44 gaps and none
-  open); the kill list killed all 646 mutants, none survived and none errored, in 837 seconds on 4
+  fast suite gave 1031 passed in 165 seconds (118 invariants in 15 contexts, 44 gaps and none
+  open; 188 seconds in an earlier run of the same code, 166 and 169 seconds before the correction of
+  the training application); the
+  kill list killed all 647 mutants, none survived and none errored, in 878 seconds on 4
   cores as an unprivileged user (an earlier run, made while the Core tests and the fast suite ran
   at the same time, timed out one mutant of the sandbox context at 300 seconds, which is a test
   that takes 6 seconds alone; that mutant was killed when run alone and all 98 mutants of its
@@ -433,6 +448,12 @@ first; what still needs the maintainer follows.
 - **M13. The common package's webhook fields and reserved names.** Removing the two webhook fields
   from the Assistant schemas, or reserving the orchestration names there as well, are releases of
   the common package; Core's checks already do the work.
+- **M14. The training image's ORM.** The image pins `bcrypt==3.2.0` and every release of the ORM
+  from 1.18.0 requires `bcrypt==4.0.1`, so the image resolves an ORM from before the erasure
+  receipts, the account fences of the main API and every other change since (1.13.0 in a resolver
+  run on 2026-12-16). Nothing here depends on a newer release (INV-AUT-21 keeps the key check to the
+  key model); whether the image should move to the current ORM, and with it to `bcrypt==4.0.1`,
+  belongs to whoever owns the training image.
 
 ## 9. Alternatives considered
 

@@ -255,7 +255,7 @@ training_copy"`.
 5. **Given** the training application, which ships alone, **When** the owner of a key has an
    erasure receipt, or a read-only key calls a method that changes anything, **Then** it answers as
    the main API does, from its own copy of the two rules that a proof compares with the main API's
-   and that imports nothing from it (INV-AUT-21).
+   and that imports nothing from it and nothing from the ORM but the key model (INV-AUT-21).
 6. **Given** the route that hands out the standalone sandbox token, **When** an ordinary key asks,
    **Then** the token carries the owner, its issue and expiry (sixty seconds apart) and its type,
    and the admission check admits it for running code only, never for a computer session, a room or
@@ -469,8 +469,9 @@ webhook_fields or audit or removed_engineer"`.
   INV-AUT-20.
 - **FR-022** (the training application): The training application MUST refuse a key whose owner has
   an erasure receipt like an invalid key, and a read-only key for every method that changes
-  anything, from its own copy of the rules, which MUST agree with the main API's and import nothing
-  from it. Invariant: INV-AUT-21 (GAP-44 closed).
+  anything, from its own copy of the rules, which MUST agree with the main API's, import nothing
+  from it and take nothing from the ORM but the key model (the image's release of the ORM is older
+  than the main API's). Invariant: INV-AUT-21 (GAP-44 closed).
 - **FR-023** (a removed tool): A call to a tool that the platform no longer has MUST be answered in
   fixed words that name only the tool, MUST delegate nothing and MUST let the Run go on. Invariant:
   INV-AUT-22 (GAP-42 closed).
@@ -513,7 +514,7 @@ Full model: [data-model.md](data-model.md).
   `test_execution_authority_boundaries.py`, which hold 48: the other proves GAP-36 under
   INV-ARC-03; plus the route walk of `INV-IAM-08` in `test_iam.py`, none an expected failure);
   checked by `test_registry.py`.
-- **SC-002**: All 106 required mutants of the context and the one of INV-ARC-03 are killed, as an
+- **SC-002**: All 107 required mutants of the context and the one of INV-ARC-03 are killed, as an
   unprivileged user as in CI; checked by `python mutation/run_kill_list.py --context authority`.
 - **SC-003**: GAP-31 (medium), GAP-32 (high), GAP-33 (critical), GAP-34 to GAP-36 (low), GAP-37
   (high), GAP-38 to GAP-43 (low) and GAP-44 (medium) are closed with regression tests and required

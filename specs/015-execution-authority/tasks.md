@@ -60,7 +60,7 @@ mutants killed, registry green.
 - [X] T024 [US8] GAP-41 (low): a tenant cannot give a function the name of a scratchpad or delegation tool [done in `apps/core`, 2026-12-16: `reject_reserved_function_names` in `services/tool_authority.py`, called by the Assistant routes before anything is stored; the platform's own Assistants still authorise their tools; M-AUT13-01 to M-AUT13-04] (INV-AUT-13) (001: T078)
 - [X] T025 [US10] GAP-42 (low): a call of the removed engineer delegation is answered in fixed words [done in `apps/core`, 2026-12-16: `handle_delegate_engineer_task` records a failed Action and tells the model not to ask again; nothing is delegated; M-AUT22-01 to M-AUT22-03] (INV-AUT-22) (001: T079)
 - [X] T026 [US5] GAP-43 (low): nothing attaches a vector store to an Assistant without the owner's check [done in `apps/core`, 2026-12-16: the unguarded `attach_vector_store_to_assistant` and `detach_vector_store_from_assistant` of `VectorStoreDBService` are removed, and the unused second `PLATFORM_TOOLS` list with them; a scan proves that the Assistant service is the only writer of the link; M-AUT06-02] (INV-AUT-06) (001: T080)
-- [X] T027 [US7] GAP-44 (medium): the training application applies the erasure fence and the kind of a key [done in `apps/core`, 2026-12-16: `api/training/dependencies.py` and its own copy of the two rules, `api/training/services/key_policy.py`, compared with the main API's by a proof; the requirement file of the training image names the ORM release that has the erasure receipts, 1.18.0; M-AUT21-01 to M-AUT21-05] (INV-AUT-21) (001: T081)
+- [X] T027 [US7] GAP-44 (medium): the training application applies the erasure fence and the kind of a key [done in `apps/core`, 2026-12-16: `api/training/dependencies.py` and its own copy of the two rules, `api/training/services/key_policy.py`, compared with the main API's by a proof; the receipts are read through a description of their table and the key check takes only the key model from the ORM, because the image's ORM is older (D19, M14); M-AUT21-01 to M-AUT21-06] (INV-AUT-21) (001: T081)
 
 ## Phase 3: Decisions built, and controls that existed without a proof (done)
 
@@ -69,7 +69,7 @@ mutants killed, registry green.
 - [X] T030 [US9] What a share carries (M3): proved that nothing a sharee can read returns a token, a header or a credential reference and that the executor acts as the owner of the registration; the behaviour is kept [done 2026-12-16; M-AUT17-01 to M-AUT17-05] (INV-AUT-17) (001: T073)
 - [X] T031 [US10] The webhook fields that the schemas accept are stored by no column and read by nothing; a proof keeps a sender from being added without the outbound policy [done 2026-12-16; M-AUT19-01, M-AUT19-02] (INV-AUT-19) (001: T073)
 - [X] T032 [US10] The audit of old Run metadata (M5): `daemons/run_metadata_audit.py` lists the Runs a client wrote the engine's bookkeeping into, only reads, and prints ids and key names [done in `apps/core`, 2026-12-16; M-AUT20-01 to M-AUT20-06] (INV-AUT-20) (001: T073)
-- [X] T033 [P] The proofs in `tests/invariants/test_execution_authority_boundaries.py` (29 test functions, 31 cases: INV-AUT-11 to INV-AUT-22 and the attach and detach scan of INV-AUT-06), the extension of INV-AUT-10 to four decision modules (M-AUT10-03 to M-AUT10-06) and 67 new mutants; the Core unit tests that named a changed signature were updated (`test_web_status_metadata`, `test_message_sender_attribution`, `test_run_field_patch_terminal_clocks`) [done 2026-12-16] (001: T073)
+- [X] T033 [P] The proofs in `tests/invariants/test_execution_authority_boundaries.py` (29 test functions, 31 cases: INV-AUT-11 to INV-AUT-22 and the attach and detach scan of INV-AUT-06), the extension of INV-AUT-10 to four decision modules (M-AUT10-03 to M-AUT10-06) and 68 new mutants; the Core unit tests that named a changed signature were updated (`test_web_status_metadata`, `test_message_sender_attribution`, `test_run_field_patch_terminal_clocks`) [done 2026-12-16] (001: T073)
 - [X] T034 The documents: this specification and its siblings rewritten for the second step, the constitution at v1.5.0 (principle XI extended), the baseline documents, the corrections of `apps/core/SECURITY.md` and `packages/platform/SECURITY.md`, and the generated contracts [done 2026-12-16] (001: T082)
 
 **Checkpoint (2026-12-16)**: all twenty-two invariants are enforced; GAP-31 to GAP-44 are closed and
@@ -90,6 +90,7 @@ section 8.
 - [ ] T040 (M5) Run the read-only audit of old Run metadata against the production database and decide what to do with a row it names (this repository does not hold the database)
 - [ ] T041 (M12) Add `read_only` to the SDK's key creation (a release of the SDK)
 - [ ] T042 (M13) Remove the two webhook fields from the Assistant schemas and reserve the orchestration names there as well, if Core's checks should not be the only ones (releases of the common package)
+- [ ] T043 (M14) Decide whether the training image should move to the current ORM, which needs `bcrypt==4.0.1` where the image pins `bcrypt==3.2.0` (the image resolves an ORM from before the erasure receipts; nothing in this change depends on a newer one)
 
 ## Dependencies and execution order
 
@@ -102,6 +103,7 @@ section 8.
   and its required mutants in the same change. T021 follows T028 in the code (the message check
   needs the kind of a key) and T027 follows T028 (the training application's copy of the key rule
   is compared with the original).
-- T035 to T042 are independent of each other. T035, T041 and T042 release other packages
+- T035 to T043 are independent of each other. T035, T041 and T042 release other packages
   (`projectdavid-orm`, the SDK, `projectdavid-common`) and follow their release flow; T039 and T040
-  need the production database, which this repository does not hold.
+  need the production database, which this repository does not hold; T043 changes the training
+  image's requirements.
