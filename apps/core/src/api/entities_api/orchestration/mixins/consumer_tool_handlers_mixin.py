@@ -640,6 +640,32 @@ class ConsumerToolHandlersMixin:
         )
         return
 
+    async def _transcript_assistant_id(
+        self, thread_id: str, assistant_id: str, run_id: str
+    ) -> str:
+        """Persist under the Run identity, not its ephemeral execution actor."""
+        supervisor_id = getattr(self, "ephemeral_supervisor_id", None)
+        if not supervisor_id or assistant_id != supervisor_id:
+            return assistant_id
+        if (
+            getattr(self, "_active_run_id", None) != run_id
+            or getattr(self, "assistant_id", None) != supervisor_id
+            or not getattr(self, "_ledger_epoch_id", None)
+            or not getattr(self, "_ledger_actor_id", None)
+        ):
+            raise ValueError("Supervisor output has no active execution identity")
+        run = await self._native_exec.retrieve_run(run_id)
+        if (
+            run.id != run_id
+            or run.thread_id != thread_id
+            or not run.user_id
+            or run.user_id != getattr(self, "_run_user_id", None)
+            or not run.assistant_id
+        ):
+            raise ValueError("Supervisor output does not match its Run")
+        # The message service still validates the Run, thread and owner in DB.
+        return run.assistant_id
+
     async def finalize_conversation(
         self,
         assistant_reply: str,
@@ -658,6 +684,10 @@ class ConsumerToolHandlersMixin:
         """
         if not assistant_reply:
             return
+
+        assistant_id = await self._transcript_assistant_id(
+            thread_id, assistant_id, run_id
+        )
 
         LOG.info("TOOL-ROUTER Persisting assistant output for run %s", run_id)
 
@@ -702,6 +732,9 @@ class ConsumerToolHandlersMixin:
         """Persist terminal error output, fail the epoch, release MCP state."""
 
         try:
+            assistant_id = await self._transcript_assistant_id(
+                thread_id, assistant_id, run_id
+            )
             await run_tracked_sync(
                 self._save_assistant_message,
                 thread_id,

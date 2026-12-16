@@ -18,6 +18,9 @@ from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
+from src.api.entities_api.clients.inference_accounting_context import (
+    managed_research_scope_matches,
+)
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.clients.multimodal_utils import (
@@ -298,7 +301,12 @@ class QwenBaseWorker(
                     raise RuntimeError(
                         "Deep Research requires the caller Project David API key."
                     )
-                if not api_key:
+                if not api_key and not managed_research_scope_matches(
+                    model=pre_mapped_model,
+                    run_id=run_id,
+                    thread_id=thread_id,
+                    assistant_id=_original_assistant_id,
+                ):
                     raise RuntimeError(
                         "Deep Research requires the caller provider API key."
                     )

@@ -24,6 +24,7 @@ from src.api.entities_api.clients.inference_accounting_context import (
     inference_accounting_scope,
     inference_accounting_turn,
 )
+from src.api.entities_api.clients.inference_usage import ChatCompletionFinalUsageMeter
 from src.api.entities_api.clients.inference_usage_persistence import (
     DurableInferenceAccounting,
 )
@@ -212,6 +213,52 @@ def test_supervisor_and_worker_tree_accounted_once(sessions):
     assert worker.execution_epoch_id == "child_epoch"
     assert worker.execution_actor_id == "worker_actor"
     assert worker.logical_request_id not in {row.logical_request_id for row in roots}
+
+
+@pytest.mark.parametrize(
+    "mismatch", [None, "root", "child", "actor", "missing_snapshot", "owner", "edge"]
+)
+def test_managed_kimi_worker_claim_checks_durable_assignment(sessions, mismatch):
+    model = "bedrock/global.moonshotai.kimi-k3.1"
+    other_model = "bedrock/global.moonshotai.kimi-k3"
+    with sessions.begin() as db:
+        for rid in ("root", "child"):
+            db.get(Run, rid).model = other_model if mismatch == rid else model
+        actor = db.get(ExecutionActor, "worker_actor")
+        actor.model_snapshot = other_model if mismatch == "actor" else model
+        if mismatch == "missing_snapshot":
+            actor.model_snapshot = None
+        if mismatch == "owner":
+            db.get(Run, "root").user_id = "other"
+        if mismatch == "edge":
+            db.delete(db.get(RunDelegation, "edge"))
+
+    async def claim():
+        identity = replace(_WORKER, requested_model=model)
+        meter = ChatCompletionFinalUsageMeter()
+        meter.begin(model.removeprefix("bedrock/"))
+        async with inference_accounting_scope(
+            identity, writer=DurableInferenceAccounting(sessions)
+        ) as scope:
+            await scope.claim(meter)
+            meter.finish("cancelled")
+            await scope.finalize(meter)
+
+    if mismatch:
+        with pytest.raises(InferenceAccountingError):
+            asyncio.run(claim())
+        assert _rows(sessions) == []
+        return
+
+    asyncio.run(claim())
+    (row,) = _rows(sessions)
+    assert row.provider == "bedrock" and row.provider_key_id is None
+    assert row.requested_model == model and row.owner_user_id == "owner"
+    assert row.run_id == "child" and row.root_run_id == "root"
+    assert row.execution_epoch_id == "child_epoch"
+    assert row.execution_actor_id == "worker_actor"
+    assert row.effective_assistant_id == row.requested_assistant_id == "worker"
+    assert row.transport_status == "cancelled"
 
 
 def test_ordinary_run_ignores_forged_metadata(sessions):

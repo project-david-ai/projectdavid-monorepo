@@ -165,7 +165,9 @@ def _stateful(model="together-ai/base-model", *, stream=False):
         assistant_id="assistant_1",
         run_id="run_1",
         message_id="message_1",
-        api_key=None if model.startswith("hyperbolic/") else "provider-key",
+        api_key=(
+            None if model.startswith(("hyperbolic/", "bedrock/")) else "provider-key"
+        ),
         provider_key_id=(
             "pkey_model_authority" if model.startswith("hyperbolic/") else None
         ),
@@ -474,6 +476,52 @@ def test_inference_model_overrides_queued_run_model_and_is_persisted():
     db.commit.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "persisted,requested",
+    [
+        ("bedrock/global.moonshotai.kimi-k3.1", "together-ai/base-model"),
+        ("together-ai/base-model", "bedrock/global.moonshotai.kimi-k3.1"),
+        ("bedrock/global.moonshotai.kimi-k3.1", "bedrock/global.moonshotai.kimi-k3"),
+    ],
+)
+def test_queued_research_worker_cannot_switch_managed_model(
+    monkeypatch, persisted, requested
+):
+    monkeypatch.setenv("MANAGED_BILLING_ROUTING_ENABLED", "true")
+    monkeypatch.setattr(inference_router.ManagedBillingBridge, "load", MagicMock())
+    monkeypatch.setattr(inference_router.BedrockRuntimeConfig, "load", MagicMock())
+    lookup = AsyncMock(
+        return_value=SimpleNamespace(
+            meta_data={"is_research_worker": True}, max_turns=8
+        )
+    )
+    invoke, _, calls, run, db = _run_stateful_with_mocks(
+        requested, persisted, assistant_lookup=lookup
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(invoke())
+    assert error.value.status_code == 409
+    assert run.model == persisted
+    db.commit.assert_not_called()
+    assert calls == []
+
+
+def test_queued_byok_research_worker_keeps_first_inference_model_selection():
+    lookup = AsyncMock(
+        return_value=SimpleNamespace(
+            meta_data={"is_research_worker": True}, max_turns=8
+        )
+    )
+    requested = "together-ai/qwen"
+    invoke, _, calls, run, db = _run_stateful_with_mocks(
+        requested, "together-ai/base-model", assistant_lookup=lookup
+    )
+    asyncio.run(invoke())
+    assert run.model == requested == calls[0]["model"]
+    assert calls[0]["api_key"] == "provider-key"
+    db.commit.assert_called_once()
+
+
 def test_missing_persisted_model_is_bound_by_first_inference():
     invoke, selector, calls, run, db = _run_stateful_with_mocks(
         "together-ai/base-model",
@@ -553,6 +601,7 @@ def test_research_delegation_persists_model_before_child_stream():
             return_value=SimpleNamespace(
                 id="run_parent",
                 user_id="user_1",
+                model="hyperbolic/base-model",
                 status="in_progress",
                 meta_data=parent_metadata,
             )

@@ -5,8 +5,11 @@ import logging
 import os
 import re
 from typing import Dict, List, Optional
+from urllib.parse import urlsplit
 
 import html2text
+import httpx
+from playwright.async_api import TimeoutError as BrowserTimeoutError
 from playwright.async_api import async_playwright
 
 # Import your cache class
@@ -76,6 +79,48 @@ POLICY_REFUSAL = (
 )
 
 
+SEC_CONTACT_ENV = "PROJECTDAVID_SEC_CONTACT"
+
+
+def _navigation_headers(url: str) -> Optional[Dict[str, str]]:
+    """Declare automated traffic to SEC; never invent a contact identity."""
+    headers = dict(NAVIGATION_HEADERS)
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        # The outbound policy remains authoritative for malformed URLs.
+        return headers
+    if host == "sec.gov" or host.endswith(".sec.gov"):
+        contact = os.getenv(SEC_CONTACT_ENV, "").strip()
+        if not (
+            re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", contact)
+            and all(33 <= ord(char) <= 126 for char in contact)
+        ):
+            return None
+        headers["User-Agent"] = f"Project David Research {contact}"
+    return headers
+
+
+def _http_failure(status: int, headers: Dict[str, str]) -> Optional[str]:
+    """Return bounded, trusted diagnostics, never remote error-page instructions."""
+    if any(
+        name.lower() == "cf-mitigated" and value.strip().lower() == "challenge"
+        for name, value in headers.items()
+    ):
+        return "❌ Error [WEB_ACCESS_CHALLENGE]: Site requires a browser challenge. Use an accessible alternative source."
+    if 200 <= status < 300:
+        return None
+    if status in (401, 403, 451):
+        return f"❌ Error [WEB_ACCESS_DENIED]: HTTP {status}. Use an accessible alternative source."
+    if status in (404, 410):
+        return f"❌ Error [WEB_NOT_FOUND]: HTTP {status}. Locate a current source URL."
+    if status == 429:
+        return "❌ Error [WEB_RATE_LIMITED]: HTTP 429. Do not retry immediately; use another source."
+    if status in (408, 504):
+        return f"❌ Error [WEB_TIMEOUT]: HTTP {status}. Use another source."
+    return f"❌ Error [WEB_HTTP_FAILURE]: HTTP {status}. Use another source."
+
+
 class UniversalWebReader:
     """
     The 'Eyes' of the agent.
@@ -141,7 +186,7 @@ class UniversalWebReader:
             return clean_text
         if not clean_text or len(clean_text) < 50:
             # Fallback check for empty responses
-            return "❌ Error: The browser service returned no content. The site might be blocking headless access."
+            return "❌ Error [WEB_EMPTY_CONTENT]: No readable page content. Use another source."
 
         chunks = self._chunk_text(clean_text)
 
@@ -258,18 +303,25 @@ class UniversalWebReader:
         fonts, media and stylesheets are still blocked for speed, but the HTML keeps
         their tags and the Open Graph metadata is injected so the LLM sees rich content.
         """
+        headers = _navigation_headers(url)
+        if headers is None:
+            return "❌ Error [WEB_CLIENT_IDENTITY_REQUIRED]: SEC automated-client contact is not configured. Use an accessible alternative source."
         async with PinnedWebEgress() as egress:
             try:
-                document = await egress.fetch("GET", url, headers=NAVIGATION_HEADERS)
+                document = await egress.fetch("GET", url, headers=headers)
             except OutboundPolicyError:
                 logger.warning("Web read refused by the outbound network policy")
                 return POLICY_REFUSAL
-            except Exception as e:
-                logger.error(f"Web fetch failed: {e}")
-                return "❌ Error: Browser service failed to retrieve the page."
-            if not 200 <= document.status < 300:
+            except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
+                logger.warning("Web fetch timed out: %s", type(exc).__name__)
+                return "❌ Error [WEB_TIMEOUT]: Page acquisition timed out. Use another source."
+            except Exception as exc:
+                logger.error("Web fetch failed: %s", type(exc).__name__)
+                return "❌ Error [WEB_FETCH_FAILURE]: Page acquisition failed. Use another source."
+            failure = _http_failure(document.status, document.headers)
+            if failure:
                 logger.warning("Page navigation failed: HTTP %s", document.status)
-                return f"❌ Error: Page navigation returned HTTP {document.status}."
+                return failure
             return await self._render(url, document, egress)
 
     async def _render(
@@ -312,9 +364,10 @@ class UniversalWebReader:
                 )
                 if response is None:
                     return "❌ Error: Navigation returned no HTTP response."
-                if not 200 <= response.status < 300:
+                failure = _http_failure(response.status, response.headers)
+                if failure:
                     logger.warning("Page navigation failed: HTTP %s", response.status)
-                    return f"❌ Error: Page navigation returned HTTP {response.status}."
+                    return failure
 
                 # Handle "Hydration" (wait for body to actually populate)
                 try:
@@ -347,7 +400,7 @@ class UniversalWebReader:
                     title,
                     flags=re.IGNORECASE,
                 ):
-                    return "❌ Error: Page returned an error or browser challenge document."
+                    return "❌ Error [WEB_ERROR_DOCUMENT]: Page returned an error or challenge document. Use another source."
 
                 # 2. Transform YouTube Iframes into Markdown-friendly Link-Images
                 # html2text converts <a href="..."><img src="..." /></a> into [![Alt](img)](link)
@@ -403,9 +456,12 @@ class UniversalWebReader:
 
                 return full_content
 
-            except Exception as e:
-                logger.error(f"Remote Browser Error: {e}")
-                return "❌ Error: Browser service failed to retrieve the page."
+            except (BrowserTimeoutError, asyncio.TimeoutError) as exc:
+                logger.warning("Remote browser timed out: %s", type(exc).__name__)
+                return "❌ Error [WEB_RENDER_TIMEOUT]: Page rendering timed out. Use another source."
+            except Exception as exc:
+                logger.error("Remote browser failed: %s", type(exc).__name__)
+                return "❌ Error [WEB_RENDER_FAILURE]: Page rendering failed. Use another source."
             finally:
                 if browser:
                     try:

@@ -5,6 +5,8 @@ import binascii
 import hashlib
 import json
 import os
+import re
+from bisect import bisect_right
 from typing import Dict, Optional, Union
 
 from redis import Redis as SyncRedis
@@ -138,12 +140,12 @@ class WebSessionCache:
         data = await self.get_session(url)
 
         if not data:
-            return "❌ Error: Cache miss. This URL has not been loaded yet. Please call `read_web_page` first."
+            return "❌ Error: Cache miss. This URL has not been loaded."
 
         total_pages = data["total_pages"]
 
         if page_index < 0 or page_index >= total_pages:
-            return f"❌ Error: Page {page_index} out of bounds. Total pages: {total_pages}. (Try page {total_pages - 1})"
+            return f"❌ Error: Page {page_index} out of bounds. Total pages: {total_pages}."
 
         chunk_content = data["chunks"][page_index]
 
@@ -157,12 +159,8 @@ class WebSessionCache:
         output.append(chunk_content)
         output.append("\n" + "=" * 30)
 
-        if page_index < total_pages - 1:
-            output.append(
-                f"Content continues. If more context is needed, use `scroll_web_page(url='{data['url']}', page={page_index + 1})`"
-            )
-        else:
-            output.append("✅ SYSTEM NOTICE: End of Document.")
+        if page_index == total_pages - 1:
+            output.append("End of document.")
 
         return "\n".join(output)
 
@@ -175,42 +173,53 @@ class WebSessionCache:
         data = await self.get_session(url)
 
         if not data:
-            return "❌ Error: Cache miss. This URL has not been loaded yet. Please call `read_web_page` first."
+            return "❌ Error: Cache miss. This URL has not been loaded."
 
         chunks = data["chunks"]
-        query_lower = query.lower()
+        terms = query.split()
+        if not terms:
+            return "❌ Error: Search query is empty."
+
+        # Chunks are contiguous slices of the original document. Match across
+        # their boundaries and tolerate whitespace introduced by formatting.
+        text = "".join(chunks)
+        pattern = re.compile(
+            r"\s+".join(re.escape(term) for term in terms), re.IGNORECASE
+        )
+        boundaries = [0]
+        for chunk in chunks:
+            boundaries.append(boundaries[-1] + len(chunk))
+
         results = []
+        limit = 15
+        truncated = False
+        previous_end = -1
+        for match in pattern.finditer(text):
+            # Do not return duplicate evidence already visible in a snippet.
+            if match.end() <= previous_end:
+                continue
+            if len(results) == limit:
+                truncated = True
+                break
 
-        # Iterate through all chunks to find matches
-        for index, chunk in enumerate(chunks):
-            chunk_lower = chunk.lower()
-            if query_lower in chunk_lower:
-                # Extract a snippet (150 chars before and after the match)
-                start_idx = chunk_lower.find(query_lower)
-                start_context = max(0, start_idx - 150)
-                end_context = min(len(chunk), start_idx + len(query) + 150)
-
-                snippet = chunk[start_context:end_context].replace("\n", " ")
-                results.append(f"--- 📄 FOUND IN PAGE {index} ---\n...{snippet}...")
-
-                # Safety Limit: Stop if we find too many matches (e.g., searching for "the")
-                if len(results) >= 15:
-                    break
+            first_page = bisect_right(boundaries, match.start()) - 1
+            last_page = bisect_right(boundaries, match.end() - 1) - 1
+            start_context = max(0, match.start() - 250)
+            end_context = min(len(text), match.end() + 250)
+            snippet = text[start_context:end_context]
+            page_label = (
+                f"PAGE {first_page}"
+                if first_page == last_page
+                else f"PAGES {first_page}-{last_page}"
+            )
+            results.append(f"--- 📄 FOUND IN {page_label} ---\n...{snippet}...")
+            previous_end = end_context
 
         if not results:
             return f"❌ Keyword '{query}' not found in any of the {len(chunks)} pages."
 
-        # --- Format the Search Result ---
-        output = []
-        output.append(f"--- 🔍 SEARCH RESULTS: '{query}' in {data['url']} ---")
+        output = [f"--- 🔍 SEARCH RESULTS: '{query}' in {data['url']} ---"]
         output.extend(results)
-
-        if len(results) >= 15:
-            output.append("\n(⚠️ Search limit reached. There may be more matches.)")
-
-        output.append("\n" + "=" * 30)
-        output.append(
-            "If further context is needed, use `scroll_web_page(url, page=X)`."
-        )
-
+        if truncated:
+            output.append("Additional matches omitted (15-result limit).")
         return "\n".join(output)

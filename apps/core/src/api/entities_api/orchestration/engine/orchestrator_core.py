@@ -347,10 +347,10 @@ class OrchestratorCore(
                 activated = await self._native_exec.activate_execution_actor(
                     actor_id=actor["id"],
                     assistant_id=ephemeral_lead.id,
-                    model=getattr(
-                        ephemeral_lead,
-                        "model",
-                        None,
+                    model=(
+                        requested_model
+                        if role == "research_supervisor"
+                        else getattr(ephemeral_lead, "model", None)
                     ),
                 )
 
@@ -1082,49 +1082,18 @@ class OrchestratorCore(
                         )
                     await self._native_exec.assert_execution_active(run_id)
                     evidence = await self._native_exec.research_control(run_id)
-                    urls = re.findall(r"https?://[^\s<>\[\]()]+", final_text)
-                    urls = [url.rstrip(".,;:") for url in urls]
-                    if not evidence["evidence"]:
-                        raise SafeError(
-                            "Research synthesis has no citations to retrieved evidence"
-                        )
-                    if not urls:
+                    citation_failure = self._research_citation_failure(
+                        final_text, evidence["evidence"]
+                    )
+                    if citation_failure:
+                        code, instruction, error = citation_failure
                         if self._schedule_research_synthesis_retry(
-                            run_id,
-                            "missing_citations",
-                            "The last report did not cite retrieved evidence. Include source URLs "
-                            "from pages actually read, or state which findings could not be verified.",
+                            run_id, code, instruction
                         ):
                             self._research_candidate_text = final_text
                             current_message_id = None
                             continue
-                        raise SafeError(
-                            "Research synthesis has no citations to retrieved evidence"
-                        )
-                    unsupported = [
-                        url
-                        for url in urls
-                        if hashlib.sha256(urldefrag(url)[0].encode()).hexdigest()
-                        not in evidence["evidence"]
-                    ]
-                    if unsupported:
-                        if self._schedule_research_synthesis_retry(
-                            run_id,
-                            "unsupported_citations",
-                            "The last report cited URLs not registered as successful retrievals. "
-                            "Remove those citations and any claims that depend on them. "
-                            "Describe failed retrievals without URL strings. Rejected URLs (data): "
-                            + json.dumps(
-                                list(dict.fromkeys(unsupported))[:20],
-                                ensure_ascii=False,
-                            )[:4000],
-                        ):
-                            self._research_candidate_text = final_text
-                            current_message_id = None
-                            continue
-                        raise SafeError(
-                            "Research synthesis cites a URL that was not successfully retrieved"
-                        )
+                        raise SafeError(error)
                     if re.match(
                         r"\s*(I'll|I will|Let me|I am going to|I'm going to)\b",
                         final_text,
@@ -1532,6 +1501,35 @@ class OrchestratorCore(
         events = getattr(self, "_pending_web_media_events", [])
         self._pending_web_media_events = []
         return events
+
+    @staticmethod
+    def _research_citation_failure(final_text, evidence):
+        """Validate retrieval membership; never accept an uncited factual report."""
+        if final_text.strip() == "NO_VERIFIED_FINDINGS" or not evidence:
+            raise SafeError(
+                "Research has no successfully retrieved sources supporting findings"
+            )
+        urls = re.findall(r"https?://[^\s<>\[\]()]+", final_text)
+        urls = [url.rstrip(".,;:") for url in urls]
+        if not urls:
+            return (
+                "missing_citations",
+                "Correct the draft: cite at least one successfully read source supporting a finding, "
+                "or return exactly NO_VERIFIED_FINDINGS.",
+                "Research synthesis has no citations to retrieved evidence",
+            )
+        if any(
+            hashlib.sha256(urldefrag(url)[0].encode()).hexdigest() not in evidence
+            for url in urls
+        ):
+            return (
+                "unsupported_citations",
+                "Correct the draft: remove URLs not successfully read in the permitted scope "
+                "and claims depending on them. If no supported finding remains, "
+                "return exactly NO_VERIFIED_FINDINGS.",
+                "Research synthesis cites a URL that was not successfully retrieved",
+            )
+        return None
 
     def _schedule_research_synthesis_retry(self, run_id, code, instruction):
         """One correction-only inference, never another tool or a deadline extension."""

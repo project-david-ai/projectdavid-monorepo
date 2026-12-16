@@ -440,7 +440,8 @@ async def completions(
         worker_role = metadata.get(
             "is_research_worker", metadata.get("research_worker_calling", False)
         )
-        if str(worker_role).lower() == "true":
+        is_research_worker = str(worker_role).lower() == "true"
+        if is_research_worker:
             max_turns = assistant.max_turns
 
             if (
@@ -520,6 +521,16 @@ async def completions(
 
         run_status = getattr(persisted_run.status, "value", persisted_run.status)
         if persisted_run.model != effective_model:
+            # A delegated Run already has its parent's authorized model, even
+            # while queued. Never switch it into, out of, or within Bedrock.
+            if is_research_worker and (
+                str(persisted_run.model).startswith("bedrock/")
+                or effective_model.startswith("bedrock/")
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cannot change the managed research worker model.",
+                )
             if run_status != "queued":
                 raise HTTPException(
                     status_code=409,

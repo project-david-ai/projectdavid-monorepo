@@ -2,17 +2,17 @@ scroll_web_page = {
     "type": "function",
     "function": {
         "name": "scroll_web_page",
-        "description": "Retrieves a specific page chunk from a URL that has previously been visited via 'read_web_page'. Use this ONLY to read long narratives continuously. Do NOT use this to scan for keywords; use 'search_web_page' for that.",
+        "description": "Retrieve a numbered chunk of a previously retrieved web page.",
         "parameters": {
             "type": "object",
             "properties": {
                 "url": {
                     "type": "string",
-                    "description": "The URL of the website previously visited.",
+                    "description": "Previously retrieved URL.",
                 },
                 "page": {
                     "type": "integer",
-                    "description": "The 0-indexed page number to retrieve. (e.g., 0 is the start, 1 is the next chunk).",
+                    "description": "Zero-based page number.",
                 },
             },
             "required": ["url", "page"],

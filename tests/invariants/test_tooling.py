@@ -336,7 +336,7 @@ class _Browser:
 
             async def fulfill(self, *, status=200, headers=None, body=b""):
                 text = body.decode() if isinstance(body, bytes) else body
-                self.outcome = ("fulfilled", status, text)
+                self.outcome = ("fulfilled", status, text, headers or {})
 
             async def continue_(self, **kwargs):
                 self.outcome = ("continued",)
@@ -379,7 +379,7 @@ class _Browser:
                 if proxy and urlsplit(proxy).hostname in ("127.0.0.1", "localhost"):
                     return None  # net::ERR_PROXY_CONNECTION_FAILED
                 browser.direct.append(url)
-                return 200, _INTERNAL_PAGE
+                return 200, _INTERNAL_PAGE, {}
 
         class _Page:
             def __init__(self, context, popup=False):
@@ -403,7 +403,7 @@ class _Browser:
                 if route.outcome is None or route.outcome[0] == "continued":
                     return self.context.network(url)
                 if route.outcome[0] == "fulfilled":
-                    return route.outcome[1], route.outcome[2]
+                    return route.outcome[1], route.outcome[2], route.outcome[3]
                 return None
 
             async def run(self, action, target):
@@ -437,7 +437,7 @@ class _Browser:
                 loaded = await self.load(url, "document")
                 if loaded is None:
                     raise RuntimeError("net::ERR_FAILED")
-                status, self.html = loaded
+                status, self.html, headers = loaded
                 self.url = url
                 for action, target in browser.scripts.get(url, []):
                     received = await self.run(action, target)
@@ -445,7 +445,7 @@ class _Browser:
                         self.html = self.html.replace(
                             "</body>", f"<p>{received[1]}</p></body>"
                         )
-                return SimpleNamespace(status=status)
+                return SimpleNamespace(status=status, headers=headers)
 
             async def wait_for_selector(self, *args, **kwargs):
                 return None

@@ -62,7 +62,7 @@ def test_legacy_text_contract(worker):
     events = collect(instance, {"query": "Bridge"})
     assert events[-1]["status"] == "success"
     client.format_for_agent.assert_awaited_once_with(
-        query="Bridge", count=10, query_tier=1
+        query="Bridge", count=10, query_tier=1, research_guidance=False
     )
     client.search_media.assert_not_awaited()
     output = instance._native_exec.submit_tool_output.call_args.kwargs
@@ -166,7 +166,7 @@ def test_count_does_not_change_text_search(worker):
     instance, client = worker
     collect(instance, {"query": "Bridge", "count": 1})
     client.format_for_agent.assert_awaited_once_with(
-        query="Bridge", count=10, query_tier=1
+        query="Bridge", count=10, query_tier=1, research_guidance=False
     )
     client.search_media.assert_not_awaited()
 
@@ -188,7 +188,7 @@ def test_mixed_count_applies_only_to_media(worker):
         {"query": "Bridge", "content_types": ["text", "image", "video"], "count": 1},
     )
     client.format_for_agent.assert_awaited_once_with(
-        query="Bridge", count=10, query_tier=1
+        query="Bridge", count=10, query_tier=1, research_guidance=False
     )
     assert [call.kwargs["count"] for call in client.search_media.await_args_list] == [
         1,

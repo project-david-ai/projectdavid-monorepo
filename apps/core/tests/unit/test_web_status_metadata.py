@@ -111,11 +111,33 @@ def test_search_discovery_does_not_lookup_icons(worker, monkeypatch):
 
 
 def test_scroll_guard_correlates_warning(worker):
+    worker.is_deep_research = True
     events = collect(worker, "scroll_web_page", {"url": URL, "page": 1})
     assert events[-1]["status"] == "warning"
     assert all(event["tool_call_id"] == "call_1" for event in events)
     worker._native_exec.get_web_favicon.assert_not_awaited()
     worker._native_exec.scroll_url.assert_not_awaited()
+    assert worker._native_exec.submit_tool_output.call_args.kwargs["is_error"] is True
+
+
+def test_ordinary_scroll_does_not_require_prior_page_search(worker):
+    events = collect(worker, "scroll_web_page", {"url": URL, "page": 1})
+    assert events[-1]["status"] == "success"
+    worker._native_exec.scroll_url.assert_awaited_once_with(url=URL, page=1)
+    assert worker._native_exec.submit_tool_output.call_args.kwargs["is_error"] is False
+
+
+@pytest.mark.parametrize("research", [False, True])
+def test_scroll_ceiling_correlates_warning_in_both_modes(worker, research):
+    worker.is_deep_research = research
+    session = worker._get_or_create_session("run_1")
+    session["urls_searched"].add(URL)
+    session["url_scroll_counts"][URL] = web.SCROLL_LIMIT_PER_URL
+    events = collect(worker, "scroll_web_page", {"url": URL, "page": 1})
+    assert events[-1]["status"] == "warning"
+    assert all(event["tool_call_id"] == "call_1" for event in events)
+    worker._native_exec.scroll_url.assert_not_awaited()
+    worker._native_exec.get_web_favicon.assert_not_awaited()
     assert worker._native_exec.submit_tool_output.call_args.kwargs["is_error"] is True
 
 

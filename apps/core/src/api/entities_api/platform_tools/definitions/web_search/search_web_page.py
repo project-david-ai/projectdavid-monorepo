@@ -3,17 +3,17 @@ search_web_page = {
     "type": "function",
     "function": {
         "name": "search_web_page",
-        "description": "Scans ALL pages of a previously loaded URL for a specific keyword or phrase. Returns context snippets around the matches. This is much faster and saves more context than scrolling page-by-page.",
+        "description": "Find a keyword or phrase across a previously retrieved web page. Returns matching excerpts.",
         "parameters": {
             "type": "object",
             "properties": {
                 "url": {
                     "type": "string",
-                    "description": "The URL of the website previously visited.",
+                    "description": "Previously retrieved URL.",
                 },
                 "query": {
                     "type": "string",
-                    "description": "The specific keyword or phrase to find (e.g., 'pricing', 'contact support', 'API key').",
+                    "description": "Keyword or phrase to find.",
                 },
             },
             "required": ["url", "query"],
