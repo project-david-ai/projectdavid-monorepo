@@ -210,7 +210,7 @@ training image's import boundary). No gap remains open.
   change, and GAP-37 to GAP-44 (T073 to T082), the findings that its investigation had left for the
   maintainer, in the same pull request after the maintainer asked why they were not fixed with the
   rest; the confirmations and operations that belong to the maintainer are the follow-ups T035 to
-  T043 of [015 tasks](../015-execution-authority/tasks.md).
+  T044 of [015 tasks](../015-execution-authority/tasks.md) (T038, the instruction files, is done).
 
 ## Phase 10: Convergence
 
@@ -335,7 +335,7 @@ to GAP-44 are closed with their regression tests and 647 of 647 mutants are kill
 ones: 40 for the first step and 68 for the extension). No gap of any severity is open. The counts
 are 118 invariants, 653 invariant test cases, 1031 without the mutants, 1678 collected, 647
 mutants and 44 gaps (0 open, 44 closed). Nine confirmations and operations are left to the
-maintainer (T035 to T043 of [015 tasks](../015-execution-authority/tasks.md)). The change made
+maintainer (T035 to T044 of [015 tasks](../015-execution-authority/tasks.md); T038 is done). The change made
 here leaves ordinary chat with the same number of SQL statements as before (measured on both
 trees); a client's message write pays one read of the Assistant and the first web tool call of a
 Run one read of its owner, and a Run creation pays one statement fewer.

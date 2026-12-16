@@ -81,8 +81,8 @@ fence and the kind of a key (GAP-44, medium). Three product decisions were built
 form that keeps existing behaviour (a read-only kind of key, the standalone sandbox token kept
 and bounded, a share that carries the use and never the credential) and are for the maintainer to
 confirm. What is left is for the maintainer, in
-[015 research](../015-execution-authority/research.md) (M1, M2, M3, M5, M10 to M14) and
-[015 tasks](../015-execution-authority/tasks.md) (T035 to T043).
+[015 research](../015-execution-authority/research.md) (M1, M2, M3, M5, M11 to M15; M10 was decided
+and done) and [015 tasks](../015-execution-authority/tasks.md) (T035 to T044; T038 is done).
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/015-execution-authority`, that narrows this baseline to one context with its own plan and

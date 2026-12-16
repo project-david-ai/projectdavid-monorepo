@@ -13,7 +13,7 @@ that the investigation listed for the maintainer and that were then fixed in the
 at the maintainer's request. The controls that the investigation found already in place are listed
 in [research.md](research.md) and are unchanged. Four of the fixes are product decisions with no
 single right answer: the safest option that keeps existing behaviour was built, and the
-alternative is named in research.md section 8 for the maintainer to confirm (M1, M2, M3 and M10).
+alternative is named in research.md section 8 for the maintainer to confirm (M1, M2 and M3; M10 was decided and done).
 
 **Input**: The feature request "Agent Execution Security & Authorisation" (a draft deliverable
 that is cross-cutting to the agent harness): establish and verify independent authorisation

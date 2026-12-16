@@ -192,7 +192,8 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **M10.** Repository rules: the root `AGENTS.md` still says that `packages/` and `apps/` are not
   edited until the cutover (this and earlier convergence pull requests edit `apps/core`), and
   `apps/core/AGENTS.md` points to governance documents in a private repository that this work could
-  not read.
+  not read. *Done on 2026-12-16 in the execution-authority change, on the maintainer's decision (015
+  research.md, D25): the instruction files now say how the repository works.*
 
 ## 7. Alternatives considered
 

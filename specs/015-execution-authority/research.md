@@ -14,7 +14,9 @@ GAP-36) and listed the findings that it had left for the maintainer (M1 to M10).
 then asked why those were not fixed in the same pull request, and they were: eight more gaps
 (GAP-37 to GAP-44) were registered and closed, and the four items that are product decisions with
 no single right answer (M1, M2, M3, M10) were built in the safest form that keeps existing
-behaviour, or left alone, and are named in section 8 for the maintainer to confirm.
+behaviour, or left alone. The maintainer then decided M10: the instruction files are updated in
+this pull request, and they are (D25). M1, M2 and M3 are named in section 8 for the maintainer to
+confirm.
 
 After the investigation `dev` moved to 66792b8 (the agent orchestration stability change) and then
 to ef5b9ac (the release candidate of that change, which touches only versions and a changelog).
@@ -91,7 +93,7 @@ A `git grep -l` lists file names only, on purpose (row 22).
 | 23 | The training application's key check | The training application ships alone and authenticates a key on its own (`api/training/dependencies.py`): it looked the key up by prefix, verified the hash and stopped there. It did not apply the erasure fence of the main API (INV-IAM-02) and had no notion of the kind of a key | **Gap, fixed**: GAP-44 (medium) | The application refuses a key whose owner has an erasure receipt like an invalid key and a read-only key for every unsafe method, from its own small copy of the two rules (it imports nothing from the main API, as it ships alone, and takes only the key model from an ORM whose release in the image is older than the main API's), and a proof compares the copies (INV-AUT-21, D19) | `git grep -n -E "ApiKey|is_active|verify_key" 6943406 -- apps/core/src/api/training/dependencies.py`; `pytest test_execution_authority_boundaries.py -k "training_application or training_copy"` |
 | 24 | Webhook fields | The Assistant schemas accept `webhook_url` and `webhook_secret`; Core has no column and no sender for them | **Verified, proof added** | INV-AUT-19: nothing stores or reads the two fields, so no sender exists; one that is added must pass the outbound policy (constitution VI) and change the proof (M8) | `git grep -n -E "webhook_(url\|secret)" 6943406 -- apps/core/src packages/orm packages/common`; `pytest test_execution_authority_boundaries.py -k webhook_fields` |
 | 25 | Runs written before the change | A Run keeps the metadata it was written with. The engine no longer reads an owner out of it, but it still reads `scratch_pad_thread` (bounded by the scratchpad's owner check, INV-CNV-09) and `delegated_model` (a model name for the owner's own child Run) | **Decision, built** (M5): a read-only way to find out | `daemons/run_metadata_audit.py` lists the Runs a client wrote into (an owner that is not the Run's, a lineage that belongs to someone else, a removed endpoint override); it only reads and prints ids and key names (INV-AUT-20) | `pytest test_execution_authority_boundaries.py -k audit` |
-| 26 | The instruction files for agents | The root `AGENTS.md` still says that `packages/` and `apps/` are not edited until the cutover (this and every earlier pull request of the series edits `apps/core`), and `apps/core/AGENTS.md` and the constitution's workflow section point to governance documents and a project board in a private repository | **Left to the maintainer** (M10) | Nothing: these files govern agents, so they are not edited without the maintainer's word | `git grep -n -e "until the cutover" -e "private" 6943406 -- AGENTS.md apps/core/AGENTS.md` |
+| 26 | The instruction files for agents | The root `AGENTS.md` said that `packages/` and `apps/` are not edited until the cutover (this and every earlier pull request of the series edits `apps/core`), that `main` is frozen and that nothing is published; `apps/core/AGENTS.md` (and the same block in the files of common, the SDK and the platform package) and the constitution's workflow section pointed to governance documents and a project board in a private repository, and told a session that could not read them to stop before it began | **Corrected** on the maintainer's decision (M10, D25) | The files say how the repository works since the cutover; the governance block is a paraphrase of the private documents that a session without access can follow | `git grep -n -e "until the cutover" -e "private" 6943406 -- AGENTS.md apps/core/AGENTS.md` shows what they said at the base |
 
 The statements marked read were checked against the files named. Three are inferred and say so
 where they occur: that nothing in front of Core refuses a model name with the prefix `vllm/` or
@@ -309,9 +311,23 @@ counter before the change (rows 6, 19 and 25: the audit program is how an operat
 - **D24. The turn counter is the engine's (M9).** `current_turn` joins the reserved fields: a
   client's field patch that names it is refused whole, the engine writes it through its own entry
   point as before, and the harness's turn budget now binds the owner as well.
-- **D25. The instruction files are left alone (M10).** The root `AGENTS.md`, `apps/core/AGENTS.md`
-  and the stale bullet of the constitution's workflow section govern what agents do, so an agent
-  does not edit them without the maintainer's word. Section 8 says what is stale and what to do.
+- **D25. The instruction files say how the repository works now (M10).** The root `AGENTS.md`, the
+  instruction files of Core, common, the SDK and the platform package, and the workflow section of
+  the constitution govern what agents do, so the first version of this work left them alone and
+  named them for the maintainer. The maintainer decided that they are updated in this pull request,
+  and they are. The root file and the constitution say that the repository is the source of truth
+  since the cutover: `packages/` and `apps/` change like any other code, in pull requests into
+  `dev`; `main` follows `dev` only through the promotion pull request, which a maintainer merges;
+  an agent never starts a release or a publication and never changes a switch. The four package
+  files carried the same block of pointers to the organisation's private governance repository,
+  with commands that a cloud session cannot run and a rule to stop if a document could not be
+  read. They now carry a paraphrase of what the three private documents require (the board's rules
+  for agents, the workflow from a feature branch to a promotion, and the engineering principles),
+  keep the commands for a session that can read the originals, say that the originals win where
+  they differ, and ask a session that cannot read them to tell the maintainer and go on under the
+  summary. Nothing is quoted from the private documents. Verification: `git grep -n -e "until the
+  cutover" -- AGENTS.md apps packages` finds nothing (in `.specify` the phrase remains only in the
+  constitution's earlier Sync Impact Reports, which record what the old text said).
 
 ## 5. Measured, before and after
 
@@ -414,14 +430,6 @@ first; what still needs the maintainer follows.
   remove it, or bind it to an Assistant's declaration. Nothing in this repository calls it.
 - **M3. What a share carries.** Kept: the use, never the credential (D15, INV-AUT-17).
   Alternative: strip an Assistant's MCP attachments from a share, or let a share choose.
-- **M10. The instruction files for agents.** Not edited (D25). The root `AGENTS.md` still says that
-  `packages/` and `apps/` are not edited until the cutover, which this and every earlier pull
-  request of the series contradicts (the legacy repositories are archived and this monorepo is the
-  source of truth); `apps/core/AGENTS.md` and the constitution's workflow section still point to
-  governance documents and a project board in a private repository, which a cloud session's GitHub
-  access does not reach. This work read them on 2026-12-16, at the maintainer's request, after first
-  concluding that they were out of reach. Decide what the files say and how an agent session is
-  meant to reach what they refer to.
 
 **Fixed in this change (no decision left):**
 
@@ -436,6 +444,8 @@ first; what still needs the maintainer follows.
   Whatever sends to a tenant-supplied URL must pass the outbound policy (constitution VI), as MCP
   and the web reader do.
 - **M9. The turn counter.** Reserved (GAP-39, D24).
+- **M10. The instruction files for agents.** Corrected on the maintainer's decision (D25): the root
+  `AGENTS.md`, the constitution's workflow section and the four package instruction files.
 
 **New items:**
 
@@ -454,6 +464,11 @@ first; what still needs the maintainer follows.
   run on 2026-12-16). Nothing here depends on a newer release (INV-AUT-21 keeps the key check to the
   key model); whether the image should move to the current ORM, and with it to `bcrypt==4.0.1`,
   belongs to whoever owns the training image.
+- **M15. Documents that still say "until the cutover".** The README, ARCHITECTURE, MIGRATION and
+  RELEASING documents still describe the repository as it was before the cutover in places (a
+  frozen `main`, a release plan that only prints, a catch-up import still to come). They are not
+  instruction files and were outside the decision on M10, so they are not edited; they now disagree
+  with the root `AGENTS.md` and need a pass by whoever owns them.
 
 ## 9. Alternatives considered
 

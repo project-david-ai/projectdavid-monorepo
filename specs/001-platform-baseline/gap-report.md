@@ -1102,7 +1102,8 @@ a process or a dependency, and a plain chat turn issues the same number of SQL s
 and after (measured). Three product decisions with no single right answer were built in the
 safest form that keeps existing behaviour and are named for the maintainer to confirm (a read-only
 kind of key, the standalone sandbox token kept and bounded, a share that carries the use and never
-the credential), and one was left alone (the stale instruction files for agents).
+the credential); the stale instruction files for agents, first left alone, were corrected on the
+maintainer's decision (M10).
 
 ### GAP-31: the scratchpad and delegation tools ran without the Assistant declaring them (closed)
 
@@ -1523,10 +1524,10 @@ the credential), and one was left alone (the stale instruction files for agents)
   signs a 60-second execution token for any key holder without naming an Assistant or a Run, and
   nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12); a
   sharee's Run uses the MCP tools that the owner attached, with the owner's credential, which the
-  sharee never sees, so a share carries the use and never the credential (M3, INV-AUT-17). **Left
-  alone**: the root `AGENTS.md` still forbids edits under `packages/` and `apps/` while
-  `apps/core/AGENTS.md` points to documents and a project board in a private repository (M10:
-  files that govern agents are not edited without the maintainer's word). **New**: a credential
+  sharee never sees, so a share carries the use and never the credential (M3, INV-AUT-17). **Corrected
+  on the maintainer's decision**: the root `AGENTS.md` forbade edits under `packages/` and `apps/`
+  while `apps/core/AGENTS.md` pointed to documents and a project board in a private repository;
+  the instruction files now say how the repository works (M10, D25). **New**: a credential
   that was ever real in the removed database URLs stays in the history and in the published
   releases of the common package, and has to be rotated by whoever owns the database (M11).
   `apps/core/SECURITY.md` said that there is no unauthenticated surface and that keys can be
@@ -1591,5 +1592,6 @@ the credential), and one was left alone (the stale instruction files for agents)
   calls into Core were read on 2026-12-16 and none of them breaks under this change; the portal is
   a consumer of the contracts that this change keeps). The governance documents and the project
   board that `apps/core/AGENTS.md` refers to are in a private repository; they were read on
-  2026-12-16, after the first version of this work, and nothing from them is copied here.
+  2026-12-16, after the first version of this work, and nothing from them is copied here (the
+  instruction files carry a paraphrase, D25).
 - **Reproduce**: see [quickstart.md](quickstart.md).

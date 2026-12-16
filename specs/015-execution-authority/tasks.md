@@ -85,12 +85,13 @@ section 8.
 - [ ] T035 (M1) Confirm the read-only key as the answer to "keys have no scopes", or ask for finer scopes (one Assistant, a list of tools), which need a column in the ORM (a package release), a check where the key is resolved and an SDK change
 - [ ] T036 (M2) Confirm that `POST /v1/tools/sandbox/authorize` stays as the bounded route it is now, or remove it, or bind it to an Assistant's declaration
 - [ ] T037 (M3) Confirm that a share carries the use of an Assistant and never the credential behind its MCP tools, or strip MCP attachments from a share
-- [ ] T038 (M10) Correct the stale rule in the root `AGENTS.md` ("Do not edit anything under `packages/` or `apps/`": the cutover is done and every pull request of this series edits `apps/core`), the matching bullet of the constitution's workflow section and the pointers of `apps/core/AGENTS.md` to governance documents and a project board in a private repository, which a cloud session's GitHub access does not reach (decide how an agent session is meant to reach them). These files govern agents, so they were not edited without the maintainer's word
+- [X] T038 (M10) Correct the stale rule in the root `AGENTS.md` ("Do not edit anything under `packages/` or `apps/`": the cutover is done and every pull request of this series edits `apps/core`), the matching bullet of the constitution's workflow section and the pointers of `apps/core/AGENTS.md` to governance documents and a project board in a private repository [done 2026-12-16 on the maintainer's decision: the root `AGENTS.md`, the constitution's workflow section and Sync Impact Report, and the governance block of the instruction files of Core, common, the SDK and the platform package, which carried the same pointers; the private documents are paraphrased, never quoted]
 - [ ] T039 (M11) Rotate any credential that was ever real and that the removed database URLs carried: it stays in the history of this repository and in the published releases of the common package, and only the owner of the database can rotate it
 - [ ] T040 (M5) Run the read-only audit of old Run metadata against the production database and decide what to do with a row it names (this repository does not hold the database)
 - [ ] T041 (M12) Add `read_only` to the SDK's key creation (a release of the SDK)
 - [ ] T042 (M13) Remove the two webhook fields from the Assistant schemas and reserve the orchestration names there as well, if Core's checks should not be the only ones (releases of the common package)
 - [ ] T043 (M14) Decide whether the training image should move to the current ORM, which needs `bcrypt==4.0.1` where the image pins `bcrypt==3.2.0` (the image resolves an ORM from before the erasure receipts; nothing in this change depends on a newer one)
+- [ ] T044 (M15) Bring the README, ARCHITECTURE, MIGRATION and RELEASING documents in line with the repository after the cutover (they still say `main` is frozen, that a release plan only prints and that a catch-up import is to come); they are not instruction files and were outside the decision on M10
 
 ## Dependencies and execution order
 
@@ -103,7 +104,7 @@ section 8.
   and its required mutants in the same change. T021 follows T028 in the code (the message check
   needs the kind of a key) and T027 follows T028 (the training application's copy of the key rule
   is compared with the original).
-- T035 to T043 are independent of each other. T035, T041 and T042 release other packages
-  (`projectdavid-orm`, the SDK, `projectdavid-common`) and follow their release flow; T039 and T040
-  need the production database, which this repository does not hold; T043 changes the training
-  image's requirements.
+- T035 to T044 are independent of each other (T038 is done). T035, T041 and T042 release other
+  packages (`projectdavid-orm`, the SDK, `projectdavid-common`) and follow their release flow; T039
+  and T040 need the production database, which this repository does not hold; T043 changes the
+  training image's requirements; T044 only edits documents.
