@@ -274,6 +274,51 @@ def test_only_the_assistants_own_declaration_is_read_to_decide(db, make):
     assert ran == []
 
 
+@pytest.mark.invariant("INV-AUT-01")
+def test_the_platforms_own_ephemeral_assistants_keep_the_tools_they_were_built_to_use():
+    # The gate must not lock the platform's own roles out of their tools (deep research runs on
+    # them). The real AssistantManager builds each role, a stand-in keeps what it was asked to
+    # create, and what the role declares goes through the real decision. The expectations are
+    # written out here, so that the proof does not read them from the code it judges.
+    from src.api.entities_api.services.tool_authority import authorised_tool_names
+    from src.api.entities_api.utilities.assistant_manager import AssistantManager
+
+    declared = []
+
+    class _Store:
+        async def create_assistant(self, **kwargs):
+            declared.append(kwargs["tools"])
+            return SimpleNamespace(id="asst_ephemeral")
+
+    manager = AssistantManager()
+    manager._native_exec_svc = _Store()
+
+    scratchpad = PROVIDED_BY_TYPE["scratchpad"]
+    roles = (
+        (
+            "research supervisor",
+            manager.create_ephemeral_research_supervisor,
+            scratchpad | {"delegate_research_task"},
+        ),
+        (
+            "research worker",
+            manager.create_ephemeral_worker_assistant,
+            scratchpad | PROVIDED_BY_TYPE["web_search"],
+        ),
+        ("primary assistant", manager.create_primary_assistant, scratchpad),
+    )
+
+    async def build():
+        for _, create, _ in roles:
+            await create("user_1")
+
+    asyncio.run(build())
+
+    assert len(declared) == len(roles)
+    for (role, _, expected), tools in zip(roles, declared):
+        assert authorised_tool_names(tools) == expected, role
+
+
 # --- INV-AUT-02: one registry of routed names ------------------------------------------------
 
 

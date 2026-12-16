@@ -14,7 +14,7 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 10 | 0 | 0 | 10 |
 | **all** | 10 | 0 | 0 | 10 |
 
-17 test functions prove them, 0 open gaps touch them (5 closed) and 39 mutants are required to be killed.
+18 test functions prove them, 0 open gaps touch them (5 closed) and 39 mutants are required to be killed.
 
 ## Verify
 
@@ -34,7 +34,7 @@ The first command runs the modules that hold this context's proofs, the second a
 A model's request is never an authorisation. A tool call that names a tool the dispatcher routes to a platform handler (the sandboxed and outbound tools, file search, the scratchpad and the delegation tools) runs only if the Assistant's own declaration authorises that name: a platform tool type authorises the functions that type provides, and a function definition authorises only the orchestration tools that may be declared that way. A call that is not authorised is refused with a message to the model and no handler runs, in every execution mode. The decision fails closed: an Assistant whose declaration cannot be read authorises nothing, and a malformed declaration authorises nothing.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py::authorised_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls`
-- Tests: `test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides`, `test_execution_authority.py::test_a_function_declaration_authorises_only_the_orchestration_tools`, `test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare`, `test_execution_authority.py::test_only_the_assistants_own_declaration_is_read_to_decide`
+- Tests: `test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides`, `test_execution_authority.py::test_a_function_declaration_authorises_only_the_orchestration_tools`, `test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare`, `test_execution_authority.py::test_only_the_assistants_own_declaration_is_read_to_decide`, `test_execution_authority.py::test_the_platforms_own_ephemeral_assistants_keep_the_tools_they_were_built_to_use`
 - Closed gaps: GAP-31 (medium)
 - Mutants: M-AUT01-01, M-AUT01-02, M-AUT01-03, M-AUT01-04, M-AUT01-05, M-AUT01-06, M-AUT01-07
 
