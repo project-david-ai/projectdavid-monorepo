@@ -9,6 +9,13 @@ symbol), **measured** (by a test of this suite, named) or **inferred** (reasoned
 numbers are not quoted because the change moves them; a symbol and a command find the place, and
 `git grep -n PATTERN 6943406 -- PATH` shows the base without checking it out.
 
+After the investigation `dev` moved to 66792b8 (the agent orchestration stability change) and was
+merged into this branch. The findings, the references and the commands in this file describe the
+base, where the gaps were found; the merge had one conflict, in the method that builds the set of
+platform tools an Assistant may use (the decision of `services/tool_authority.py` stays, and a
+research worker still never holds the scratchpad write tool), and the proofs were run again on the
+merged tree (section 5).
+
 **Scope.** Core (`apps/core`) and the published contracts it enforces (`packages/orm`,
 `packages/common`) at the base commit. Not examined: production infrastructure (network, cloud
 roles, host settings) and any live system. The private portal was read on 2026-12-16 for its
@@ -191,6 +198,10 @@ request in the wild used the reserved Run metadata before the change (see M5).
 - **The kill list**: 40 new mutants (39 of the context and one in INV-ARC-03), all killed; one
   survivor was found and its cause fixed in the proof, not in the mutant (the scan for a secret
   with a default missed `os.getenv(name, "literal")`).
+- **On the merged tree** (`dev` at 66792b8 merged into the branch): the fast suite passed (972
+  tests, 134 seconds), the whole kill list killed 579 of 579 (688 seconds, none survived, none
+  errored; one fragment, M-AUT01-06, followed the line that the merge changed), and
+  `apps/core/tests/` gave 2452 passed and 103 skipped, as `dev` itself does.
 
 ## 6. Relation to each bounded context
 

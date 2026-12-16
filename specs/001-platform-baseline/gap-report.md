@@ -1371,7 +1371,9 @@ before and after (measured).
   loop now reads (014 tasks, T011). On 2026-12-16 the same directory gave 2179 passed and 103
   skipped on the base (6943406) and on the execution authority change, after one unit test that
   allowed a caller-written endpoint to stand in for a registered route was updated (015 tasks,
-  T012).
+  T012). After `dev` moved to 66792b8 (the agent orchestration stability change) and was merged
+  into the execution authority branch, the directory gave 2452 passed and 103 skipped on `dev` and
+  on the merged branch alike.
 - **Not verified (sandbox, 2026-12-14)**: what the production sandbox container runs
   (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`, the Firejail version) and whether its host can run
   rootless gVisor as the image is composed, gVisor on the `kvm` platform,
