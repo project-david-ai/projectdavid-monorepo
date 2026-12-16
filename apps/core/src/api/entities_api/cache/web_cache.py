@@ -53,23 +53,49 @@ class WebSessionCache:
     Manages the storage of scraped web content.
     Splits content into pages (chunks) to support the 'Scroll' capability.
     Also supports 'Search' to scan chunks without loading them into the LLM context.
+
+    What one tenant read is not what another tenant can scroll, search or learn
+    about (specs/015-execution-authority, INV-AUT-16): ``for_tenant`` returns a
+    view of the same Redis whose every key carries the tenant. A cache without a
+    tenant is the shared one; it exists for tests of the reader alone, and no
+    code that serves a caller or a Run uses it.
     """
 
-    def __init__(self, redis: Union[SyncRedis, "AsyncRedis"]):
+    def __init__(
+        self, redis: Union[SyncRedis, "AsyncRedis"], *, tenant: Optional[str] = None
+    ):
         self.redis = redis
+        self._tenant = tenant
+
+    def for_tenant(self, tenant: str) -> "WebSessionCache":
+        """The same cache, seen by one tenant only (INV-AUT-16)."""
+        if not isinstance(tenant, str) or not tenant:
+            raise ValueError("A web cache view needs the tenant it belongs to.")
+        return WebSessionCache(self.redis, tenant=tenant)
+
+    def _scope(self) -> str:
+        """The part of every key that names whose cache this is."""
+        if self._tenant is None:
+            return "shared"
+        digest = hashlib.sha256(self._tenant.encode("utf-8")).hexdigest()
+        return f"t{digest[:32]}"
 
     def _cache_key(self, url: str) -> str:
         """
         We hash the URL to create a safe, consistent Redis key.
-        Prefix: 'web_session:v3:' (excludes legacy unvalidated documents and pages
-        read before every request of a read passed the outbound policy).
+        Prefix: 'web_session:v4:<tenant>:' (excludes the shared v3 documents, which
+        any tenant could read, and pages read before every request of a read passed
+        the outbound policy).
         """
         url_hash = hashlib.md5(url.encode("utf-8"), usedforsecurity=False).hexdigest()
-        return f"web_session:v3:{url_hash}"
+        return f"web_session:v4:{self._scope()}:{url_hash}"
 
     def _favicon_key(self, url: str) -> str:
         # Exact page URL, not a shared origin: declared icons may differ by page.
-        return f"web_favicon:{hashlib.sha256(url.encode('utf-8')).hexdigest()}"
+        return (
+            f"web_favicon:v2:{self._scope()}:"
+            f"{hashlib.sha256(url.encode('utf-8')).hexdigest()}"
+        )
 
     async def get_favicon(self, url: str) -> Optional[str]:
         key = self._favicon_key(url)

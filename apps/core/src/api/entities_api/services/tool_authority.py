@@ -17,11 +17,18 @@ An Assistant authorises a routed tool in one of two ways:
 
 A function definition never authorises a sandboxed or outbound tool (``code_interpreter``,
 ``computer``, ``file_search`` and the web tools): those need their platform type.
+
+The orchestration names are the platform's: a tenant that creates or changes an Assistant through
+the API may not use one as the name of its own function, because the platform's handler would run
+in place of the tenant's client (``reject_reserved_function_names``). The platform's own ephemeral
+assistants are built inside Core and do not pass that check.
 """
 
 from __future__ import annotations
 
 from typing import Any, Mapping
+
+from fastapi import HTTPException
 
 from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
 
@@ -77,3 +84,25 @@ def authorised_tool_names(tools: Any) -> frozenset[str]:
             if isinstance(name, str) and name in FUNCTION_DECLARABLE_TOOL_NAMES:
                 allowed.add(name)
     return frozenset(allowed)
+
+
+def reject_reserved_function_names(tools: Any) -> None:
+    """Refuse a tenant's function definition that takes the name of an orchestration tool.
+
+    Called where a tenant creates or changes an Assistant through the API. A function with one of
+    these names would be authorised by ``authorised_tool_names`` and run by the platform's handler
+    instead of being handed to the tenant's client.
+    """
+    for tool in tools if isinstance(tools, (list, tuple)) else ():
+        if not isinstance(tool, dict) or tool.get("type") != "function":
+            continue
+        function = tool.get("function")
+        name = function.get("name") if isinstance(function, dict) else None
+        if isinstance(name, str) and name in FUNCTION_DECLARABLE_TOOL_NAMES:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"The function name '{name}' is reserved for internal platform use. "
+                    "Please choose a different name for your custom tool."
+                ),
+            )

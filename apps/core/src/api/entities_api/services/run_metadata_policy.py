@@ -8,6 +8,9 @@ engine's keys are reserved: a client that names one is refused (the same answer 
 reserved message metadata, INV-CNV-06), and the engine takes the identity of a Run from the
 Run row, never from this field (constitution XI).
 
+The same holds for the Run columns that the engine counts against a limit (``current_turn``,
+INV-AUT-14): a client that could write the counter could move its own limit.
+
 The engine itself writes through the internal entry points (``NativeExecutionService``), which
 carry no caller identity; the user-facing entry points (the Run routes) always do.
 """
@@ -30,6 +33,24 @@ ENGINE_OWNED_RUN_METADATA: frozenset[str] = frozenset(
         "delegated_model",
     }
 )
+
+
+# Run columns that the engine counts against a limit. A client that could write one could move its
+# own limit (the harness's turn budget is counted against ``current_turn``), so a client write is
+# refused; the engine's own writes carry no caller and are unchanged.
+ENGINE_OWNED_RUN_FIELDS: frozenset[str] = frozenset({"current_turn"})
+
+
+def reject_engine_owned_fields(fields: Any) -> None:
+    """Refuse a client write that names a Run column the engine owns."""
+    named = sorted(
+        key for key in fields if isinstance(key, str) and key in ENGINE_OWNED_RUN_FIELDS
+    )
+    if named:
+        raise HTTPException(
+            status_code=422,
+            detail="Run field set by the engine: " + ", ".join(named),
+        )
 
 
 def reject_engine_owned_metadata(meta_data: Any) -> None:
