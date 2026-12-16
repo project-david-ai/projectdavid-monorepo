@@ -367,12 +367,14 @@ class ToolRoutingMixin:
             # User-defined functions are not platform tools and are never
             # gated here — they fall through to _handover_to_consumer below.
             # ----------------------------------------------------------
-            if (
-                self._is_platform_tool(name) and name not in allowed_platform_tool_names
-            ) or (
-                getattr(self, "_research_output_role", None) == "worker"
-                and name == "update_scratchpad"
-            ):
+            if self._is_platform_tool(name) and name not in allowed_platform_tool_names:
+                reject_tool = True
+            else:
+                reject_tool = (
+                    getattr(self, "_research_output_role", None) == "worker"
+                    and name == "update_scratchpad"
+                )
+            if reject_tool:
                 LOG.warning(
                     "TOOL-ROUTER ▸ Rejecting unopted platform tool call: %s "
                     "(assistant=%s has not declared this tool in its tools array)",

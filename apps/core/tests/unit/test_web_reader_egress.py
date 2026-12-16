@@ -112,7 +112,10 @@ class Browser:
         if route.outcome[0] != "fulfill":
             return None
         self.html = route.outcome[1]["body"].decode("utf-8")
-        return SimpleNamespace(status=route.outcome[1]["status"])
+        return SimpleNamespace(
+            status=route.outcome[1]["status"],
+            headers=route.outcome[1]["headers"],
+        )
 
     async def wait_for_selector(self, *args, **kwargs):
         return None
@@ -175,7 +178,7 @@ def test_a_failed_page_fetch_is_reported_without_the_browser(reader, monkeypatch
     monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda: egress)
     monkeypatch.setattr(web_reader, "async_playwright", _no_browser)
     answer = asyncio.run(reader._fetch_via_browserless(url))
-    assert answer == "❌ Error: Page navigation returned HTTP 404."
+    assert answer == "❌ Error [WEB_NOT_FOUND]: HTTP 404. Locate a current source URL."
 
 
 def test_the_browser_renders_the_fetched_page_without_a_network(reader, monkeypatch):
