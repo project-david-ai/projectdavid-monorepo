@@ -32,8 +32,9 @@ class ComponentTests(unittest.TestCase):
     def test_wait_for_it_is_not_shared(self):
         self.assertEqual(self.on("apps/core/docker/common/wait-for-it.sh"), ["sandbox"])
 
-    def test_ci_tooling_rebuilds_ingestion_like_the_legacy_workflow_did(self):
-        self.assertIn("ingestion", self.on(".github/workflows/_core.yml"))
+    def test_core_image_ci_tooling_rebuilds_api_and_ingestion(self):
+        for path in (".github/workflows/_core.yml", "tools/ci/core_components.py", "tools/ci/core_components.json"):
+            self.assertEqual(self.on(path), ["api", "ingestion"], path)
 
     def test_unknown_base_rebuilds_everything(self):
         self.assertTrue(all(cc.affected(self.rules, None).values()))
