@@ -4913,8 +4913,8 @@ mutants:
     invariant: INV-AUT-01
     file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
     edits:
-      - find: "        return authorised_tool_names(cfg.get(\"tools\"))\n"
-        replace: "        return ROUTED_TOOL_NAMES\n"
+      - find: "        allowed = set(authorised_tool_names(cfg.get(\"tools\")))\n"
+        replace: "        allowed = set(ROUTED_TOOL_NAMES)\n"
     tests: [test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare, test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides]
     rationale: The gate allows every routed tool whatever the Assistant declared.
 
