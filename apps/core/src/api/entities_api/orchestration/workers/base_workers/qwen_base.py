@@ -18,6 +18,9 @@ from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
+from src.api.entities_api.clients.inference_accounting_context import (
+    managed_research_scope_matches,
+)
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.clients.multimodal_utils import (
@@ -298,7 +301,12 @@ class QwenBaseWorker(
                     raise RuntimeError(
                         "Deep Research requires the caller Project David API key."
                     )
-                if not api_key:
+                if not api_key and not managed_research_scope_matches(
+                    model=pre_mapped_model,
+                    run_id=run_id,
+                    thread_id=thread_id,
+                    assistant_id=_original_assistant_id,
+                ):
                     raise RuntimeError(
                         "Deep Research requires the caller provider API key."
                     )
@@ -617,20 +625,15 @@ class QwenBaseWorker(
             if defer_managed_content and stop_event.is_set():
                 raise asyncio.CancelledError()
 
-            # No reply and no tool call: save nothing and leave the run open; the
-            # engine asks again.
-            empty_turn = self._flag_empty_turn(
-                run_id, assistant_reply, tool_calls_batch
-            )
-            if message_to_save and not defer_research_final and not empty_turn:
+            if message_to_save and not defer_research_final:
                 await self.finalize_conversation(
                     message_to_save, thread_id, self.assistant_id, run_id
                 )
 
-            if not defer_research_final and not empty_turn:
+            if not defer_research_final:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and not defer_research_final and not empty_turn:
+            if not tool_calls_batch and not defer_research_final:
                 if defer_managed_content:
                     if stop_event.is_set():
                         raise asyncio.CancelledError()

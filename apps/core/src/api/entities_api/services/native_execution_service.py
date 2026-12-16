@@ -19,7 +19,7 @@ from src.api.entities_api.cache.scratchpad_cache import ScratchpadCache
 from src.api.entities_api.cache.web_cache import WebSessionCache
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_redis_sync
-from src.api.entities_api.models.models import Run, VectorStore
+from src.api.entities_api.models.models import Action, Message, Run, Thread, VectorStore
 from src.api.entities_api.services.actions_service import ActionService
 from src.api.entities_api.services.assistants_service import AssistantService
 from src.api.entities_api.services.erasure_state import require_mutable_user
@@ -36,6 +36,170 @@ from src.api.entities_api.services.web_reader import UniversalWebReader
 
 LOG = LoggingUtility()
 _RESULT_UNSET = object()
+_RESEARCH_SEARCH_LIMIT = 3
+
+
+def _research_search_window(rows, run_id):
+    """Count admitted searches and blocked attempts since this run's last read.
+
+    Only a recorded retrieval outcome resets the window; scratchpad activity,
+    cached-page navigation, and other workers' activity cannot reset it.
+    """
+    searches = blocked = 0
+    for event in reversed(rows):
+        if event.details.get("checkpoint_id") != run_id:
+            continue
+        if event.event_type == "research_retrieval":
+            break
+        if event.event_type == "research_search_blocked":
+            blocked += 1
+        elif (
+            event.event_type == "research_tool_admitted"
+            and event.details.get("tool_name") == "perform_web_search"
+        ):
+            searches += 1
+    return searches, blocked
+
+
+_RESEARCH_PAGE_TOOLS = {"read_web_page", "search_web_page", "scroll_web_page"}
+_RESEARCH_EXCERPT_LIMIT = 6000
+_RESEARCH_INVENTORY_LIMIT = 24000
+
+
+def _research_url_digest(url):
+    return hashlib.sha256(urldefrag(url)[0].encode()).hexdigest()
+
+
+def _research_payload_digest(url, content):
+    return hashlib.sha256(
+        json.dumps([url, content], ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+def _research_message_record(db, *, owner_id, run_id, action_id, message_id, call_id):
+    """Resolve only the persisted, correlated output of a successful page tool."""
+    if not all(
+        isinstance(v, str) and v for v in (run_id, action_id, message_id, call_id)
+    ):
+        return None
+    run = db.get(Run, run_id)
+    action = db.get(Action, action_id)
+    message = db.get(Message, message_id)
+    if run is None or action is None or message is None or run.user_id != owner_id:
+        return None
+    thread = db.get(Thread, run.thread_id)
+    if thread is None or thread.owner_id != owner_id:
+        return None
+    if (
+        action.run_id != run_id
+        or action.tool_name not in _RESEARCH_PAGE_TOOLS
+        or getattr(action.status, "value", action.status) != "completed"
+        or action.tool_call_id != call_id
+        or message.thread_id != run.thread_id
+        or message.role != "tool"
+        or message.tool_call_id != call_id
+    ):
+        return None
+    metadata = message.meta_data
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("action_id") != action_id
+        or metadata.get("is_error") is not False
+    ):
+        return None
+    args = action.function_args
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return None
+    url = args.get("url") if isinstance(args, dict) else None
+    content = message.content
+    if (
+        not isinstance(url, str)
+        or not url.startswith(("http://", "https://"))
+        or not isinstance(content, str)
+        or not content.strip()
+        or content.lstrip().startswith("❌ ")
+    ):
+        return None
+    return {"url": url, "tool": action.tool_name, "content": content, "run_id": run_id}
+
+
+def _research_inventory(db, rows, *, owner_id, run_id, root_id):
+    """Recover scoped evidence from the original transcript, not worker reports.
+
+    Ledger events carry opaque message/action references and a payload digest.
+    Missing, modified or out-of-scope records are not included.
+    """
+    verified = set()
+    sources = {}
+    for event in rows:
+        origin = event.details.get("checkpoint_id")
+        if run_id != root_id and origin != run_id:
+            continue
+        if (
+            event.event_type == "research_retrieval"
+            and event.details.get("status") == "success"
+        ):
+            verified.add((origin, event.evidence_sha256))
+        if event.event_type != "research_excerpt":
+            continue
+        record = _research_message_record(
+            db,
+            owner_id=owner_id,
+            run_id=origin,
+            action_id=event.action_id_snapshot,
+            message_id=event.evidence_ref,
+            call_id=event.tool_call_id_snapshot,
+        )
+        if record is None:
+            continue
+        url, content = record["url"], record["content"]
+        if (
+            (origin, _research_url_digest(url)) not in verified
+            or record["tool"] != event.details.get("tool_name")
+            or _research_payload_digest(url, content) != event.evidence_sha256
+        ):
+            continue
+        # Keep exact URLs; never truncate one into a different citation.
+        if len(url) > 2048:
+            continue
+        item = {
+            "url": url,
+            "tool": record["tool"],
+            "excerpt": content[:_RESEARCH_EXCERPT_LIMIT],
+        }
+        bucket = sources.setdefault(url, [])
+        if item not in bucket:
+            bucket.append(item)
+    # Give each distinct source a first opportunity before adding extra excerpts.
+    # Keyword matches normally contain more relevant evidence than page zero.
+    for bucket in sources.values():
+        bucket.sort(
+            key=lambda item: {
+                "search_web_page": 0,
+                "scroll_web_page": 1,
+                "read_web_page": 2,
+            }[item["tool"]]
+        )
+    selected = []
+    used = 2  # JSON list brackets
+    while any(sources.values()):
+        for bucket in sources.values():
+            if not bucket:
+                continue
+            item = bucket.pop(0)
+            # Bound the first pass fairly even for many sources. Escaping counts
+            # towards the actual serialized character budget.
+            item["excerpt"] = item["excerpt"][
+                : max(600, min(_RESEARCH_EXCERPT_LIMIT, 20000 // len(sources)))
+            ]
+            size = len(json.dumps(item, ensure_ascii=False)) + (2 if selected else 0)
+            if used + size <= _RESEARCH_INVENTORY_LIMIT:
+                selected.append(item)
+                used += size
+    return selected
 
 
 class NativeExecutionService:
@@ -538,6 +702,12 @@ class NativeExecutionService:
                         details={"status": state},
                     )
 
+                ledger.complete_epoch(
+                    db,
+                    epoch_id=epoch.id,
+                    terminal_status=state,
+                )
+
         await run_tracked_sync(_retire)
 
     async def retrieve_run(self, run_id: str) -> Any:
@@ -624,6 +794,9 @@ class NativeExecutionService:
         call_id=None,
         url=None,
         success=False,
+        action_id=None,
+        message_id=None,
+        content=None,
     ):
         """Atomic tree budgets in the existing ledger, serialized by the root Run.
 
@@ -669,6 +842,8 @@ class NativeExecutionService:
                                     "research_tool_admitted",
                                     "research_retrieval",
                                     "research_synthesis",
+                                    "research_search_blocked",
+                                    "research_excerpt",
                                 )
                             ),
                         )
@@ -677,14 +852,25 @@ class NativeExecutionService:
                 )
                 tools = [e for e in rows if e.event_type == "research_tool_admitted"]
                 retrievals = [e for e in rows if e.event_type == "research_retrieval"]
+                # A worker's inaccessible sources must not close sibling workers
+                # or the supervisor. Keep the shared evidence and hard budgets
+                # tree-wide, but scope the consecutive failure circuit breaker.
+                run_retrievals = [
+                    e for e in retrievals if e.details.get("checkpoint_id") == run_id
+                ]
+                searches, blocked = (
+                    _research_search_window(rows, run_id)
+                    if run_id != root.id
+                    else (0, 0)
+                )
                 deadline = float(root_epoch.created_at) + 300
                 reason = None
                 if time.time() >= deadline:
                     reason = "deadline"
                 elif len(tools) >= 80:
                     reason = "tool_budget"
-                elif len(retrievals) >= 3 and all(
-                    e.details.get("status") == "failed" for e in retrievals[-3:]
+                elif len(run_retrievals) >= 3 and all(
+                    e.details.get("status") == "failed" for e in run_retrievals[-3:]
                 ):
                     reason = "unproductive_retrievals"
                 elif any(
@@ -693,6 +879,8 @@ class NativeExecutionService:
                     for e in rows
                 ):
                     reason = "synthesis"
+                elif blocked >= 2:
+                    reason = "search_loop"
                 result = {
                     "cancelled": False,
                     "closed": bool(reason),
@@ -701,11 +889,16 @@ class NativeExecutionService:
                     "hard_deadline": deadline + (210 if run_id == root.id else 90),
                     "evidence": [
                         e.evidence_sha256
-                        for e in retrievals
+                        # A worker must establish its own evidence. Only the
+                        # supervisor may synthesize across the research tree.
+                        for e in (retrievals if run_id == root.id else run_retrievals)
                         if e.details.get("status") == "success"
                     ],
                 }
                 if operation == "synthesis":
+                    result["inventory"] = _research_inventory(
+                        db, rows, owner_id=root.user_id, run_id=run_id, root_id=root.id
+                    )
                     if not any(
                         e.event_type == "research_synthesis"
                         and e.details.get("checkpoint_id") == run_id
@@ -741,6 +934,24 @@ class NativeExecutionService:
                             for e in retrievals
                         ):
                             reason = "inaccessible_url"
+                    if (
+                        not reason
+                        and run_id != root.id
+                        and tool_name == "perform_web_search"
+                        and searches >= _RESEARCH_SEARCH_LIMIT
+                    ):
+                        # A rejected search is not an admitted tool call and
+                        # must not consume the existing tree-wide tool budget.
+                        ledger.append_event(
+                            db,
+                            epoch_id=root_epoch.id,
+                            event_type="research_search_blocked",
+                            tool_call_id=call_id,
+                            details={"checkpoint_id": run_id},
+                        )
+                        reason = "search_loop" if blocked else "search_requires_read"
+                        if blocked:
+                            result["closed"] = True
                     result["allowed"] = not bool(reason)
                     result["reason"] = reason
                     if not reason:
@@ -752,19 +963,60 @@ class NativeExecutionService:
                             evidence_sha256=digest,
                             details={"tool_name": tool_name, "checkpoint_id": run_id},
                         )
-                elif operation == "retrieval":
-                    ledger.append_event(
-                        db,
-                        epoch_id=root_epoch.id,
-                        event_type="research_retrieval",
-                        evidence_sha256=hashlib.sha256(
-                            urldefrag(url)[0].encode()
-                        ).hexdigest(),
-                        details={
-                            "status": "success" if success else "failed",
-                            "checkpoint_id": run_id,
-                        },
-                    )
+                elif operation in {"retrieval", "excerpt"}:
+                    # Page navigation may enrich a source already read by this
+                    # Run, but never establishes new citation authority or resets
+                    # the search/failure circuit breakers.
+                    digest = _research_url_digest(url)
+                    if operation == "excerpt" and not any(
+                        e.evidence_sha256 == digest
+                        and e.details.get("status") == "success"
+                        for e in run_retrievals
+                    ):
+                        return result
+                    record = None
+                    if success and (action_id is not None or message_id is not None):
+                        record = _research_message_record(
+                            db,
+                            owner_id=root.user_id,
+                            run_id=run_id,
+                            action_id=action_id,
+                            message_id=message_id,
+                            call_id=call_id,
+                        )
+                        if (
+                            record is None
+                            or record["url"] != url
+                            or record["content"] != content
+                            or record["tool"] != tool_name
+                            or (operation == "retrieval")
+                            != (tool_name == "read_web_page")
+                        ):
+                            raise RuntimeError(
+                                "Research evidence does not match persisted tool output"
+                            )
+                    if operation == "retrieval":
+                        ledger.append_event(
+                            db,
+                            epoch_id=root_epoch.id,
+                            event_type="research_retrieval",
+                            evidence_sha256=digest,
+                            details={
+                                "status": "success" if success else "failed",
+                                "checkpoint_id": run_id,
+                            },
+                        )
+                    if record is not None:
+                        ledger.append_event(
+                            db,
+                            epoch_id=root_epoch.id,
+                            event_type="research_excerpt",
+                            action_id=action_id,
+                            tool_call_id=call_id,
+                            evidence_ref=message_id,
+                            evidence_sha256=_research_payload_digest(url, content),
+                            details={"checkpoint_id": run_id, "tool_name": tool_name},
+                        )
                 return result
 
         result = await run_tracked_sync(transact)

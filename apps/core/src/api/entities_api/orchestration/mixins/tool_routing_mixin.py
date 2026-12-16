@@ -290,6 +290,9 @@ class ToolRoutingMixin:
                 except (KeyError, TypeError):
                     continue
 
+        if getattr(self, "_research_output_role", None) == "worker":
+            allowed.discard("update_scratchpad")
+
         return frozenset(allowed)
 
     # ------------------------------------------------------------------
@@ -337,6 +340,7 @@ class ToolRoutingMixin:
             assistant_id
         )
 
+        search_correction_pending = False
         for fc in batch:
             await self._native_exec.assert_execution_active(run_id)
             name = fc.get("name")
@@ -363,7 +367,12 @@ class ToolRoutingMixin:
             # User-defined functions are not platform tools and are never
             # gated here — they fall through to _handover_to_consumer below.
             # ----------------------------------------------------------
-            if self._is_platform_tool(name) and name not in allowed_platform_tool_names:
+            if (
+                self._is_platform_tool(name) and name not in allowed_platform_tool_names
+            ) or (
+                getattr(self, "_research_output_role", None) == "worker"
+                and name == "update_scratchpad"
+            ):
                 LOG.warning(
                     "TOOL-ROUTER ▸ Rejecting unopted platform tool call: %s "
                     "(assistant=%s has not declared this tool in its tools array)",
@@ -392,23 +401,49 @@ class ToolRoutingMixin:
 
             LOG.info("TOOL-ROUTER ▸ scratchpad thread id: %s", scratch_pad_thread)
             if getattr(self, "_research_output_role", None):
-                admission = await self._native_exec.research_control(
-                    run_id,
-                    operation="tool",
-                    tool_name=name,
-                    arguments=args,
-                    call_id=current_call_id,
-                )
+                if search_correction_pending and name == "perform_web_search":
+                    # The model has not seen the corrective response yet.
+                    # Reject the rest of this batch's searches without treating
+                    # them as a second decision to ignore the correction.
+                    admission = {"allowed": False, "reason": "search_requires_read"}
+                else:
+                    admission = await self._native_exec.research_control(
+                        run_id,
+                        operation="tool",
+                        tool_name=name,
+                        arguments=args,
+                        call_id=current_call_id,
+                    )
                 if getattr(self, "_research_finalizing", False) or not admission.get(
                     "allowed"
                 ):
-                    self._research_force_synthesis = True
+                    reason = admission.get("reason") or "synthesis"
+                    if (
+                        reason == "search_requires_read"
+                        and not admission.get("closed")
+                        and not getattr(self, "_research_finalizing", False)
+                        and not getattr(self, "_research_force_synthesis", False)
+                    ):
+                        search_correction_pending = True
+                        feedback = (
+                            "Search limit reached: read a relevant result with "
+                            "read_web_page before searching again. Search snippets "
+                            "are not verified evidence."
+                        )
+                    else:
+                        self._research_force_synthesis = True
+                        feedback = "Research tool unavailable: " + str(reason)
+                    LOG.warning(
+                        "RESEARCH_TOOL_BLOCKED run=%s tool=%s reason=%s",
+                        run_id,
+                        name,
+                        reason,
+                    )
                     await self._native_exec.submit_tool_output(
                         thread_id=thread_id,
                         assistant_id=assistant_id,
                         tool_call_id=current_call_id,
-                        content="Research tool unavailable: "
-                        + str(admission.get("reason") or "synthesis"),
+                        content=feedback,
                         is_error=True,
                     )
                     continue
