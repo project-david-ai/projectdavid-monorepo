@@ -33,7 +33,7 @@ requests>=2.31.0
 Pillow==13.0.0
 
 #sandbox sec
-jwt
+PyJWT==2.10.1
 
 # -----------------------
 # Telemetry packages
