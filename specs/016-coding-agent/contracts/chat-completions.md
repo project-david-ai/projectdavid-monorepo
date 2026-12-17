@@ -1,0 +1,209 @@
+# Contract: OpenAI-compatible chat completions (phase 1)
+
+Proposed; nothing here exists yet. The route is a client edge over Core's managed transport: it
+speaks OpenAI Chat Completions to the caller and runs every completion as one accounted attempt of
+the key's owner. A self-hosted deployment may also serve its own open models through it (section 4,
+"The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
+Rules: INV-IAM-10, INV-INF-08 to INV-INF-13 and INV-TRN-03
+([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, E28,
+E33, E34, O2, O12.
+
+## 1. Routes and switches
+
+| Method and path | Purpose |
+|---|---|
+| `POST /v1/chat/completions` | one completion, streamed or not |
+| `GET /v1/models` | the models the key's owner may use through the route |
+| `GET /v1/models/{model}` | one of them (the id may contain `/`) |
+
+- `OPENAI_COMPAT_ENABLED` (default `false`). When it is not `true` the three paths are not mounted
+  and answer like any unknown path.
+- When it is `true` but the managed path is off (`BEDROCK_ENABLED`,
+  `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` not all `true`),
+  completions of managed models answer 503 `service_unavailable` and the list holds no managed
+  model; it is empty unless the operator turns on another source.
+- `OPENAI_COMPAT_SOURCES` (default `managed`) names the sources the route serves: `managed`, and,
+  for self-hosted deployments, `local`, the open models that the deployment serves itself
+  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 4; INV-INF-13). Provider keys
+  are not a source (research M15).
+- `POST /v1/completions` and every other route are unchanged.
+
+## 2. The key
+
+- The key is read from `Authorization: Bearer <key>` or from `X-API-Key: <key>`. When both are sent
+  they must be the same key; otherwise 401.
+- The key is verified by the one key check that exists (prefix lookup, hash, expiry, request
+  tracking, the erasure fence). The billed account is the key's owner.
+- Every refusal is 401 with the fixed text `Invalid or inactive API Key.` and the code
+  `invalid_api_key`, whatever the reason (unknown, expired, revoked, owner under erasure, headers
+  that disagree).
+- Read-only keys (spec 015, in review) may list models and are refused for completions with 403
+  `permission_denied`.
+- A bearer sent to any other route is ignored, as today.
+
+## 3. Request: `POST /v1/chat/completions`
+
+The body is JSON of at most `OPENAI_COMPAT_MAX_BODY_BYTES` (default 4 MiB; larger is 413). Every
+field below is checked before the attempt is claimed, so a refused request spends nothing.
+
+### Honoured
+
+| Field | Rule |
+|---|---|
+| `model` | required; an id from `GET /v1/models` (for example `bedrock/qwen.qwen3-coder-next`); otherwise 404 `model_not_found` |
+| `messages` | required; 1 to `OPENAI_COMPAT_MAX_MESSAGES` (default 4,096) |
+| message roles | `system`, `developer` (sent as `system`), `user`, `assistant`, `tool`; `function` is refused |
+| message content | a string, or a list of parts. Text parts are concatenated in order (OpenHands sends lists, research O2); `cache_control` on a text part is ignored; an image part is accepted only for a model the registry marks as vision; any other part is refused |
+| `assistant` messages | may carry `tool_calls` (type `function`, `id`, `function.name`, `function.arguments` as a string) with empty or null content |
+| `tool` messages | need a `tool_call_id` that answers a call of the closest preceding `assistant` message; otherwise 400 (a provider would refuse it after admission) |
+| `tools` | 0 to `OPENAI_COMPAT_MAX_TOOLS` (default 128) tools of type `function`; a name matches `^[A-Za-z0-9_-]{1,64}$`; `parameters` is a JSON Schema object; `strict` is accepted and not applied |
+| `tool_choice` | `auto`, `none`, `required`, or a named function that is declared; passed through |
+| `stream` | `true` or `false` (default `false`) |
+| `stream_options.include_usage` | when `true`, a usage chunk precedes `[DONE]` |
+| `max_completion_tokens`, `max_tokens` | either (the same value if both); 1 to the model's completion cap; absent means the cap |
+| `reasoning_effort` | `low`, `medium` or `high`, for a model whose family supports it; otherwise 400 |
+
+### Accepted and not applied
+
+`temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `seed`, `parallel_tool_calls`,
+`user`, `metadata`, `store`, `service_tier` and a message's `name`. The managed transport keeps each
+model's verified provider defaults (research E5), so these change nothing; the response names every
+one that was sent in the header `X-ProjectDavid-Ignored-Params`, so that nothing is dropped
+silently. Nothing is stored whatever `store` says.
+
+### Refused with 400 naming the parameter
+
+`n` other than 1, `logprobs`, `top_logprobs`, `logit_bias`, `response_format` other than
+`{"type": "text"}`, `stop` (until the maintainer's model data confirms it, research M8),
+`prediction`, `modalities`, `audio`, `web_search_options`, `functions`, `function_call`, a provider
+credential of any name, and any field not listed in this section.
+
+## 4. Order of work and billing
+
+1. Read and verify the key (section 2).
+2. Parse and check the request (section 3); 400, 404 or 413 here spend nothing.
+3. Take an in-flight slot of the owner (`OPENAI_COMPAT_MAX_IN_FLIGHT`, default 8); none free is 429
+   `rate_limit_exceeded` with `Retry-After`.
+4. Open the accounting scope with the owner, the requested model, no Run and no provider key; the
+   managed transport then reserves and claims the attempt (the erasure fence runs here again) and
+   asks the billing service to admit a hold. Insufficient credit is 402 `insufficient_quota` and the
+   provider is not called.
+5. Dispatch to the provider through the managed transport, unchanged.
+6. Stream or collect the reply (sections 5 and 6).
+7. Finalise the attempt with the provider's final usage; a request the provider confirms as invalid
+   is rejected (the hold is released); otherwise the attempt is settled.
+8. Only after settlement: send `[DONE]`, or the non-streamed body.
+9. Release the slot (also when anything above fails; the slot expires on its own if the process
+   dies).
+
+| Outcome | Claims | Admissions | Settlements | Rejections | Provider called |
+|---|---|---|---|---|---|
+| success | 1 | 1 | 1 | 0 | yes |
+| refused at steps 1 to 3 | 0 | 0 | 0 | 0 | no |
+| insufficient credit | 1 | refused | 0 | 0 | no |
+| provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
+| provider fails (other than a confirmed invalid request) | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
+| no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
+| client disconnects | 1 | 1 | settled if final usage arrived, otherwise held | 0 | yes |
+
+### The local source (self-hosted deployments)
+
+For a model of the `local` source, steps 1 to 3, 6 and 9 are the same. Step 4 opens the accounting
+scope with the owner and the model, with no provider key; step 5 calls the deployment's own
+inference through the worker that the Run path uses for that model (an active deployment from the
+registry, or the deployment's configured server), never through the managed transport and never an
+address the caller names. A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
+admission, settlement or rejection, so 402 never applies and `[DONE]` or the body is sent when the
+reply ends. The call is an inference usage attempt of the owner, recorded where usage persistence is
+on, as on the Run path (INV-INF-13).
+
+## 5. Response, not streamed
+
+`200` with a `chat.completion` object, sent only after settlement:
+
+- `id` (`chatcmpl-` and a random part), `object`, `created` (time of the response), `model` (as
+  requested);
+- one choice, `index` 0, with `message` (`role` `assistant`, `content` as a string or null,
+  `tool_calls` when the model called tools, `reasoning_content` when the provider returned reasoning
+  text and the maintainer keeps it, research M9) and `finish_reason` (`stop`, `length`, `tool_calls`
+  or `content_filter`);
+- `usage`: `prompt_tokens`, `completion_tokens`, `total_tokens`,
+  `prompt_tokens_details.cached_tokens`, and `completion_tokens_details.reasoning_tokens` when the
+  provider reports it. These are the attempt's final usage, the numbers that were settled.
+
+Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when any ignored parameter was sent.
+
+## 6. Response, streamed
+
+`200` with `text/event-stream`:
+
+- `data: <chat.completion.chunk>` frames built from the provider's parsed deltas only (never a raw
+  provider frame and never one of Core's internal frames): the first carries the role; then
+  `content` deltas, `tool_calls` deltas (`index`, `id`, `function.name`, argument fragments) and
+  `reasoning_content` deltas (if kept); the last choice chunk carries `finish_reason`;
+- a usage chunk with `choices: []` when `stream_options.include_usage` is `true`;
+- `data: [DONE]` only after settlement;
+- `: keepalive` comment lines every `OPENAI_COMPAT_KEEPALIVE_SECONDS` (default 15) while no frame
+  is due;
+- on a failure after the stream began: one `data: {"error": {...}}` frame with a fixed text (section
+  7), then the stream closes without `[DONE]`.
+
+## 7. Errors
+
+Every error is `{"error": {"message": <fixed text>, "type": <type>, "param": <name or null>, "code":
+<code>}}`. No provider text, exception text, host, key or other tenant's identifier is ever part of
+it.
+
+| Status | `type` | `code` | When |
+|---|---|---|---|
+| 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field |
+| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the input is too long (classified from the provider's error code, never forwarded; to confirm from the maintainer's model data, research M8) |
+| 400 | `invalid_request_error` | `provider_rejected` | the provider confirms the request invalid for another reason |
+| 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
+| 402 | `insufficient_quota` | `insufficient_quota` | the billing service refuses the hold (research D8, M2) |
+| 403 | `invalid_request_error` | `permission_denied` | a read-only key asks for a completion |
+| 404 | `invalid_request_error` | `model_not_found` | unknown, private, outside the sources turned on, or not available model; the text does not say which |
+| 413 | `invalid_request_error` | `request_too_large` | the body is over the limit |
+| 429 | `rate_limit_exceeded` | `rate_limit_exceeded` | no in-flight slot; `Retry-After` is set |
+| 502 | `server_error` | `upstream_error` | the provider failed, or the reply could not be settled (the non-streamed body is not sent) |
+| 503 | `server_error` | `service_unavailable` | the managed path is switched off (for a managed model) |
+
+The official OpenAI client retries 408, 409, 429 and every status from 500 (research O12); 402 is
+therefore not retried, and an agent out of credit stops.
+
+## 8. `GET /v1/models`
+
+```json
+{"object": "list", "data": [
+  {"id": "bedrock/qwen.qwen3-coder-next", "object": "model", "created": 1770163200,
+   "owned_by": "projectdavid", "context_window": 262144, "max_completion_tokens": 16384,
+   "supports_tools": true, "supports_vision": false, "supports_reasoning_effort": false}
+]}
+```
+
+- Only the public managed models (and those commissioned for the owner) while the managed path is
+  on, plus, with `local`, the deployment's own open models that the key's owner may use; an empty
+  list otherwise. For a local model, `context_window` comes from its deployment's record or
+  `MODEL_LIMITS`, `max_completion_tokens` from `MODEL_LIMITS` or else 4,096, and the `supports_*`
+  fields are left out.
+- `created` is a fixed value per model kept in the registry, not the time of the request.
+- `context_window` comes from the capability data that the maintainer provides (research M8) and
+  is left out for a model whose window it does not yet give. The example's window is the model's
+  native 262,144 tokens; the provider's card says 256K, and that data settles the exact number the
+  provider enforces.
+- `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
+
+## 9. Logs and records
+
+One structured line per request: request id, owner (as the usage ledger identifies it), model,
+stream, status, error code, attempt id, token counts and duration. Never a message, a tool
+definition, a tool argument, a reply, reasoning text, a provider error text or a key. The inference
+usage attempt is the only record; no Thread, Message, Run or Action is created.
+
+## 10. Client settings (examples, not part of the contract)
+
+| Client | Settings |
+|---|---|
+| OpenAI Python client | `OpenAI(base_url="https://<core-host>/v1", api_key="<key>")`, model `bedrock/qwen.qwen3-coder-next` |
+| OpenHands (LiteLLM) | custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL `https://<core-host>/v1`, API key `<key>` |
+| `curl` | `-H "Authorization: Bearer <key>"` on `POST https://<core-host>/v1/chat/completions` |

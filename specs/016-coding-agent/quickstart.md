@@ -1,0 +1,174 @@
+# Quickstart: the coding agent
+
+This is a design: nothing below runs yet except section 1. Each later section says how a phase will
+be used and checked once it is built, so that the design can be judged against real use.
+
+## 1. What can be checked today
+
+```bash
+git diff --stat origin/dev -- . ':!specs/016-coding-agent'   # nothing: the design touches only this folder
+cd tests/invariants && python -m pytest -m "not mutation"     # unchanged: the context is not catalogued yet
+```
+
+Read in this order: [spec.md](spec.md) (what is promised, by phase), [research.md](research.md)
+(facts, decisions, maintainer items), [plan.md](plan.md) (constitution check, the proposed
+amendment, the pull requests), then the contracts.
+
+## 2. Phase 1: use a managed model from a coding agent (planned)
+
+The operator sets `OPENAI_COMPAT_ENABLED=true` beside the managed switches that exist
+(`BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED`, `MANAGED_BILLING_ROUTING_ENABLED`).
+
+```bash
+curl -s https://<core-host>/v1/models -H "Authorization: Bearer $PD_KEY"
+
+curl -s https://<core-host>/v1/chat/completions \
+  -H "Authorization: Bearer $PD_KEY" -H "Content-Type: application/json" \
+  -d '{"model": "bedrock/qwen.qwen3-coder-next", "stream": true,
+       "stream_options": {"include_usage": true},
+       "messages": [{"role": "user", "content": "Write a Python function that reverses a list."}]}'
+```
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="https://<core-host>/v1", api_key=PD_KEY)
+reply = client.chat.completions.create(
+    model="bedrock/qwen.qwen3-coder-next",
+    messages=[{"role": "user", "content": "Explain what a race condition is."}],
+)
+```
+
+OpenHands: in its LLM settings, custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL
+`https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
+call, and shows in `GET /v1/usage` without a Run id.
+
+The proofs: `cd tests/invariants && python -m pytest test_openai_compat.py`.
+
+## 3. Phase 2: a coding Run (planned)
+
+```text
+1. Create an Assistant in Agent Mode with tools [{"type": "coding", "mode": "build"}]
+   and a managed model, for example bedrock/qwen.qwen3-coder-next.
+2. Upload the project as an archive (Files API) and create a thread.
+3. PUT /v1/threads/{thread_id}/workspace  {"source_file_id": "<file id>"}
+4. Add a message ("make the failing test in tests/test_parser.py pass") and start a Run.
+   The model views files, edits them and runs the tests in its session.
+5. When the Run completes: POST /v1/threads/{thread_id}/workspace/export {"format": "diff"}
+   returns a file id; download the diff and apply it on your side.
+```
+
+For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
+thread: it sees the same workspace, read-only. The harness progress route
+(`GET /v1/runs/{run_id}/harness`) shows how far the Run has got; the coding events are ledger events
+of its attempt and hold no content.
+
+The proofs: `cd tests/invariants && python -m pytest test_coding_agent.py`, and the real-runtime
+suite in `apps/core/tests/sandbox_isolation/` (CI job `image`).
+
+### Phase 2b: let the session download (planned)
+
+The operator runs the egress proxy container with the deployment's CA files
+(`CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE`), sets `CODING_EGRESS_ENABLED=true` and
+names the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone). The owner then declares:
+
+```json
+{"type": "coding", "mode": "build", "network": "allowlist"}
+```
+
+In the session, `pip install -r requirements.txt` and `git clone https://github.com/<owner>/<repo>`
+work. A host off the list, an upload, a push or a credential gets a fixed text from the proxy, and
+the `terminal` result names the refused host. Without `network`, or with the switch off, the
+session has no network at all. The proofs: `cd tests/invariants && python -m pytest
+test_coding_egress.py`, and the network probes of the real-runtime suite
+([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
+
+## 4. Phase 3: long Runs (planned)
+
+Nothing to switch on: a coding Run condenses when its context reaches 80% of the model's input
+budget. The `context_masked`, `context_summarised` and `context_truncated` events of its attempt say
+when and by how much; a summary also appears as a message of the thread, starting with
+`Summary of the earlier part of this conversation (made by the platform):`. A Run that no longer
+fits ends with the reason code `context_exhausted`.
+
+## 5. Phase 4: the comparison (planned)
+
+```bash
+cd tools/eval/swebench
+python run_arm.py --arm openhands --list dev --base-url https://<core-host>/v1
+python run_arm.py --arm core --list dev --base-url https://<core-host>
+python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified \
+  --predictions_path predictions/openhands.jsonl --max_workers 8 --run_id openhands-dev
+python report.py --prices <operator price table> --out ../../../specs/016-coding-agent/evaluation/
+```
+
+The command names are placeholders for the tool phase 4 builds; the protocol is
+[contracts/evaluation-protocol.md](contracts/evaluation-protocol.md).
+
+## 6. Clients and self-hosting (planned)
+
+A client app on the SDK, against the hosted platform or a self-hosted Core alike (phase 2a;
+[contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). The `workspaces`
+client and the `Coding*` events are planned; the rest exists today.
+
+```python
+from projectdavid import Entity
+from projectdavid.events import CodingCallEvent, CodingEditEvent, CodingOutputEvent, ContentEvent
+
+client = Entity(base_url=BASE_URL, api_key=PD_KEY)
+
+assistant = client.assistants.create_assistant(
+    name="coder",
+    instructions="Fix bugs in the user's repository and run its tests.",
+    tools=[{"type": "coding", "mode": "build"}],
+    agent_mode=True,
+)
+thread = client.threads.create_thread()
+client.workspaces.upload_directory(thread.id, ".")   # packs the repository and imports it
+message = client.messages.create_message(
+    thread_id=thread.id, role="user", assistant_id=assistant.id,
+    content="Make the failing test in tests/test_parser.py pass.",
+)
+run = client.runs.create_run(assistant_id=assistant.id, thread_id=thread.id)
+
+stream = client.synchronous_inference_stream
+stream.setup(thread_id=thread.id, assistant_id=assistant.id, message_id=message.id, run_id=run.id)
+for event in stream.stream_events(model="bedrock/qwen.qwen3-coder-next"):
+    if isinstance(event, CodingCallEvent):
+        print("$", event.command or event.path)
+    elif isinstance(event, (CodingOutputEvent, ContentEvent)):
+        print(event.content, end="")
+    elif isinstance(event, CodingEditEvent):
+        print(event.diff)
+
+print(client.workspaces.download_diff(thread.id))    # apply it on your side
+```
+
+A self-hosted deployment with its own open models: start the stack with a local model server
+(`pdavid --mode up --vllm` or `--ollama`, flags that exist today), then set in its `.env`:
+
+```bash
+OPENAI_COMPAT_ENABLED=true
+OPENAI_COMPAT_SOURCES=managed,local
+MODEL_LIMITS={"ollama/<model>": {"context_window": 65536, "max_completion_tokens": 8192}}
+```
+
+A Hugging Face model that the deployment's inference service runs is listed by the route as
+`vllm/<Hugging Face path>` with the window of its deployment, and each owner's fine-tuned models as
+`vllm/ftm_<id>` for that owner only; a model of the Ollama server is listed because `MODEL_LIMITS`
+names it. The same SDK code runs with any of them as `model`, and external agents reach them through
+the route as in section 2. Nothing of it reaches the managed billing service, and no provider key is
+used by the route.
+
+The reference CLI (a later phase) wraps the client above in one command:
+`projectdavid-code "make the failing test pass"`, which asks before it applies the diff and never
+commits or pushes. After it, editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and
+VS Code, Cursor or Windsurf through an ACP client extension) start `projectdavid-code --acp` as
+their agent and review each edit as a diff before it is written.
+
+## 7. Change the design
+
+Edit the documents in this folder. When a phase is built, its rules move from
+[contracts/proposed-invariants.md](contracts/proposed-invariants.md) into the catalogue with their
+tests and mutants, the specs of the contexts it touches are updated, and `python render_contracts.py`
+(in `tests/invariants`) regenerates the contracts, as for every catalogued context.

@@ -1,0 +1,168 @@
+# Contract: workspaces and sessions (phase 2)
+
+Proposed; nothing here exists yet. A workspace holds a thread's coding files; a session is the
+gVisor sandbox with a persistent shell that works on them for one attempt of one Run. Rules:
+INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
+run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
+A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md). The SDK's methods for
+the workspace routes: [clients-and-self-hosting.md](clients-and-self-hosting.md), section 2.
+
+## 1. Where things run
+
+| Step | Runs in | Never runs in |
+|---|---|---|
+| archive extraction (import) | a one-off sandbox execution: archive read-only, tree and baseline writable | the host |
+| `terminal`, `file_editor`, search | the session sandbox: environment root read-only, tree writable (build) or read-only (plan), private `/tmp` | the host |
+| diff or archive (export) | a one-off sandbox execution: tree and baseline read-only, output writable | the host |
+| undo history, metadata, retention, deletion | the sandbox service on the host, on paths it made itself | the guest |
+| network requests (phase 2b, network on) | the egress proxy container, reached only through the session's own socket | the guest's own network, the sandbox service, the host's network |
+
+The host never opens, lists or follows a path inside the tree (INV-COD-03): the bytes it stores for
+undo come back from the guest helper as data, and the files it deletes are whole directories that
+it created.
+
+## 2. Workspace routes (Core API, owner-scoped)
+
+Every route answers a thread that is not the caller's like a missing one (404), and refuses import,
+export and delete with 409 while a session is live.
+
+| Route | Body | Answer |
+|---|---|---|
+| `PUT /v1/threads/{thread_id}/workspace` | `{"source_file_id": "<id>"}` to import an archive, or `{}` for an empty workspace | the status below; replaces an existing workspace |
+| `GET /v1/threads/{thread_id}/workspace` | none | the status below, or 404 when there is none |
+| `POST /v1/threads/{thread_id}/workspace/export` | `{"format": "diff"}` or `{"format": "archive"}` | `{"file_id": "<id>"}`: a file of the owner in the Files service |
+| `DELETE /v1/threads/{thread_id}/workspace` | none | 204 |
+
+Status: `{"thread_id", "state", "bytes", "files", "created_at", "last_used_at", "expires_at",
+"session_live", "source_sha256"}`. No path or content.
+
+Import rules: the source must be a file of the caller (checked by the Files service), a `.tar`,
+`.tar.gz`, `.tgz` or `.zip` of at most `CODING_WORKSPACE_BYTES` unpacked; an archive with an
+absolute member, a member that climbs out with `..`, a device or a link that leads outside the tree
+is refused as a whole with 422 and a fixed text. The baseline is a copy of the imported tree made in
+the same execution.
+
+Export rules: a diff is `git diff --no-index --binary` between the baseline and the tree, with
+paths relative to the workspace root; an archive is a `.tar.gz` of the tree. Both are stored through
+the Files service as files of the owner, by Core, which receives the bytes from the export
+execution; an export larger than the Files service accepts is refused with 413.
+
+## 3. Sessions
+
+### Opening
+
+A session is opened by the first coding call of an attempt, after that call is admitted (section 4):
+
+- if a live session of the workspace belongs to an older attempt of the same Run, it is closed first
+  (`attempt_superseded`);
+- if a live session of the workspace belongs to another Run, the call is refused with
+  `The workspace is in use by another run.`;
+- if the owner already has `CODING_SESSIONS_PER_OWNER` (2) live sessions, the call is refused with
+  `Too many coding sessions are open for this account.`;
+- if the sandbox cannot start under gVisor, the call is refused with
+  `The coding session is not available.` and no other runtime is tried (INV-COD-02);
+- with network on (phase 2b), the sandbox service asks the egress proxy to open the session's socket
+  before the sandbox starts, and removes it when the session closes. If the proxy cannot open it,
+  the session opens without network, and the fact line of each `terminal` result says
+  `[network: not available]`; nothing is sent another way.
+
+### Living
+
+The session keeps one bash process (section 3 of coding-tools.md) and nothing else of its own. It
+lives through a hand-over of the Run to its client, because the attempt stays open then (spec 014:
+a released attempt is continued, not ended), subject to the idle limit.
+
+### Closing
+
+The session closes, and every process in it is killed, at the first of:
+
+| Reason code | When |
+|---|---|
+| `run_ended` | the Run reaches a terminal status |
+| `attempt_superseded` | a newer attempt takes over the Run (its first call, or the takeover itself) |
+| `cancelled` | the Run is cancelled, from any process |
+| `erasure` | an admission check finds the owner under erasure |
+| `idle` | no call for `CODING_SESSION_IDLE_SECONDS` (600) |
+| `lifetime` | open for `CODING_SESSION_LIFETIME_SECONDS` (14,400) |
+| `limit` | memory, processes, disk or CPU time over the session's limits |
+| `sandbox_error` | the sandbox failed |
+
+Core asks the sandbox service to close a session when the attempt ends (a harness hook beside the
+ones that end the attempt); that request is best effort, so the sandbox service also refuses and
+closes on the next admission that fails, and sweeps idle and over-age sessions on its own.
+
+## 4. Admission of every call
+
+Core mints a short-lived token for each coding call (as it does for the Code Interpreter today, at
+most 60 seconds) naming the Run, its attempt, the Action and the scope `coding`. The sandbox service
+presents it to Core's admission endpoint, which answers yes only if, under the Run's row lock:
+
+1. the Run is `in_progress` and its owner is not under erasure (the fence of principle II);
+2. the attempt named is the Run's newest attempt and its lease is held (INV-HRN-08);
+3. the Action named belongs to the Run and is open;
+4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread.
+
+The answer carries the owner, the workspace, the mode and the environment taken from the Run's
+snapshot, and, in phase 2b, the session's EgressPolicy: the declaration's network level and hosts,
+after the operator's switch, owner gates and deny list (egress-and-abuse.md, section 4). None of it
+comes from the token or the request. A refused admission executes nothing, and closes the session
+of that attempt if one is live (INV-COD-05, PI-16).
+
+## 5. Environments
+
+An environment is a prepared, read-only root filesystem that the operator lists in
+`CODING_ENVIRONMENTS`, with the guest path where the workspace is mounted:
+
+```json
+{"standard": {"root": "<prepared root directory>", "workspace_path": "/workspace"}}
+```
+
+- `standard` is the coding toolset built into the sandbox image: bash, core utilities, `grep`,
+  `find`, `ripgrep` (added: the image has none today, research E16), `git`, `diff`, `patch`, Python
+  3.11 and build tools. It leaves out the network utilities that the image installs for other uses.
+- An operator may list more roots (for phase 4, the SWE-bench instance images exported to roots, with
+  `workspace_path` `/testbed`). Nothing is pulled when a session starts; a root that is missing or
+  writable by the service is refused when the service starts.
+- An environment adds no network (a session's network is its declaration's, phase 2b), no
+  credential and no host path. The guest sees its root read-only, the workspace, a private `/tmp`
+  (which holds `HOME`), its own `/proc` and, with network on, its egress socket and the CA
+  certificate at `/run/egress`. A root that holds a socket file is refused when the service starts,
+  so the only host socket a session can reach is its own.
+
+## 6. Limits (proposed defaults, measured in phase 2)
+
+| Limit | Default | Setting |
+|---|---|---|
+| idle time | 600 s | `CODING_SESSION_IDLE_SECONDS` |
+| lifetime (and never beyond the attempt) | 14,400 s | `CODING_SESSION_LIFETIME_SECONDS` |
+| memory | 2 GiB | `CODING_SESSION_MEMORY_BYTES` |
+| CPU | 2 CPUs, where the deployment runs gVisor with cgroups | `CODING_SESSION_CPUS` |
+| CPU time, measured on the host (research E24) | 7,200 s | `CODING_SESSION_CPU_SECONDS` |
+| processes | 256 | `CODING_SESSION_PROCESSES` |
+| open files | 1,024 | from the hardened limits |
+| private `/tmp` | 512 MiB | `CODING_SESSION_TMP_BYTES` |
+| workspace | 1 GiB | `CODING_WORKSPACE_BYTES` |
+| live sessions per owner | 2 | `CODING_SESSIONS_PER_OWNER` |
+| call timeout | 120 s default, 600 s at most | `CODING_CALL_TIMEOUT_SECONDS` |
+| retention after the last session closes | 72 hours | `CODING_WORKSPACE_RETENTION_SECONDS` |
+
+Every limit starts from a bounded default, as the hardened limits of spec 013 do; `0` does not mean
+unlimited here, and a value that is not a positive integer is a configuration error. The bounds of a
+session's network (phase 2b) are in [egress-and-abuse.md](egress-and-abuse.md), section 4.
+
+## 7. Deletion and erasure
+
+A workspace is deleted when it expires, when its owner deletes it, when its thread is deleted (at
+once if the sandbox service is reachable, otherwise when it expires) and by the erasure of its
+owner: the sandbox's account drain (`services/account_drain.py`), which removes an account's
+sandbox directories from fixed roots and refuses while the sandbox is busy, gains the coding
+workspace root, so the deletion stays a later, retryable step as principle II requires. From the
+erasure's quarantine on, no session is admitted.
+
+## 8. Record
+
+Every call is an Action of the Run, recorded by the harness; the coding events of the data model
+(`coding_session_opened`, `coding_session_closed`, `coding_call_finished`) add the session's facts,
+its CPU seconds included. No event or log line holds a command, a path, file content, output or an
+error text (INV-COD-10). With network on, the proxy logs one line per request and the closing event
+holds the session's totals (egress-and-abuse.md, section 4).
