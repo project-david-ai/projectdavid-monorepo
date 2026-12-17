@@ -84,7 +84,8 @@ RUN set -eu; \
         tar -xjf /tmp/gvisor-download/gvisor.tar.bz2 -C /opt/gvisor; \
         rm -f /opt/gvisor/containerd-shim-runsc-v1; \
         ln -s /opt/gvisor/runsc /usr/local/bin/runsc; \
-        runsc --version; \
+        test -x /opt/gvisor/runsc; \
+        runsc --version | grep -F "release-${GVISOR_RELEASE}"; \
         rm -rf /tmp/gvisor-download; \
     fi
 
