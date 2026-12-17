@@ -31,6 +31,14 @@ _ACTIVE_CLIENTS: Dict[tuple[str, str], "AsyncUnifiedInferenceClient"] = {}
 _REJECTION_LOG = logging.getLogger("projectdavid.billing_reconciliation")
 
 
+class ManagedRequestRejected(RuntimeError):
+    """The provider confirmed a managed request invalid: the hold is released, not settled.
+
+    It keeps the transport's fixed text, so a caller that only knows RuntimeError is unchanged;
+    a client edge may tell its caller that the request was refused (spec 016).
+    """
+
+
 async def _confirmed_validation_rejection(response):
     """Recognize only the verified Bedrock HTTP validation error contract.
 
@@ -291,6 +299,9 @@ class AsyncUnifiedInferenceClient:
                             _REJECTION_LOG.info(
                                 "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=bedrock_http_400_invalid_value",
                                 usage_meter.attempt_id,
+                            )
+                            raise ManagedRequestRejected(
+                                "Inference provider unavailable."
                             )
                         raise RuntimeError("Inference provider unavailable.")
                     error_content = await response.aread()

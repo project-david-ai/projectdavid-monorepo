@@ -8,12 +8,13 @@
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). The
 context has no registered gap, so there is no Convergence phase; Phase 2 keeps the rules held
-as the code changes.
+as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
+([016](../016-coding-agent/tasks.md), phase 1).
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US3)
+- **[Story]**: the user story in spec.md (US1 to US4)
 
 ## Phase 1: Baseline (done)
 
@@ -33,3 +34,12 @@ as the code changes.
 ## Dependencies and execution order
 
 - Phase 1 is complete; T007 depends on the MySQL concurrency harness of 001 T043.
+- Phase 3 is complete; its rules are proved offline over a scripted provider and billing service,
+  and T016 of [016 tasks](../016-coding-agent/tasks.md) runs real clients against a deployment.
+
+## Phase 3: The OpenAI-compatible route (spec 016, phase 1)
+
+- [X] T008 [US4] Catalogue INV-INF-08 to INV-INF-13 under context `accounting`, prove them in `tests/invariants/test_openai_compat.py` (21 test functions) and add the required mutants M-INF08-01 to M-INF13-04 [done 2026-12-17: `routers/openai_compat_router.py`, `services/openai_compat_service.py`, `services/model_limits.py` and `services/inflight_limit.py`; the managed transport raises `ManagedRequestRejected` for a request the provider refuses, and is otherwise unchanged] (016: T007 to T012, T014, T015)
+
+**Checkpoint (2026-12-17)**: 16 invariants proved by 35 test functions, 35 of 35 accounting mutants
+killed, no gap.

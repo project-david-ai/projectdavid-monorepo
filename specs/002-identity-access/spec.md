@@ -13,9 +13,10 @@
 Identity and access owns users, their API keys and account erasure. It is upstream of every
 other context: it authenticates each request, resolves the owner every other rule is decided
 against, and holds the erasure quarantine that every admission path must honour. Its rules are
-the invariants `INV-IAM-01` to `INV-IAM-09` and the process invariant `PI-02` in
+the invariants `INV-IAM-01` to `INV-IAM-10` and the process invariant `PI-02` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_iam.py`. Where the code does not keep a rule, the rule still stands and
+`tests/invariants/test_iam.py` (INV-IAM-10, the key of the OpenAI-compatible routes, in
+`tests/invariants/test_openai_compat.py`). Where the code does not keep a rule, the rule still stands and
 the shortfall is a registered gap.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -41,6 +42,12 @@ authentication or protected_keys"`.
    key, **Then** exactly its owner is resolved (INV-IAM-02).
 3. **Given** a protected service key, **When** its owner uses self-service key management,
    **Then** the key cannot be created, listed, revealed or revoked there (INV-IAM-03).
+4. **Given** the OpenAI-compatible routes of [016](../016-coding-agent/spec.md) turned on,
+   **When** a key is sent as `Authorization: Bearer`, **Then** those routes put it through the same
+   key check and every other route ignores it; **When** a request sends two different keys, or
+   a key that is unknown, expired, revoked or of an account being erased, **Then** it gets one
+   fixed answer; **When** a read-only key asks for a completion, **Then** it is refused with 403
+   (INV-IAM-10).
 
 ---
 
@@ -190,6 +197,11 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
 - **FR-010** (quarantine first): Erasure MUST start with one idempotent transaction that writes
   the pending receipt and revokes every key without deleting data, after which authentication,
   run admission, ledger admission and accounting all refuse the account. Invariant: PI-02.
+- **FR-011** (bearer key): A key sent as `Authorization: Bearer` MUST be accepted only on the
+  OpenAI-compatible routes and there MUST pass the one key check (hash, expiry, the erasure
+  fence, the kind of key); a request that sends a key in both headers MUST send the same key, and
+  every refused key MUST get one fixed answer. Invariant: INV-IAM-10 (since 2026-12-17, spec 016
+  phase 1).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -203,12 +215,13 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 10 invariants of this context (9 aggregate, 1 process) are proved by at least
-  one test (28 test functions: 19 in `test_iam.py` and 9 more that prove INV-IAM-08 on the
-  routes of the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`
-  and `test_knowledge.py`); checked by `test_registry.py`.
-- **SC-002**: All 45 required identity mutants are killed (M-IAM-01 to M-IAM-43, M-PI02-01 and
-  M-PI02-02); checked by
+- **SC-001**: All 11 invariants of this context (10 aggregate, 1 process) are proved by at least
+  one test (33 test functions: 20 in `test_iam.py`; 10 more that prove INV-IAM-08 on the routes of
+  the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`,
+  `test_knowledge.py` and `test_execution_authority_boundaries.py`; and 3 that prove INV-IAM-10 in
+  `test_openai_compat.py`); checked by `test_registry.py`.
+- **SC-002**: All 49 required identity mutants are killed (M-IAM-01 to M-IAM-43, M-IAM10-01 to
+  M-IAM10-04, M-PI02-01 and M-PI02-02); checked by
   `python mutation/run_kill_list.py --context identity`.
 - **SC-003**: After remediation, the 2 gaps of this context (GAP-05 and GAP-10, both medium) are
   closed, each detected by its strict expected failure turning into an unexpected pass. Both
@@ -251,3 +264,9 @@ Full model: [data-model.md](data-model.md).
   fence that it used to skip (INV-AUT-11, INV-AUT-21, GAP-44). The kind of a key is its stored
   prefix, covered by the key's hash, so no column was added; finer scopes are the maintainer's
   decision (015 research, M1).
+- The OpenAI-compatible routes of [016](../016-coding-agent/spec.md) (phase 1, off unless the
+  operator sets `OPENAI_COMPAT_ENABLED=true`) take the key the way OpenAI clients send it, as
+  `Authorization: Bearer`, besides `X-API-Key`. They resolve it with the same dependency as every
+  other route, so the hash, the expiry, the erasure fence and the kind of key apply unchanged, and
+  they answer every refusal in OpenAI's error shape with one fixed text. No other route reads the
+  bearer (INV-IAM-10).

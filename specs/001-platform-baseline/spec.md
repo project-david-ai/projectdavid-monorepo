@@ -27,15 +27,15 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 
 | Spec | Bounded context | Invariants it owns | Open gaps |
 |---|---|---|---|
-| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-09, PI-02 | none (GAP-05 and GAP-10 closed) |
+| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02 | none (GAP-05 and GAP-10 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
 | [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13 | none (GAP-13 and GAP-19 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | none (GAP-17 closed) |
-| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-07, PI-03, PI-04, PI-09 | none |
+| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-13, PI-03, PI-04, PI-09 | none |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed) |
-| [010-training](../010-training/spec.md) | Training | INV-TRN-01, INV-TRN-02 | none |
+| [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter isolation) | INV-SBX-01 to INV-SBX-09, PI-14 | none (GAP-20 to GAP-25 closed) |
@@ -295,7 +295,7 @@ The platform CLI validates an offline license signed by Project David.
 - **File, VectorStore** (with VectorStoreFile associations) (knowledge).
 - **McpServerRegistration**, the **OutboundOrigin** value object and the pinned **McpConnection**
   (tooling).
-- **TrainingJob** (training), **License** (distribution), **RunMonitor** (SDK).
+- **TrainingJob, FineTunedModel** (training), **License** (distribution), **RunMonitor** (SDK).
 - **ExecutionSandbox, SandboxWorkspace** (execution sandbox), **AgentSession, ExecutionLease,
   AgentCheckpoint** (agent harness) and **ToolAuthority, RunBookkeeping, ExecutionBoundary**
   (execution authority): rules over rows that exist, no table of their own.
@@ -306,12 +306,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (118) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (126) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (647) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (672) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (44) is either open, and then encoded as a strict expected
-  failure (none today), or closed (44), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (45) is either open, and then encoded as a strict expected
+  failure (none today), or closed (45), and then guarded by its regression tests and at least one
   required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -325,7 +325,9 @@ Full model: [data-model.md](data-model.md).
   gap (GAP-32), one medium gap (GAP-31) and three low ones (GAP-34, GAP-35, GAP-36), closed in the
   same change; the same pull request then closed the findings that the investigation had left for
   the maintainer, one high gap (GAP-37, a credential in a public source tree), one medium (GAP-44)
-  and six low ones (GAP-38 to GAP-43): again no gap of any severity is open.
+  and six low ones (GAP-38 to GAP-43): again no gap of any severity is open. Phase 1 of the coding
+  agent ([016](../016-coding-agent/spec.md)) closed on 2026-12-17 the medium gap that its design
+  had found (GAP-45, a fine-tuned model resolved for any owner who had its id).
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in about 2 to 3 minutes and
   the whole suite, kill list included, in under 20 minutes (the baseline's 5 minutes ended with the
   mutants that the fixes added, and the 15 minutes that followed ended with the extension of the
@@ -346,8 +348,10 @@ Full model: [data-model.md](data-model.md).
   playground assistant's token cap, 2026-12-14) from a run that was read, GAP-20 to GAP-25
   (2026-12-14) from the sandbox story, GAP-27 to GAP-30 (2026-12-15) from the agent harness
   request, GAP-31 to GAP-36 (2026-12-16) from the investigation of who decides what an
-  execution may do ([015 research](../015-execution-authority/research.md)) and GAP-37 to GAP-44
-  (2026-12-16) from the findings that investigation had left for the maintainer.
+  execution may do ([015 research](../015-execution-authority/research.md)), GAP-37 to GAP-44
+  (2026-12-16) from the findings that investigation had left for the maintainer, and GAP-45
+  (2026-12-17) from the design of the coding agent ([016 research](../016-coding-agent/research.md),
+  E34), closed by its first phase.
 - Owner-scoped 404 for foreign ids is the intended contract: the services package's own
   docstring promises non-disclosure and the training context already behaves that way.
 - Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process

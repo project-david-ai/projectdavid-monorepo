@@ -16,10 +16,10 @@ published request and response language), `apps/core` (the services that enforce
 | Agent configuration | Assistant: tools, MCP-managed tools, shares | `assistants_service.py`, `mcp_tool_config.py` | Customer of identity and tooling | [004](../004-agent-configuration/spec.md) |
 | Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language | [005](../005-run-execution/spec.md) |
 | Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
-| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py` | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
+| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py`, and the OpenAI-compatible route (`routers/openai_compat_router.py`, `services/openai_compat_service.py`) | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
 | Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity; supplier of runs (retrieval) | [008](../008-knowledge/spec.md) |
 | Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network | [009](../009-tool-integration/spec.md) |
-| Training | TrainingJob | `apps/core/src/api/training/services/training_service.py` | Customer of identity | [010](../010-training/spec.md) |
+| Training | TrainingJob; FineTunedModel | `apps/core/src/api/training/services/training_service.py`, `services/inference_resolver.py` (the owner check on inference) | Customer of identity; supplier of inference (its fine-tuned models, to their owner only) | [010](../010-training/spec.md) |
 | Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
 | Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py` | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
@@ -170,6 +170,8 @@ several contexts at once.
 ### Training, distribution, SDK
 
 - **TrainingJob** (root): owner, status, cancellation (INV-TRN-01, INV-TRN-02).
+- **FineTunedModel** (root): owner, base model, the deployments that serve it; resolved for
+  inference only for its owner on every path (INV-TRN-03, GAP-45 closed 2026-12-17).
 - **License** (value object validated offline): Ed25519-signed payload, expiry, grace marker
   (INV-DST-01, INV-DST-02).
 - **RunMonitor** (SDK): polls a run and must recognise every published status (PI-11).

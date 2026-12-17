@@ -751,7 +751,7 @@ def _vllm_target(monkeypatch, model, run_meta, *, route=None, request_meta=None)
     monkeypatch.setattr(
         InferenceResolver,
         "resolve_vllm_route",
-        staticmethod(lambda db, tag: route),
+        staticmethod(lambda db, tag, **_: route),
     )
     seen: list = []
     worker = _vllm_worker(run_meta, seen)

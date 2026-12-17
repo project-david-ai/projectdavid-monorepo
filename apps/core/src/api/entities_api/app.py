@@ -5,7 +5,11 @@ from projectdavid_common import UtilsInterface
 from src.api.entities_api.db.database import wait_for_databases
 from src.api.entities_api.observability.tracing import setup_tracing
 from src.api.entities_api.routers import api_router
+from src.api.entities_api.routers.openai_compat_router import (
+    router as openai_compat_router,
+)
 from src.api.entities_api.services.credential_service import CredentialService
+from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
 
 logging_utility = UtilsInterface.LoggingUtility()
@@ -39,6 +43,13 @@ def create_app(init_db: bool = True) -> FastAPI:
     app.add_middleware(RequestActivityMiddleware)
 
     app.include_router(api_router, prefix="/v1")
+
+    # The OpenAI-compatible routes (spec 016) exist only when the operator turns them on; when
+    # off they answer like any unknown path.
+    if compat_enabled():
+        app.include_router(
+            openai_compat_router, prefix="/v1", tags=["OpenAI-compatible"]
+        )
 
     if init_db:
 

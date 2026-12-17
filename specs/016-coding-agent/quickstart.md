@@ -1,20 +1,23 @@
 # Quickstart: the coding agent
 
-This is a design: nothing below runs yet except section 1. Each later section says how a phase will
-be used and checked once it is built, so that the design can be judged against real use.
+Phase 1 is built (sections 1 and 2; the route runs once the operator turns it on). Each later
+section says how a phase will be used and checked once it is built, so that the design can be
+judged against real use.
 
 ## 1. What can be checked today
 
 ```bash
-git diff --stat origin/dev -- . ':!specs/016-coding-agent'   # nothing: the design touches only this folder
-cd tests/invariants && python -m pytest -m "not mutation"     # unchanged: the context is not catalogued yet
+cd tests/invariants
+python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 13, INV-TRN-03)
+python mutation/run_kill_list.py --context accounting --context identity --context training
+python -m pytest -m "not mutation"                  # the whole suite without the mutants
 ```
 
 Read in this order: [spec.md](spec.md) (what is promised, by phase), [research.md](research.md)
 (facts, decisions, maintainer items), [plan.md](plan.md) (constitution check, the proposed
 amendment, the pull requests), then the contracts.
 
-## 2. Phase 1: use a managed model from a coding agent (planned)
+## 2. Phase 1: use a managed model from a coding agent (built 2026-12-17, off by default)
 
 The operator sets `OPENAI_COMPAT_ENABLED=true` beside the managed switches that exist
 (`BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED`, `MANAGED_BILLING_ROUTING_ENABLED`).
@@ -41,7 +44,8 @@ reply = client.chat.completions.create(
 
 OpenHands: in its LLM settings, custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL
 `https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
-call, and shows in `GET /v1/usage` without a Run id.
+call, and shows in `GET /v1/usage` (where the operator has turned usage persistence on) without a
+Run id.
 
 The proofs: `cd tests/invariants && python -m pytest test_openai_compat.py`.
 

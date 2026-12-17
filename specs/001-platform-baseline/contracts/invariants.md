@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 100 | 0 | 0 | 100 |
+| aggregate | 108 | 0 | 0 | 108 |
 | process | 15 | 0 | 0 | 15 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 118 | 0 | 0 | 118 |
+| **all** | 126 | 0 | 0 | 126 |
 
-347 test functions prove them, 44 gaps are registered (0 open, 44 closed) and 647 mutants are required to be killed.
+372 test functions prove them, 45 gaps are registered (0 open, 45 closed) and 672 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -99,6 +99,14 @@ A permitted profile update is persisted or rejected, never acknowledged and drop
 - Tests: `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`
 - Closed gaps: GAP-05 (medium)
 - Mutants: M-IAM-17, M-IAM-22, M-IAM-23, M-IAM-24, M-IAM-25, M-IAM-26, M-IAM-27
+
+### INV-IAM-10: aggregate ApiKey, enforced
+
+A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes, and there it passes the one key check (hash, expiry, the erasure fence, the kind of key); a request that sends a key in both headers must send the same key; every refused key gets one fixed answer, and a read-only key may list the models but not ask for a completion.
+
+- Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
+- Tests: `test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_openai_compat.py::test_a_read_only_key_lists_models_and_is_refused_completions`, `test_openai_compat.py::test_every_refused_key_gets_the_same_answer`
+- Mutants: M-IAM10-01, M-IAM10-02, M-IAM10-03, M-IAM10-04
 
 ### PI-02: process across identity, runs, ledger, accounting, enforced
 
@@ -474,6 +482,54 @@ A provider secret is write-only; no read model, log representation or listing ca
 - Tests: `test_credentials.py::test_provider_secrets_never_leave_through_read_models`
 - Mutants: M-INF-11
 
+### INV-INF-08: aggregate InferenceUsageAttempt, enforced
+
+With its default source the OpenAI-compatible route serves only the managed models that are public or commissioned for the key's owner (INV-INF-13 adds the operator's other source); it accepts no provider credential in a request; a model that is unknown, private, outside the sources turned on or not served for the owner is answered `model_not_found` in the same words, without saying which.
+
+- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::_managed_entries`, `apps/core/src/api/entities_api/services/openai_compat_service.py::find_model`, `apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request`
+- Tests: `test_openai_compat.py::test_a_provider_credential_in_a_request_is_refused`, `test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models`, `test_openai_compat.py::test_unknown_private_and_unlisted_models_get_the_same_answer`
+- Mutants: M-INF08-01, M-INF08-02
+
+### INV-INF-09: aggregate InferenceUsageAttempt, enforced
+
+Each completion of a managed model through the route is exactly one accounted attempt of the key's owner through the managed transport: nothing is dispatched without the billing service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after the provider's final usage and an acknowledged settlement, never when either is missing. A caller who leaves before the final usage cancels the call and the hold stays for reconciliation; after it, the call finishes and settles.
+
+- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`
+- Tests: `test_openai_compat.py::test_a_caller_who_leaves_cancels_before_the_final_usage_and_settles_after_it`, `test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_a_stream_ends_with_usage_and_done_only_after_settlement`, `test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged`
+- Mutants: M-INF09-01, M-INF09-02, M-INF09-03, M-INF09-04
+
+### INV-INF-10: aggregate InferenceUsageAttempt, enforced
+
+The route is stateless and runs nothing: it creates no Thread, Message, Run or Action, executes no tool (a model's tool calls are returned to the caller), and stores or logs no text of the request or the reply; its one log line per request carries ids, the model, token counts, the status and the duration.
+
+- Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::_Line`
+- Tests: `test_openai_compat.py::test_the_route_runs_nothing_and_stores_or_logs_no_text`
+- Mutants: M-INF10-01
+
+### INV-INF-11: aggregate InferenceUsageAttempt, enforced
+
+The route refuses an unknown parameter and a parameter it cannot honour, naming it, before anything is spent; it names in a header every parameter it accepts without applying; every error is an OpenAI error object with a fixed text, and no text of a provider or a local server and no internal detail reaches the caller.
+
+- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError`, `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames`
+- Tests: `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header`, `test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent`
+- Mutants: M-INF11-01, M-INF11-02, M-INF11-03, M-INF11-04
+
+### INV-INF-12: aggregate InferenceUsageAttempt, enforced
+
+The body size, the message and tool counts, the completion budget (at most the model's cap) and the owner's completions in flight are checked before the attempt is claimed; a request refused by any of them spends nothing, and a completion gives its slot back when it ends (a slot left by a process that died expires).
+
+- Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::_read_body`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/services/inflight_limit.py::InFlightLimiter`
+- Tests: `test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed`, `test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back`
+- Mutants: M-INF12-01, M-INF12-02, M-INF12-03, M-INF12-04
+
+### INV-INF-13: aggregate InferenceUsageAttempt, enforced
+
+The route serves the deployment's own open models only when the operator turns `local` on: base models with an active deployment, fine-tuned models with an active deployment (to their owner only, INV-TRN-03) and models of the deployment's own servers that `MODEL_LIMITS` names. Such a call goes only to the deployment's own inference, never to an address the caller names; it is accounted as the Run path accounts a call to the deployment's own inference (nothing is recorded) and never reaches the managed billing service. A provider that the owner's keys reach is never a source of the route.
+
+- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries`, `apps/core/src/api/entities_api/services/openai_compat_service.py::local_events`, `apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits`
+- Tests: `test_openai_compat.py::test_a_local_models_tool_call_is_returned_to_the_caller`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_openai_compat.py::test_the_default_source_serves_no_local_model`
+- Mutants: M-INF13-01, M-INF13-02, M-INF13-03, M-INF13-04
+
 ### PI-03: process across identity, runs, accounting, enforced
 
 Each inference attempt is dispatched at most once and observed at most once, and accounting admission is fenced by account quarantine.
@@ -621,7 +677,7 @@ A model-directed web read passes the outbound policy on every request it makes, 
 
 Spec: [`010-training`](../../../specs/010-training/spec.md).
 
-Aggregates: TrainingJob.
+Aggregates: TrainingJob, FineTunedModel.
 
 ### INV-TRN-01: aggregate TrainingJob, enforced
 
@@ -638,6 +694,15 @@ Cancellation never rewrites a finished job and is idempotent.
 - Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`
 - Tests: `test_training.py::test_cancellation_never_rewrites_a_finished_job`
 - Mutants: M-TRN-02
+
+### INV-TRN-03: aggregate FineTunedModel, enforced
+
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either.
+
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`
+- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`
+- Closed gaps: GAP-45 (medium)
+- Mutants: M-TRN03-01, M-TRN03-02
 
 ## Distribution and licensing (`distribution`)
 
@@ -1151,3 +1216,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-42 | low | INV-AUT-22 | The dispatcher routed a tool to a handler that no code defined | Closed 2026-12-16: the delegation mixin defines the handler; it records a failed Action in fixed words that name only the tool and tells the model not to call it again. Nothing is delegated and no Run is created. Whether the feature returns is a maintainer decision. | `test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words` |
 | GAP-43 | low | INV-AUT-06 | Two methods attached and detached vector stores with no ownership check | Closed 2026-12-16: the two methods are removed. A proof reads the sources and fails if a method with such a name returns, or if any module other than the Assistant service writes an Assistant's vector stores. | `test_execution_authority_boundaries.py::test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check` |
 | GAP-44 | medium | INV-AUT-21 | The training API skipped the erasure fence and the kind of key | Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency calls them after it has validated the key, and the proofs compare the copies, drive the training dependency itself and fail if the application imports the main API or takes anything but the key model from the ORM (the first version of the fix imported the ORM's model of the receipts, and the build of the training image showed that the release of the ORM that the image resolves does not have it). | `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack` |
+| GAP-45 | medium | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone | Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the resolver names the owner, and a deployment that serves a fine-tuned model is used only for that model's owner, whichever identifier matched it; the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server. | `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |

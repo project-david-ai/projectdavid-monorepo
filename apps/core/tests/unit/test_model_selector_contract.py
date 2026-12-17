@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.orchestration.mixins.json_utils_mixin import JsonUtilsMixin
 from src.api.entities_api.services.inference_resolver import (
     BaseModel,
+    FineTunedModel,
     InferenceDeployment,
     InferenceResolver,
 )
@@ -25,6 +26,7 @@ HF_MODEL_ID = "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"
 BASE_MODEL_ID = "bm_XoSgMaQbOSuPnVXZ3gcQF6"
 FINE_TUNED_MODEL_ID = "ftm_exampleAdapterId"
 DEPLOYMENT_ID = "dep_exampleDeploymentId"
+ADAPTER_OWNER = "user_exampleAdapterOwner"
 RAY_SERVE_URL = "http://inference_worker:8000/vllm_dep_exampleDeploymentId"
 
 
@@ -59,6 +61,14 @@ def deployment_session():
             )
         )
         session.add(
+            FineTunedModel(
+                id=FINE_TUNED_MODEL_ID,
+                user_id=ADAPTER_OWNER,
+                name="example adapter",
+                base_model=HF_MODEL_ID,
+            )
+        )
+        session.add(
             InferenceDeployment(
                 id=DEPLOYMENT_ID,
                 node_id="node_test",
@@ -88,8 +98,31 @@ def test_resolver_routes_all_vllm_model_identities_to_the_active_deployment(
     deployment_session, model_selector
 ):
     assert (
-        InferenceResolver.resolve_vllm_url(deployment_session, model_selector)
+        InferenceResolver.resolve_vllm_url(
+            deployment_session, model_selector, owner_user_id=ADAPTER_OWNER
+        )
         == RAY_SERVE_URL
+    )
+
+
+@pytest.mark.parametrize(
+    "model_selector",
+    [
+        f"vllm/{HF_MODEL_ID}",
+        f"vllm/{BASE_MODEL_ID}",
+        f"vllm/{FINE_TUNED_MODEL_ID}",
+        "vllm/vllm_dep_exampleDeploymentId",
+    ],
+)
+@pytest.mark.parametrize("owner", ["user_someoneElse", None])
+def test_resolver_never_routes_another_owner_to_a_fine_tuned_deployment(
+    deployment_session, model_selector, owner
+):
+    assert (
+        InferenceResolver.resolve_vllm_url(
+            deployment_session, model_selector, owner_user_id=owner
+        )
+        is None
     )
 
 
@@ -99,7 +132,9 @@ def test_resolver_ignores_inactive_deployments(deployment_session):
     deployment_session.commit()
 
     assert (
-        InferenceResolver.resolve_vllm_url(deployment_session, f"vllm/{BASE_MODEL_ID}")
+        InferenceResolver.resolve_vllm_url(
+            deployment_session, f"vllm/{BASE_MODEL_ID}", owner_user_id=ADAPTER_OWNER
+        )
         is None
     )
 

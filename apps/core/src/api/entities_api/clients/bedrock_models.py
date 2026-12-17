@@ -4,6 +4,10 @@ import os
 from dataclasses import dataclass
 from types import MappingProxyType
 
+# The day the OpenAI-compatible route first listed the managed models. `created` is a fixed
+# value per model, never the time of a request; a model added later takes its own day.
+LISTED_SINCE = 1797465600  # 2026-12-17T00:00:00Z
+
 
 @dataclass(frozen=True)
 class BedrockModel:
@@ -14,6 +18,13 @@ class BedrockModel:
     public: bool = True
     runtime_region: str | None = None
     vision: bool = False
+    # What the OpenAI-compatible route shows and checks (spec 016). The context window is
+    # left out until the maintainer's capability data gives it (research M8).
+    context_window: int | None = None
+    created: int = LISTED_SINCE
+    tools: bool = True
+    # The effort the Run path sends for the family; None when the family takes none.
+    reasoning_effort: str | None = None
 
 
 _TOTALS = ("input_tokens", "output_tokens", "total_tokens")
@@ -25,22 +36,47 @@ _ERGO_USAGE = _TOTALS + (
 MODELS = MappingProxyType(
     {
         "global.amazon.ergo-1.0": BedrockModel(
-            "ergo", 131072, r"ergo-v[12]-[0-9a-f]{64}", _ERGO_USAGE
+            "ergo",
+            131072,
+            r"ergo-v[12]-[0-9a-f]{64}",
+            _ERGO_USAGE,
+            reasoning_effort="medium",
         ),
         "us.amazon.ergo-1.0": BedrockModel(
-            "ergo", 131072, r"ergo-v[12]-[0-9a-f]{64}", _ERGO_USAGE, False
+            "ergo",
+            131072,
+            r"ergo-v[12]-[0-9a-f]{64}",
+            _ERGO_USAGE,
+            False,
+            reasoning_effort="medium",
         ),
         "openai.gpt-oss-120b-1:0": BedrockModel(
-            "gpt_oss", 16000, r"aggregate-v1-[0-9a-f]{64}", _TOTALS
+            "gpt_oss",
+            16000,
+            r"aggregate-v1-[0-9a-f]{64}",
+            _TOTALS,
+            reasoning_effort="medium",
         ),
         "openai.gpt-oss-20b-1:0": BedrockModel(
-            "gpt_oss", 16000, r"aggregate-v1-[0-9a-f]{64}", _TOTALS
+            "gpt_oss",
+            16000,
+            r"aggregate-v1-[0-9a-f]{64}",
+            _TOTALS,
+            reasoning_effort="medium",
         ),
         "global.moonshotai.kimi-k3.1": BedrockModel(
-            "kimi", 2048, r"kimi-v1-[0-9a-f]{64}", _ERGO_USAGE
+            "kimi",
+            2048,
+            r"kimi-v1-[0-9a-f]{64}",
+            _ERGO_USAGE,
+            reasoning_effort="low",
         ),
         "global.moonshotai.kimi-k3": BedrockModel(
-            "kimi", 2048, r"kimi-v1-[0-9a-f]{64}", _ERGO_USAGE
+            "kimi",
+            2048,
+            r"kimi-v1-[0-9a-f]{64}",
+            _ERGO_USAGE,
+            reasoning_effort="low",
         ),
         # Verified native SSE and aggregate usage; commissioned managed model.
         "qwen.qwen3-next-80b-a3b": BedrockModel(

@@ -383,8 +383,9 @@ service.
 2. **Given** `local` turned on, **When** the key's owner lists the models, **Then** the list holds
    the base models with an active deployment, the owner's own fine-tuned models with an active
    deployment and the models of the deployment's own servers that `MODEL_LIMITS` names; a request
-   for one is served by the deployment's own inference, recorded as a usage attempt of the owner and
-   never sent to the managed billing service (INV-INF-13).
+   for one is served by the deployment's own inference, accounted as the Run path accounts such a
+   call (today it records nothing, research E35 and M17) and never sent to the managed billing
+   service (INV-INF-13).
 3. **Given** another owner's fine-tuned model, **When** it is requested through the route or by a
    Run, **Then** it is answered like an unknown model (INV-TRN-03).
 4. **Given** a host that cannot run gVisor, **When** a coding call arrives, **Then** it is refused
@@ -615,7 +616,8 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   turns on `local`; then it MUST also serve the open models that the deployment serves itself (base
   models with an active deployment, fine-tuned models to their owner only, and models of its own
   servers that `MODEL_LIMITS` names), each call going only to the deployment's own inference,
-  recorded as a usage attempt of the owner and never reaching the managed billing service. No
+  accounted as the Run path accounts such a call (research E35, M17) and never reaching the
+  managed billing service. No
   provider key is a source of the route (decided on 2026-12-17, research M15). A fine-tuned model
   MUST be resolved only for its owner on every path. Proposed invariants: INV-INF-13, INV-TRN-03.
 - **FR-036** (model limits, phase 1): A model outside the managed registry MUST take its context

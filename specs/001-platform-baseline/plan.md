@@ -84,6 +84,13 @@ confirm. What is left is for the maintainer, in
 [015 research](../015-execution-authority/research.md) (M1, M2, M3, M5, M11 to M15; M10 was decided
 and done) and [015 tasks](../015-execution-authority/tasks.md) (T035 to T044; T038 is done).
 
+On 2026-12-17 the first phase of the coding agent ([016 plan](../016-coding-agent/plan.md)) added
+the OpenAI-compatible route, off by default, and with it eight invariants in three existing
+contexts: INV-IAM-10 (the bearer key of the route), INV-INF-08 to INV-INF-13 (what the route
+serves, how it spends and what it never does) and INV-TRN-03 (a fine-tuned model is resolved only
+for its owner). The last closes GAP-45 (medium), which the design had found: the resolver that
+every inference path shares served a fine-tuned model to any owner who had its id (T083 to T085).
+
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/015-execution-authority`, that narrows this baseline to one context with its own plan and
 tasks. This plan covers the shared method, the cross-cutting rules and the suite itself.
@@ -111,15 +118,17 @@ on operator machines, the SDK on client machines
 **Project Type**: multi-package monorepo: a web service (Core) plus libraries (ORM, common,
 services, SDK) and a CLI (platform)
 
-**Performance Goals**: the tests in about 2 to 3 minutes and the whole suite, kill list included,
-in under 20 minutes on 4 cores (measured 2026-12-16, as an unprivileged user as in CI: 124, 126 and
-141 and 133 seconds for the 971 and then 972 tests that run on every change and 165 to 188 seconds
-for the 1031 of the final tree, and 878 seconds for the kill list of 647 mutants (11 minutes 25
-seconds for 579 before the extension, 8 minutes 11 seconds for 539 on 2026-12-15 and 7 minutes 22
-seconds for 436 on 2026-12-14), about 18 minutes for the whole suite; both vary with the load of
-the machine, the 5 minutes that the baseline fitted into ended with the mutants that the fixes
-added, the 15 minutes that followed ended with the extension of the execution authority change,
-and the kill list runs every night, not on every change)
+**Performance Goals**: the tests in about 2 to 3 minutes and the whole suite, kill list included, in
+under 20 minutes on 4 cores (measured 2026-12-16, as an unprivileged user as in CI: 124, 126 and 141
+and 133 seconds for the 971 and then 972 tests that run on every change and 165 to 188 seconds for
+the 1031 of the final tree, and 878 seconds for the kill list of 647 mutants; on 2026-12-17, 166
+seconds as root and 177 seconds as an unprivileged user for the 1090 tests and 696 seconds as root
+for the 672 mutants (M-SBX07-02 survives as root, as the quickstart warns, and is killed as an
+unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for 539
+on 2026-12-15 and 7 minutes 22 seconds for 436 on 2026-12-14), about 18 minutes for the whole suite;
+both vary with the load of the machine, the 5 minutes that the baseline fitted into ended with the
+mutants that the fixes added, the 15 minutes that followed ended with the extension of the execution
+authority change, and the kill list runs every night, not on every change)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
@@ -127,7 +136,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 15 contexts, 118 invariants, 653 invariant test cases (1678 with the registry, harness and kill-list cases), 647 mutants, 44 gaps (0 open, 44 closed)
+**Scale/Scope**: 15 contexts, 126 invariants, 691 invariant test cases (1762 with the registry, harness and kill-list cases), 672 mutants, 45 gaps (0 open, 45 closed)
 
 ## Constitution Check
 
@@ -136,14 +145,14 @@ v1.5.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter did not separate tenants) closed 2026-12-14: they run generated code only behind an acknowledgement and gVisor is the default; GAP-32 (high, the user a worker acted as was read from a field that a client writes) and GAP-34 (low, an Assistant update read a foreign vector store back) closed 2026-12-16, and INV-IAM-08 is now proved over every route of the table (INV-AUT-04, INV-AUT-06); GAP-38 (a message named an Assistant nobody checked), GAP-40 (a web cache that two tenants shared) and GAP-43 (two unguarded vector-store methods), all low, closed 2026-12-16 (INV-AUT-15, INV-AUT-16, INV-AUT-06) |
+| I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter did not separate tenants) closed 2026-12-14: they run generated code only behind an acknowledgement and gVisor is the default; GAP-32 (high, the user a worker acted as was read from a field that a client writes) and GAP-34 (low, an Assistant update read a foreign vector store back) closed 2026-12-16, and INV-IAM-08 is now proved over every route of the table (INV-AUT-04, INV-AUT-06); GAP-38 (a message named an Assistant nobody checked), GAP-40 (a web cache that two tenants shared) and GAP-43 (two unguarded vector-store methods), all low, closed 2026-12-16 (INV-AUT-15, INV-AUT-16, INV-AUT-06); GAP-45 (medium, a fine-tuned model resolved for any owner who had its id) closed 2026-12-17 (INV-TRN-03) |
 | II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12; GAP-44 (medium, the training application skipped the erasure fence) closed 2026-12-16 (INV-AUT-21) |
 | III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13; INV-AGT-05 enforced and GAP-26 (medium, the Playground assistant was created with a 2048-token cap that its owner never chose) closed 2026-12-14; INV-AUT-03 enforced and GAP-32 closed 2026-12-16 (the engine's bookkeeping keys in a Run's metadata cannot be written by a client); INV-AUT-14 enforced and GAP-39 (low) closed 2026-12-16 (nor can the turn counter) |
 | IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12; INV-HRN-03 and INV-HRN-04 enforced and GAP-27 (high, an agent run left no durable, ordered, verifiable record of its steps) closed 2026-12-15 |
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05) |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 647 of 647 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 672 of 672 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-09 and PI-14: GAP-20 to GAP-25 closed 2026-12-14 (see [013 plan](../013-execution-sandbox/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)) |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
@@ -199,12 +208,12 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 19 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22)
+├── test_<context>.py            # 20 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 13 and INV-TRN-03)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 647 required mutants
+    ├── kill_list.yaml           # 672 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

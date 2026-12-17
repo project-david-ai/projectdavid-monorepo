@@ -339,3 +339,18 @@ maintainer (T035 to T044 of [015 tasks](../015-execution-authority/tasks.md); T0
 here leaves ordinary chat with the same number of SQL statements as before (measured on both
 trees); a client's message write pays one read of the Assistant and the first web tool call of a
 Run one read of its owner, and a Run creation pays one statement fewer.
+
+## Phase 17: The OpenAI-compatible route (phase 1 of the coding agent, from a request)
+
+- [X] T083 HIGH [US3] Catalogue the rules of the OpenAI-compatible route in the contexts they belong to: INV-IAM-10 in `identity`, INV-INF-08 to INV-INF-13 in `accounting` and INV-TRN-03 in `training` (new aggregate FineTunedModel), with the proofs in `tests/invariants/test_openai_compat.py` (25 test functions, 38 test cases) and 25 required mutants (M-IAM10-01 to M-IAM10-04, M-INF08-01 to M-INF13-04, M-TRN03-01, M-TRN03-02) [done 2026-12-17: the route is off unless the operator sets `OPENAI_COMPAT_ENABLED=true`; no table, column, status, process or dependency] (INV-IAM-10, INV-INF-08 to INV-INF-13, INV-TRN-03) [context tasks: 016: T006 to T012, T014, T015; 002: T014; 007: T008]
+- [X] T084 MEDIUM [US1] GAP-45: resolve a fine-tuned model for inference only for its owner [done in `apps/core`, 2026-12-17: the resolver that the Run path, the stateless mode and the route share matched a deployment by the fine-tuned model's id, or by its base model's name, and never read the owner; every lookup now names the owner, and the stateless mode refuses an id that resolves nowhere; M-TRN03-01, M-TRN03-02] (INV-TRN-03) [context tasks: 010: T007]
+- [X] T085 LOW Bring the hand-written baseline documents in line: the counts and the rows of 002, 007 and 010 in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, the context map and FineTunedModel in `data-model.md`, GAP-45 in `gap-report.md`, and the specs of the three contexts (spec, tasks, data model) [done 2026-12-17]
+
+**Checkpoint (2026-12-17, OpenAI-compatible route)**: eight invariants are added to three contexts
+and proved, none encoded as an expected failure; GAP-45 is closed with its regression test and
+672 of 672 mutants are killed (the 25 new ones). No gap of any severity is open. The counts are
+126 invariants, 691 invariant test cases, 1090 without the mutants, 1762 collected, 672 mutants
+and 45 gaps (0 open, 45 closed). Two inputs are left to the maintainer (T013 and T016 of
+[016 tasks](../016-coding-agent/tasks.md): the capability data of the managed models, and a run of
+real clients against a deployment), and research M17 (metering calls to the deployment's own
+models) is new.

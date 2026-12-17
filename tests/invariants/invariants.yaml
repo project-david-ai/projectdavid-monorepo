@@ -59,7 +59,7 @@ contexts:
     spec: specs/009-tool-integration
   training:
     name: Training
-    aggregates: [TrainingJob]
+    aggregates: [TrainingJob, FineTunedModel]
     spec: specs/010-training
   distribution:
     name: Distribution and licensing
@@ -194,6 +194,20 @@ invariants:
       - apps/core/src/api/entities_api/routers/users_router.py::update_user
       - apps/core/src/api/entities_api/serializers.py::UserUpdate
       - apps/core/src/api/entities_api/services/user_service.py::update_user
+  - id: INV-IAM-10
+    kind: aggregate
+    context: identity
+    aggregate: ApiKey
+    rule: >-
+      A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes, and
+      there it passes the one key check (hash, expiry, the erasure fence, the kind of key); a
+      request that sends a key in both headers must send the same key; every refused key gets one
+      fixed answer, and a read-only key may list the models but not ask for a completion.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
   - id: PI-02
     kind: process
     context: identity
@@ -654,6 +668,95 @@ invariants:
     status: enforced
     code:
       - packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py::ProviderKeyCreate
+  - id: INV-INF-08
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      With its default source the OpenAI-compatible route serves only the managed models that are
+      public or commissioned for the key's owner (INV-INF-13 adds the operator's other source); it
+      accepts no provider credential in a request; a model that is unknown, private, outside the
+      sources turned on or not served for the owner is answered `model_not_found` in the same
+      words, without saying which.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_managed_entries
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::find_model
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+  - id: INV-INF-09
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Each completion of a managed model through the route is exactly one accounted attempt of the
+      key's owner through the managed transport: nothing is dispatched without the billing
+      service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after
+      the provider's final usage and an acknowledged settlement, never when either is missing. A
+      caller who leaves before the final usage cancels the call and the hold stays for
+      reconciliation; after it, the call finishes and settles.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+  - id: INV-INF-10
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route is stateless and runs nothing: it creates no Thread, Message, Run or Action,
+      executes no tool (a model's tool calls are returned to the caller), and stores or logs no
+      text of the request or the reply; its one log line per request carries ids, the model,
+      token counts, the status and the duration.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::_Line
+  - id: INV-INF-11
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route refuses an unknown parameter and a parameter it cannot honour, naming it, before
+      anything is spent; it names in a header every parameter it accepts without applying; every
+      error is an OpenAI error object with a fixed text, and no text of a provider or a local
+      server and no internal detail reaches the caller.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames
+  - id: INV-INF-12
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The body size, the message and tool counts, the completion budget (at most the model's cap)
+      and the owner's completions in flight are checked before the attempt is claimed; a request
+      refused by any of them spends nothing, and a completion gives its slot back when it ends (a
+      slot left by a process that died expires).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::_read_body
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
+      - apps/core/src/api/entities_api/services/inflight_limit.py::InFlightLimiter
+  - id: INV-INF-13
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route serves the deployment's own open models only when the operator turns `local` on:
+      base models with an active deployment, fine-tuned models with an active deployment (to their
+      owner only, INV-TRN-03) and models of the deployment's own servers that `MODEL_LIMITS`
+      names. Such a call goes only to the deployment's own inference, never to an address the
+      caller names; it is accounted as the Run path accounts a call to the deployment's own
+      inference (nothing is recorded) and never reaches the managed billing service. A provider
+      that the owner's keys reach is never a source of the route.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::local_events
+      - apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits
   - id: PI-03
     kind: process
     context: accounting
@@ -842,6 +945,20 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/training/services/training_service.py::cancel_training_job
+  - id: INV-TRN-03
+    kind: aggregate
+    context: training
+    aggregate: FineTunedModel
+    rule: >-
+      A fine-tuned model is resolved for inference only for its owner, on the Run path, in the
+      stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an
+      unknown model, and the deployment that serves it is not reached by its base model's name
+      either.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_resolver.py::usable_by
+      - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
+      - apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate
@@ -3001,3 +3118,27 @@ gaps:
       - test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses
       - test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one
       - test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack
+  - id: GAP-45
+    severity: medium
+    status: closed
+    title: Core resolved a fine-tuned model for inference by its id alone
+    invariants: [INV-TRN-03]
+    observed:
+      - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
+    impact: >-
+      The resolver matched a deployment by its fine-tuned model's id, and also by its base model's
+      name, and never read the model's owner (the owner checks were only in the training service's
+      routes). Where owners share a deployment with training, a Run of one owner could use another
+      owner's fine-tuned model whose id it had, and a request that named the base model could reach
+      the deployment that serves another owner's adapter.
+    remediation: >-
+      Check the owner once, in the resolver that the Run path, the stateless mode and the
+      OpenAI-compatible route share.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the
+      resolver names the owner, and a deployment that serves a fine-tuned model is used only for
+      that model's owner, whichever identifier matched it; the stateless mode refuses an id that
+      resolves nowhere instead of sending it to the configured server.
+    regression_tests:
+      - test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path

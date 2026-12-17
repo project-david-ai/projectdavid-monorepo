@@ -114,8 +114,10 @@ inference through the worker that the Run path uses for that model (an active de
 registry, or the deployment's configured server), never through the managed transport and never an
 address the caller names. A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
 admission, settlement or rejection, so 402 never applies and `[DONE]` or the body is sent when the
-reply ends. The call is an inference usage attempt of the owner, recorded where usage persistence is
-on, as on the Run path (INV-INF-13).
+reply ends. The call is accounted as the Run path accounts a call to the deployment's own inference
+(INV-INF-13). As built, that records no usage attempt: the accounting scope covers Hyperbolic,
+Together AI and Bedrock only, on the Run path as on the route (research E35); whether these calls
+are metered is M17.
 
 ## 5. Response, not streamed
 
@@ -144,7 +146,8 @@ Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when any ignored pa
 - a usage chunk with `choices: []` when `stream_options.include_usage` is `true`;
 - `data: [DONE]` only after settlement;
 - `: keepalive` comment lines every `OPENAI_COMPAT_KEEPALIVE_SECONDS` (default 15) while no frame
-  is due;
+  is due (an in-flight slot expires after `OPENAI_COMPAT_SLOT_SECONDS`, default 3,600, if the process
+  that took it dies before it gives it back);
 - on a failure after the stream began: one `data: {"error": {...}}` frame with a fixed text (section
   7), then the stream closes without `[DONE]`.
 

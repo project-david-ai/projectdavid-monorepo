@@ -5911,3 +5911,231 @@ mutants:
         replace: "TERMINAL = frozenset({\"completed\", \"failed\", \"cancelled\"})"
     tests: [test_sdk.py::test_the_run_lifecycle_vocabulary_is_one_language_across_contexts]
     rationale: One context forgets a terminal status, so contexts disagree on when a run is finished.
+
+  # ---------------------------------------------------------------- the OpenAI-compatible route (spec 016, phase 1)
+  - id: M-IAM10-01
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if not api_key_header:\n"
+        replace: "    if not api_key_header and request is not None:\n        api_key_header = (\n            request.headers.get(\"authorization\", \"\").partition(\" \")[2] or None\n        )\n    if not api_key_header:\n"
+    tests: [test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree]
+    rationale: The shared key check takes a bearer on every route, so a key sent the OpenAI way opens the whole API instead of the three new routes.
+
+  - id: M-IAM10-02
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        and not hmac.compare_digest(bearer.encode(\"latin-1\"), header.encode(\"latin-1\"))\n"
+        replace: "        and False\n"
+    tests: [test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree, test_openai_compat.py::test_every_refused_key_gets_the_same_answer]
+    rationale: A request that sends two different keys is answered for the bearer, and the other key is never checked.
+
+  - id: M-IAM10-03
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        raise invalid_api_key() from None\n"
+        replace: "        raise CompatError(\n            401, \"invalid_request_error\", \"invalid_api_key\", str(exc.detail)\n        ) from None\n"
+    tests: [test_openai_compat.py::test_every_refused_key_gets_the_same_answer]
+    rationale: The route passes the key check's own words on, so a caller learns whether a key is unknown, expired or belongs to an account being erased.
+
+  - id: M-IAM10-04
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if receipt_state is not None:\n"
+        replace: "    if False:\n"
+    tests: [test_openai_compat.py::test_every_refused_key_gets_the_same_answer]
+    rationale: The erasure fence is skipped, so a key of an account being erased still reaches a model through the route.
+
+  - id: M-INF08-01
+    invariant: INV-INF-08
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        if not spec.public and not permits_qwen_vl_commissioning(\n"
+        replace: "        if False and not permits_qwen_vl_commissioning(\n"
+    tests: [test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models, test_openai_compat.py::test_unknown_private_and_unlisted_models_get_the_same_answer]
+    rationale: The route lists and serves every managed model of the registry, the private ones included, to every owner.
+
+  - id: M-INF08-02
+    invariant: INV-INF-08
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        if key in _CREDENTIALS:\n            raise unsupported(key)\n"
+        replace: "        if key in _CREDENTIALS:\n            continue\n"
+    tests: [test_openai_compat.py::test_a_provider_credential_in_a_request_is_refused]
+    rationale: A provider credential in the request is dropped without a word, so the caller believes its own key was used.
+
+  - id: M-INF09-01
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                            if not claimed:\n                                yield {\n"
+        replace: "                            if True:\n                                yield {\n"
+    tests: [test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged]
+    rationale: The transport hands over its terminal marker when the provider ends, before the settlement, so the caller is told the completion is done when the wallet may never be charged.
+
+  - id: M-INF09-02
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                or usage_meter.usage_is_final is not True\n"
+        replace: ""
+    tests: [test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done]
+    rationale: Usage that is not the provider's final usage (for example counts on a delta frame) is settled as if it were.
+
+  - id: M-INF09-03
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            if bridge is not None:\n                receipt = await bridge.admit(\n"
+        replace: "            if False:\n                receipt = await bridge.admit(\n"
+    tests: [test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called, test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement]
+    rationale: The managed model is called without the billing service's admission, so an account without credit still spends the provider's tokens.
+
+  - id: M-INF09-04
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        if not self._task.done() and not self.final_usage:\n            self._task.cancel()"
+        replace: "        if not self._task.done():\n            self._task.cancel()"
+    tests: [test_openai_compat.py::test_a_caller_who_leaves_cancels_before_the_final_usage_and_settles_after_it]
+    rationale: A caller who leaves after the final usage cancels the call too, so a completion the provider finished and measured is never settled.
+
+  - id: M-INF10-01
+    invariant: INV-INF-10
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        chat = parse_request(await _read_body(request))\n"
+        replace: "        raw = await _read_body(request)\n        LOG.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        chat = parse_request(raw)\n"
+    tests: [test_openai_compat.py::test_the_route_runs_nothing_and_stores_or_logs_no_text]
+    rationale: A debugging line logs the request body, so prompts, tool output and secrets in them reach the logs.
+
+  - id: M-INF11-01
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        raise unknown(key)\n    if data.get(\"n\") not in (None, 1):"
+        replace: "        continue\n    if data.get(\"n\") not in (None, 1):"
+    tests: [test_openai_compat.py::test_a_parameter_the_route_cannot_honour_is_refused_by_name]
+    rationale: An unknown parameter is dropped instead of refused, so the caller believes it was applied.
+
+  - id: M-INF11-02
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                    if reason == \"error\":\n"
+        replace: "                    if False:\n"
+    tests: [test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller]
+    rationale: A local server's error frame is passed on as reply text, so the server's own words reach the caller.
+
+  - id: M-INF11-03
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "            headers[\"X-ProjectDavid-Ignored-Params\"] = \",\".join(chat.ignored)\n"
+        replace: "            pass\n"
+    tests: [test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header]
+    rationale: Parameters accepted and not applied are no longer named, so a caller cannot tell that its temperature or seed did nothing.
+
+  - id: M-INF11-04
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if not isinstance(call_id, str) or call_id not in answerable:\n"
+        replace: "            if not isinstance(call_id, str):\n"
+    tests: [test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent]
+    rationale: A tool result that answers no call is accepted, so the provider refuses the request only after the hold was admitted.
+
+  - id: M-INF12-01
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        if token is None:\n            raise rate_limited()\n"
+        replace: "        if False:\n            raise rate_limited()\n"
+    tests: [test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back]
+    rationale: The owner's limit of completions in flight is counted and never enforced.
+
+  - id: M-INF12-02
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if budget > entry.cap:\n"
+        replace: "    if False:\n"
+    tests: [test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed]
+    rationale: A completion budget above the model's cap is passed on instead of refused by name.
+
+  - id: M-INF12-03
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    if declared is not None and declared.isdigit() and int(declared) > limit:\n"
+        replace: "    if False:\n"
+      - find: "        if len(body) > limit:\n"
+        replace: "        if False:\n"
+    tests: [test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed]
+    rationale: The body size is never checked, so a request of any size is read and sent on.
+
+  - id: M-INF12-04
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if not isinstance(raw, list) or not 1 <= len(raw) <= limit:\n"
+        replace: "    if not isinstance(raw, list) or not raw:\n"
+    tests: [test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed]
+    rationale: The number of messages is not limited.
+
+  - id: M-INF13-01
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    raw = os.getenv(\"OPENAI_COMPAT_SOURCES\", \"managed\")\n"
+        replace: "    raw = os.getenv(\"OPENAI_COMPAT_SOURCES\", \"managed,local\")\n"
+    tests: [test_openai_compat.py::test_the_default_source_serves_no_local_model]
+    rationale: The deployment's own models are served without the operator turning `local` on.
+
+  - id: M-INF13-02
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        .filter(InferenceDeployment.status == StatusEnum.active)\n        .order_by(InferenceDeployment.last_seen.desc())\n        .all()\n    )\n    for deployment, endpoint in rows:\n"
+        replace: "        .order_by(InferenceDeployment.last_seen.desc())\n        .all()\n    )\n    for deployment, endpoint in rows:\n"
+    tests: [test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing]
+    rationale: A deployment that is not active is listed as a model the owner may use.
+
+  - id: M-INF13-03
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "            if entry.source == \"managed\":\n"
+        replace: "            if entry.source != \"nothing\":\n"
+    tests: [test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing]
+    rationale: A call to a local model is sent through the managed transport, toward the managed billing service, instead of to the deployment's own inference.
+
+  - id: M-INF13-04
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/services/model_limits.py
+    edits:
+      - find: "LOCAL_PROVIDERS = frozenset({\"vllm\", \"ollama\"})\n"
+        replace: "LOCAL_PROVIDERS = frozenset({\"vllm\", \"ollama\", \"together-ai\"})\n"
+    tests: [test_openai_compat.py::test_a_providers_model_is_never_a_source_whatever_the_operator_names]
+    rationale: A provider the owner's keys reach becomes a source of the route once the operator names its model in `MODEL_LIMITS`.
+
+  - id: M-TRN03-01
+    invariant: INV-TRN-03
+    file: apps/core/src/api/entities_api/services/inference_resolver.py
+    edits:
+      - find: "        | (FineTunedModel.user_id == owner_user_id)\n"
+        replace: "        | (FineTunedModel.user_id.isnot(None))\n"
+    tests: [test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path]
+    rationale: The resolver matches a fine-tuned deployment for any owner (GAP-45 reopened), so a Run uses another owner's model whose id it has.
+
+  - id: M-TRN03-02
+    invariant: INV-TRN-03
+    file: apps/core/src/api/entities_api/services/stateless_inference_service.py
+    edits:
+      - find: "        if not resolved and InferenceResolver.requires_registered_route(model):\n"
+        replace: "        if False:\n"
+    tests: [test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path]
+    rationale: The stateless mode sends a fine-tuned model's id that did not resolve for the caller to the configured server, which may serve it anyway.

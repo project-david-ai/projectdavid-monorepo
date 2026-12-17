@@ -31,17 +31,23 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 
 ## Phase 1: the OpenAI-compatible route (US1, US2, US3, US10; one pull request)
 
-- [ ] T006 [US1] Add a context window, a fixed `created` value and tool and reasoning-effort support to each entry of `clients/bedrock_models.py`, from the capability data that the maintainer provides (M8); leave a value out until that data gives it
-- [ ] T007 [US3] Key dependency for the new routes: `Authorization: Bearer` or `X-API-Key`, the one key check, the same-key rule, one fixed refusal (INV-IAM-10)
-- [ ] T008 [US1] Request model and checks: honoured, accepted and not applied (named in `X-ProjectDavid-Ignored-Params`), refused with 400 naming the parameter; text parts joined; tool results that answer no call refused (INV-INF-11)
-- [ ] T009 [US2] Per-owner completions in flight, a Redis counter with an expiry; every limit checked before the claim (INV-INF-12)
-- [ ] T010 [US2] The accounted call through the managed transport with no Run; translation into `chat.completion.chunk` frames; `[DONE]` only after settlement; the error frame; keepalive comments; the non-streamed body only after settlement (INV-INF-09)
-- [ ] T011 [US1] `GET /v1/models` and `GET /v1/models/{model}` (INV-INF-08)
-- [ ] T012 [US3] One log line per request with no content; the canary test over logs and tables (INV-INF-10)
+- [X] T006 [US1] Add a context window, a fixed `created` value and tool and reasoning-effort support to each entry of `clients/bedrock_models.py`, from the capability data that the maintainer provides (M8); leave a value out until that data gives it [done 2026-12-17: the fields exist, `created` is the date the models were first listed and the tool and reasoning-effort support is what the managed transport already sends; every window is left out until the data of M8 arrives, so the route lists no `context_window` for a managed model yet]
+- [X] T007 [US3] Key dependency for the new routes: `Authorization: Bearer` or `X-API-Key`, the one key check, the same-key rule, one fixed refusal (INV-IAM-10) [done 2026-12-17: `presented_key` and `authenticate` in `routers/openai_compat_router.py`]
+- [X] T008 [US1] Request model and checks: honoured, accepted and not applied (named in `X-ProjectDavid-Ignored-Params`), refused with 400 naming the parameter; text parts joined; tool results that answer no call refused (INV-INF-11) [done 2026-12-17: `parse_request` in `services/openai_compat_service.py`; `stop` stays refused until T013]
+- [X] T009 [US2] Per-owner completions in flight, a Redis counter with an expiry; every limit checked before the claim (INV-INF-12) [done 2026-12-17: `services/inflight_limit.py`, one sorted set per owner whose entries expire after `OPENAI_COMPAT_SLOT_SECONDS`, so a slot that a process that died left behind is freed]
+- [X] T010 [US2] The accounted call through the managed transport with no Run; translation into `chat.completion.chunk` frames; `[DONE]` only after settlement; the error frame; keepalive comments; the non-streamed body only after settlement (INV-INF-09) [done 2026-12-17: `managed_events` and `CompletionProducer`; a request that the provider refuses now raises `ManagedRequestRejected` in the transport so the route can answer 400 `provider_rejected`, and a caller who leaves cancels the call only before the provider's final usage; reasoning text is returned as `reasoning_content`, as M9 proposes, behind one constant]
+- [X] T011 [US1] `GET /v1/models` and `GET /v1/models/{model}` (INV-INF-08) [done 2026-12-17]
+- [X] T012 [US3] One log line per request with no content; the canary test over logs and tables (INV-INF-10) [done 2026-12-17]
 - [ ] T013 [US2] Take from the maintainer's capability data whether `stop` is honoured, which error code an over-long input gets, and the exact windows (M8); record them in research.md
-- [ ] T014 [US10] The `local` source and model limits: `OPENAI_COMPAT_SOURCES` (`managed` by default, `local` opt-in); the deployment's active base and fine-tuned deployments from its registry and the models of its own servers that `MODEL_LIMITS` names; the call through the Run path's worker with no admission or settlement, recorded as a usage attempt of the owner; windows from the deployment records or `MODEL_LIMITS`, caps from `MODEL_LIMITS` or 4,096; the owner check on fine-tuned models in the resolver that the route, the Run path and the stateless mode share (INV-INF-13, INV-TRN-03; FR-035, FR-036)
-- [ ] T015 Catalogue INV-IAM-10 in `identity`, INV-INF-08 to 13 in `accounting` and INV-TRN-03 in `training` with PG-02 recorded as closed: catalogue entries, specs 002, 007 and 010 (spec.md, data-model.md), `tests/invariants/test_openai_compat.py`, required mutants, rendered contracts, the kill list
+- [X] T014 [US10] The `local` source and model limits: `OPENAI_COMPAT_SOURCES` (`managed` by default, `local` opt-in); the deployment's active base and fine-tuned deployments from its registry and the models of its own servers that `MODEL_LIMITS` names; the call through the Run path's worker with no admission or settlement, recorded as a usage attempt of the owner; windows from the deployment records or `MODEL_LIMITS`, caps from `MODEL_LIMITS` or 4,096; the owner check on fine-tuned models in the resolver that the route, the Run path and the stateless mode share (INV-INF-13, INV-TRN-03; FR-035, FR-036) [done 2026-12-17, with one correction: the Run path records no usage attempt for the deployment's own models (the accounting scope covers Hyperbolic, Together AI and Bedrock only, research E35), so a local call of the route is accounted as the Run path accounts it and records nothing; whether such calls are metered is M17. The stateless mode now refuses an opaque id (`vllm/` and a name with no slash, such as `vllm/ftm_...`) that resolves nowhere instead of sending it to the configured server, as the Run path already does]
+- [X] T015 Catalogue INV-IAM-10 in `identity`, INV-INF-08 to 13 in `accounting` and INV-TRN-03 in `training` with PG-02 recorded as closed: catalogue entries, specs 002, 007 and 010 (spec.md, data-model.md), `tests/invariants/test_openai_compat.py`, required mutants, rendered contracts, the kill list [done 2026-12-17: PG-02 is GAP-45, closed; 25 test functions (38 test cases) and 25 required mutants (M-IAM10-01 to M-IAM10-04, M-INF08-01 to M-INF13-04, M-TRN03-01 and M-TRN03-02), all killed]
 - [ ] T016 [P] Run the official OpenAI Python client and OpenHands end to end against a test deployment (SC-001), and against the self-host stack with an active vLLM deployment of a Hugging Face model and `OPENAI_COMPAT_SOURCES=managed,local` (the route's part of SC-012)
+
+**Checkpoint (2026-12-17, phase 1 built)**: the route, its `local` source, the model limits map
+and the owner check on fine-tuned models are in one pull request into `dev`, off unless the
+operator sets `OPENAI_COMPAT_ENABLED=true`. Eight invariants are catalogued and proved and GAP-45
+(PG-02) is closed. T013 waits for the maintainer's capability data (M8) and T016 for a test
+deployment; CHK014 (the defaults confirmed by measurement) is not yet measured for the route.
 
 ## Phase 2a: coding tools in gVisor sessions, no network (US4, US5, US9, US10; one pull request)
 
@@ -115,5 +121,6 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 - Provided by the maintainer: M8, the capability data of each managed model (windows, caps and
   `stop`), from which phase 1 takes its values (T006, T013).
 - Open: M1 tenant provider keys on the hosted platform's route; M5 retention and size; M6 session
-  limits; M9 reasoning text on the route; M11 condensation for ordinary Runs; M12 the allow-listed
-  environments; M13 the later phases.
+  limits; M9 reasoning text on the route (built as proposed, behind one constant); M11 condensation
+  for ordinary Runs; M12 the allow-listed environments; M13 the later phases; M17 metering calls to
+  the deployment's own models (found while building phase 1).

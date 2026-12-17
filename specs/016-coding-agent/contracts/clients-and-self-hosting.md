@@ -86,8 +86,9 @@ research E32) is refused when its stream is requested, with a fixed text (INV-CO
 | `managed` | the managed models (chat-completions.md) | the managed transport: admission and settlement |
 | `local` | the open models that the deployment serves itself (research D31, E33): base models downloaded from Hugging Face with an active vLLM deployment, as `vllm/<Hugging Face path>`, for every owner of the deployment; fine-tuned models with an active deployment, as `vllm/ftm_<id>`, for their owner only (INV-TRN-03); and models of the deployment's own vLLM or Ollama servers that the operator lists in `MODEL_LIMITS` (for example `ollama/<model>`) | none |
 
-For `local`, each call is still an inference usage attempt of the key's owner, recorded where usage
-persistence is on; the request contract, the fixed errors, the limits and the rules of
+For `local`, each call is accounted as the Run path accounts a call to the deployment's own
+inference, which records no usage attempt today (research E35, M17); the request contract, the
+fixed errors, the limits and the rules of
 chat-completions.md (no tool run, nothing stored) hold; 402 never applies. A call goes only to the
 deployment's own inference, through the worker that the Run path uses for that model, never to an
 address the caller names and never to the managed billing service. An inactive deployment's model is

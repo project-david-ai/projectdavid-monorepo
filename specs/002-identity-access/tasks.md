@@ -86,3 +86,10 @@ allowed to read a message, a shared user told 404 when configuring a tool server
 route that no longer compares the run's owner, and run admission through the reader check. The
 erasure lock order (INV-IAM-04, PI-02) stays reviewed, not proved, until the MySQL harness of
 001 T043 exists.
+
+## Phase 4: The key of the OpenAI-compatible routes (spec 016, phase 1)
+
+- [X] T014 [US1] Catalogue INV-IAM-10 (a bearer key only on the OpenAI-compatible routes, through the one key check; the same key in both headers; one fixed answer for every refused key; a read-only key lists models and gets no completion), prove it in `tests/invariants/test_openai_compat.py` (3 test functions) and add the required mutants M-IAM10-01 to M-IAM10-04 [done 2026-12-17: `presented_key` and `authenticate` in `routers/openai_compat_router.py` call `get_api_key`, which is unchanged] (016: T007, T015)
+
+**Checkpoint (2026-12-17)**: 11 invariants proved by 33 test functions, 49 of 49 identity mutants
+killed, no gap open.

@@ -212,6 +212,7 @@ hold the host but never a path, a query, a header value or a body.
 | `OPENAI_COMPAT_MAX_TOOLS` | 128 | chat-completions |
 | `OPENAI_COMPAT_MAX_IN_FLIGHT` | 8 per owner | chat-completions |
 | `OPENAI_COMPAT_KEEPALIVE_SECONDS` | 15 | chat-completions |
+| `OPENAI_COMPAT_SLOT_SECONDS` | 3,600 (how long a slot that was never given back holds) | chat-completions |
 | `OPENAI_COMPAT_SOURCES` | `managed` (`local`, the deployment's own open models, is opt-in for self-hosted deployments) | chat-completions, clients-and-self-hosting |
 | `MODEL_LIMITS` | empty (a JSON map from a model name to its window and completion cap) | clients-and-self-hosting |
 | `CODING_ENVIRONMENTS` | the coding toolset only | workspace-session |

@@ -167,6 +167,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n '(InferenceDeployment.fine_tuned_model_id == target)' -- $C/services/inference_resolver.py`;
   `git grep -n 'FineTunedModel\|fine_tuned_models' -- $C` (account erasure only);
   `git grep -c 'user_id=user_id' -- apps/core/src/api/training/routers/fine_tuned_models_router.py`.
+- **E35** (found while building phase 1, on `dev` at `361f83b`) The Run path records no usage
+  attempt for the deployment's own models: the accounting scope opens only for Hyperbolic, Together
+  AI and Bedrock ("deliberately excluded from this first rollout"), so a vLLM or Ollama call of a
+  Run leaves no attempt row, whatever `INFERENCE_USAGE_PERSISTENCE` says. The design's sentence that
+  a local call of the route is "recorded where usage persistence is on, as on the Run path" was
+  therefore wrong in its first half; phase 1 keeps the second (the route accounts such a call as the
+  Run path does) and M17 asks whether both should be metered.
+  `git grep -n '_SUPPORTED = frozenset' -- $C/clients/inference_accounting_context.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -464,7 +472,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 
 The review of this design on 2026-12-17 approved it and its phased plan. It accepted M2, M3, the
 open parts of M4, M7, M10 and M14 as proposed, the maintainer took on the data of M8, and it
-confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal.
+confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal, and
+M17 was added while phase 1 was built.
 
 - **M1** Whether tenant provider keys may use the route on the hosted platform (proposed: no; for
   self-hosted deployments, see M15).
@@ -512,6 +521,10 @@ confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its pr
 - **M16** What comes after the CLI for editors. Decided on 2026-12-17, left to this design by the
   maintainer: an ACP mode of the CLI (D35). Open: whether a VS Code extension follows, once the ACP
   mode is used; tools that run on the user's own machine would need their own design.
+- **M17** Whether calls to the deployment's own models (vLLM and Ollama) are metered, on the route
+  and on the Run path alike (E35). Proposed: yes, as usage attempts of the owner that no billing
+  reads, once the accounting scope covers those providers and their workers report the final usage;
+  until then the route accounts them as the Run path does, which records nothing.
 
 ## 8. Risks
 

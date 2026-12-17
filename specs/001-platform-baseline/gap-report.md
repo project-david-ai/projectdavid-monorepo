@@ -9,15 +9,16 @@ closed, GAP-21 to GAP-24 after the maintainer decided that gVisor becomes the de
 registered and closed with INV-AGT-05), 2026-12-15 (the agent harness context: GAP-27 to GAP-30
 registered and closed), 2026-12-16 (the execution authority context: GAP-31 to GAP-36 registered
 and closed; the same day GAP-37 to GAP-44, the findings that its investigation had left for the
-maintainer, registered and closed in the same pull request) |
+maintainer, registered and closed in the same pull request), 2026-12-17 (the first phase of the
+coding agent: GAP-45 registered and closed with INV-TRN-03) |
 **Constitution**: v1.5.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (118 invariants, 44 gaps: 0 open, 44 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (126 invariants, 45 gaps: 0 open, 45 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 647 of 647 required mutants of those guards are killed by the suite. The
+enforced in code, and 672 of 672 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -38,8 +39,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   the identity that every worker acts under, which was read from a field of the Run that a client
   writes (GAP-32), and a database connection URL with a literal password in the source of a public
   repository (GAP-37).
-- **20 medium** and **10 low**, all closed (GAP-31, GAP-34 to GAP-36 and GAP-38 to GAP-44 on
-  2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
+- **21 medium** and **10 low**, all closed (GAP-45 on 2026-12-17, GAP-31, GAP-34 to GAP-36 and
+  GAP-38 to GAP-44 on 2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
   GAP-25 and GAP-26 on 2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
@@ -83,9 +84,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   application that skipped the erasure fence and the kind of a key (GAP-44, medium). It also built,
   in the safest form that keeps existing behaviour, the three decisions that the investigation
   could not make alone: a read-only kind of key, the standalone sandbox token kept and bounded, and
-  a share that carries the use of an Assistant and never the credential behind its tools.
+  a share that carries the use of an Assistant and never the credential behind its tools. The
+  first phase of the coding agent (2026-12-17) closed the gap that its design had found: the
+  resolver that every inference path shares served a fine-tuned model to any owner who had its id,
+  and a request that named the base model could reach the deployment that serves another owner's
+  adapter (GAP-45, medium).
 
-All 44 gaps are registered and all 44 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 45 gaps are registered and all 45 are closed. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -94,7 +99,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 44 closed ones keep their entries
+catalogue is updated. The 45 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -140,6 +145,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-30 | medium | closed 2026-12-15 | X | INV-HRN-05 | The turn budget of a Run restarted at every call |
 | GAP-31 | medium | closed 2026-12-16 | XI | INV-AUT-01, INV-AUT-02 | The scratchpad and delegation tools ran without the Assistant declaring them: the gate covered seven of the twelve routed names |
 | GAP-44 | medium | closed 2026-12-16 | II, XI | INV-AUT-21 | The training application skipped the erasure fence of the main API and had no notion of the kind of a key |
+| GAP-45 | medium | closed 2026-12-17 | I | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone, for any owner |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -1393,6 +1399,33 @@ maintainer's decision (M10).
 - **What it does not do**: the training application keeps its own authentication; the two copies of
   the rules are kept equal by a proof, not by sharing code.
 
+## Training gap (closed on 2026-12-17)
+
+### GAP-45: Core resolved a fine-tuned model for inference by its id alone (closed)
+
+- **Where it was**: `services/inference_resolver.py`. The resolver maps a model name to an active
+  vLLM deployment by the fine-tuned model's id, the deployment's own id, the base model's id or the
+  base model's path. It never read the fine-tuned model's owner; Core's API names the fine-tuned
+  models only in account erasure, and the owner checks were in the training service's routes. Found
+  by the design of the coding agent ([016 research](../016-coding-agent/research.md), E34, proposed
+  there as PG-02).
+- **Impact**: where owners share a deployment with training, a Run, or a call of the stateless
+  mode of the inference route, of one owner could use another owner's fine-tuned model whose id it
+  had, and a request that named the base model could reach the deployment that serves another
+  owner's adapter.
+- **Resolution**: every lookup of the resolver names the owner it resolves for (the Run's owner on
+  the Run path, the key's owner in the stateless mode and on the OpenAI-compatible route), and a
+  deployment that serves a fine-tuned model is used only for that model's owner, whichever
+  identifier matched it; with no owner, no fine-tuned deployment is used. The stateless mode now
+  refuses an opaque id (`vllm/` and a name with no slash, such as `vllm/ftm_...`) that resolves
+  nowhere, as the Run path already did, instead of sending it to the configured server.
+- **Regression test**: `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`
+  (the route, the Run path and the stateless mode, for the owner and for a stranger).
+- **Guard**: M-TRN03-01 (the resolver matches a fine-tuned deployment for any owner) and
+  M-TRN03-02 (the stateless mode sends an unresolved id to the configured server).
+- **What it does not do**: the training service's routes keep their own checks; whether an owner
+  may share a fine-tuned model with another is not modelled.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1536,16 +1569,18 @@ maintainer's decision (M10).
 
 ## What was verified and what was not
 
-- **Verified offline**: 653 invariant test cases against the real production code (118
-  invariants, 15 contexts), 647 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4
-  cores (124, 126, 141 and 133 seconds for 971 and then 972 tests, and 165 to 188 seconds in four
-  runs for the 1031 of the final tree, on 2026-12-16; 92 seconds for 931 on 2026-12-15) and the kill list 11
-  to 15 minutes as an unprivileged user (878 seconds for the 647 mutants of the final tree on
-  2026-12-16, 685 seconds for the 579 before the extension while other commands ran, 8 minutes 11
-  seconds for the 539 of 2026-12-15 and 7 minutes 22 seconds for the 436 of 2026-12-14; both vary
-  with the load of the machine), so the whole suite takes about 18 minutes; the kill list runs
-  every night, the tests on every change.
+- **Verified offline**: 691 invariant test cases against the real production code (126 invariants,
+  15 contexts), 672 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4 cores (166
+  seconds as root and 177 seconds as an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141
+  and 133 seconds for 971 and then 972 tests, and 165 to 188 seconds in four runs for the 1031 of
+  the final tree, on 2026-12-16; 92 seconds for 931 on 2026-12-15) and the kill list 11 to 15
+  minutes (696 seconds for the 672 mutants on 2026-12-17, as root, where M-SBX07-02 survives and is
+  killed as an unprivileged user; as an unprivileged user, 878 seconds for the 647 mutants of the
+  final tree on 2026-12-16, 685 seconds for the 579 before the extension while other commands ran, 8
+  minutes 11 seconds for the 539 of 2026-12-15 and 7 minutes 22 seconds for the 436 of 2026-12-14;
+  both vary with the load of the machine), so the whole suite takes about 18 minutes; the kill list
+  runs every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

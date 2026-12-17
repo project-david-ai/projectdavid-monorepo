@@ -11,17 +11,17 @@ Aggregates: User, ApiKey, AccountErasure.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 9 | 0 | 0 | 9 |
+| aggregate | 10 | 0 | 0 | 10 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 10 | 0 | 0 | 10 |
+| **all** | 11 | 0 | 0 | 11 |
 
-30 test functions prove them, 0 open gaps touch them (2 closed) and 45 mutants are required to be killed.
+33 test functions prove them, 0 open gaps touch them (2 closed) and 49 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_assistants.py test_conversation.py test_execution_authority_boundaries.py test_iam.py test_knowledge.py test_runs.py
+python -m pytest test_assistants.py test_conversation.py test_execution_authority_boundaries.py test_iam.py test_knowledge.py test_openai_compat.py test_runs.py
 python mutation/run_kill_list.py --context identity
 python -m pytest test_registry.py
 ```
@@ -103,6 +103,14 @@ A permitted profile update is persisted or rejected, never acknowledged and drop
 - Tests: `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`
 - Closed gaps: GAP-05 (medium)
 - Mutants: M-IAM-17, M-IAM-22, M-IAM-23, M-IAM-24, M-IAM-25, M-IAM-26, M-IAM-27
+
+### INV-IAM-10: aggregate ApiKey, enforced
+
+A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes, and there it passes the one key check (hash, expiry, the erasure fence, the kind of key); a request that sends a key in both headers must send the same key; every refused key gets one fixed answer, and a read-only key may list the models but not ask for a completion.
+
+- Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
+- Tests: `test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_openai_compat.py::test_a_read_only_key_lists_models_and_is_refused_completions`, `test_openai_compat.py::test_every_refused_key_gets_the_same_answer`
+- Mutants: M-IAM10-01, M-IAM10-02, M-IAM10-03, M-IAM10-04
 
 ### PI-02: process across identity, runs, ledger, accounting, enforced
 
@@ -189,3 +197,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM-41 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/files_router.py` | Core's signing route refuses another tenant's file with 403, which confirms that it exists. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
 | M-IAM-42 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/inference_router.py` | The inference route refuses a run that belongs to someone else with 403, which confirms that it exists. | `test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists` |
 | M-IAM-43 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/inference_router.py` | The inference route looks the run up before it authenticates, so a caller without a key can tell which run ids exist. | `test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists` |
+| M-IAM10-01 | INV-IAM-10 | `apps/core/src/api/entities_api/dependencies.py` | The shared key check takes a bearer on every route, so a key sent the OpenAI way opens the whole API instead of the three new routes. | `test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree` |
+| M-IAM10-02 | INV-IAM-10 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A request that sends two different keys is answered for the bearer, and the other key is never checked. | `test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_every_refused_key_gets_the_same_answer` |
+| M-IAM10-03 | INV-IAM-10 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The route passes the key check's own words on, so a caller learns whether a key is unknown, expired or belongs to an account being erased. | `test_every_refused_key_gets_the_same_answer` |
+| M-IAM10-04 | INV-IAM-10 | `apps/core/src/api/entities_api/dependencies.py` | The erasure fence is skipped, so a key of an account being erased still reaches a model through the route. | `test_every_refused_key_gets_the_same_answer` |
