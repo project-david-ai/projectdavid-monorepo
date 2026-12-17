@@ -458,6 +458,196 @@ def test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exist
     assert answer(ask, run.id, owner_key, asked=asked)[0] == 422
 
 
+# Path parameters that name a resource the walk below cannot create without the services the suite
+# replaces. Each one is proved where its own aggregate is.
+UNWALKED_PARAMETERS = {
+    "attempt_id": "an inference attempt (503 while accounting is off): INV-INF-02, INV-INF-03",
+    "server_id": "an MCP registration: INV-TOL-03",
+    "provider_key_id": "a provider key, which needs the credential keys: INV-INF-05",
+}
+
+# Routes whose body or query the walk cannot invent from the published schema.
+WALK_SHAPES = {
+    ("POST", "/v1/assistants/{assistant_id}/mcp-tools"): {
+        "json": {"server_id": "srv_x", "tools": ["t"]}
+    },
+    ("DELETE", "/v1/assistants/{assistant_id}/mcp-tools"): {
+        "json": {"server_id": "srv_x", "tools": ["t"]}
+    },
+    ("POST", "/v1/vector-stores/{vector_store_id}/vectors"): {
+        "json": {"texts": ["x"], "vectors": [[0.5]], "metadata": [{}]}
+    },
+    ("POST", "/v1/vector-stores/{vector_store_id}/search"): {
+        "json": {"query_vector": [0.5]}
+    },
+    ("DELETE", "/v1/vector-stores/{vector_store_id}/files"): {
+        "params": {"file_path": "x"}
+    },
+    ("GET", "/v1/admin/users/{target_user_id}/protected-resources"): {
+        "params": {"key_prefix": "x"}
+    },
+}
+
+
+class _NoStore:
+    """The file store the suite never connects to."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+
+def _example(spec, schema, depth=0):
+    """A value that the published schema accepts, from its required fields only."""
+    while "$ref" in schema:
+        node = spec
+        for part in schema["$ref"].lstrip("#/").split("/"):
+            node = node[part]
+        schema = node
+    if "anyOf" in schema:
+        options = [o for o in schema["anyOf"] if o.get("type") != "null"]
+        return _example(spec, options[0], depth + 1) if options else None
+    if "enum" in schema:
+        return schema["enum"][0]
+    kind = schema.get("type")
+    if kind == "object" or "properties" in schema:
+        properties, required = schema.get("properties", {}), schema.get("required", [])
+        if depth > 3:
+            return {}
+        return {
+            key: _example(spec, properties[key], depth + 1)
+            for key in required
+            if key in properties
+        }
+    return {"array": [], "integer": 1, "number": 1.0, "boolean": True}.get(kind, "x")
+
+
+@pytest.mark.invariant("INV-IAM-08")
+def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one(
+    db, make, monkeypatch
+):
+    """GAP-10's proof, over the whole route table instead of one service at a time.
+
+    A second tenant calls every route that has a path parameter, once with the id of a
+    resource the first tenant owns and once with an id that does not exist. The two answers
+    must be the same, in status and in words, so that no route confirms a foreign id. A route
+    that is added with a kind of path parameter this walk cannot fill fails here until the walk
+    learns to create it, or the parameter is listed with the proof that covers it.
+    """
+    import importlib
+    import secrets
+    import time
+
+    from fastapi.testclient import TestClient
+    from projectdavid_orm import Message, VectorStore
+    from projectdavid_orm.enums import StatusEnum
+
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    monkeypatch.setattr(
+        importlib.import_module("projectdavid_services.services.file_service"),
+        "SambaClient",
+        _NoStore,
+    )
+
+    owner, stranger = make.user(), make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    store = VectorStore(
+        id=f"vs_{secrets.token_hex(6)}",
+        name="private",
+        user_id=owner.id,
+        collection_name=f"col_{secrets.token_hex(6)}",
+        vector_size=8,
+        distance_metric="Cosine",
+        status=StatusEnum.active,
+        file_count=3,
+    )
+    message = Message(
+        id=f"message_{secrets.token_hex(6)}",
+        thread_id=thread.id,
+        role="user",
+        content="private",
+        sender_id=owner.id,
+        created_at=int(time.time()),
+        status="completed",
+        object="thread.message",
+    )
+    db.add_all([store, message])
+    db.commit()
+    key_prefix = ApiKeyService(db).create_key(owner.id)[1].prefix
+    foreign = {
+        "thread_id": thread.id,
+        "assistant_id": assistant.id,
+        "run_id": run.id,
+        "action_id": make.action(run).id,
+        "file_id": make.file(owner).id,
+        "message_id": message.id,
+        "vector_store_id": store.id,
+        "scratchpad_id": thread.id,
+        "user_id": owner.id,
+        "target_user_id": owner.id,
+        "key_prefix": key_prefix,
+    }
+    missing = {
+        name: "ea_nokey0" if name == "key_prefix" else f"{value.split('_')[0]}_missing0"
+        for name, value in foreign.items()
+    }
+
+    caller = principal(stranger.id)
+    caller.prefix = "ea_stran"  # what the admin routes write to their log
+    app.dependency_overrides[get_api_key] = lambda: caller
+    client = TestClient(app, raise_server_exceptions=False)
+    spec = app.openapi()
+    spoken = {value for ids in (foreign, missing) for value in ids.values()}
+
+    def ask(method, path, ids):
+        shape = WALK_SHAPES.get((method, path), {})
+        url = path
+        for name in re.findall(r"{([^}:]+)", path):
+            url = re.sub(r"{" + name + r"[^}]*}", ids[name], url)
+        operation = spec["paths"][path][method.lower()]
+        content = operation.get("requestBody", {}).get("content", {})
+        body = shape.get("json")
+        if body is None and "application/json" in content:
+            body = _example(spec, content["application/json"]["schema"])
+        reply = client.request(method, url, json=body, params=shape.get("params"))
+        text = reply.text
+        for value in sorted(spoken, key=len, reverse=True):
+            text = text.replace(value, "<id>")
+        return reply.status_code, text
+
+    walked, unwalked = {}, set()
+    for route in app.routes:
+        path = getattr(route, "path", "")
+        names = re.findall(r"{([^}:]+)", path)
+        if not names:
+            continue
+        if any(name in UNWALKED_PARAMETERS for name in names):
+            unwalked.add(path)
+            continue
+        assert set(names) <= set(foreign), f"{path}: the walk cannot fill {names}"
+        for method in sorted(set(route.methods) - {"HEAD", "OPTIONS"}):
+            walked[(method, path)] = (
+                ask(method, path, foreign),
+                ask(method, path, missing),
+            )
+
+    # the same answer, in status and in words, for a foreign id and for a missing one
+    different = {key: pair for key, pair in walked.items() if pair[0] != pair[1]}
+    assert different == {}
+
+    def decided(reply):
+        status, text = reply
+        return status in (403, 404) or (status == 200 and '"data":[]' in text)
+
+    # a route that answers with neither refusal nor an empty list was not judged: it would
+    # pass this test without being proved, so none may remain
+    undecided = {key: pair[0] for key, pair in walked.items() if not decided(pair[0])}
+    assert undecided == {}
+    assert len(walked) >= 60, len(walked)
+    for name in UNWALKED_PARAMETERS:
+        assert any(f"{{{name}}}" in path for path in unwalked), name
+
+
 @pytest.mark.invariant("PI-02")
 def test_erasure_first_quarantines_the_account_and_fences_every_admission_path(
     db, make

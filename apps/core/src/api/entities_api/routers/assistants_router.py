@@ -18,6 +18,7 @@ from src.api.entities_api.services.assistants_service import (
     SummaryPage,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.tool_authority import reject_reserved_function_names
 
 router = APIRouter()
 logging_utility = LoggingUtility()
@@ -33,6 +34,8 @@ def create_assistant(
         auth_key.user_id,
         assistant.id or "auto-generated",
     )
+    # A tenant's function may not take the name of an orchestration tool (INV-AUT-13).
+    reject_reserved_function_names(assistant.tools)
     service = AssistantService()
     try:
         return service.create_assistant(assistant, user_id=auth_key.user_id)
@@ -119,6 +122,8 @@ def update_assistant(
         auth_key.user_id,
         assistant_id,
     )
+    # A tenant's function may not take the name of an orchestration tool (INV-AUT-13).
+    reject_reserved_function_names(assistant_update.tools)
     service = AssistantService()
     try:
         return service.update_assistant(

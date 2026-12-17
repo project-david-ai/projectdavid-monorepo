@@ -95,9 +95,9 @@ def test_a_refusal_does_not_reveal_whether_the_run_exists(monkeypatch):
 
 
 def test_the_lifecycle_fields_the_engine_patches_are_still_stored(run_session):
+    # The engine's own write carries no caller; the turn counter is the engine's (INV-AUT-14).
     RunService().update_run_fields(
         "run_1",
-        user_id="owner",
         started_at=1_700_000_000,
         current_turn=2,
         last_error="boom",
@@ -115,3 +115,35 @@ def test_the_lifecycle_fields_the_engine_patches_are_still_stored(run_session):
     assert run.meta_data == {"k": "v"}
     assert run.completed_at is None and run.failed_at is None
     assert run_session.commits == 1
+
+
+def test_a_client_patch_still_stores_the_fields_a_client_may_write(run_session):
+    RunService().update_run_fields(
+        "run_1",
+        user_id="owner",
+        started_at=1_700_000_000,
+        last_error="boom",
+        incomplete_details={"reason": "max_turns"},
+        meta_data={"k": "v"},
+    )
+
+    run = run_session.run
+    assert (run.started_at, run.current_turn, run.last_error) == (
+        1_700_000_000,
+        None,
+        "boom",
+    )
+    assert run.meta_data == {"k": "v"}
+    assert run_session.commits == 1
+
+
+def test_a_client_patch_that_names_the_turn_counter_is_refused_whole(run_session):
+    with pytest.raises(HTTPException) as refused:
+        RunService().update_run_fields(
+            "run_1", user_id="owner", started_at=1_700_000_000, current_turn=0
+        )
+
+    assert refused.value.status_code == 422
+    run = run_session.run
+    assert run.started_at is None and run.current_turn is None
+    assert run_session.commits == 0

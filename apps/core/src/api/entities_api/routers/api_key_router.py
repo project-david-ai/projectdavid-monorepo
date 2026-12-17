@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from projectdavid_common.schemas.api_key_schemas import (
     ApiKeyCreateRequest,
     ApiKeyCreateResponse,
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
+from src.api.entities_api.services.api_key_policy import READ_ONLY_KEY_PREFIX
 from src.api.entities_api.services.api_key_service import ApiKeyService
 from src.api.entities_api.utilities.check_admin_status import _is_admin
 from src.api.entities_api.utilities.safe_errors import internal_error
@@ -60,22 +61,34 @@ def verify_user_access(
 def create_api_key(
     user_id: str,
     request_data: ApiKeyCreateRequest,
+    read_only: bool = Query(
+        False,
+        description=(
+            "Create a read-only key: it has the prefix ro_ and may only use the safe "
+            "methods (GET, HEAD, OPTIONS). It can read what its owner can read and "
+            "can create, change, run or revoke nothing."
+        ),
+    ),
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
     Creates an API key for the user specified in the path (`user_id`).
     - **Authorization**: Authenticated user must match `user_id`, or be an admin.
-    - **Input**: Optional key name and expiration days.
+    - **Input**: Optional key name and expiration days; `read_only=true` makes a key that may only read.
     - **Output**: The generated plain API key and its details. **Store the key immediately.**
     """
     verify_user_access(requested_user_id=user_id, authenticated_key=auth_key, db=db)
     service = ApiKeyService(db=db)
     try:
+        # The kind of a key is chosen here and nowhere else (INV-AUT-11): the service's default
+        # prefix makes an ordinary key and this one makes a read-only key.
+        kind = {"key_prefix": READ_ONLY_KEY_PREFIX} if read_only else {}
         plain_key, created_key_record = service.create_key(
             user_id=user_id,
             key_name=request_data.key_name,
             expires_in_days=request_data.expires_in_days,
+            **kind,
         )
         key_details = ApiKeyDetails.model_validate(created_key_record)
         return ApiKeyCreateResponse(plain_key=plain_key, details=key_details)

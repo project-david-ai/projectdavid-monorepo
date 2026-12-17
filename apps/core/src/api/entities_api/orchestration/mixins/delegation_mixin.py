@@ -118,6 +118,12 @@ class _RegisteredProviderInferenceClient:
 
 
 _TERMINAL_RUN_STATES = {"completed", "failed", "cancelled", "expired"}
+
+# What a model is told when it calls the engineer delegation, which the platform no longer has.
+ENGINEER_DELEGATION_UNAVAILABLE = (
+    "Error: the tool 'delegate_engineer_task' is not available on this platform. "
+    "Do not call it again; continue without it."
+)
 _WORKER_RUN_TIMEOUT = 1200
 _WORKER_POLL_INTERVAL = 2.0
 
@@ -151,7 +157,8 @@ class DelegationMixin:
                                             for other components
         handle_delegate_research_task()    async generator, full research
                                             delegation lifecycle
-        handle_delegate_engineer_task()    async generator (implied by symmetry)
+        handle_delegate_engineer_task()    async generator; the Network Engineer feature
+                                            was backed out, so it answers in fixed words
 
     Requires on self:
         self._native_exec                  NativeExecMixin
@@ -481,6 +488,35 @@ class DelegationMixin:
     # ------------------------------------------------------------------
     # HANDLER 1: Research Delegation
     # ------------------------------------------------------------------
+    async def handle_delegate_engineer_task(
+        self,
+        thread_id,
+        run_id,
+        assistant_id,
+        arguments_dict,
+        tool_call_id,
+        decision,
+    ) -> AsyncGenerator[str, None]:
+        """Answer a call to the removed engineer delegation in fixed words (INV-AUT-22).
+
+        The Network Engineer feature was backed out of the platform in February 2026, but the
+        dispatcher still routes the name and an Assistant that declares it still reaches this
+        point. The call is recorded as a failed Action and the model is told, so the Run goes on
+        instead of the dispatcher raising on a handler that does not exist.
+        """
+        await self._native_exec.submit_failed_tool_execution(
+            tool_name="delegate_engineer_task",
+            run_id=run_id,
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            error_message=ENGINEER_DELEGATION_UNAVAILABLE,
+            function_args=arguments_dict,
+            decision=decision,
+        )
+        return
+        yield  # an async generator, like the other handlers
+
     async def handle_delegate_research_task(
         self,
         thread_id,

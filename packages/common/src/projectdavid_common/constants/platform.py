@@ -23,9 +23,10 @@ ERROR_NO_CONTENT = (
 )
 
 
-DIRECT_DATABASE_URL = (
-    "mysql+pymysql://ollama:3e4Qv5uo2Cg31zC1@localhost:3307/cosmic_catalyst"
-)
+# The URL of a database that a caller reaches directly. Nothing in this package reads it. It keeps
+# its name for callers that import it and takes its value from the environment: a credential is
+# never written in source (constitution V, INV-AUT-18).
+DIRECT_DATABASE_URL = os.getenv("DIRECT_DATABASE_URL", "")
 
 
 WEB_SEARCH_BASE_URL = "http://localhost:8080/"

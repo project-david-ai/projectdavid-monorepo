@@ -3,13 +3,14 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import Depends, HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from projectdavid_common import UtilsInterface
 from projectdavid_orm.projectdavid_orm.models import ApiKey
 from sqlalchemy.orm import Session
 
 from src.api.training.db.database import get_db
+from src.api.training.services.key_policy import enforce_key_kind, owner_is_being_erased
 
 logging_utility = UtilsInterface.LoggingUtility()
 
@@ -22,10 +23,14 @@ def get_current_user_id(
     api_key_header: Optional[str] = Security(_api_key_header_scheme),
     bearer_token: Optional[HTTPAuthorizationCredentials] = Security(_bearer_scheme),
     db: Session = Depends(get_db),
+    request: Request = None,
 ) -> str:
     """
     Direct Auth: Validates API Key against the shared MySQL database.
     Prevents Bcrypt crashes by validating token length before verification.
+
+    The fences of the main API apply here too (INV-AUT-21): a key whose owner has an erasure
+    receipt is refused like an invalid key, and a read-only key may only read.
     """
 
     # 1. Resolve API Key from headers
@@ -100,6 +105,14 @@ def get_current_user_id(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="API Key has expired.",
         )
+
+    # 7. The same fences as the main API (constitution II, INV-AUT-11)
+    if owner_is_being_erased(db, key_record.user_id):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or inactive API Key.",
+        )
+    enforce_key_kind(key_record.prefix, getattr(request, "method", None))
 
     logging_utility.info(
         "Training API — Direct Auth Successful: %s", key_record.user_id

@@ -68,7 +68,7 @@ def test_page_status_metadata(worker, tool, args):
     assert all("favicon" not in event for event in events[:-1])
     assert events[-1]["status"] == "success"
     assert events[-1]["favicon"] == ICON
-    worker._native_exec.get_web_favicon.assert_awaited_once_with(URL)
+    worker._native_exec.get_web_favicon.assert_awaited_once_with(URL, run_id="run_1")
     output = worker._native_exec.submit_tool_output.call_args.kwargs
     assert ICON not in output["content"]
     assert output["is_error"] is False
@@ -123,7 +123,9 @@ def test_scroll_guard_correlates_warning(worker):
 def test_ordinary_scroll_does_not_require_prior_page_search(worker):
     events = collect(worker, "scroll_web_page", {"url": URL, "page": 1})
     assert events[-1]["status"] == "success"
-    worker._native_exec.scroll_url.assert_awaited_once_with(url=URL, page=1)
+    worker._native_exec.scroll_url.assert_awaited_once_with(
+        url=URL, page=1, run_id="run_1"
+    )
     assert worker._native_exec.submit_tool_output.call_args.kwargs["is_error"] is False
 
 

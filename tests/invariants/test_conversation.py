@@ -26,11 +26,14 @@ from invariant_support import answer, http_status, outcome, principal
 validator = ValidationInterface()
 
 
-def _message(thread, *, content="hello", role="user", **extra):
+def _message(thread, *, content="hello", role="user", assistant_id="asst_any", **extra):
+    """A message for ``thread``. One that is written must name an Assistant its writer may use
+    (INV-AUT-15), so those tests pass a real one; a refused write never reaches that check.
+    """
     return validator.MessageCreate(
         content=content,
         thread_id=thread.id,
-        assistant_id="asst_any",
+        assistant_id=assistant_id,
         role=role,
         **extra,
     )
@@ -350,8 +353,11 @@ def test_a_user_cannot_enumerate_another_users_threads(db, make, route):
 def test_messages_are_read_and_written_only_by_the_thread_owner(db, make):
     owner, participant, stranger = make.user(), make.user(), make.user()
     thread = make.thread(owner, participants=[participant])
+    assistant = make.assistant(owner)
     service = MessageService()
-    created = service.create_message(_message(thread), user_id=owner.id)
+    created = service.create_message(
+        _message(thread, assistant_id=assistant.id), user_id=owner.id
+    )
 
     # A participant can read the thread, so they are told the truth: its messages are not theirs.
     assert http_status(service.create_message, _message(thread), participant.id) == 403
@@ -409,12 +415,13 @@ def test_attachments_must_reference_owned_live_files(db, make):
     own_file = make.file(owner)
     foreign_file = make.file(other)
     deleted_file = make.file(owner, deleted=True)
+    assistant = make.assistant(owner)
     service = MessageService()
 
     def attach(*attachments):
         return http_status(
             service.create_message,
-            _message(thread, attachments=list(attachments)),
+            _message(thread, assistant_id=assistant.id, attachments=list(attachments)),
             owner.id,
         )
 
@@ -432,7 +439,9 @@ def test_reserved_web_media_metadata_cannot_be_written_by_clients(db, make):
     owner = make.user()
     thread = make.thread(owner)
     forged = _message(
-        thread, meta_data={"web_media": {"run_id": "run_x", "results": []}}
+        thread,
+        assistant_id=make.assistant(owner).id,
+        meta_data={"web_media": {"run_id": "run_x", "results": []}},
     )
     assert http_status(MessageService().create_message, forged, owner.id) == 422
     assert db.query(Message).count() == 0
@@ -448,14 +457,16 @@ def test_a_user_message_is_attributed_to_the_authenticated_principal(
     body names (account erasure deletes messages by sender)."""
     owner, victim = make.user(), make.user()
     thread = make.thread(owner)
+    assistant = make.assistant(owner)
     service = MessageService()
     if route == "create_message":
         created = service.create_message(
-            _message(thread, role=role, sender_id=victim.id), owner.id
+            _message(thread, role=role, sender_id=victim.id, assistant_id=assistant.id),
+            owner.id,
         )
     else:
         created = service.save_assistant_message_chunk(
-            thread.id, "hello", role, "asst_any", victim.id, True, user_id=owner.id
+            thread.id, "hello", role, assistant.id, victim.id, True, user_id=owner.id
         )
     assert created.sender_id == owner.id
     assert db.get(Message, created.id).sender_id == owner.id
@@ -481,7 +492,13 @@ def test_a_tool_output_is_attributed_to_the_authenticated_principal(db, make):
     owner, victim = make.user(), make.user()
     thread = make.thread(owner)
     submitted = MessageService().submit_tool_output(
-        _message(thread, role="assistant", sender_id=victim.id), owner.id
+        _message(
+            thread,
+            role="assistant",
+            sender_id=victim.id,
+            assistant_id=make.assistant(owner).id,
+        ),
+        owner.id,
     )
     assert submitted.role == "tool"
     assert submitted.sender_id == owner.id
@@ -492,9 +509,12 @@ def test_a_tool_output_is_attributed_to_the_authenticated_principal(db, make):
 def test_messages_list_in_persistence_order_not_clock_order(db, make):
     owner = make.user()
     thread = make.thread(owner)
+    assistant = make.assistant(owner)
     service = MessageService()
     ids = [
-        service.create_message(_message(thread, content=f"m{i}"), owner.id).id
+        service.create_message(
+            _message(thread, content=f"m{i}", assistant_id=assistant.id), owner.id
+        ).id
         for i in range(3)
     ]
     # Skew the wall clock backwards: ordering must still follow sequence_no.

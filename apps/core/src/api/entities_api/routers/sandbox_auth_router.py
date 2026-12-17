@@ -19,7 +19,10 @@ from src.api.entities_api.services.generated_artifact_registration import (
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import track_authenticated_request
-from src.api.entities_api.utilities.mint_computer_ticket import mint_computer_ticket
+from src.api.entities_api.utilities.mint_computer_ticket import (
+    TicketSigningUnavailable,
+    mint_computer_ticket,
+)
 
 router = APIRouter()
 logging_utility = LoggingUtility()
@@ -97,7 +100,11 @@ def get_sandbox_connection_ticket(
 
     # 2. Mint the Ticket (valid for 30-60 seconds)
     # The ticket encodes the User ID and Room ID
-    ticket = mint_computer_ticket(user_id=auth_key.user_id, room_id=room_id)
+    try:
+        ticket = mint_computer_ticket(user_id=auth_key.user_id, room_id=room_id)
+    except TicketSigningUnavailable:
+        logging_utility.error("SANDBOX_AUTH_SECRET is missing in Main API env")
+        raise HTTPException(status_code=500, detail="Could not generate credentials")
 
     return {"room_id": room_id, "token": ticket, "ws_url": SANDBOX_URL}
 

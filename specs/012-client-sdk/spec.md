@@ -100,3 +100,11 @@ Full model: [data-model.md](data-model.md).
 - The agent harness ([014](../014-agent-harness/spec.md)) adds no status, so PI-11 is unchanged,
   and the SDK has no method for its progress route (`GET /v1/runs/{run_id}/harness`); adding one
   releases the package (014 tasks, T021).
+- A client that writes one of the engine's reserved Run metadata keys now gets a 422 and nothing
+  changes ([015](../015-execution-authority/spec.md), INV-AUT-03); so does a field patch that names
+  `current_turn` (INV-AUT-14), an Assistant with a function named like a scratchpad or delegation
+  tool (INV-AUT-13), and a message that names an Assistant its writer may not use (404,
+  INV-AUT-15). The SDK sends none of them. Key creation takes one optional query parameter,
+  `read_only`, which makes a key that may only read (INV-AUT-11); the SDK does not send it yet
+  (adding it releases the package, 015 research, M12). No status and no route is added, and PI-11
+  is unchanged.

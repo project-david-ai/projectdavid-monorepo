@@ -311,57 +311,6 @@ class VectorStoreDBService:
             self.db.rollback()
             raise VectorStoreDBError(f"DB error updating file status: {e}") from e
 
-    def attach_vector_store_to_assistant(
-        self, vector_store_id: str, assistant_id: str
-    ) -> bool:
-        """Attach a vector‑store to an assistant (idempotent)."""
-        store: VectorStore | None = self.db.get(VectorStore, vector_store_id)
-        if not store or store.status == StatusEnum.deleted:
-            raise VectorStoreNotFoundError(
-                f"Store '{vector_store_id}' not found or deleted."
-            )
-        assistant: Assistant | None = self.db.get(Assistant, assistant_id)
-        if not assistant:
-            raise AssistantNotFoundError(f"Assistant '{assistant_id}' not found.")
-        if store in assistant.vector_stores:
-            return True
-        assistant.vector_stores.append(store)
-        try:
-            self.db.commit()
-            return True
-        except Exception as e:
-            self.db.rollback()
-            raise VectorStoreDBError(
-                f"DB error attaching store '{vector_store_id}' to assistant '{assistant_id}': {e}"
-            ) from e
-
-    def detach_vector_store_from_assistant(
-        self, vector_store_id: str, assistant_id: str
-    ) -> bool:
-        """Detach a vector‑store from an assistant (idempotent)."""
-        assistant: Assistant | None = (
-            self.db.query(Assistant)
-            .options(joinedload(Assistant.vector_stores))
-            .filter(Assistant.id == assistant_id)
-            .first()
-        )
-        if not assistant:
-            raise AssistantNotFoundError(f"Assistant '{assistant_id}' not found.")
-        match = next(
-            (vs for vs in assistant.vector_stores if vs.id == vector_store_id), None
-        )
-        if not match:
-            return True
-        assistant.vector_stores.remove(match)
-        try:
-            self.db.commit()
-            return True
-        except Exception as e:
-            self.db.rollback()
-            raise VectorStoreDBError(
-                f"DB error detaching store '{vector_store_id}' from assistant '{assistant_id}': {e}"
-            ) from e
-
     def get_vector_stores_for_assistant(
         self, assistant_id: str
     ) -> List[ValidationInterface.VectorStoreRead]:

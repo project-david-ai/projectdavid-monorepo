@@ -7,30 +7,39 @@ GAP-08 closed; GAP-15 closed; GAP-17 closed; GAP-10 closed; GAP-18 closed), 2026
 registered and closed with PI-13), 2026-12-14 (the sandbox context: GAP-20 to GAP-25 registered and
 closed, GAP-21 to GAP-24 after the maintainer decided that gVisor becomes the default; GAP-26
 registered and closed with INV-AGT-05), 2026-12-15 (the agent harness context: GAP-27 to GAP-30
-registered and closed) |
-**Constitution**: v1.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (96 invariants, 30 gaps: 0 open, 30 closed)
+registered and closed), 2026-12-16 (the execution authority context: GAP-31 to GAP-36 registered
+and closed; the same day GAP-37 to GAP-44, the findings that its investigation had left for the
+maintainer, registered and closed in the same pull request) |
+**Constitution**: v1.5.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (118 invariants, 44 gaps: 0 open, 44 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 539 of 539 required mutants of those guards are killed by the suite. The
+enforced in code, and 647 of 647 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
-- **3 critical, all closed** (two on 2026-12-11, one on 2026-12-14): any tenant could read any
-  thread by id (GAP-01), a model could make the web reader fetch internal and cloud metadata
-  addresses (GAP-04), and the configuration that the platform generated ran the code a model
-  wrote with no isolation (GAP-21, sandbox context).
-- **8 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15): thread
+- **4 critical, all closed** (two on 2026-12-11, one on 2026-12-14, one on 2026-12-16): any tenant
+  could read any thread by id (GAP-01), a model could make the web reader fetch internal and cloud
+  metadata addresses (GAP-04), the configuration that the platform generated ran the code a model
+  wrote with no isolation (GAP-21, sandbox context), and the endpoint that two inference workers
+  send a prompt to could be chosen by a field of the Run, outside the outbound policy (GAP-33,
+  execution authority context).
+- **10 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
-  not separate tenants (GAP-22) and showed the host to the code (GAP-23), and, for a Run that
+  not separate tenants (GAP-22) and showed the host to the code (GAP-23), for a Run that
   executes as an agent, no durable record of its steps (GAP-27) and nothing that owned the Run
-  while it executed, so two workers could run it and a lost one was never noticed (GAP-28).
-- **18 medium** and **1 low**, all closed (GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
+  while it executed, so two workers could run it and a lost one was never noticed (GAP-28), and
+  the identity that every worker acts under, which was read from a field of the Run that a client
+  writes (GAP-32), and a database connection URL with a literal password in the source of a public
+  repository (GAP-37).
+- **20 medium** and **10 low**, all closed (GAP-31, GAP-34 to GAP-36 and GAP-38 to GAP-44 on
+  2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
   GAP-25 and GAP-26 on 2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
@@ -57,8 +66,26 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   call of such a Run started again (GAP-30) were closed on 2026-12-15 with the agent harness
   context; the request asked for the investigation first, and found that the lifecycle, the loop,
   the delegation, the epochs and the hash chain already existed and that these four things did not.
+  The execution authority context (2026-12-16) did the same for authorisation: authentication, the
+  privilege levels, the owner scoping of every service, the platform gate, MCP registration and
+  the sandbox's admission were sound, and six edges were not. The gate that refuses a tool the
+  Assistant did not declare covered seven of the twelve names that the dispatcher routes (GAP-31,
+  medium), a Run's metadata that a client writes held the engine's own bookkeeping (GAP-32, high)
+  and the destination of two workers' requests (GAP-33, critical), an Assistant update read a
+  vector store by id alone (GAP-34), one signer had a default secret (GAP-35) and file search
+  described a failing store (GAP-36), the last three low. The same pull request then closed what
+  that investigation had listed for the maintainer: a database connection URL with a literal
+  password in two constants and a comment (GAP-37, high), a message that named an Assistant that
+  nobody checked (GAP-38), a turn counter that a client could write (GAP-39), a web cache that two
+  tenants shared (GAP-40), orchestration tool names that a tenant could declare for its own
+  functions (GAP-41), a dispatcher that routed a tool to a handler that does not exist (GAP-42) and
+  two methods that attached a vector store with no owner check (GAP-43), all low, and a training
+  application that skipped the erasure fence and the kind of a key (GAP-44, medium). It also built,
+  in the safest form that keeps existing behaviour, the three decisions that the investigation
+  could not make alone: a read-only kind of key, the standalone sandbox token kept and bounded, and
+  a share that carries the use of an Assistant and never the credential behind its tools.
 
-All 30 gaps are registered and all 30 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 44 gaps are registered and all 44 are closed. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -67,7 +94,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 30 closed ones keep their entries
+catalogue is updated. The 44 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -82,6 +109,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-01 | critical | closed 2026-12-11 | I | INV-CNV-02 | `GET /v1/threads/{id}` returned any tenant's thread with its participants |
 | GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
 | GAP-21 | critical | closed 2026-12-14 | IX | INV-SBX-09 | The configuration the platform generated ran generated code with no isolation |
+| GAP-33 | critical | closed 2026-12-16 | VI, XI | INV-AUT-05 | The metadata of a Run chose where the vLLM and Ollama workers sent the prompt, outside the outbound policy |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -90,6 +118,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-23 | high | closed 2026-12-14 | IX | INV-SBX-04 | The legacy runtimes showed the host to the code |
 | GAP-27 | high | closed 2026-12-15 | IV, X | INV-HRN-03, INV-HRN-04 | An agent run left no durable, ordered, verifiable record of its steps |
 | GAP-28 | high | closed 2026-12-15 | X | INV-HRN-08, INV-HRN-09 | Nothing owned a Run that was executing, so two workers could execute it and a lost one was never noticed |
+| GAP-32 | high | closed 2026-12-16 | I, III, XI | INV-AUT-03, INV-AUT-04 | A client could write the engine's own bookkeeping into a Run's metadata, and every worker took the user it acts as from it |
+| GAP-37 | high | closed 2026-12-16 | V, XI | INV-AUT-18 | The source of a public repository carried a database connection URL with a literal password |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -108,7 +138,18 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-26 | medium | closed 2026-12-14 | III | INV-AGT-05 | The Playground assistant was created with a 2048-token cap that counts a thinking model's hidden reasoning |
 | GAP-29 | medium | closed 2026-12-15 | III, X | INV-HRN-05, INV-HRN-06, PI-15 | A Run that failed or was cancelled left its Actions open and its ledger attempt unfinished |
 | GAP-30 | medium | closed 2026-12-15 | X | INV-HRN-05 | The turn budget of a Run restarted at every call |
+| GAP-31 | medium | closed 2026-12-16 | XI | INV-AUT-01, INV-AUT-02 | The scratchpad and delegation tools ran without the Assistant declaring them: the gate covered seven of the twelve routed names |
+| GAP-44 | medium | closed 2026-12-16 | II, XI | INV-AUT-21 | The training application skipped the erasure fence of the main API and had no notion of the kind of a key |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
+| GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
+| GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
+| GAP-36 | low | closed 2026-12-16 | V | INV-ARC-03 | File search described a failing vector store to the model |
+| GAP-38 | low | closed 2026-12-16 | I, XI | INV-AUT-15 | A message named an Assistant that nobody checked its writer could use |
+| GAP-39 | low | closed 2026-12-16 | III, XI | INV-AUT-14 | A Run's owner could write the counter that its turn budget is counted against |
+| GAP-40 | low | closed 2026-12-16 | I | INV-AUT-16 | The web reader's cache was keyed by URL, so two tenants shared a cached page |
+| GAP-41 | low | closed 2026-12-16 | XI | INV-AUT-13 | A tenant could declare a function with the name of a scratchpad or delegation tool |
+| GAP-42 | low | closed 2026-12-16 | XI | INV-AUT-22 | The dispatcher routed `delegate_engineer_task` to a handler that does not exist |
+| GAP-43 | low | closed 2026-12-16 | I, III | INV-AUT-06 | Two methods attached or detached a vector store with no owner check and no caller |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -1043,6 +1084,315 @@ that loops longest and calls tools with side effects.
   the read model releases a package and changes ordinary chat (follow-up T018 of
   [014 tasks](../014-agent-harness/tasks.md)); and `Assistant.max_turns` stays advisory (T017).
 
+## Execution authority gaps (closed on 2026-12-16)
+
+The request "Agent Execution Security and Authorisation" asked first for an investigation: which
+authentication and authorisation controls exist, where the sensitive execution and trust
+boundaries are, and which controls are genuinely absent, "distinguishing existing verified
+functionality from genuine architectural gaps before proposing implementation". The classification
+of twenty-six controls and boundaries, with the source and a command for each, is in
+[../015-execution-authority/research.md](../015-execution-authority/research.md). Most were
+sound. Five had no proof until now (the closed list of open routes, the walk of the tenant rule
+over every route, the gate for consumer and MCP functions, the contents and reach of the
+standalone sandbox token, and the webhook fields that nothing reads) and have INV-AUT-08, the walk
+of INV-IAM-08, INV-AUT-09, INV-AUT-12 and INV-AUT-19. What follows are the fourteen edges where a
+control failed: six found by the investigation and eight that it had listed for the maintainer
+and that were then fixed in the same pull request. None of them needs a table, a column, a status,
+a process or a dependency, and a plain chat turn issues the same number of SQL statements before
+and after (measured). Three product decisions with no single right answer were built in the
+safest form that keeps existing behaviour and are named for the maintainer to confirm (a read-only
+kind of key, the standalone sandbox token kept and bounded, a share that carries the use and never
+the credential); the stale instruction files for agents, first left alone, were corrected on the
+maintainer's decision (M10).
+
+### GAP-31: the scratchpad and delegation tools ran without the Assistant declaring them (closed)
+
+- **Where it was**: `ToolRoutingMixin.process_tool_calls` refuses a platform tool that the
+  Assistant did not declare, and `_resolve_allowed_platform_tool_names` fails closed when the
+  configuration cannot be read. The set it compared (`_PLATFORM_TOOL_NAMES`) held seven names and
+  the dispatcher routes twelve: the three scratchpad tools and the two delegation tools reached
+  their handlers with no declaration at all.
+- **Impact**: a model could call them on an Assistant that had declared neither, and they ran even
+  when the Assistant's configuration could not be loaded, the one case in which the gate exists to
+  refuse everything. The dispatcher's own description said that a model cannot get a platform tool
+  its Assistant did not declare. What the delegation tools spend is the caller's own account.
+- **Resolution**: `services/tool_authority.py` holds the one registry (`ROUTED_TOOL_NAMES`, derived
+  from the platform's tool definitions plus the five orchestration names) and the one decision
+  (`authorised_tool_names`). The dispatcher's gate and the MCP alias check read them, and the
+  dispatcher's own branches are proved equal to the registry, so a handler cannot be added without
+  being gated. A platform tool type authorises the functions it provides, a function definition
+  authorises only the scratchpad and delegation tools (the platform's own ephemeral Assistants
+  declare them that way), and an Assistant whose declaration cannot be read authorises nothing.
+- **Regression tests**: four functions in `test_execution_authority.py` (a model cannot run a
+  platform tool its Assistant did not declare, a declared type authorises exactly the functions it
+  provides, a function declaration authorises only the orchestration tools, and the dispatcher,
+  the gate and the tool lists agree on one set of names).
+- **Guard**: M-AUT01-01 to M-AUT01-07 and M-AUT02-01 to M-AUT02-03.
+- **What it does not do**: it does not reserve the five orchestration names for tenants: a function
+  with one of those names that a tenant declares is authorised and routed to the platform's
+  handler instead of to the client (M4). `delegate_engineer_task`, which an Assistant can declare,
+  is still routed to a handler that was backed out in February 2026 (M6).
+
+### GAP-32: a client could write the engine's own bookkeeping into a Run (closed)
+
+- **Where it was**: a Run's metadata is a field that the client fills when it creates or changes a
+  Run (`POST /v1/runs`, `PUT /v1/runs/{run_id}/metadata`, `PATCH /v1/runs/{run_id}/fields`, all
+  through `RunService`). The engine keeps its own bookkeeping in the same field and read it back as
+  fact: the user a delegation acts for, the scratchpad shared with the parent Run, the place of a
+  Run in a delegation tree and the model a delegation uses. Every worker took the user it acts as
+  from that field before the Run's own owner. The flag that tells the engine's writes from a
+  client's (`trusted_metadata` of `NativeExecutionService.create_run`) existed and was never passed
+  on.
+- **Impact**: the one place where an identity was taken from a field that the caller writes: a
+  client that wrote the key could make the engine create Assistants, threads, messages and Runs in
+  another account's name. The lineage that a delegation records was a field that a client could
+  set as well.
+- **Resolution**: `services/run_metadata_policy.py` lists the six engine-owned keys. The Run
+  service refuses a create, a metadata replacement or a field patch that carries a caller and names
+  one (422, naming the key) before anything changes, unless the engine marks its own write as
+  trusted, which the native execution service now does; every worker takes the acting user from
+  the owner of the Run and no code reads the owner out of the metadata.
+- **Regression tests**: three functions in `test_execution_authority.py` (a client cannot write the
+  engine's bookkeeping into a Run, the three Run routes refuse a reserved key before anything
+  changes, and the engine takes the owner of a Run from the Run row only).
+- **Guard**: M-AUT03-01 to M-AUT03-11 and M-AUT04-01 to M-AUT04-03.
+- **What it does not do**: a Run written before the change keeps its metadata. The engine no longer
+  reads an owner out of it, but it still reads `scratch_pad_thread` (bounded by the scratchpad's
+  owner check, INV-CNV-09) and `delegated_model` (a model name for the owner's own child Run);
+  whether to look for rows that carry a reserved key is the maintainer's (M5). `current_turn` stays
+  among the fields that a Run's owner may patch (M9).
+
+### GAP-33: the metadata of a Run chose where the server sent the prompt (closed)
+
+- **Where it was**: `VLLMDefaultBaseWorker` and `OllamaDefaultBaseWorker` took the inference
+  endpoint from a name in the request's metadata, then in the Run's metadata, before they consulted
+  the registry of active deployments (`InferenceResolver.resolve_vllm_route`) or the configured
+  server. The inference route never forwarded the request's copy; the Run's was written by the
+  caller (GAP-32).
+- **Impact**: these two workers use a plain HTTP client, outside the outbound network policy that
+  guards every other destination a tenant can influence (principle VI), so a tenant that named a
+  model with the prefix `vllm/` or `ollama/` (the prefix selects the worker, and a Run's model is
+  any non-blank string) could point the server's request at a host of its choosing: a server-side
+  request forgery reachable by any tenant, which the constitution's scale rates critical. What
+  stands in front of Core and what Core's network can reach in a given deployment were not
+  examined, and the gap was not exercised against a real server.
+- **Resolution**: both workers ignore the request's and the Run's metadata for the endpoint. The
+  vLLM worker resolves the registered route first, then the configured server, and refuses a model
+  that needs a registered route and has none before any request is made
+  (`MODEL_ROUTE_UNAVAILABLE`). An operator who relied on the override sets `VLLM_BASE_URL` or
+  `OLLAMA_BASE_URL`, or registers the route; nothing in this repository used it (three integration
+  scripts passed the key in a request, which the inference route never forwarded, and they no
+  longer do).
+- **Regression tests**: two functions in `test_execution_authority.py` (a Run's metadata cannot
+  choose where the server sends the prompt, for both workers, and a scan finds no production code
+  that reads an endpoint from metadata).
+- **Guard**: M-AUT05-01 to M-AUT05-03.
+- **What it does not do**: it does not put the registry's or the configuration's endpoint through
+  the outbound policy. Both are the operator's: the registry rows are written by the platform's
+  own deployment service, from a route that it computes, as the MCP allow-list is trusted
+  configuration.
+
+### GAP-34: updating an Assistant read back another tenant's vector store (closed)
+
+- **Where it was**: `AssistantService.update_assistant` looked the stores that an update names up
+  by id alone.
+- **Impact**: the answer carried the store's record (owner, name, collection, configuration)
+  whoever owned it. Nothing was persisted and file search checks the store's owner when it runs,
+  so what leaked was the metadata of a store whose id the caller already knew.
+- **Resolution**: the lookup filters on the caller's ownership, so a foreign id answers like a
+  missing one.
+- **Regression tests**: `test_an_assistant_update_never_reads_back_another_tenants_vector_store`.
+- **Guard**: M-AUT06-01.
+- **What it does not do**: an Assistant's tool configuration can still name a store that its owner
+  does not own; file search checks the owner when it runs (INV-KNW-03, INV-KNW-04), so nothing of
+  it is read. `VectorStoreDBService.attach_vector_store_to_assistant` has no owner check and no
+  caller in Core (M6).
+
+### GAP-35: the sandbox ticket signer had a default secret (closed)
+
+- **Where it was**: `utilities/mint_computer_ticket.py` read `SANDBOX_AUTH_SECRET` when the module
+  was imported and fell back to a default that the source published.
+- **Impact**: a deployment that forgot the variable signed tickets that anyone could forge. Every
+  other signer of the platform refuses to sign without its key (principle V).
+- **Resolution**: the signer reads its secret when it mints and raises `TicketSigningUnavailable`
+  when it is missing; `sandbox_auth_router.py` answers 500 in a fixed message and logs why. A scan
+  proves that no production code reads a secret from the environment with a literal default.
+- **Regression tests**: two functions in `test_execution_authority.py` (the signer refuses without
+  its secret, and no production secret has a default value).
+- **Guard**: M-AUT07-01 to M-AUT07-03.
+- **What it does not do**: it inspects and rotates no deployed secret. The platform's generated
+  configuration sets the variable (`__GENERATED__` in the `.env` examples), so a deployment made
+  that way is unaffected.
+
+### GAP-36: file search described a failing vector store to the model (closed)
+
+- **Where it was**: `FileSearchMixin` collected one line per failing store, with the text of the
+  exception, into the output that the model and the caller read.
+- **Impact**: the text of a vector database failure can name the host or the port of the database:
+  the leak that GAP-18 closed elsewhere, in one more place. It is a low gap because it needs a store
+  that fails.
+- **Resolution**: the line passes through the fixed-words filter (`public_text`), and the exception
+  stays in the log.
+- **Regression tests**: `test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns`.
+- **Guard**: M-ARC03-48.
+- **What it does not do**: it does not change what a store that returns nothing says. The static
+  scan of INV-ARC-03 reads `except` handlers; here the handler returns the exception whole and the
+  text was formed later, outside any handler, so the scan cannot see this place and the behavioural
+  proof and its mutant are its guard.
+
+### GAP-37: the source carried a database connection URL with a literal password (closed)
+
+- **Where it was**: two constants files (`apps/core/src/api/entities_api/constants/platform.py` and
+  `packages/common/src/projectdavid_common/constants/platform.py`) defined `DIRECT_DATABASE_URL`
+  with a literal password, and two commented lines of `apps/core/alembic.ini` carried another URL.
+  No code read the constants.
+- **Impact**: the repository is public, so anyone could read the values, and the common package is
+  published with the constant. A value that was ever used for a real database has to be treated as
+  published: removing a line does not remove it from the history or from the published releases.
+  The constitution keeps secrets out of source (V). It is rated high because of what a credential
+  in a public source tree is, whether or not the value is still live; nothing here says whether it
+  is.
+- **Resolution**: the common package's constant reads `DIRECT_DATABASE_URL` from the environment and
+  is empty when it is unset, Core's constants file no longer defines it, the comment in the
+  migration tool's configuration shows a placeholder, and a scan of every file of `apps` and
+  `packages` (tests, dependencies and build output skipped) fails on a literal password inside a
+  connection URL: a placeholder, a value read from the environment and a name that says it is an
+  example pass, and the scan names the file and the line and never the password. The commit that
+  changes the common package is non-releasing.
+- **Regression tests**: `test_no_file_of_a_package_or_an_application_carries_a_password_in_a_url`,
+  `test_the_constants_of_the_platform_hold_no_database_credential` and the matcher's own proof.
+- **Guard**: M-AUT18-01, M-AUT18-02.
+- **What it does not do**: it rotates nothing. A value that was ever real stays in this
+  repository's history and in the published releases of the common package; only the owner of the
+  database can rotate it (M11 of the research). The scan covers connection URLs; it is not a
+  general secret scanner (the repository's own hook, gitleaks, is).
+
+### GAP-38: a message named an Assistant that nobody checked its writer could use (closed)
+
+- **Where it was**: `MessageService` stored the Assistant id that a message carried when it was
+  created, answered with a tool output or saved as an assistant message over HTTP. Run admission
+  applied a rule to the same id (the caller owns the Assistant or it was shared with them; any
+  other answer is the one for an id that does not exist).
+- **Impact**: the id of another tenant's Assistant, or of none, could be stored as the Assistant a
+  message is for or the one that said it. The same rule was written once, for Runs, and not
+  shared.
+- **Resolution**: the rule moved to `services/assistant_access.py` (a leaf), and the message
+  service calls it for every write that names an Assistant over HTTP; the routes hand it the kind
+  of key, so a protected service key keeps reaching its own Assistants. An id that is not the
+  caller's to use answers 404 and nothing is stored. The engine writes with no caller and is
+  unchanged. The owner is let through before the share list is read.
+- **Regression tests**: `test_a_message_names_only_an_assistant_its_writer_may_use`,
+  `test_the_message_routes_hand_the_key_kind_to_the_service` and
+  `test_the_engine_still_records_the_assistant_it_runs_for`.
+- **Guard**: M-AUT15-01 to M-AUT15-09 (and M-RUN-03 and M-IAM-37, which follow the moved rule).
+- **What it does not do**: messages that were stored before the change keep the id they carry. A
+  client write now costs one read of the Assistant (measured: 3 statements before, 4 after).
+
+### GAP-39: a Run's owner could write the counter its turn budget is counted against (closed)
+
+- **Where it was**: `current_turn` was among the fields that `PATCH /v1/runs/{run_id}/fields`
+  accepts (`MUTABLE_RUN_FIELDS`).
+- **Impact**: GAP-30 made the column the Run's durable turn counter; a client could set it back, so
+  that a Run it owns ran past the budget, or forward, to fail its own Run. It is the owner's own
+  Run, so what moved was the limit and not another tenant's data.
+- **Resolution**: a field patch that names the counter is refused whole (422, naming the field)
+  and changes nothing, as a client write of the engine's metadata keys is; the engine writes the
+  counter through its own entry point, which carries no caller, and is unchanged.
+- **Regression tests**: `test_a_client_cannot_write_the_turn_counter_but_the_engine_can`.
+- **Guard**: M-AUT14-01 to M-AUT14-03.
+- **What it does not do**: a client can still start a new Run, which starts a new count.
+
+### GAP-40: the web reader's cache was keyed by URL, so two tenants shared a cached page (closed)
+
+- **Where it was**: `WebSessionCache` built its keys from the URL alone (`web_session:v3:<hash>`,
+  `web_favicon:<hash>`).
+- **Impact**: a page that one tenant's Run read, and the icon of the page, was what another
+  tenant's scroll, search or read of the same URL returned until the entry expired: a copy of what
+  the server had fetched for someone else, and a hit that told the second tenant that someone had
+  read the page. The outbound policy admits public addresses only, so the content is what any
+  caller of the same URL gets.
+- **Resolution**: every key carries a digest of the tenant (`web_session:v4:<tenant>:<hash>`,
+  `web_favicon:v2:<tenant>:<hash>`). The engine takes the tenant from the owner of the Run (one
+  read per Run, never a tool argument), the HTTP web tools from the owner of the key, and the
+  reader is reached only through a view of one tenant. A scan reads every call site. The entries of
+  the earlier key versions are never read again and expire within the hour.
+- **Regression tests**: four functions in `test_execution_authority_boundaries.py` (what one tenant
+  loaded is not what another scrolls, searches or sees; the engine's tools; the HTTP tools; the
+  reader is reached only through a view of one tenant).
+- **Guard**: M-AUT16-01 to M-AUT16-09.
+- **What it does not do**: it does not make the cache a security boundary against a Redis that is
+  shared with something else; a tenant's digest is not a secret.
+
+### GAP-41: a tenant could declare a function with the name of a scratchpad or delegation tool (closed)
+
+- **Where it was**: a function definition authorises the scratchpad and delegation tools
+  (INV-AUT-01), which is right for the platform's own ephemeral Assistants and which the Assistant
+  routes did not refuse for a tenant: the common schema reserves nine names and not these five.
+- **Impact**: a tenant that named its own function `update_scratchpad` or `delegate_research_task`
+  had the platform's handler answer the call instead of its client.
+- **Resolution**: creating or changing an Assistant through the API answers 422, naming the name,
+  before anything is stored. The platform's own ephemeral Assistants are built inside Core, do not
+  pass through the routes and still authorise their tools. The common schema is not changed (no
+  release).
+- **Regression tests**: `test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool` and
+  `test_a_reserved_name_declared_inside_the_platform_still_authorises_its_tool`.
+- **Guard**: M-AUT13-01 to M-AUT13-04.
+- **What it does not do**: an Assistant that already carries such a function keeps working and is
+  refused only when an update names its tools again.
+
+### GAP-42: the dispatcher routed `delegate_engineer_task` to a handler that does not exist (closed)
+
+- **Where it was**: `ToolRoutingMixin.process_tool_calls` routed the name to
+  `handle_delegate_engineer_task`, which no class defined (the Network Engineer feature was backed
+  out in February 2026).
+- **Impact**: a call from a model whose Assistant still declared the function raised an
+  `AttributeError` inside the dispatcher instead of being answered.
+- **Resolution**: the delegation mixin defines the handler; it records a failed Action in fixed
+  words that name only the tool and tells the model not to call it again. Nothing is delegated, no
+  Run is created and the Run goes on.
+- **Regression tests**: `test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words`.
+- **Guard**: M-AUT22-01 to M-AUT22-03.
+- **What it does not do**: it does not restore the feature; whether it returns is the maintainer's.
+
+### GAP-43: two methods attached a vector store to an Assistant with no owner check (closed)
+
+- **Where it was**: `VectorStoreDBService.attach_vector_store_to_assistant` and
+  `detach_vector_store_from_assistant` looked the store and the Assistant up by id alone and wrote
+  the link. No route and no service called them.
+- **Impact**: nothing reached them, but they were the shortest way for a later change to skip the
+  ownership check that the Assistant service applies (GAP-34).
+- **Resolution**: the two methods are removed, and the second, unused `PLATFORM_TOOLS` list of
+  `constants/assistant.py` with them. A proof reads the sources and fails if a method with such a
+  name returns or any module other than the Assistant service writes an Assistant's vector stores.
+- **Regression tests**: `test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check`.
+- **Guard**: M-AUT06-02.
+- **What it does not do**: nothing else changes in how a store is attached.
+
+### GAP-44: the training application skipped the erasure fence and the kind of a key (closed)
+
+- **Where it was**: `api/training/dependencies.py` authenticates a key by reading the shared
+  database itself (it ships alone and imports nothing from the main API). It looked the key up,
+  verified the hash and stopped.
+- **Impact**: the main API refuses a key whose owner has an erasure receipt (constitution II); the
+  training application did not, so a key of an account that was being erased still used it. It also
+  had no notion of a read-only key, which the main API refuses for every method that changes
+  anything.
+- **Resolution**: `api/training/services/key_policy.py` repeats the two rules, the dependency calls
+  them after it has validated the key, and the proofs compare the copies, drive the training
+  dependency itself and fail if the application imports the main API or takes anything but the key
+  model from the ORM. The last part was learned from the build of the training image in CI: the
+  first version read the receipts through the ORM's model and raised the requirement file's floor to
+  match, and the build failed, because the image pins `bcrypt==3.2.0` and every release of the ORM
+  from 1.18.0 requires `bcrypt==4.0.1`; the image resolves an older release (1.13.0 in a resolver
+  run on 2026-12-16) that has no such model. The receipts are now read through a description of
+  their table, which a proof checks against the model.
+- **Regression tests**: `test_the_training_application_refuses_what_the_main_api_refuses`,
+  `test_the_training_copy_of_the_rules_agrees_with_the_main_one` and
+  `test_the_training_application_depends_on_nothing_its_image_may_lack`.
+- **Guard**: M-AUT21-01 to M-AUT21-06.
+- **What it does not do**: the training application keeps its own authentication; the two copies of
+  the rules are kept equal by a proof, not by sharing code.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1132,7 +1482,8 @@ that loops longest and calls tools with side effects.
   2026-12-12 with GAP-08 (M-DST-13); the issuer script always signs a time zone.
 - An assistant can reference another tenant's vector store id; retrieval is still authorised
   against the run owner (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is
-  accepted silently.
+  accepted silently. The one path that read such a store's record back, an Assistant update that
+  names it, was closed as GAP-34 on 2026-12-16.
 - Two unreferenced Firecrawl clients (`platform_tools/handlers/web/web_search_handler.py`
   and `services/search_service.py`, both `FirecrawlService`) would send model-chosen URLs to
   a crawler without the outbound network policy. Nothing constructs them today
@@ -1153,31 +1504,69 @@ that loops longest and calls tools with side effects.
   `stream_flash` outside the loop with tools disabled, so Agent Mode does not apply to it (M2);
   the `Run` read model of `projectdavid_common` has no `current_turn`, so ordinary chat counts its
   turns from zero at every call as well (M4); `delegate_engineer_task` routes to a handler that
-  does not exist (the Network Engineer feature was backed out in February 2026); and the purge
+  does not exist (the Network Engineer feature was backed out in February 2026; a call is answered
+  in fixed words since GAP-42, 2026-12-16); and the purge
   daemon skips a Run that has ledger events, so an Agent Mode Run, which now has them, is kept for
   the 365 days of its structured events instead of being purged at its expiry (M3).
+- Found by the execution authority investigation (2026-12-16), each with its item in
+  [../015-execution-authority/research.md](../015-execution-authority/research.md). The first
+  version of that work listed them for the maintainer; the pull request then fixed them. **Fixed**:
+  the five orchestration tool names are reserved for a tenant's functions (M4, GAP-41); a
+  read-only audit lists the Runs written before 2026-12-16 whose metadata a client wrote into (M5,
+  INV-AUT-20; running it needs the production database); the unguarded
+  `attach_vector_store_to_assistant`, the second `PLATFORM_TOOLS` list and the handler-less
+  `delegate_engineer_task` are removed or answered (M6, GAP-42, GAP-43); the web reader's cache is
+  keyed by tenant (M7, GAP-40); the Assistant schemas accept `webhook_url` and `webhook_secret` and
+  nothing sends to them, which a proof now keeps true (M8, INV-AUT-19); `current_turn` is no longer
+  among the fields that a Run's owner may patch (M9, GAP-39). **Built in the safest form that keeps
+  existing behaviour, for the maintainer to confirm**: an API key could not be made to do less than
+  its owner, so a read-only kind of key exists (M1, INV-AUT-11); `POST /v1/tools/sandbox/authorize`
+  signs a 60-second execution token for any key holder without naming an Assistant or a Run, and
+  nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12); a
+  sharee's Run uses the MCP tools that the owner attached, with the owner's credential, which the
+  sharee never sees, so a share carries the use and never the credential (M3, INV-AUT-17). **Corrected
+  on the maintainer's decision**: the root `AGENTS.md` forbade edits under `packages/` and `apps/`
+  while `apps/core/AGENTS.md` pointed to documents and a project board in a private repository;
+  the instruction files now say how the repository works (M10, D25). **New**: a credential
+  that was ever real in the removed database URLs stays in the history and in the published
+  releases of the common package, and has to be rotated by whoever owns the database (M11).
+  `apps/core/SECURITY.md` said that there is no unauthenticated surface and that keys can be
+  scoped; it now lists the eight routes that do not authenticate and says what a key can be made
+  to do.
 
 ## What was verified and what was not
 
-- **Verified offline**: 602 invariant test cases against the real production code (96
-  invariants, 14 contexts), 539 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. The tests take about a minute and a half
-  on 4 cores and the kill list 8 minutes as an unprivileged user (8 minutes 11 seconds for the 539
-  mutants on 2026-12-15 and 7 minutes 22 seconds for the 436 of 2026-12-14; it varies with the load
-  of the machine), so the whole suite takes about 10 minutes; the kill list runs every night, the
-  tests on every change.
+- **Verified offline**: 653 invariant test cases against the real production code (118
+  invariants, 15 contexts), 647 required mutants (all killed), registry checks for catalogue,
+  markers, kill list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4
+  cores (124, 126, 141 and 133 seconds for 971 and then 972 tests, and 165 to 188 seconds in four
+  runs for the 1031 of the final tree, on 2026-12-16; 92 seconds for 931 on 2026-12-15) and the kill list 11
+  to 15 minutes as an unprivileged user (878 seconds for the 647 mutants of the final tree on
+  2026-12-16, 685 seconds for the 579 before the extension while other commands ran, 8 minutes 11
+  seconds for the 539 of 2026-12-15 and 7 minutes 22 seconds for the 436 of 2026-12-14; both vary
+  with the load of the machine), so the whole suite takes about 18 minutes; the kill list runs
+  every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
   Core's Rust extensions (the invariant suite does not run them), and the private portal and
-  governance repositories (out of scope by rule). Core's own unit tests were run as a baseline,
+  governance repositories (out of scope by rule; the execution authority work read them on
+  2026-12-16 only for the calls into Core that it could break and for the workflow it had to
+  follow, and copied nothing). Core's own unit tests were run as a baseline,
   where 11 failed for want of the compiled Rust extension that the environment lacked, not
   because of this work; with the extension built as CI builds it, all of them pass (1697 passed,
   9 skipped on 2026-12-13). On 2026-12-15, in an environment built from the pinned requirements
   with the extension built as CI builds it, the whole `apps/core/tests` directory gave 2179 passed
   and 103 skipped on the base (78a3ad7) and the same with the agent harness change, after four test
   files that copy the engine's loop with a stand-in for `self` were given the attribute that the
-  loop now reads (014 tasks, T011).
+  loop now reads (014 tasks, T011). On 2026-12-16 the same directory gave 2179 passed and 103
+  skipped on the base (6943406) and on the execution authority change, after one unit test that
+  allowed a caller-written endpoint to stand in for a registered route was updated (015 tasks,
+  T012). After `dev` moved to 66792b8 (the agent orchestration stability change) and was merged
+  into the execution authority branch, the directory gave 2452 passed and 103 skipped on `dev` and
+  on the merged branch alike. With the findings that the investigation had left closed in the same
+  branch and `dev` at ef5b9ac merged in, it gave 2454 passed and 103 skipped (the two extra tests
+  are new cases of the field-patch unit test).
 - **Not verified (sandbox, 2026-12-14)**: what the production sandbox container runs
   (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`, the Firejail version) and whether its host can run
   rootless gVisor as the image is composed, gVisor on the `kvm` platform,
@@ -1193,4 +1582,16 @@ that loops longest and calls tools with side effects.
   recovery of a tool that has an external effect (recovery is at most once by design). The
   private repositories were not read; the governance documents that `apps/core/AGENTS.md` refers
   to are still unreachable.
+- **Not verified (execution authority, 2026-12-16)**: any deployment (no network, no cloud
+  account and no live system was examined; the proofs run the real application over the suite's
+  database with stand-ins for the file store and the model providers), whether anything in front
+  of a given deployment refuses a model name that selects the vLLM or Ollama worker and what its
+  network lets Core reach (which set the reach of GAP-33), whether any Run in a database carries a
+  reserved metadata key that a client wrote (M5), a real MCP server
+  and a real vector database behind the gates, and the private portal's own authorisation (its
+  calls into Core were read on 2026-12-16 and none of them breaks under this change; the portal is
+  a consumer of the contracts that this change keeps). The governance documents and the project
+  board that `apps/core/AGENTS.md` refers to are in a private repository; they were read on
+  2026-12-16, after the first version of this work, and nothing from them is copied here (the
+  instruction files carry a paraphrase, D25).
 - **Reproduce**: see [quickstart.md](quickstart.md).

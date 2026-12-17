@@ -4,9 +4,20 @@ from typing import List, Optional
 
 import jwt
 
-# 1. Load from Environment Variables
-SECRET_KEY = os.getenv("SANDBOX_AUTH_SECRET", "dev_secret_key_change_this")
 ALGORITHM = "HS256"
+
+
+class TicketSigningUnavailable(RuntimeError):
+    """The signing secret is not configured, so no ticket is minted (constitution V)."""
+
+
+def _signing_secret() -> str:
+    """The secret the sandbox verifies tickets with. There is no default: a signer whose
+    key is missing refuses, as every other signer of the sandbox does (INV-AUT-07)."""
+    secret = os.getenv("SANDBOX_AUTH_SECRET")
+    if not secret:
+        raise TicketSigningUnavailable("SANDBOX_AUTH_SECRET is not configured")
+    return secret
 
 
 def mint_computer_ticket(
@@ -38,6 +49,6 @@ def mint_computer_ticket(
     }
 
     # 4. Sign the Token
-    token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+    token = jwt.encode(payload, _signing_secret(), algorithm=ALGORITHM)
 
     return token

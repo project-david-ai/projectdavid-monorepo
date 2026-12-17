@@ -223,17 +223,18 @@ class RoutingTests(unittest.TestCase):
             and "MODEL_ROUTE_UNAVAILABLE" in ast.unparse(n)
             and isinstance(n.test, ast.BoolOp)
         )
-        for model, custom, mesh, fails in (
-            (VARIANT, None, None, True),
-            ("vllm/" + VARIANT, None, None, True),
-            ("bm_Test", None, None, True),
-            (VARIANT, None, URL, False),
-            (VARIANT, URL, None, False),
-            ("org/hf-model", None, None, False),
+        # The destination comes from the registry or from configuration only: the worker no
+        # longer reads an endpoint out of the request or the Run's metadata (INV-AUT-05), so a
+        # model that needs a registered route and has none is refused whatever the caller wrote.
+        for model, mesh, fails in (
+            (VARIANT, None, True),
+            ("vllm/" + VARIANT, None, True),
+            ("bm_Test", None, True),
+            (VARIANT, URL, False),
+            ("org/hf-model", None, False),
         ):
             ns = dict(
                 model=model,
-                custom_vllm_url=custom,
                 mesh_resolved_url=mesh,
                 InferenceResolver=self.resolver,
             )
