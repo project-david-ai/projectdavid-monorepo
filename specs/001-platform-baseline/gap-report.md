@@ -1106,10 +1106,10 @@ control failed: six found by the investigation and eight that it had listed for 
 and that were then fixed in the same pull request. None of them needs a table, a column, a status,
 a process or a dependency, and a plain chat turn issues the same number of SQL statements before
 and after (measured). Three product decisions with no single right answer were built in the
-safest form that keeps existing behaviour and are named for the maintainer to confirm (a read-only
-kind of key, the standalone sandbox token kept and bounded, a share that carries the use and never
-the credential); the stale instruction files for agents, first left alone, were corrected on the
-maintainer's decision (M10).
+safest form that keeps existing behaviour and named for the maintainer, whose review of 2026-12-17
+accepted them as built (a read-only kind of key, the standalone sandbox token kept and bounded, a
+share that carries the use and never the credential); the stale instruction files for agents,
+first left alone, were corrected on the maintainer's decision (M10).
 
 ### GAP-31: the scratchpad and delegation tools ran without the Assistant declaring them (closed)
 
@@ -1552,7 +1552,7 @@ maintainer's decision (M10).
   keyed by tenant (M7, GAP-40); the Assistant schemas accept `webhook_url` and `webhook_secret` and
   nothing sends to them, which a proof now keeps true (M8, INV-AUT-19); `current_turn` is no longer
   among the fields that a Run's owner may patch (M9, GAP-39). **Built in the safest form that keeps
-  existing behaviour, for the maintainer to confirm**: an API key could not be made to do less than
+  existing behaviour, and accepted by the maintainer on 2026-12-17**: an API key could not be made to do less than
   its owner, so a read-only kind of key exists (M1, INV-AUT-11); `POST /v1/tools/sandbox/authorize`
   signs a 60-second execution token for any key holder without naming an Assistant or a Run, and
   nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12); a

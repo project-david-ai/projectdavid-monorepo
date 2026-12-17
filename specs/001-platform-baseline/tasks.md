@@ -210,7 +210,8 @@ training image's import boundary). No gap remains open.
   change, and GAP-37 to GAP-44 (T073 to T082), the findings that its investigation had left for the
   maintainer, in the same pull request after the maintainer asked why they were not fixed with the
   rest; the confirmations and operations that belong to the maintainer are the follow-ups T035 to
-  T044 of [015 tasks](../015-execution-authority/tasks.md) (T038, the instruction files, is done).
+  T044 of [015 tasks](../015-execution-authority/tasks.md) (T038, the instruction files, is done,
+  and the three confirmations T035 to T037 were given on 2026-12-17).
 
 ## Phase 10: Convergence
 
