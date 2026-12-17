@@ -1,0 +1,152 @@
+# Contract: the coding tools (phase 2)
+
+Proposed; nothing here exists yet. The shapes follow the OpenHands software agent SDK's `terminal`
+and `file_editor` tools (MIT, research O1), because they are proven and familiar to models trained
+on agent trajectories; the semantics below are Project David's. Rules: INV-COD-01 and INV-COD-06 to
+INV-COD-11 ([proposed-invariants.md](proposed-invariants.md)). Sessions and workspaces:
+[workspace-session.md](workspace-session.md).
+
+## 1. Declaration
+
+An Assistant declares the coding tool in its `tools`:
+
+```json
+{"type": "coding", "mode": "build"}
+{"type": "coding", "mode": "plan", "environment": "standard"}
+```
+
+| Field | Rule |
+|---|---|
+| `mode` | required: `plan` or `build`; there is no default |
+| `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
+
+Refused with 422 and a fixed text when the Assistant is created or updated: a missing or unknown
+mode, an unknown environment, more than one `coding` entry, or an Assistant that is not in Agent Mode
+(`The coding tool needs Agent Mode.`). A Run snapshots the declaration with its tools when it is
+created (research E10); the snapshot alone decides what the Run is offered. A Run without the
+declaration is offered nothing new and behaves as today.
+
+## 2. What the model is offered
+
+| Mode | `terminal` | `file_editor` |
+|---|---|---|
+| `build` | all of it, workspace writable | `view`, `create`, `str_replace`, `insert`, `undo_edit` |
+| `plan` | all of it, workspace mounted read-only | `view` only |
+
+And a short instruction block (the include list of the `coding` type): the workspace path, that
+there is no network, the mode, what the environment contains, and four habits (view before editing,
+keep each edit small, run the tests, search with `rg`).
+
+### `terminal`
+
+```json
+{"type": "function", "function": {
+  "name": "terminal",
+  "description": "Run a command in a persistent bash shell inside the workspace sandbox. The working directory and environment persist between calls. There is no network. A call returns when the command finishes, after 30 seconds without new output, or at its timeout; a command that is still running keeps running. With is_input, the text is typed into the running program (C-c interrupts it); an empty command reads more output. Long output keeps its head and tail.",
+  "parameters": {"type": "object", "properties": {
+    "command": {"type": "string"},
+    "is_input": {"type": "boolean", "default": false},
+    "timeout": {"type": "number", "minimum": 1, "maximum": 600},
+    "reset": {"type": "boolean", "default": false}
+  }, "required": ["command"]}}}
+```
+
+### `file_editor`
+
+```json
+{"type": "function", "function": {
+  "name": "file_editor",
+  "description": "View, create and edit files inside the workspace. Paths are absolute. str_replace changes a text that occurs exactly once. create never overwrites. undo_edit reverts the last change this tool made to a file.",
+  "parameters": {"type": "object", "properties": {
+    "command": {"type": "string", "enum": ["view", "create", "str_replace", "insert", "undo_edit"]},
+    "path": {"type": "string"},
+    "file_text": {"type": "string"},
+    "old_str": {"type": "string"},
+    "new_str": {"type": "string"},
+    "insert_line": {"type": "integer", "minimum": 0},
+    "view_range": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}
+  }, "required": ["command", "path"]}}}
+```
+
+In plan mode the `command` enum is `["view"]`.
+
+## 3. `terminal` semantics
+
+- One bash process per session, attached to a terminal inside the guest so that interactive
+  programs work. The working directory starts at the workspace path.
+- A call returns at the first of: the command finishes; no new output for
+  `CODING_NO_OUTPUT_SECONDS` (30); `timeout` (default 120, at most 600). If the command is still
+  running, it keeps running and the result says so; the model may then send input (`is_input`),
+  send `C-c`, `C-d` or `C-z` as the whole `command` with `is_input`, or send an empty command to read
+  more.
+- `reset` kills the shell and every process it started and starts a new shell; the workspace stays.
+- The result text is the combined output, then one line of facts:
+  `[exit code: 0] [working directory: /workspace/src] [duration: 3.4 s]`, or
+  `[still running after 30 s without new output]`.
+- Output to the model is at most `CODING_MAX_OUTPUT_CHARS` (30,000) characters: when longer, the
+  first and last 15,000 are kept with a line `[... 48,210 characters omitted ...]` between them.
+  Terminal control sequences are removed.
+- A non-zero exit code is a normal result (outcome `ok`). Search and git run here: the environment
+  provides `rg`, `grep`, `find` and `git`. There is no network and no credential, so nothing can be
+  fetched or pushed.
+
+## 4. `file_editor` semantics
+
+All of it runs inside the guest (INV-COD-03): paths are resolved there, a link that leads out of the
+workspace is refused, and the host never opens a path that the guest controls.
+
+| Command | Behaviour |
+|---|---|
+| `view` on a file | numbered lines (`cat -n` style); `view_range` `[start, end]`, `end` `-1` for the end; a file over the output cap is shown up to the cap with a line that gives its length and asks for a range |
+| `view` on a directory | files and directories two levels deep, hidden ones left out, at most 1,000 entries |
+| `create` | writes `file_text` to a new file (parent directories are created); refused if the path exists |
+| `str_replace` | replaces `old_str` by `new_str` (empty `new_str` deletes) only when `old_str` occurs exactly once; shows the edited lines with four lines of context |
+| `insert` | inserts `new_str` after line `insert_line` (0 is the top); shows the edited lines |
+| `undo_edit` | restores the content before the last change this tool made to the file; the history keeps `CODING_UNDO_DEPTH` (10) changes per file, outside the guest |
+
+- Every change is atomic: the new content is written beside the file and renamed over it, so a
+  file is either its old or its new content, whatever happens to the session.
+- Text files only, at most `CODING_MAX_EDIT_BYTES` (1 MiB) for a change; a binary file is neither
+  shown nor edited.
+
+## 5. Fixed refusal texts
+
+| Case | Text given to the model |
+|---|---|
+| path not absolute or outside the workspace | `The path must be absolute and inside the workspace.` |
+| path missing | `The path does not exist.` |
+| `create` on an existing path | `The file already exists; use str_replace or insert to change it.` |
+| `old_str` not found | `The text to replace was not found in the file.` |
+| `old_str` found several times | `The text to replace occurs {count} times (lines {lines}); include more context so that it occurs once.` |
+| `insert_line` out of range | `The line number is outside the file (it has {count} lines).` |
+| binary file | `The file is not text and cannot be shown or edited.` |
+| file over the edit limit | `The file is larger than the editing limit.` |
+| nothing to undo | `There is no edit of this file to undo.` |
+| a change in plan mode | `This Run is in plan mode: the workspace is read-only.` |
+| another Run's session holds the workspace | `The workspace is in use by another run.` |
+| the owner's live sessions are at their limit | `Too many coding sessions are open for this account.` |
+| the session cannot start or failed | `The coding session is not available.` |
+| the session closed during the call | `The coding session ended.` |
+| a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
+
+The placeholders are numbers only. The texts reach the model; the record and the logs hold the
+outcome only (INV-COD-10).
+
+## 6. Rules around the call
+
+- **Cut-off calls (INV-COD-11).** If the provider ended the reply because of its completion budget
+  (`finish_reason` `length`) and the reply carries a tool call, no call of that reply is executed;
+  the model gets the fixed text above and the turn counts against the budget.
+- **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
+  asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
+  (research E8, D21).
+- **Unknown outcomes (INV-COD-07).** A call whose worker was lost is closed by the harness as an
+  unknown outcome and told to the model once (INV-HRN-09); it is never executed again, and the
+  session it ran in is closed with its attempt.
+- **Names (research D12, M3).** `terminal` and `file_editor` join the platform tool names (today
+  `_PLATFORM_TOOL_NAMES`; the authority registry of spec 015 when it lands). A Run that does not
+  declare the coding tool and calls either name is refused by the gate that exists. Before the
+  names are activated, a read-only audit lists Assistants whose own functions use either name.
+- **No git credential, no push.** The platform gives a session no credential of any kind; the
+  owner takes the result as an exported diff (workspace-session.md, section 3) and pushes it from
+  their side.

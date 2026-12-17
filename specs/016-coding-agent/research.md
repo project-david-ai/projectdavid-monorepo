@@ -1,0 +1,330 @@
+# Research: Coding agent
+
+**Date**: 2026-12-17 | **Base**: `dev` at `cb63f42` | **Spec**: [spec.md](spec.md)
+
+This file holds what the design rests on: the facts about Core as it is, the facts from outside,
+the decisions with the alternatives that were weighed, what is left to the maintainer, and the
+risks. Code facts were read on `dev` at `cb63f42`; each comes with a command that reproduces it from
+the repository root (line numbers are not given because they move). Outside facts were read on
+2026-12-17; each names its source.
+
+## 1. The question
+
+Turn the coding-agent design agreed in discussion into a Spec Kit design. The research answers four
+questions:
+
+1. What can a coding agent reuse from Core as it is, and what is missing?
+2. What should be borrowed from open-source coding agents, and under which licences?
+3. In which order should it be built, so that every phase is useful on its own?
+4. Which rules keep it safe, and which of them need the constitution to change?
+
+## 2. What exists (verified on `dev` at `cb63f42`)
+
+In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api/sandbox` first.
+
+- **E1** Core's only inference route is `POST /v1/completions`; there is no chat completions route
+  and no model list.
+  `git grep -n '@router\.\(post\|get\|put\|delete\)' -- $C/routers/inference_router.py` (one route);
+  `git grep -n 'chat/completions\|"/models"' -- $C/routers` (nothing).
+- **E2** The key is read from `X-API-Key` only.
+  `git grep -n 'APIKeyHeader(' -- $C/dependencies.py`.
+- **E3** The stateless mode of that route accepts at most 32 messages of at most 16,000 characters
+  and at most 4,096 completion tokens.
+  `git grep -n 'max_length=16_000\|max_length=32\|le=4096' -- $C/routers/inference_router.py`.
+- **E4** The stateless mode refuses managed models: the key resolver's `allow_managed` defaults to
+  false and only the Run path passes true.
+  `git grep -n 'allow_managed' -- $C/routers/inference_router.py`.
+- **E5** The managed transport accepts four request options only (`max_completion_tokens`,
+  `reasoning_effort`, `tool_choice`, `stream_options`), refuses list content for a model without
+  vision, passes messages (tool calls and tool results included) and tools through, and runs claim,
+  admission, dispatch, finalisation and then rejection or settlement, with its terminal marker only
+  after settlement.
+  `git grep -n 'supports text input only\|"max_completion_tokens",\|bridge\.\(admit\|settle\|reject\)\|_projectdavid_sse_done' -- $C/clients/unified_async_client.py`.
+- **E6** An inference attempt needs no Run: lineage resolution returns at once without one, and the
+  erasure fence (`_admit`) runs at reservation and at claim.
+  `git grep -n 'if identity.run_id is None\|self._admit(db' -- $C/services/inference_usage_service.py`.
+- **E7** The managed registry gives each model a family, a completion cap and a public flag, and no
+  context window: Ergo 1.0 131,072; GPT-OSS 120B and 20B 16,000; Kimi K3 and K3.1 2,048; Qwen3
+  Next 80B 8,192; Qwen3 Coder Next 16,384 (London region); the private vision model 2,048.
+  `git grep -n -A 2 'BedrockModel(' -- $C/clients/bedrock_models.py`;
+  `git grep -c context_window -- $C/clients/bedrock_models.py` (no match).
+- **E8** The managed Qwen worker asks for 2,048 completion tokens when the Assistant's maximum is
+  unset.
+  `git grep -n 'min(2048' -- $C/orchestration/workers/bedrock/bedrock_qwen.py`.
+- **E9** A declared platform tool type expands to the functions the model sees
+  (`PLATFORM_TOOL_MAP`), and the tool gate refuses a platform function name that the Run did not
+  declare (`_PLATFORM_TOOL_NAMES`).
+  `git grep -n -A 6 'PLATFORM_TOOL_MAP = {' -- $C/constants/tools.py`;
+  `git grep -n -A 12 '_PLATFORM_TOOL_NAMES: frozenset' -- $C/orchestration/mixins/tool_routing_mixin.py`.
+- **E10** A Run snapshots its tools and its Agent Mode when it is created.
+  `git grep -n 'tools=effective_tools\|agent_mode=assistant.agent_mode' -- $C/services/runs_service.py`.
+- **E11** The sandbox seam launches one Python script per execution; gVisor runs it with no network.
+  `git grep -n -A 10 'class LaunchRequest' -- $S/services/isolation/base.py`;
+  `git grep -n '"--network=none"' -- $S/services/isolation/gvisor.py`.
+- **E12** Every runtime starts from the hardened limits: 300 s wall and CPU, 1 GiB memory, 256
+  processes, 256 MiB per file, 1,024 open files, 256 MiB `/tmp`, 1 GiB workspace, 16 MiB output.
+  `git grep -n -A 10 'HARDENED_LIMITS = ResourceLimits' -- $S/services/isolation/policy.py`.
+- **E13** Per-Run sandbox workspaces are kept for 24 hours.
+  `git grep -n 'RETENTION_SECONDS = ' -- $S/services/run_workspaces.py`.
+- **E14** The sandbox service admits a Run token through Core, which checks the Run.
+  `git grep -n 'internal/sandbox/admission' -- $C/routers/sandbox_auth_router.py`.
+- **E15** The `computer` tool's shell is not behind the isolation seam.
+  `git grep -n 'T019' -- specs/013-execution-sandbox/tasks.md`.
+- **E16** The sandbox image installs `git` and not `ripgrep`.
+  `grep -n '^\s*git \\' apps/core/docker/sandbox/Dockerfile`;
+  `grep -c ripgrep apps/core/docker/sandbox/Dockerfile` (0).
+- **E17** The legacy truncation drops the oldest non-system messages first, counts message text
+  only, says itself that it may cut through a tool exchange, and a Qwen worker given no settings
+  truncates at 128,000 tokens times 0.8.
+  `git grep -n 'Legacy truncation' -- $C/orchestration/mixins/context_mixin.py`;
+  `git grep -n 'msg_counts.pop(0)' -- $C/utilities/conversation_truncator.py`;
+  `git grep -n '"max_context_window", 128000' -- $C/orchestration/workers/base_workers/qwen_base.py`.
+- **E18** The engine's own turn ceiling is 200.
+  `git grep -n 'max_turns: int = 200' -- $C/orchestration/engine/orchestrator_core.py`.
+- **E19** Core has no request limiter; the only match is the web reader's message about a 429 from
+  a site.
+  `git grep -n -i -E 'rate.?limit|slowapi|throttl' -- $C`.
+- **E20** The usage route can filter attempts by Run, thread, model and time.
+  `git grep -n 'run_id: Optional\[str\] = Query' -- $C/routers/usage_router.py`.
+- **E21** An Agent Mode Run has one worker at a time (the attempt is the lease, fenced under the
+  Run's row lock), and what a lost worker left open is closed as an unknown outcome and never run
+  again: INV-HRN-08 and INV-HRN-09 in [014](../014-agent-harness/contracts/invariants.md).
+
+## 3. Outside facts (read 2026-12-17)
+
+- **O1** OpenHands software agent SDK, MIT (`LICENSE` of
+  [OpenHands/software-agent-sdk](https://github.com/OpenHands/software-agent-sdk)). Its `terminal`
+  tool keeps one shell session, takes `command`, `is_input`, `timeout` and `reset`, returns control
+  after 30 seconds without new output (`NO_CHANGE_TIMEOUT_SECONDS`) and caps output at 30,000
+  characters (`MAX_CMD_OUTPUT_SIZE`, both in `openhands-tools/openhands/tools/terminal/constants.py`).
+  Its `file_editor` tool has `view`, `create`, `str_replace`, `insert` and `undo_edit` on absolute
+  paths; `str_replace` needs a text that occurs exactly once and `create` does not overwrite. Its
+  `LLMSummarizingCondenser` keeps a head and a tail and summarises the middle (defaults
+  `max_size` 240 and `keep_first` 2; the SDK's default condenser uses 80 and 4).
+- **O2** OpenHands sends message text as a list of parts when native function calling, prompt
+  caching or vision is on (`to_chat_dict` in `openhands-sdk/openhands/sdk/llm/message.py`).
+- **O3** The OpenHands application repository ([OpenHands/OpenHands](https://github.com/OpenHands/OpenHands))
+  is MIT; its README places its `enterprise/` directory under a separate licence. Nothing here is
+  taken from that directory.
+- **O4** OpenHands reaches models through LiteLLM, which calls an OpenAI-compatible service given a
+  model with the `openai/` prefix, a base URL and an API key
+  ([LiteLLM, OpenAI-compatible endpoints](https://docs.litellm.ai/docs/providers/openai_compatible)).
+- **O5** "The Complexity Trap: Simple Observation Masking Is as Efficient as LLM Summarization for
+  Agent Context Management" (arXiv:2508.21433): on SWE-bench Verified with SWE-agent, masking old
+  observations halved the cost of keeping everything and matched, sometimes slightly exceeded, the
+  solve rate of LLM summarisation, across the models it tried (Qwen3-Coder 480B among them); a
+  hybrid reduced cost by a further 7% and 11% compared with masking alone and summarisation alone.
+- **O6** The Claude Agent SDK is governed by Anthropic's Commercial Terms of Service, except
+  components whose own `LICENSE` says otherwise
+  ([overview](https://code.claude.com/docs/en/agent-sdk/overview)). Its permission modes (`default`,
+  `acceptEdits`, `bypassPermissions`, `plan`, and others) and its order of evaluation (hooks, deny
+  rules, ask rules, the mode, allow rules, then the application's callback) are documented in
+  [permissions](https://code.claude.com/docs/en/agent-sdk/permissions); subagents, hooks and sessions
+  are documented beside them. Only patterns are borrowed; no code is copied.
+- **O7** OpenCode, MIT (`LICENSE` of [anomalyco/opencode](https://github.com/anomalyco/opencode)),
+  has two primary agents switched with Tab: Build, with all tools, and Plan, restricted, whose file
+  edits and shell commands ask for approval by default ([agents](https://opencode.ai/docs/agents)).
+- **O8** Qwen3 Coder Next on Bedrock: a 256K-token context window and 16K output tokens, launched
+  2026-02-04 ([AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-coder-next.html)).
+  Its technical report (arXiv:2603.00729) describes 80B parameters with about 3B active and reports
+  70.6 on SWE-bench Verified with SWE-Agent; a hosting provider's model page reports 74.2 with the
+  same scaffold ([together.ai](https://together.ai/models/qwen3-coder-next)). Published figures
+  depend on the setup, which is why phase 4 measures both arms on one setup.
+- **O9** GPT-OSS 120B on Bedrock: a 128K-token context window and 16K output tokens
+  ([AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html)).
+  Core caps it at 16,000 (E7).
+- **O10** No public model card for Ergo 1.0 was found; its window has to come from the provider
+  (M8).
+- **O11** The SWE-bench harness, MIT ([SWE-bench/SWE-bench](https://github.com/SWE-bench/SWE-bench)),
+  grades predictions in Docker with
+  `python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified --predictions_path <file> --max_workers <n> --run_id <id>`;
+  it recommends an x86_64 machine with at least 120 GB of free disk, 16 GB of memory and 8 cores;
+  predictions are JSON lines with `instance_id`, `model_name_or_path` and `model_patch`;
+  `--predictions_path gold` checks the setup.
+- **O12** The official OpenAI Python client retries 408, 409, 429 and every status from 500, and
+  obeys an `x-should-retry` header (`_should_retry` in `src/openai/_base_client.py` of
+  [openai/openai-python](https://github.com/openai/openai-python)).
+
+## 4. Decisions
+
+- **D1 Build on Core's loop, harness and authorisation; use OpenHands from outside.** The coding
+  agent is Core's engine (`OrchestratorCore.process_conversation`) with coding tools, inside the
+  harness of spec 014. OpenHands is used as an external client of the route (phase 1) and as the
+  baseline of the evaluation (phase 4). Why: the loop already has the lease, the fence, the record,
+  checkpoints, cancellation and billing that a hosted agent needs; an embedded second loop would
+  bypass all of them. Alternative: run the OpenHands SDK inside Core as the loop (the fastest path,
+  section 10).
+- **D2 The route comes first.** It is independent of phases 2 to 4, useful alone (managed models in
+  the tools owners already use) and the instrument of phase 4.
+- **D3 Chat Completions only.** It is what OpenHands (through LiteLLM), OpenCode, Aider and most
+  agents speak. The Responses API and the Anthropic Messages API are later adapters over the same
+  core.
+- **D4 Managed public models only.** The route sells managed inference; tenant provider keys on the
+  route would add a second credential path for no new capability (M1).
+- **D5 A bearer key on the two route groups only, through the one key check.** OpenAI clients send
+  `Authorization: Bearer`; accepting it everywhere would change every route's surface. When both
+  headers are sent they must name the same key, so a proxy cannot smuggle a second identity.
+- **D6 Stateless, and no tool is run.** The caller owns its loop and its tools; the route returns
+  tool calls. No Thread, Message, Run or Action is created, so the route adds no state to Core.
+- **D7 Fail closed on the request.** Unknown parameters and parameters the managed transport cannot
+  honour (`n` above 1, `logprobs`, JSON response formats, `stop`, legacy `functions`) are refused
+  with 400 naming the parameter. Sampling controls (`temperature`, `top_p`, the penalties, `seed`)
+  are accepted and not applied, because the managed transport keeps each model's verified provider
+  default (E5), and they are named in a response header so that nothing is silently dropped. Text
+  parts are joined because OpenHands sends them (O2) and the transport refuses lists (E5).
+- **D8 Insufficient credit is 402, not 429.** OpenAI's own service uses 429 with the type
+  `insufficient_quota`, but the official client retries 429 (O12), so an agent out of credit would
+  retry until its budget of retries is spent. 402 keeps OpenAI's error type and code and is not
+  retried (M2).
+- **D9 `[DONE]` only after settlement.** The stream ends with `[DONE]` only when the transport's
+  terminal marker arrives (E5); otherwise with an OpenAI error frame. SSE comment lines keep idle
+  connections open.
+- **D10 The model's cap is the default completion budget, and the registry gains a context
+  window.** Agents need both numbers to size their own condensation; `GET /v1/models` shows them.
+- **D11 A per-owner limit on completions in flight.** Core has no limiter (E19); without one, one
+  key could hold many admissions and provider streams at once. A Redis counter per owner (Redis is
+  already a Core dependency) is enough; a rate limit per minute is not proposed.
+- **D12 OpenHands' tool shapes and names: `terminal` and `file_editor`.** They are proven, documented
+  and familiar to models trained on agent trajectories. Search (`rg`, `grep`) and git run through the
+  terminal; the environment image adds `ripgrep` (E16). Risk: a consumer function with one of these
+  names would be refused by the platform tool gate (E9) once the names are platform names; a
+  read-only audit of existing Assistants comes before activation (M3, R1).
+- **D13 Activation is a declared tool with an explicit mode.** `{"type": "coding", "mode": "plan"}`
+  or `"build"`; no default mode; Agent Mode is required, because the session's life is bound to the
+  harness's attempt (D15). The Run's snapshot (E10) decides.
+- **D14 The workspace belongs to the thread.** A coding task spans several user messages, each a
+  Run; a per-Run workspace (as E13) would lose the work between them. Plan and build Runs on one
+  thread share the workspace, which gives OpenCode's plan and build split (O7) without a mode switch
+  inside a Run.
+- **D15 One session sandbox per attempt.** A persistent shell is what coding agents need (O1):
+  working directory, environment and background processes survive between calls. The session is a
+  gVisor sandbox started on the attempt's first coding call and closed when the attempt ends, is
+  superseded or is cancelled, and on idle and lifetime limits. Every call is admitted only while its
+  attempt is current (E14, E21). This changes principle IX's unit of disposal from one execution to
+  one attempt for coding sessions (plan.md, proposed amendment). Alternative: a sandbox per command
+  with the working directory and environment emulated (section 10).
+- **D16 The guest does every path operation.** Import (archive extraction), editing, search and the
+  diff run inside a sandbox; the host stores the baseline and the undo history and never opens a
+  path that the guest controls, so a symbolic link made in the guest cannot reach the host.
+- **D17 No network in a session; operator-approved environment images.** A session sees the
+  read-only toolset of an environment image that the operator allow-lists and prepares in advance
+  (by default a coding toolset; for phase 4, the SWE-bench instance images). Installing packages or
+  cloning repositories needs a policy-gated mirror and its own amendment, and is a later phase (M4).
+- **D18 Results are exported, not pushed.** The owner exports a diff against the baseline, or an
+  archive, as a file of the owner. The platform holds no git credential and pushes nothing; pushing
+  is the client's business.
+- **D19 Condensation masks first and summarises second, for coding Runs only.** Masking is
+  deterministic, free and as good as summarisation on the evidence (O5); a summary is made only when
+  masking is not enough, is billed to the Run's owner, is stored as a thread message and is trusted
+  only when the engine's ledger event records it. Ordinary Runs keep the legacy truncation (PG-01,
+  M11).
+- **D20 A cut-off tool call is never executed.** A reply that ended at its completion budget may hold
+  an incomplete call; executing a truncated `create` writes half a file.
+- **D21 Coding Runs ask for the model's completion cap when the Assistant leaves it unset.** 2,048
+  tokens (E8) is too small to create a file.
+- **D22 The evaluation is paired and graded offline.** Both arms use the same instance lists, model,
+  completion cap, budgets and task text; the official harness grades; tokens come from the usage
+  ledger and from the arm's own metrics, and cost is computed with a price table that the operator
+  supplies at evaluation time (Core holds no monetary rates, E7).
+- **D23 This change is the design only, numbered 016.** The constitution's governance asks that an
+  amendment update the constitution, the catalogue, the tests and the kill list together, which only
+  the change that builds a phase can do; so nothing outside this folder changes now. Number 015 is
+  used by the execution-authority work that is in review.
+
+## 5. Relation to each bounded context
+
+| Context (spec) | What the design uses | What changes when it is built |
+|---|---|---|
+| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1) |
+| conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3) |
+| agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
+| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
+| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3) |
+| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 12 and a context window per model (phase 1); summary calls are accounted (phase 3) |
+| tooling (009) | the platform tool gate | two platform function names (phase 2) |
+| sdk (012) | the client | workspace methods (phase 2) |
+| sandbox (013) | the isolation seam, gVisor, limits, admission | a session launch kind, environment images, admission by attempt (phase 2) |
+| harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
+| authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
+
+## 6. Assumptions made (no sign-off was waited for)
+
+- The four phases are built in order, and each is one pull request into `dev` that catalogues its
+  invariants.
+- The managed billing service keeps its admission, settlement and rejection contract; the route
+  adds no call to it.
+- Bedrock's OpenAI-compatible endpoint accepts the message shapes that the Run path already sends
+  (tool calls and tool results), which is what the Run path relies on today.
+- gVisor can keep a sandbox alive with an interactive process for the length of an attempt; the
+  memory cost per live session is not measured (R3).
+- The SWE-bench instance images can serve as environment images: their repository directory
+  becomes the workspace and their prepared Python environment stays read-only.
+
+## 7. Left to the maintainer
+
+- **M1** Whether tenant provider keys may use the route (proposed: no).
+- **M2** 402 or 429 for insufficient credit (proposed: 402, D8).
+- **M3** The tool names, after the read-only audit of consumer functions named `terminal` or
+  `file_editor` (proposed: OpenHands' names, D12; alternative: prefixed names).
+- **M4** Network for sessions through a policy-gated package mirror, with its own amendment of
+  principles VI and IX (proposed: a later phase).
+- **M5** Workspace retention and size (proposed: 72 hours after the last session closes, 1 GiB).
+- **M6** Session limits (proposed defaults in contracts/workspace-session.md), confirmed by
+  measurement in phase 2.
+- **M7** The amendment of principle IX (text in plan.md), approved with phase 2.
+- **M8** The context window of each managed model, from the provider (Qwen3 Coder Next and GPT-OSS
+  120B are on public model cards; Ergo 1.0, Kimi, Qwen3 Next 80B and GPT-OSS 20B are not verified
+  here), and whether Bedrock's endpoint honours `stop`, so that the route can accept it.
+- **M9** Whether the route forwards reasoning text as `reasoning_content` (proposed: yes; the caller
+  pays for those tokens).
+- **M10** The evaluation's size, cost ceiling and acceptance margin (contracts/evaluation-protocol.md
+  proposes 50 development and 100 held-out instances and a starting margin).
+- **M11** Whether ordinary Runs adopt the condensation, which would close PG-01 for all Runs.
+- **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
+  instance images only in the evaluation deployment).
+- **M13** The order of the later phases: approve mode, explorer sub-runs, steering.
+
+## 8. Risks
+
+- **R1 Name collisions.** Making `terminal` and `file_editor` platform names refuses a consumer
+  function of the same name on Runs that do not declare the coding tool (E9). Mitigation: the audit
+  of M3 before activation, and a refusal text that names the cause.
+- **R2 A retry after an ambiguous settlement.** The OpenAI client retries a 5xx (O12); an attempt
+  whose usage was not final stays held for reconciliation while the retry is a new attempt, so the
+  owner may pay for both after reconciliation. This is the Run path's behaviour today; the route
+  adds a retrying client to it. Mitigation: the in-flight limit, and the reconciliation that exists.
+- **R3 Session density.** A live gVisor sentry per active coding Run costs memory for the length of
+  the attempt; spec 013 measured short executions only. Mitigation: idle and lifetime limits, a
+  per-owner session limit, and a measurement in phase 2.
+- **R4 Model quality.** The model's published SWE-bench figures depend on the scaffold (O8); the
+  phase 4 comparison is what says whether Core's scaffold is good enough.
+- **R5 Steering by repository content.** A file in the workspace can contain text that tries to
+  steer the model. The session has no network and no platform credential, edits stay in the
+  workspace, and the owner receives a diff to review; nothing is pushed.
+- **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget, the
+  condensation, the completion cap and admission before every call bound it; the evaluation reports
+  cost per resolved task.
+- **R7 Spec 015 is not merged.** Where the coding tools join the authority layer depends on which
+  lands first (spec.md, Assumptions).
+
+## 9. Alternatives considered
+
+- **The fastest path**: run the OpenHands SDK as the loop inside Core, with the route and a gVisor
+  runtime. It would reach a working agent soonest, but its loop would sit beside Core's: no lease,
+  fence, record, cancellation or per-turn admission from the harness, and two loops to keep in step.
+  Rejected for the product (D1); OpenHands stays the external baseline.
+- **A local translation proxy** between an agent and `POST /v1/completions`: fragile, because agent
+  tool calls do not map onto the Run path's `action_required` flow, and it would need a thread and a
+  Run for every call. Rejected for the route of D2.
+- **A sandbox per command**, with the working directory and environment carried by the platform: it
+  fits principle IX as written and costs about 70 ms of start-up per command (gVisor's measured p50
+  in [013 benchmarks](../013-execution-sandbox/benchmarks.md)), but it loses background processes
+  and interactive programs, and every command starts cold. Kept as the fallback if the amendment of
+  M7 is refused.
+- **Reusing the `computer` tool's shell**: it is not behind the isolation seam (E15) and is not
+  acceptable for coding.
+- **Summarisation only, or masking only**: summarisation costs a model call each time and loses
+  detail; masking alone cannot shrink a history whose recent part is already too large. The hybrid
+  is what the evidence supports (O5).
+- **The Responses API first**: fewer agents speak it today than Chat Completions; it can be added as
+  an adapter later (D3).

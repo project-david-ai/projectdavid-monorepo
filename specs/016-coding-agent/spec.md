@@ -1,0 +1,477 @@
+# Feature Specification: Coding agent (managed models for coding tools, and Core's own coding agent)
+
+**Feature Branch**: `016-coding-agent`
+
+**Created**: 2026-12-17
+
+**Status**: Draft, design only. Nothing in this folder is built. This change adds the design and
+nothing else: no code, route, setting or image, and no change to the constitution, the invariant
+catalogue, the tests or the kill list. The rules that the design needs are written as proposed
+invariants and one proposed gap in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
+Each becomes a catalogued invariant, with its tests and required mutants, in the change that builds
+its phase (principle VIII), and the one constitution amendment that the design needs is proposed in
+[plan.md](plan.md) for the change that builds phase 2. The decisions that belong to the maintainer
+are M1 to M13 in [research.md](research.md).
+
+**Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
+The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
+and authorisation instead of adopting another project's loop. It borrows from open-source coding
+agents what their licences allow and what has been measured: file editing by exact replacement, a
+persistent shell with timeouts and truncated output, history condensing and an evaluation on
+SWE-bench. It orders the work in four phases: (1) an OpenAI-compatible chat completions route on
+Core for the managed models, billed through the managed billing that exists, which also lets
+external coding agents use those models; (2) coding tools that execute in the gVisor sandbox under
+the authorisation that exists; (3) history condensing for long Runs; (4) a small SWE-bench
+comparison with an established open-source agent on the same model.
+
+What exists, verified on `dev` at `cb63f42` (each fact with its source and a command that reproduces
+it in [research.md](research.md), section 2):
+
+- Core's only inference route is `POST /v1/completions`. It takes the key in `X-API-Key`, names a
+  thread, Run, Assistant and message in its body and streams Core's own frames. Its stateless mode
+  (text only, at most 32 messages of at most 16,000 characters, at most 4,096 completion tokens, no
+  streaming) refuses managed models on purpose. No client that speaks the OpenAI Chat Completions
+  protocol can call Core, so no external coding agent can use the managed models.
+- An Agent Mode Run ([014](../014-agent-harness/spec.md)) already has one worker at a time, a fenced
+  lease (the attempt), checkpoints and no replay. The gVisor sandbox
+  ([013](../013-execution-sandbox/spec.md)) runs one Python script per execution, with no network.
+- There is no file-editing tool and no shell behind the sandbox's isolation seam. The `computer`
+  tool's shell is not behind the seam ([013 tasks](../013-execution-sandbox/tasks.md), T019) and is
+  not acceptable for coding.
+- The context of each model call is cut by a legacy truncation that removes the oldest messages
+  first, the task included, counts message text only and can cut through a tool exchange.
+- The managed Qwen worker asks for 2,048 completion tokens when the Assistant leaves its maximum on
+  Auto, although Qwen3 Coder Next allows 16,384.
+
+This context specifies the coding agent in four phases. Its proposed rules are `INV-COD-01` to
+`INV-COD-13` for the new context `coding` (this spec), `INV-INF-08` to `INV-INF-12` for `accounting`
+([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
+([002](../002-identity-access/spec.md)) and the process invariant `PI-16`, with one proposed gap
+(`PG-01`) for the legacy truncation. The ids are proposals: the catalogue gives the next free number
+of each context when a rule is catalogued.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - An external coding agent uses the managed models through an OpenAI-compatible route (Priority: P1, phase 1)
+
+An owner who runs a coding agent on their own machine (OpenHands, OpenCode, Aider or any client
+that speaks OpenAI Chat Completions) points it at Core with a Project David key and a managed model.
+The agent works as it does against any OpenAI-compatible service: streamed and not streamed
+replies, native tool calls, usage figures. Its files never leave the owner's machine except as
+prompts.
+
+**Why this priority**: it is the smallest useful step, it is independent of the other phases, it
+lets owners spend their managed credit with the tools they already use, and it is the route through
+which phase 4 runs the open-source baseline on the same model.
+
+**Independent Test** (planned, phase 1): a contract test drives the route with the official OpenAI
+Python client over a scripted managed provider, streamed and not streamed, through a three-turn
+tool-calling exchange; a second test replays the request shape that OpenHands sends (text as a list
+of parts, `tool_choice`, `stream_options`).
+
+**Acceptance Scenarios**:
+
+1. **Given** the route is switched on and a valid key, **When** a client sends
+   `POST /v1/chat/completions` with `Authorization: Bearer <key>`, a managed model from
+   `GET /v1/models` and `stream: true`, **Then** it receives `chat.completion.chunk` frames, the
+   final frame names the finish reason, a usage frame follows when the client asked for it, and
+   `data: [DONE]` ends the stream (contracts/chat-completions.md).
+2. **Given** a request that declares tools, **When** the model calls one, **Then** the reply carries
+   the call as `tool_calls` with finish reason `tool_calls`, Core runs nothing, and the client's next
+   request carries the result as a `tool` message (INV-INF-10).
+3. **Given** a client that sends message text as a list of text parts, as OpenHands does when native
+   function calling is on, **When** the model has no vision, **Then** the parts are joined in order
+   and the request is served; a part that is not text is refused before anything is spent
+   (INV-INF-11).
+4. **Given** `GET /v1/models`, **When** the managed path is on, **Then** the list holds only the
+   managed models the owner may use (the public ones, and any commissioned for the owner), each
+   with its context window and completion cap; when the managed path is off the list is empty and
+   completions answer 503.
+
+---
+
+### User Story 2 - Every call through the route is billed once, through the managed billing that exists (Priority: P1, phase 1)
+
+Each completion through the route is one accounted inference attempt of the key's owner, admitted
+before the provider is called and settled before success is announced, exactly as on the Run path.
+
+**Why this priority**: the route sells managed inference; a second billing path, an attempt that
+nobody owns or a success marker before settlement would lose money or charge the wrong account.
+
+**Independent Test** (planned, phase 1): the transport's existing test doubles (scripted provider,
+scripted billing service) count claims, admissions, settlements and rejections for each outcome:
+success, refusal before admission, insufficient credit, provider refusal, provider failure, missing
+final usage, client disconnect.
+
+**Acceptance Scenarios**:
+
+1. **Given** a valid request, **When** it completes, **Then** there is exactly one usage attempt of
+   the key's owner with final usage, one admission and one settlement, and `[DONE]` (or the
+   non-streamed body) is sent only after the settlement (INV-INF-09).
+2. **Given** an owner without enough managed credit, **When** a completion is requested, **Then** the
+   answer is 402 with the OpenAI error type `insufficient_quota`, and the provider is not called
+   (INV-INF-09, contracts/chat-completions.md).
+3. **Given** a request refused for its shape, size, model or key, **When** it is answered, **Then**
+   no attempt was claimed and nothing was admitted (INV-INF-12).
+4. **Given** a provider stream that ends without final usage, **When** the stream ends, **Then** the
+   client gets an error frame and no `[DONE]`, and the hold stays for reconciliation as on the Run
+   path (INV-INF-09).
+
+---
+
+### User Story 3 - The route is not a second way around keys, tenancy, tools or logs (Priority: P1, phase 1)
+
+The route adds an access path, not a trust path: the same key check, the same erasure fence, the
+managed catalogue only, no stored content, no executed tool, and errors that say nothing.
+
+**Why this priority**: a route that accepted a new header everywhere, stored prompts, ran tools or
+forwarded provider error text would weaken principles I, II and V for every tenant.
+
+**Independent Test** (planned, phase 1): tests for both headers on the two routes and on an
+unrelated route, an erased owner, an expired key, a private model, a provider credential in the
+body, and a log capture that searches for canary text from the request and the reply.
+
+**Acceptance Scenarios**:
+
+1. **Given** `Authorization: Bearer <key>` on any route other than the two new ones, **When** it is
+   called, **Then** the bearer is ignored exactly as today; on the two routes, a key sent in both
+   headers must be the same key, or the call is refused (INV-IAM-10).
+2. **Given** an expired key, an unknown key or an owner under erasure, **When** the route is called,
+   **Then** the answer is 401 with one fixed text whatever the reason (INV-IAM-10).
+3. **Given** a model that is private, unknown or not managed, **When** it is requested, **Then** the
+   answer is 404 `model_not_found` without saying which (INV-INF-08).
+4. **Given** any request, **When** it is served, **Then** no Thread, Message, Run or Action is
+   created and the logs hold no text of the request or the reply (INV-INF-10).
+
+---
+
+### User Story 4 - A coding Run reads, edits and tests code in an isolated workspace (Priority: P1, phase 2)
+
+An owner gives an Assistant in Agent Mode the coding tool, uploads an archive of a project to a
+thread's workspace and asks for a change. The model views files, edits them by exact replacement,
+runs the tests in a persistent shell and iterates. The owner exports the result as a diff file.
+
+**Why this priority**: this is the coding agent itself; without it the platform only resells model
+calls.
+
+**Independent Test** (planned, phase 2): a Run with a scripted model over a real gVisor session
+imports a small repository, views a file, makes one replacement, runs its tests in the shell,
+exports the diff, and checks that the diff holds exactly the change.
+
+**Acceptance Scenarios**:
+
+1. **Given** an Assistant in Agent Mode that declares `{"type": "coding", "mode": "build"}`, **When**
+   a Run starts, **Then** the model is offered `terminal` and `file_editor`, and nothing else changes
+   for Runs of other Assistants (INV-COD-01).
+2. **Given** a `str_replace` whose text occurs exactly once, **When** it runs, **Then** the file
+   changes atomically and the model sees the edited lines; when the text occurs zero or several
+   times, nothing changes and the model is told how many times it occurs (INV-COD-07, INV-COD-08).
+3. **Given** a command in the shell, **When** it finishes, outruns its timeout or prints more than
+   the output cap, **Then** the model gets its exit code (or that it is still running) and at most
+   the head and tail of its output with a marker (INV-COD-06).
+4. **Given** a finished Run, **When** the owner exports the workspace as a diff, **Then** the diff is
+   computed inside a sandbox against the imported baseline and stored as a file of the owner
+   (INV-COD-03, INV-COD-04).
+
+---
+
+### User Story 5 - A coding session cannot outlive its attempt, leave its workspace or be replayed (Priority: P1, phase 2)
+
+A coding session is a gVisor sandbox with a persistent shell. It belongs to one attempt of one Run
+(spec 014), sees only its workspace and the read-only toolset of its environment, has no network,
+and dies with the attempt.
+
+**Why this priority**: a long-lived shell is the most powerful tool the platform would offer; if it
+could outlive its owner's attempt, act after a takeover, reach another workspace or run again after
+a crash, every guarantee of specs 013 and 014 would be lost for coding Runs.
+
+**Independent Test** (planned, phase 2): two attempts of one Run race for the session; the newer
+wins, the older one's next call executes nothing; a cancelled Run's session is gone; isolation
+probes from the real-runtime suite of spec 013 run inside a coding session; a symbolic link to a
+path outside the workspace cannot be followed by an edit.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Run whose attempt was taken over, **When** the old worker sends a command, **Then**
+   it is refused under the Run's row lock and nothing executes; the newer attempt's first call
+   closes the old session first (INV-COD-05, PI-16).
+2. **Given** a worker lost in the middle of a command, **When** the harness closes the Action as an
+   unknown outcome, **Then** the command is never run again and the model is told once (INV-COD-07,
+   INV-HRN-09).
+3. **Given** a path outside the workspace, a `..` that leaves it or a link that points out of it,
+   **When** `file_editor` acts on it, **Then** it is refused with a fixed text and nothing outside
+   the workspace is read or written (INV-COD-03).
+4. **Given** a Run in plan mode, **When** the model tries to change a file in the workspace, by the
+   editor or the shell, **Then** the change fails: the workspace is mounted read-only (INV-COD-09).
+5. **Given** a session that cannot start under gVisor, **When** a coding call arrives, **Then** it is
+   refused with a fixed text and never run under another runtime (INV-COD-02).
+
+---
+
+### User Story 6 - Long coding Runs keep the task and whole tool exchanges in view (Priority: P2, phase 3)
+
+A coding Run that has read many files and run many commands goes on working when its history no
+longer fits the model's window: old tool outputs are masked first, the middle of the history is
+summarised only when masking is not enough, and the task, the newest exchanges and every tool call
+with its result stay whole.
+
+**Why this priority**: coding Runs routinely exceed the window; the legacy truncation drops the task
+first, which makes a long Run work on the wrong problem.
+
+**Independent Test** (planned, phase 3): a scripted 300-turn transcript is replayed through the
+context builder with a small window; every built context is within budget, starts with the system
+message and the task, contains no tool result without its call and no call without its result, and
+uses a summary only when the ledger records it.
+
+**Acceptance Scenarios**:
+
+1. **Given** a coding Run over its condensation threshold, **When** masking brings it under target,
+   **Then** no model call is made for condensation and the boundary is recorded (INV-COD-12).
+2. **Given** masking is not enough, **When** a summary is made, **Then** the summary call is an
+   accounted attempt of the Run's owner, the summary is stored as a message of the thread, and the
+   engine records its identity and digest in the ledger (INV-COD-13).
+3. **Given** a message that claims to be a summary but that no ledger event records, **When** the
+   context is built, **Then** it is treated as an ordinary message and hides nothing (INV-COD-13).
+4. **Given** that nothing can make the system message, the task and the newest exchange fit,
+   **When** the next call would be made, **Then** the Run ends with a fixed text and the reason code
+   `context_exhausted` instead of sending a broken context (INV-COD-13).
+
+---
+
+### User Story 7 - The maintainer can compare the coding agent with an established open-source agent on the same model (Priority: P2, phase 4)
+
+The maintainer runs a fixed list of SWE-bench Verified tasks through two arms on the same model and
+budgets: OpenHands through Core's route, and Core's own coding agent. The official harness grades
+both, and a report gives resolve rates, tokens and cost per resolved task.
+
+**Why this priority**: the product path (Core's own loop) is only worth its cost if it is not worse
+than adopting an existing agent; this measures it instead of assuming it.
+
+**Independent Test** (planned, phase 4): a dry run over three instances with the harness's `gold`
+predictions and one instance per arm produces the report's every column.
+
+**Acceptance Scenarios**:
+
+1. **Given** the development list, **When** both arms run, **Then** they use the same model, the same
+   completion cap, the same turn and time budgets and the same task text, and their predictions are
+   graded by the official harness offline (contracts/evaluation-protocol.md).
+2. **Given** the held-out list, **When** the report is made, **Then** it gives each arm's resolve
+   rate with its interval, a paired test, tokens per instance and cost per resolved task computed
+   with a price table that the operator supplies at evaluation time.
+
+---
+
+### Edge Cases
+
+- A client disconnects in the middle of a streamed completion: the provider stream is closed, the
+  attempt is finalised with the usage known; without final usage the hold stays for reconciliation
+  (as on the Run path).
+- A client retries after a 5xx: each retry is a new attempt with its own admission; an earlier
+  attempt whose settlement was ambiguous stays held until reconciliation (research.md, R2).
+- A request carries `n` above 1, `logprobs`, a JSON response format, `stop`, legacy `functions` or a
+  tool that is not a function: refused with 400 naming the parameter, before anything is spent.
+- A `tool` message answers no tool call of the preceding assistant message: refused with 400 before
+  admission, because a provider would refuse it after admission.
+- A coding Assistant leaves its maximum completion tokens on Auto: coding Runs use the model's
+  completion cap (16,384 for Qwen3 Coder Next), not 2,048 (FR-021).
+- The model's reply is cut by its completion budget in the middle of a tool call: the call is not
+  executed, and the model is told to make the change in smaller steps (INV-COD-11).
+- A command waits for input or never ends: the call returns at its timeout with the output so far
+  and says that the command is still running; the model may send input, send `C-c`, or read more.
+- Two Runs on the same thread both want the workspace: the second one's coding calls are refused
+  with a fixed text while the first one's session is live; nothing waits silently.
+- The owner exports or deletes the workspace while a session is live: refused with 409; the owner
+  cancels the Run or waits.
+- The owner's account enters erasure while a session is live: the next admission check fails, the
+  session closes, and the workspace is deleted by the erasure process (principle II).
+- A repository contains text that tries to steer the model: the session has no network and no
+  platform credential, and the result reaches the owner only as a diff that they review
+  (research.md, R5).
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+Phase 1 (the route):
+
+- **FR-001** (route): Core MUST offer `POST /v1/chat/completions`, `GET /v1/models` and
+  `GET /v1/models/{model}` behind a switch that is off by default; when it is off the routes do not
+  exist; when it is on and the managed path is off, completions answer 503 and the list is empty.
+  Contract: contracts/chat-completions.md.
+- **FR-002** (key): The two route groups MUST accept the key as `Authorization: Bearer` or
+  `X-API-Key`, verified by the one key check that exists (hash, expiry, erasure fence); a key sent in
+  both headers MUST be the same; every other route MUST ignore a bearer as it does today; every
+  refusal MUST use one fixed text. Proposed invariant: INV-IAM-10.
+- **FR-003** (models): The route MUST serve the managed models that are public (or commissioned for
+  the owner) and nothing else; it MUST refuse tenant provider credentials; an unknown, private or
+  unavailable model MUST be `model_not_found`. Proposed invariant: INV-INF-08.
+- **FR-004** (billing): Each completion MUST be exactly one accounted attempt of the key's owner
+  through the managed transport that exists (claim, admission, dispatch, finalisation, settlement or
+  rejection); nothing is dispatched without admission, and success (`[DONE]` or the body) is sent
+  only after settlement. Proposed invariant: INV-INF-09.
+- **FR-005** (stateless): The route MUST create no Thread, Message, Run or Action, MUST execute no
+  tool (tool calls are returned), and MUST store and log no text of the request or the reply.
+  Proposed invariant: INV-INF-10.
+- **FR-006** (request contract): The route MUST refuse unknown parameters and parameters it cannot
+  honour, with 400 naming the parameter; it MUST join text parts and refuse other parts for models
+  without vision; it MAY accept sampling controls that the managed transport does not apply, and
+  then MUST name them in a response header. Proposed invariant: INV-INF-11.
+- **FR-007** (errors): Every refusal and failure MUST be an OpenAI error object with a fixed text;
+  insufficient credit MUST be 402 `insufficient_quota`; no provider text, internal detail or key
+  MUST reach the caller. Proposed invariant: INV-INF-11.
+- **FR-008** (limits): Body size, message count, tool count, completion budget (at most the model's
+  cap) and a per-owner number of completions in flight MUST be checked before the attempt is
+  claimed. Proposed invariant: INV-INF-12.
+- **FR-009** (catalogue): The managed model registry MUST state each model's context window from the
+  provider's model card, and the model list MUST show the window and the completion cap; a model
+  whose window is not verified is listed without it (research.md, M8).
+
+Phase 2 (coding tools):
+
+- **FR-010** (activation): Coding tools MUST be offered and executed only for an Agent Mode Run whose
+  snapshot declares the coding tool with an explicit mode; no request switches them on or widens the
+  mode; Runs without the declaration are unchanged. Proposed invariant: INV-COD-01.
+- **FR-011** (isolation): Every coding command and file operation MUST execute in a session sandbox
+  of the runtime that separates tenants and hides the host (gVisor), with no network, no platform
+  credential and bounded resources; a session that cannot start MUST refuse the call; the legacy
+  shell path MUST NOT be used. Proposed invariant: INV-COD-02.
+- **FR-012** (confinement): File operations MUST act only under the workspace's mount path, resolved
+  inside the guest; the host MUST NOT open a path that the guest controls (import, edit, search and
+  diff run in the guest); the baseline and the undo history MUST be invisible to the guest or
+  read-only for it. Proposed invariant: INV-COD-03.
+- **FR-013** (workspace ownership): A workspace MUST belong to its thread's owner; only a Run of that
+  owner on that thread may use it; its routes MUST answer a foreign thread like a missing one; it
+  MUST be deleted at the end of its retention, by its owner, with its thread, and by the owner's
+  erasure. Proposed invariant: INV-COD-04.
+- **FR-014** (session and attempt): A workspace MUST have at most one live session; a session MUST
+  belong to one attempt of one Run; a call MUST be admitted only while its attempt is the Run's
+  current attempt, checked under the Run's row lock; the session MUST close when the attempt ends,
+  is superseded or is cancelled, and on idle and lifetime limits. Proposed invariants: INV-COD-05,
+  PI-16.
+- **FR-015** (bounds): Every shell call MUST return within its timeout; output to the model MUST be
+  capped (head and tail with a marker); a session MUST be bounded in time, memory, processes, files
+  and disk. Proposed invariant: INV-COD-06.
+- **FR-016** (no replay, atomic edits): A call whose outcome is unknown when its worker is lost MUST
+  NOT be executed again; each editor change MUST be atomic and undoable once. Proposed invariant:
+  INV-COD-07.
+- **FR-017** (edit semantics): `str_replace` MUST act only when its text occurs exactly once;
+  `create` MUST NOT overwrite; `insert` MUST name a line that exists; every refusal MUST use a fixed
+  text. Proposed invariant: INV-COD-08.
+- **FR-018** (modes): Plan mode MUST mount the workspace read-only and offer only read operations;
+  build mode offers all; the mode MUST be the Run's snapshot. Proposed invariant: INV-COD-09.
+- **FR-019** (record): Every coding call MUST be an Action of the Run, recorded by the harness with
+  tool, operation, outcome, exit code, sizes and durations, and never the command, a path, file
+  content or output. Proposed invariant: INV-COD-10.
+- **FR-020** (cut-off calls): A tool call in a reply that ended because of its completion budget
+  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11.
+- **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
+  the model's completion cap. No invariant: a test of the request options (tasks.md).
+- **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
+  baseline or as an archive, stored as a file of the owner through the Files service; the platform
+  MUST hold no git credential and push nothing. Covered by INV-COD-03 and INV-COD-04.
+
+Phase 3 (condensation):
+
+- **FR-023** (what stays): The context of every model call of a coding Run MUST keep the system
+  message, the thread's first user message, the Run's own request and every tool exchange whole;
+  the thread MUST keep every stored message unchanged. Proposed invariant: INV-COD-12.
+- **FR-024** (trust and cost): A summary MUST be used only if an engine ledger event records its
+  message and digest; each summary call MUST be an accounted attempt of the Run's owner; when nothing
+  fits, the Run MUST end with a fixed text and `context_exhausted`. Proposed invariant: INV-COD-13.
+- **FR-025** (ordinary Runs): Runs without the coding tool MUST keep the legacy truncation until the
+  maintainer decides otherwise (M11); its faults are the proposed gap PG-01.
+
+Phase 4 (evaluation):
+
+- **FR-026** (comparison): The evaluation MUST follow contracts/evaluation-protocol.md: fixed
+  instance lists, the same model and budgets for both arms, official grading, and a report of
+  resolve rates, tokens and cost per resolved task. No invariant: it is a measurement, not a rule of
+  the platform.
+
+Every phase:
+
+- **FR-027** (executable rules): The change that builds a phase MUST catalogue that phase's proposed
+  invariants with tests and required mutants, update the specs of the contexts it touches (002, 007,
+  013, 014 and this one), and, for phase 2, amend the constitution as proposed in plan.md, all in one
+  pull request (the constitution's governance).
+
+### Key Entities *(include if feature involves data)*
+
+- **CodingWorkspace** (aggregate): the files of one thread's coding work: the tree that sessions
+  mount, the baseline it was imported from and the undo history of the editor, owned by the thread's
+  owner, with a retention.
+- **WorkspaceSession** (aggregate): one gVisor sandbox with one persistent shell, attached to a
+  workspace for one attempt of one Run; its states and the reasons it closes.
+- **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
+  a mask boundary, or a summary that replaces the middle of the history.
+- Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
+  **EnvironmentImage** (an operator's allow-listed guest toolset), **CompletionRequest** and
+  **ManagedModelCard** (route side, in the `accounting` context).
+- Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
+  inference usage attempt, the file of the Files service.
+
+No table and no column are added: the workspace and the session are files and sandbox state, their
+lease is the attempt, and their record is ledger events. Full model: [data-model.md](data-model.md).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001** (phase 1): The official OpenAI Python client, and OpenHands configured with an
+  `openai/`-prefixed model, base URL and key, complete a three-turn tool-calling exchange through the
+  route, streamed and not streamed, for every public managed model that supports tools.
+- **SC-002** (phase 1): For each of the seven outcomes of User Story 2, the counts of claims,
+  admissions, settlements and rejections are those of contracts/chat-completions.md, and a refused
+  request dispatches nothing.
+- **SC-003** (phase 1): Every route other than the two new ones behaves as before (the invariant
+  suite and Core's unit tests pass unchanged), and `POST /v1/completions` is unchanged.
+- **SC-004** (phase 2): A coding Run imports, edits, tests and exports a small repository with no
+  network, and the isolation probes of spec 013 pass inside a coding session.
+- **SC-005** (phase 2): After a takeover, the superseded attempt's session is closed and its late
+  call executes nothing, in a test with two attempts over the suite's database and a real sandbox
+  (the row locking on MySQL is read, not run, as in spec 014).
+- **SC-006** (phase 3): Over a replayed 300-turn transcript, every built context is within its
+  budget, keeps the task and whole exchanges, and every summary is recorded and accounted.
+- **SC-007** (phase 4): The report of contracts/evaluation-protocol.md exists for both arms on the
+  held-out list; whether the result is good enough is the maintainer's decision (M10).
+- **SC-008** (every phase): Each proposed invariant of a built phase is catalogued, proved by at
+  least one test and guarded by at least one required mutant, and the kill list passes.
+- **SC-009** (this change): The design adds files under `specs/016-coding-agent/` and nothing else
+  (`git diff --stat origin/dev` shows that folder only), and every check of the repository passes.
+
+## Assumptions
+
+- The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`; Qwen3 Coder
+  Next is the default coding model (a 256K-token window and 16K output on its provider's model card;
+  Core caps its completions at 16,384), with GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's
+  2,048-token completion cap is too small for file creation.
+- Spec 015 (execution authority) is in review at the time of writing. Where it lands first, the
+  coding tools join its single registry of routed tools and its read-only keys are refused by
+  completions; where it does not, the coding tools join the platform tool gate that exists
+  (`_PLATFORM_TOOL_NAMES` in `tool_routing_mixin.py`).
+- The workspace belongs to a thread, not a Run, because a coding task spans several user messages
+  and plan and build Runs on one thread share it (research.md, D14).
+- Session limits, retention and condensation thresholds are proposed defaults, not measurements;
+  phase 2 and phase 3 measure them as spec 013 measured the sandbox ([013
+  benchmarks](../013-execution-sandbox/benchmarks.md)).
+- Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam
+  and the inference accounting that exist: [002](../002-identity-access/spec.md) (keys, erasure),
+  [003](../003-conversation/spec.md) (threads and messages), [004](../004-agent-configuration/spec.md)
+  (the Assistant's tools and mode), [005](../005-run-execution/spec.md) (the Run lifecycle),
+  [006](../006-execution-ledger/spec.md) (attempts and events),
+  [007](../007-inference-accounting/spec.md) (accounted attempts and the managed transport),
+  [009](../009-tool-integration/spec.md) (the tool gate), [012](../012-client-sdk/spec.md) (SDK
+  methods for the workspace routes), [013](../013-execution-sandbox/spec.md) (the isolation seam) and
+  [014](../014-agent-harness/spec.md) (the attempt, the fence, no replay).
+
+## Out of scope (later phases, recorded so that phases 1 to 4 leave room)
+
+- An approve mode in which edits and commands wait for the client's approval (`action_required`),
+  read-only explorer sub-runs through delegation, and steering a Run with messages that arrive at
+  turn boundaries (M13).
+- Network for sessions: cloning public repositories and installing packages through a
+  platform-operated, policy-gated mirror. It needs its own constitution amendment (principles VI and
+  IX) and is not proposed here (M4).
+- The OpenAI Responses API and the Anthropic Messages API on the route; tenant provider keys on the
+  route (M1).
+- Adopting condensation for Runs that do not use the coding tool (M11).

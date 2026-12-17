@@ -1,0 +1,80 @@
+# Proposed invariants and gap: coding agent
+
+**Proposed, not catalogued.** Nothing here is in `tests/invariants/invariants.yaml`, and no test or
+mutant exists yet. Each rule below is catalogued, with at least one test and one required mutant,
+by the pull request that builds its phase (principle VIII). The ids are proposals: when a rule is
+catalogued it takes the next free number of its context, and this file is then replaced by the
+generated `invariants.md` of the context `coding`. The phase 1 rules belong to the contexts
+`identity` ([002](../../002-identity-access/spec.md)) and `accounting`
+([007](../../007-inference-accounting/spec.md)), and are written into those specs when catalogued.
+
+## Phase 1: the route
+
+| Id | Context | Aggregate | Rule |
+|---|---|---|---|
+| INV-IAM-10 | identity | ApiKey | A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes and is verified by the one key check (hash, expiry, erasure fence); a key sent in both headers must be the same key; every refusal is one fixed text. |
+| INV-INF-08 | accounting | InferenceUsageAttempt | The OpenAI-compatible route serves only managed models that are public or commissioned for the owner; it accepts no tenant provider credential; an unknown, private, unmanaged or unavailable model is answered `model_not_found` without saying which. |
+| INV-INF-09 | accounting | InferenceUsageAttempt | Each completion of the route is exactly one accounted attempt of the key's owner through the managed transport; nothing is dispatched without admission; `[DONE]` or the non-streamed body is sent only after settlement, and never when the final usage is missing. |
+| INV-INF-10 | accounting | InferenceUsageAttempt | The route is stateless and runs nothing: it creates no Thread, Message, Run or Action, executes no tool (calls are returned to the caller), and stores or logs no text of the request or the reply. |
+| INV-INF-11 | accounting | InferenceUsageAttempt | The route refuses unknown parameters and parameters it cannot honour, naming them; it names in a header every parameter it accepts without applying; every error is an OpenAI error object with a fixed text, and no provider text or internal detail reaches the caller. |
+| INV-INF-12 | accounting | InferenceUsageAttempt | Body size, message and tool counts, the completion budget (at most the model's cap) and the owner's completions in flight are checked before the attempt is claimed; a request refused by any of them spends nothing. |
+
+Planned proofs (`tests/invariants/test_openai_compat.py`, offline, over the transport's scripted
+provider and billing doubles): both headers on the new routes and on an unrelated route; erased,
+expired and unknown keys give the same body; private and unknown models give the same body; a
+provider credential in the body is refused; the seven outcomes of
+[chat-completions.md](chat-completions.md) section 4 give their counts; canary text from a request
+and a reply never appears in the captured logs or in any table; each refused parameter is named.
+
+Required mutants (examples): accept a bearer on `GET /v1/threads/{id}`; skip the erasure fence for a
+bearer key; serve a private model; send `[DONE]` before settlement; send `[DONE]` without final
+usage; drop an unknown parameter instead of refusing it; forward the provider's error text; take
+the in-flight slot after the claim.
+
+## Phases 2 and 3: the context `coding`
+
+| Id | Aggregate | Phase | Rule |
+|---|---|---|---|
+| INV-COD-01 | WorkspaceSession | 2 | Coding tools are offered and executed only for an Agent Mode Run whose snapshot declares the coding tool with an explicit mode; no request switches them on or widens the mode; a Run without the declaration is unchanged. |
+| INV-COD-02 | WorkspaceSession | 2 | Every coding command and file operation executes in a session sandbox of the runtime that separates tenants and hides the host, with no network, no platform credential and bounded resources; a session that cannot start refuses the call and nothing runs under another runtime or the legacy shell path. |
+| INV-COD-03 | CodingWorkspace | 2 | File operations act only under the workspace's mount path, resolved inside the guest; the host never opens a path that the guest controls (import, edit, search and diff run in a sandbox); the baseline and the undo history are out of the guest's reach or read-only for it. |
+| INV-COD-04 | CodingWorkspace | 2 | A workspace belongs to its thread's owner; only a Run of that owner on that thread uses it; its routes answer a foreign thread like a missing one; it is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, after which no session is admitted. |
+| INV-COD-05 | WorkspaceSession | 2 | A workspace has at most one live session; a session belongs to one attempt of one Run; a call is admitted only while its attempt is the Run's current attempt, checked under the Run's row lock; a newer attempt's first call closes the older session first; a superseded attempt's call executes nothing. |
+| INV-COD-06 | WorkspaceSession | 2 | Every shell call returns within its timeout; output to the model is capped with its head and tail kept and the omission marked; a session is bounded in idle time, lifetime, memory, processes, files and disk, and closes when a bound is passed. |
+| INV-COD-07 | WorkspaceSession | 2 | A coding call whose outcome is unknown when its worker is lost is never executed again; each editor change is atomic (the file is its old or its new content) and can be undone once. |
+| INV-COD-08 | WorkspaceSession | 2 | `str_replace` changes a file only when its text occurs exactly once; `create` never overwrites; `insert` names a line that exists; every refusal is a fixed text. |
+| INV-COD-09 | WorkspaceSession | 2 | In plan mode the workspace is mounted read-only and the editor offers `view` only; the mode is the Run's snapshot and nothing widens it. |
+| INV-COD-10 | WorkspaceSession | 2 | Every coding call is an Action of the Run, recorded by the harness with the tool, the operation, the outcome, the exit code, sizes and durations, and never a command, a path, file content, output or an error text. |
+| INV-COD-11 | WorkspaceSession | 2 | A tool call in a reply that ended because of its completion budget is not executed; the model receives a fixed text. |
+| INV-COD-12 | ContextCondensation | 3 | Every context sent for a coding Run keeps the system message, the thread's first user message, the Run's own request and every tool exchange whole; condensation never edits or deletes a stored message. |
+| INV-COD-13 | ContextCondensation | 3 | A summary is used only when an engine ledger event records its message and a matching digest; each summary call is an accounted attempt of the Run's owner; when the system message, the request and the newest exchange do not fit, the Run ends with a fixed text and `context_exhausted` and no call is sent. |
+
+| Id | Spans | Phase | Rule |
+|---|---|---|---|
+| PI-16 | coding, harness, sandbox | 2 | A coding command runs only while its Run's attempt is current, inside the sandbox made for that attempt, and has no effect after the attempt ends. |
+
+Planned proofs: `tests/invariants/test_coding_agent.py` runs the real engine over a scripted model
+(as spec 014's proofs do) with the session layer replaced by a recording double for the offline
+rules (01, 04, 05, 07 to 13, PI-16); the real-runtime suite (`apps/core/tests/sandbox_isolation/`,
+CI job `image`) runs the isolation probes of spec 013 inside a coding session, a link that leads out
+of the workspace, the read-only mount of plan mode and the limits (02, 03, 06, 09). A takeover test
+runs two attempts against one session; a condensation test replays a scripted 300-turn transcript
+through the context builder with a small window.
+
+Required mutants (examples): offer the tools without Agent Mode; default the mode to `build`; fall
+back to the legacy shell when gVisor fails; resolve an editor path on the host; skip the attempt
+check at admission; keep the old session after a takeover; replay an unknown-outcome call; write
+the edited file in place; accept a `str_replace` with two matches; mount the workspace writable in
+plan mode; record the command text; execute a cut-off call; drop the first user message; split a
+tool exchange; trust a summary without its event; send a context over budget instead of ending
+the Run.
+
+## Proposed gap
+
+| Id | Context | Severity | Gap |
+|---|---|---|---|
+| PG-01 | runs (005) | medium | The legacy truncation (`ConversationTruncator`, called from `_set_up_context_window`) drops the oldest non-system messages first, so the task goes first; counts message text only (tool calls and their arguments are not counted); may cut through a tool exchange (its own comment says so); and, for a Qwen worker given no settings, truncates at 128,000 tokens times 0.8 counted with the tokenizer of another model when one is available locally, whatever the model's window. Research E17. |
+
+Phase 3 closes PG-01 for coding Runs. It is catalogued in phase 3 as an open gap of `runs`, with a
+strict expected failure for ordinary Runs, until the maintainer decides whether they adopt the
+condensation (research M11). When catalogued it takes the next free `GAP-NN` number.

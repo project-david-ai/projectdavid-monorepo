@@ -1,0 +1,96 @@
+# Quickstart: the coding agent
+
+This is a design: nothing below runs yet except section 1. Each later section says how a phase will
+be used and checked once it is built, so that the design can be judged against real use.
+
+## 1. What can be checked today
+
+```bash
+git diff --stat origin/dev -- . ':!specs/016-coding-agent'   # nothing: the design touches only this folder
+cd tests/invariants && python -m pytest -m "not mutation"     # unchanged: the context is not catalogued yet
+```
+
+Read in this order: [spec.md](spec.md) (what is promised, by phase), [research.md](research.md)
+(facts, decisions, maintainer items), [plan.md](plan.md) (constitution check, the proposed
+amendment, the pull requests), then the contracts.
+
+## 2. Phase 1: use a managed model from a coding agent (planned)
+
+The operator sets `OPENAI_COMPAT_ENABLED=true` beside the managed switches that exist
+(`BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED`, `MANAGED_BILLING_ROUTING_ENABLED`).
+
+```bash
+curl -s https://<core-host>/v1/models -H "Authorization: Bearer $PD_KEY"
+
+curl -s https://<core-host>/v1/chat/completions \
+  -H "Authorization: Bearer $PD_KEY" -H "Content-Type: application/json" \
+  -d '{"model": "bedrock/qwen.qwen3-coder-next", "stream": true,
+       "stream_options": {"include_usage": true},
+       "messages": [{"role": "user", "content": "Write a Python function that reverses a list."}]}'
+```
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="https://<core-host>/v1", api_key=PD_KEY)
+reply = client.chat.completions.create(
+    model="bedrock/qwen.qwen3-coder-next",
+    messages=[{"role": "user", "content": "Explain what a race condition is."}],
+)
+```
+
+OpenHands: in its LLM settings, custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL
+`https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
+call, and shows in `GET /v1/usage` without a Run id.
+
+The proofs: `cd tests/invariants && python -m pytest test_openai_compat.py`.
+
+## 3. Phase 2: a coding Run (planned)
+
+```text
+1. Create an Assistant in Agent Mode with tools [{"type": "coding", "mode": "build"}]
+   and a managed model, for example bedrock/qwen.qwen3-coder-next.
+2. Upload the project as an archive (Files API) and create a thread.
+3. PUT /v1/threads/{thread_id}/workspace  {"source_file_id": "<file id>"}
+4. Add a message ("make the failing test in tests/test_parser.py pass") and start a Run.
+   The model views files, edits them and runs the tests in its session.
+5. When the Run completes: POST /v1/threads/{thread_id}/workspace/export {"format": "diff"}
+   returns a file id; download the diff and apply it on your side.
+```
+
+For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
+thread: it sees the same workspace, read-only. The harness progress route
+(`GET /v1/runs/{run_id}/harness`) shows how far the Run has got; the coding events are ledger events
+of its attempt and hold no content.
+
+The proofs: `cd tests/invariants && python -m pytest test_coding_agent.py`, and the real-runtime
+suite in `apps/core/tests/sandbox_isolation/` (CI job `image`).
+
+## 4. Phase 3: long Runs (planned)
+
+Nothing to switch on: a coding Run condenses when its context reaches 80% of the model's input
+budget. The `context_masked`, `context_summarised` and `context_truncated` events of its attempt say
+when and by how much; a summary also appears as a message of the thread, starting with
+`Summary of the earlier part of this conversation (made by the platform):`. A Run that no longer
+fits ends with the reason code `context_exhausted`.
+
+## 5. Phase 4: the comparison (planned)
+
+```bash
+cd tools/eval/swebench
+python run_arm.py --arm openhands --list dev --base-url https://<core-host>/v1
+python run_arm.py --arm core --list dev --base-url https://<core-host>
+python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified \
+  --predictions_path predictions/openhands.jsonl --max_workers 8 --run_id openhands-dev
+python report.py --prices <operator price table> --out ../../../specs/016-coding-agent/evaluation/
+```
+
+The command names are placeholders for the tool phase 4 builds; the protocol is
+[contracts/evaluation-protocol.md](contracts/evaluation-protocol.md).
+
+## 6. Change the design
+
+Edit the documents in this folder. When a phase is built, its rules move from
+[contracts/proposed-invariants.md](contracts/proposed-invariants.md) into the catalogue with their
+tests and mutants, the specs of the contexts it touches are updated, and `python render_contracts.py`
+(in `tests/invariants`) regenerates the contracts, as for every catalogued context.

@@ -1,0 +1,184 @@
+# Implementation Plan: Coding agent
+
+**Branch**: `016-coding-agent` | **Date**: 2026-12-17 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `/specs/016-coding-agent/spec.md`
+
+## Summary
+
+Give Project David a coding agent in four phases, each one pull request into `dev` that is useful
+on its own. Phase 1 adds an OpenAI-compatible chat completions route to Core for the managed models,
+billed through the managed transport that exists, so that external coding agents (and phase 4's
+baseline) can use them. Phase 2 adds two coding tools, `terminal` and `file_editor`, that execute in
+a gVisor session sandbox bound to one attempt of an Agent Mode Run, on a workspace that belongs to
+the thread. Phase 3 replaces the legacy truncation for coding Runs with condensation: old tool
+outputs masked first, the middle summarised only when needed, the task and whole tool exchanges
+always kept. Phase 4 compares Core's coding agent with OpenHands on the same model on a fixed list
+of SWE-bench Verified tasks. The agent is Core's own loop and harness ([014](../014-agent-harness/plan.md));
+OpenHands is used from outside, never embedded. This change is the design only; the facts,
+decisions and maintainer items are in [research.md](research.md).
+
+## Technical Context
+
+**Language/Version**: Python 3.11, FastAPI and SQLAlchemy 2 (as Core); the guest helper of a coding
+session is Python 3.11 from the environment image
+
+**Primary Dependencies**: none new for Core. Phase 1 reuses the managed transport, the inference
+accounting services and Redis; phase 2 reuses the sandbox seam, `runsc` and the Files service, and
+adds `ripgrep` to the coding environment image; phase 4's tool has its own environment with the
+`swebench` package and an OpenHands release (both MIT), outside Core's dependencies
+
+**Storage**: no table and no column. The route writes inference usage attempts that exist. A
+workspace is a directory tree of the sandbox service (tree, baseline, undo history, metadata); a
+session is sandbox state; their record is execution ledger events; a summary is a thread message.
+The managed model registry (code, not the database) gains a context window per model
+
+**Testing**: pytest in `tests/invariants/` (offline: scripted managed provider and billing service
+for phase 1, a scripted model for phases 2 and 3), the real-runtime sandbox suite
+(`apps/core/tests/sandbox_isolation/`, CI job `image`) for sessions, the required kill list, and the
+Core unit tests
+
+**Target Platform**: the Core API container (route, engine, condensation) and the sandbox container
+(sessions, workspaces); the evaluation runs on a separate x86_64 machine with Docker
+
+**Project Type**: modules inside the existing web application and sandbox service (no new service)
+
+**Performance Goals**: the route adds a key check, a validation pass and two Redis operations to
+each completion, and nothing per token; the first token arrives as on the Run path. A coding call
+adds one admission round trip to Core; a session starts once per attempt (gVisor's start-up for one
+execution measured a p50 of 70.8 ms in [013 benchmarks](../013-execution-sandbox/benchmarks.md); a
+session's start-up, memory per live session and density are measured in phase 2). Masking costs no
+model call; a summary costs one accounted call per condensation
+
+**Constraints**: managed models only on the route; no tool executed by the route; no content stored
+or logged; no network in a session; no fallback to a weaker runtime; nothing replayed after a lost
+worker; ordinary chat and every existing route unchanged
+
+**Scale/Scope**: 2 route groups (3 paths), 2 coding tools, 4 workspace routes, 3 aggregates, 19
+proposed rules (13 `coding`, 5 `accounting`, 1 `identity`) plus 1 process invariant, 1 proposed gap,
+1 proposed amendment
+
+## Constitution Check
+
+*GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
+v1.3.0. The design passes for phases 1, 3 and 4 as the constitution stands; phase 2 needs the
+amendment of principle IX below, made in the pull request that builds phase 2.*
+
+| Principle | Status of the design | Evidence |
+|---|---|---|
+| I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace (INV-IAM-10, INV-INF-08, INV-COD-03, INV-COD-04) |
+| II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step (INV-COD-04, PI-16) |
+| III Aggregates own their invariants | Passes | usage only through the inference usage service; Run and Action statuses only through their services; workspaces only through their service; the `condensation` key of a message's metadata is reserved for the engine (INV-INF-09, INV-COD-13) |
+| IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event (INV-COD-10, INV-COD-13) |
+| V Secrets never leave, errors say nothing | Passes | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential (INV-INF-10, INV-INF-11, INV-COD-02) |
+| VI Outbound access policy-gated | Passes, unchanged | the route's only outbound call is the managed transport to the operator's configured endpoint; a session has no network (INV-COD-02). Network for sessions is a later phase with its own amendment (research M4) |
+| VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes (INV-COD-13) |
+| VIII Invariants are executable | Passes as a plan | every proposed rule names its test and its required mutant (contracts/proposed-invariants.md); each is catalogued by the phase that builds it (tasks.md) |
+| IX Untrusted code in a disposable, least-privilege sandbox | Needs the amendment below for phase 2 | a coding session keeps one sandbox for one attempt instead of one execution (research D15); every other clause holds: gVisor only, no network, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, PI-16) |
+| X Agent execution explicit, bounded and durable | Passes | coding needs Agent Mode and a declared mode in the Run's snapshot; the engine stays the one loop; a session dies with its attempt; nothing is replayed (INV-COD-01, INV-COD-05, INV-COD-07) |
+
+### Proposed amendment (applied by the phase 2 pull request, not by this change)
+
+Principle IX, first sentence, today: "Code that a model wrote or a tenant supplied (the Code
+Interpreter and any runtime of the same kind) MUST run in a sandbox that is created for that one
+execution and disposed of when it ends, whichever way it ends."
+
+Proposed: "Code that a model wrote or a tenant supplied (the Code Interpreter, a coding session and
+any runtime of the same kind) MUST run in a sandbox that is created for that one execution and
+disposed of when it ends, whichever way it ends. For a coding session the execution is one attempt
+of one Agent Mode Run (principle X): its sandbox is created at the attempt's first coding call,
+admits a call only while that attempt is the Run's current one, and is disposed of when the attempt
+ends, is superseded or is cancelled, or when it has been idle or alive longer than its limits,
+whichever comes first. Its workspace outlives it, holds only its owner's files and is never mounted
+into a sandbox of another owner."
+
+The invariants line of IX gains `INV-COD-02`, `INV-COD-05` and `PI-16`; principle X gains one
+sentence: "A coding session (principle IX) lives inside one attempt and is closed with it." Because
+the amendment lengthens the life of a sandbox, this plan treats it as a weakening of IX and so as a
+MAJOR version; the maintainer may judge it a definition of "one execution" for a new kind of
+runtime and so MINOR (research M7). Either way the Sync Impact Report, the catalogue, the tests and
+the kill list change in the same pull request, as the governance section requires.
+
+## Phases and pull requests
+
+Each phase is one pull request into `dev`, with every check green, never merged by its author.
+
+| Phase | Pull request | Builds | Catalogues | Depends on |
+|---|---|---|---|---|
+| 1 | `feat(core)`: OpenAI-compatible chat completions for managed models | the route, the bearer dependency, the in-flight limit, a context window per model | INV-IAM-10 (002), INV-INF-08 to 12 (007) | nothing |
+| 2 | `feat(core)`: coding tools in gVisor sessions | the `coding` tool type, `terminal`, `file_editor`, sessions, workspaces and their routes, admission by attempt, the environment image, SDK methods | context `coding` (this spec), INV-COD-01 to 11, PI-16; the amendment of IX | spec 014 (merged); spec 015 if it lands first |
+| 3 | `feat(core)`: context condensation for coding Runs | masking, summaries, the exchange-preserving fallback, `context_exhausted` | INV-COD-12, INV-COD-13; PG-01 as an open gap of `runs` | phase 2 |
+| 4 | `chore(tools)`: SWE-bench comparison | `tools/eval/swebench/`, the instance lists, the report | nothing (a measurement) | phases 1 to 3 |
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/016-coding-agent/
+├── spec.md                        # what the coding agent promises, by phase
+├── plan.md                        # this file
+├── research.md                    # facts with commands, outside facts, decisions, maintainer items, risks
+├── data-model.md                  # CodingWorkspace, WorkspaceSession, ContextCondensation, value objects, states
+├── quickstart.md                  # how each phase will be used and checked
+├── contracts/
+│   ├── chat-completions.md        # phase 1: the route
+│   ├── coding-tools.md            # phase 2: the declaration and the two tools
+│   ├── workspace-session.md       # phase 2: workspaces, sessions, admission, limits
+│   ├── context-condensation.md    # phase 3: masking, summaries, fallback
+│   ├── evaluation-protocol.md     # phase 4: the comparison
+│   └── proposed-invariants.md     # the proposed rules and gap; replaced by the generated invariants.md when catalogued
+├── checklists/
+│   └── requirements.md            # spec quality checklist
+└── tasks.md                       # phase 0 (this design, done) and phases 1 to 4
+```
+
+### Source Code (repository root; proposed paths, nothing exists yet)
+
+```text
+apps/core/src/api/entities_api/
+├── routers/openai_compat_router.py          # phase 1: POST /v1/chat/completions, GET /v1/models[/{model}]
+├── services/openai_compat_service.py        # phase 1: validation, normalisation, the accounted call, stream translation
+├── services/inflight_limit.py               # phase 1: per-owner completions in flight (Redis)
+├── dependencies.py                          # phase 1: the key from Authorization: Bearer or X-API-Key, one check
+├── clients/bedrock_models.py                # phase 1: context_window per model
+├── platform_tools/definitions/coding/       # phase 2: terminal and file_editor definitions, plan and build variants
+├── orchestration/mixins/coding_mixin.py     # phase 2: routes coding calls to the session, cut-off rule
+├── routers/workspaces_router.py             # phase 2: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
+├── routers/sandbox_auth_router.py           # phase 2: admission by attempt for coding tokens
+├── harness/hooks.py                         # phase 2: close the session when the attempt ends
+└── orchestration/context/condensation.py    # phase 3: masking, summaries, fallback
+apps/core/src/api/sandbox/
+├── services/isolation/base.py               # phase 2: a session launch kind beside the one-script launch
+├── services/isolation/gvisor.py             # phase 2: a long-lived sentry with an interactive guest process
+├── services/coding_sessions.py              # phase 2: one live session per workspace, keyed by attempt
+├── services/coding_workspaces.py            # phase 2: tree, baseline, undo, retention, erasure
+└── guest/coding_helper.py                   # phase 2: runs in the guest: PTY shell, file editor, search
+apps/core/docker/sandbox/                    # phase 2: the coding environment image (ripgrep added)
+packages/sdk/                                # phase 2: workspace methods
+tests/invariants/test_openai_compat.py       # phase 1
+tests/invariants/test_coding_agent.py        # phases 2 and 3
+apps/core/tests/sandbox_isolation/           # phase 2: isolation probes inside a coding session
+tools/eval/swebench/                         # phase 4
+```
+
+**Structure Decision**: the route is a router and a service in Core beside the inference router,
+because it reuses Core's key check and Core's managed transport and must not become a second
+transport. Sessions and workspaces live in the sandbox service, because that is where the isolation
+seam and `runsc` are; Core only admits calls and holds the Run, its attempt and its Actions. The
+guest helper runs inside the sandbox so that no path the guest controls is opened on the host.
+Condensation sits in the engine's context building, where the legacy truncation is called today.
+
+## Complexity Tracking
+
+| Departure | Why it is needed |
+|---|---|
+| A spec folder that the catalogue does not name yet | this change is the design only; the registry checks the specs of catalogued contexts, and the context `coding` is catalogued by phase 2 (tasks.md); phase 1's rules belong to the specs of `identity` and `accounting` |
+| Proposed ids written in a spec | the catalogue owns ids; every proposal says that the next free number is taken when it is catalogued |
+| A sandbox that lives for one attempt instead of one execution | a persistent shell is what coding needs (research D15); the amendment is proposed above and the alternative is kept as a fallback (research, section 9) |
+| A second request header for keys | OpenAI clients send `Authorization: Bearer`; it is accepted on the two route groups only, through the one key check (research D5) |
+| OpenAI's vocabulary at the edge of the route | it is the client's protocol; inside, the attempt, its statuses and its accounting are Core's (research D3) |
+| Edits under `apps/` in phases 1 to 3 although the root `AGENTS.md` still says `apps/` is not edited | the same departure as in [014 plan](../014-agent-harness/plan.md#complexity-tracking): the monorepo is the source of truth since the cutover |
+
+Beyond those, the shared decisions in [001 plan](../001-platform-baseline/plan.md#complexity-tracking)
+apply.
