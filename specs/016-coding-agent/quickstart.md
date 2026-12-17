@@ -66,6 +66,23 @@ of its attempt and hold no content.
 The proofs: `cd tests/invariants && python -m pytest test_coding_agent.py`, and the real-runtime
 suite in `apps/core/tests/sandbox_isolation/` (CI job `image`).
 
+### Phase 2b: let the session download (planned)
+
+The operator runs the egress proxy container with the deployment's CA files
+(`CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE`), sets `CODING_EGRESS_ENABLED=true` and
+names the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone). The owner then declares:
+
+```json
+{"type": "coding", "mode": "build", "network": "allowlist"}
+```
+
+In the session, `pip install -r requirements.txt` and `git clone https://github.com/<owner>/<repo>`
+work. A host off the list, an upload, a push or a credential gets a fixed text from the proxy, and
+the `terminal` result names the refused host. Without `network`, or with the switch off, the
+session has no network at all. The proofs: `cd tests/invariants && python -m pytest
+test_coding_egress.py`, and the network probes of the real-runtime suite
+([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
+
 ## 4. Phase 3: long Runs (planned)
 
 Nothing to switch on: a coding Run condenses when its context reaches 80% of the model's input

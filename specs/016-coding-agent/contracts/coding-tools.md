@@ -4,7 +4,7 @@ Proposed; nothing here exists yet. The shapes follow the OpenHands software agen
 and `file_editor` tools (MIT, research O1), because they are proven and familiar to models trained
 on agent trajectories; the semantics below are Project David's. Rules: INV-COD-01 and INV-COD-06 to
 INV-COD-11 ([proposed-invariants.md](proposed-invariants.md)). Sessions and workspaces:
-[workspace-session.md](workspace-session.md).
+[workspace-session.md](workspace-session.md). Network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md).
 
 ## 1. Declaration
 
@@ -13,18 +13,26 @@ An Assistant declares the coding tool in its `tools`:
 ```json
 {"type": "coding", "mode": "build"}
 {"type": "coding", "mode": "plan", "environment": "standard"}
+{"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"]}
 ```
 
 | Field | Rule |
 |---|---|
 | `mode` | required: `plan` or `build`; there is no default |
 | `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
+| `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
+| `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most 20 exact host names of the owner |
 
 Refused with 422 and a fixed text when the Assistant is created or updated: a missing or unknown
 mode, an unknown environment, more than one `coding` entry, or an Assistant that is not in Agent Mode
-(`The coding tool needs Agent Mode.`). A Run snapshots the declaration with its tools when it is
-created (research E10); the snapshot alone decides what the Run is offered. A Run without the
-declaration is offered nothing new and behaves as today.
+(`The coding tool needs Agent Mode.`); in phase 2b, `allowlist` while the operator's switch is off or
+the owner is not permitted (`Network for coding sessions is not enabled.`), a host that is not an
+exact name (`A host in allowed_hosts is not a valid host name.`), too many hosts
+(`Too many hosts in allowed_hosts.`) or a host on the operator's deny list
+(`A host in allowed_hosts is not allowed.`). A Run snapshots the declaration with its tools when it
+is created (research E10); the snapshot alone decides what the Run is offered. A Run without the
+declaration is offered nothing new and behaves as today. If the operator's switch or the owner's
+permission is withdrawn later, sessions start with no network and their instruction block says so.
 
 ## 2. What the model is offered
 
@@ -33,16 +41,17 @@ declaration is offered nothing new and behaves as today.
 | `build` | all of it, workspace writable | `view`, `create`, `str_replace`, `insert`, `undo_edit` |
 | `plan` | all of it, workspace mounted read-only | `view` only |
 
-And a short instruction block (the include list of the `coding` type): the workspace path, that
-there is no network, the mode, what the environment contains, and four habits (view before editing,
-keep each edit small, run the tests, search with `rg`).
+And a short instruction block (the include list of the `coding` type): the workspace path, whether
+there is network and, if there is, the hosts it can download from, the mode, what the environment
+contains, and four habits (view before editing, keep each edit small, run the tests, search with
+`rg`).
 
 ### `terminal`
 
 ```json
 {"type": "function", "function": {
   "name": "terminal",
-  "description": "Run a command in a persistent bash shell inside the workspace sandbox. The working directory and environment persist between calls. There is no network. A call returns when the command finishes, after 30 seconds without new output, or at its timeout; a command that is still running keeps running. With is_input, the text is typed into the running program (C-c interrupts it); an empty command reads more output. Long output keeps its head and tail.",
+  "description": "Run a command in a persistent bash shell inside the workspace sandbox. The working directory and environment persist between calls. {network} A call returns when the command finishes, after 30 seconds without new output, or at its timeout; a command that is still running keeps running. With is_input, the text is typed into the running program (C-c interrupts it); an empty command reads more output. Long output keeps its head and tail.",
   "parameters": {"type": "object", "properties": {
     "command": {"type": "string"},
     "is_input": {"type": "boolean", "default": false},
@@ -50,6 +59,10 @@ keep each edit small, run the tests, search with `rg`).
     "reset": {"type": "boolean", "default": false}
   }, "required": ["command"]}}}
 ```
+
+`{network}` is `There is no network.` for a session without network, and, for a session with the
+allow-list (phase 2b), `Downloads over HTTPS from the allowed hosts work through the configured
+proxy; nothing else on the network does.`
 
 ### `file_editor`
 
@@ -87,8 +100,14 @@ In plan mode the `command` enum is `["view"]`.
   first and last 15,000 are kept with a line `[... 48,210 characters omitted ...]` between them.
   Terminal control sequences are removed.
 - A non-zero exit code is a normal result (outcome `ok`). Search and git run here: the environment
-  provides `rg`, `grep`, `find` and `git`. There is no network and no credential, so nothing can be
-  fetched or pushed.
+  provides `rg`, `grep`, `find` and `git`. Without network nothing can be fetched; with the
+  allow-list (phase 2b), `pip install`, `git clone` and other downloads from the listed hosts work,
+  and nothing can be uploaded or pushed ([egress-and-abuse.md](egress-and-abuse.md)). There is never
+  a credential.
+- When the egress proxy refused requests during the call (phase 2b), the fact line says so, with at
+  most five host names and the reason, for example
+  `[network: 2 requests refused: example.org (not on the allow-list)]`, so that the model does not
+  retry blindly.
 
 ## 4. `file_editor` semantics
 
@@ -147,6 +166,6 @@ outcome only (INV-COD-10).
   `_PLATFORM_TOOL_NAMES`; the authority registry of spec 015 when it lands). A Run that does not
   declare the coding tool and calls either name is refused by the gate that exists. Before the
   names are activated, a read-only audit lists Assistants whose own functions use either name.
-- **No git credential, no push.** The platform gives a session no credential of any kind; the
-  owner takes the result as an exported diff (workspace-session.md, section 3) and pushes it from
-  their side.
+- **No git credential, no push.** The platform gives a session no credential of any kind, and the
+  egress proxy refuses a push and any credential sent from the guest (phase 2b); the owner takes
+  the result as an exported diff (workspace-session.md, section 2) and pushes it from their side.

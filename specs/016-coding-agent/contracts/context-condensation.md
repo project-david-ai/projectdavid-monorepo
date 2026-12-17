@@ -29,6 +29,14 @@ OpenHands keeps a head and a tail and summarises the middle (research O1).
 - The newest exchanges (the tail).
 - Every stored message, unchanged: condensation changes what a call sees, never the thread.
 
+Files and folders reach a coding Run through its workspace, not by being pasted into the context: a
+folder is uploaded as an archive and imported ([workspace-session.md](workspace-session.md),
+section 2), and the model reads what it needs with `file_editor view`, `rg` or the shell, in ranges
+when a file is large. What it reads becomes a tool result, part of the context like any other
+observation. Masking hides an old read from later calls, never the file: the file stays in the
+workspace and the model can read it again. A file pasted into a user message is part of that
+message, and is kept or summarised with it.
+
 ## 3. Step 1: masking (no model call)
 
 - When condensation starts, the mask boundary moves to the last message before the newest

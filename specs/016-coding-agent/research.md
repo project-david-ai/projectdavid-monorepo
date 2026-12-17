@@ -17,6 +17,9 @@ questions:
 2. What should be borrowed from open-source coding agents, and under which licences?
 3. In which order should it be built, so that every phase is useful on its own?
 4. Which rules keep it safe, and which of them need the constitution to change?
+5. How can a session download packages and clone repositories without opening the platform to
+   abuse: crypto mining, attacks on other hosts and data exfiltration? (Added on 2026-12-17, when
+   an allow-list like Claude Code's was chosen for M4.)
 
 ## 2. What exists (verified on `dev` at `cb63f42`)
 
@@ -89,6 +92,27 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **E21** An Agent Mode Run has one worker at a time (the attempt is the lease, fenced under the
   Run's row lock), and what a lost worker left open is closed as an unknown outcome and never run
   again: INV-HRN-08 and INV-HRN-09 in [014](../014-agent-harness/contracts/invariants.md).
+- **E22** Core has one outbound network policy module, used by the MCP transport, the favicon
+  resolver and the web reader: `origin` refuses ambiguous origins, `public_address` refuses every
+  address that is not public (loopback, private, link-local, shared, reserved), and
+  `resolve_public_destination` resolves a name itself, refuses it when any answer is not public and
+  returns one address to pin; MCP alone has an operator list of private origins. The web reader's
+  egress (PI-06) pins one checked address per origin for a whole read and bounds its requests and
+  bytes.
+  `git grep -n 'def origin\|def public_address\|async def resolve_public_destination\|PROJECT_DAVID_MCP_PRIVATE_ORIGINS' -- $C/services/outbound_network_policy.py`;
+  `git grep -l 'outbound_network_policy import' -- $C`;
+  `git grep -n 'class PinnedWebEgress\|^MAX_REQUESTS = \|^MAX_READ_BYTES = ' -- $C/services/web_egress.py`.
+- **E23** The sandbox image copies the sandbox's own code only, so the sandbox service cannot import
+  Core's outbound policy module as it stands.
+  `grep -n '^COPY src/' apps/core/docker/sandbox/Dockerfile`.
+- **E24** `runsc` is started with `--network=none` and without `--host-uds`; the CPU limit is a
+  per-process `RLIMIT_CPU`, and cgroups are used only when the deployment's settings ask for them
+  (`--ignore-cgroups` otherwise).
+  `git grep -n '"--network=none"\|"--ignore-cgroups"\|("RLIMIT_CPU"' -- $S/services/isolation/gvisor.py`;
+  `git grep -n 'host-uds' -- $S` (no match).
+- **E25** Core already gates a capability to one owner by an operator setting (the commissioning of
+  the private vision model).
+  `git grep -n 'MANAGED_QWEN_VL_COMMISSIONING_USER_ID' -- $C/clients/bedrock_models.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -144,6 +168,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **O12** The official OpenAI Python client retries 408, 409, 429 and every status from 500, and
   obeys an `x-should-retry` header (`_should_retry` in `src/openai/_base_client.py` of
   [openai/openai-python](https://github.com/openai/openai-python)).
+- **O13** Claude Code's cloud environments ([cloud environments](https://code.claude.com/docs/en/cloud-environments))
+  set one network access level per environment: None (no outbound access through the session's
+  network), Limited (a default allowlist of package registries, GitHub and cloud SDKs, plus the
+  domains listed, where a leading `*.` matches every subdomain) or Full (any domain). Outbound
+  traffic passes an HTTP/HTTPS proxy that is there "for security and abuse prevention purposes",
+  and a blocked host shows `CONNECT tunnel failed, response 403`. GitHub traffic goes through a
+  separate proxy that keeps the real credential outside the session's VM and rejects branch
+  deletions and pushes of anything but a branch; a network secret is stored outside the VM and added
+  by the proxy to requests for the hosts listed, after each request leaves the VM. The default list
+  includes wildcards such as `*.amazonaws.com` and `*.googleapis.com`. The resource ceilings are
+  about 4 vCPUs, 16 GB of memory and 30 GB of disk.
+- **O14** gVisor's `runsc` flag `--host-uds` "controls permission to access host Unix-domain
+  sockets", with the values `none`, `open`, `create` and `all`, default `none`
+  (`runsc/config/flags.go` of [google/gvisor](https://github.com/google/gvisor)).
 
 ## 4. Decisions
 
@@ -153,7 +191,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   baseline of the evaluation (phase 4). Why: the loop already has the lease, the fence, the record,
   checkpoints, cancellation and billing that a hosted agent needs; an embedded second loop would
   bypass all of them. Alternative: run the OpenHands SDK inside Core as the loop (the fastest path,
-  section 10).
+  section 9).
 - **D2 The route comes first.** It is independent of phases 2 to 4, useful alone (managed models in
   the tools owners already use) and the instrument of phase 4.
 - **D3 Chat Completions only.** It is what OpenHands (through LiteLLM), OpenCode, Aider and most
@@ -202,14 +240,23 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   superseded or is cancelled, and on idle and lifetime limits. Every call is admitted only while its
   attempt is current (E14, E21). This changes principle IX's unit of disposal from one execution to
   one attempt for coding sessions (plan.md, proposed amendment). Alternative: a sandbox per command
-  with the working directory and environment emulated (section 10).
+  with the working directory and environment emulated (section 9).
 - **D16 The guest does every path operation.** Import (archive extraction), editing, search and the
   diff run inside a sandbox; the host stores the baseline and the undo history and never opens a
   path that the guest controls, so a symbolic link made in the guest cannot reach the host.
-- **D17 No network in a session; operator-approved environment images.** A session sees the
-  read-only toolset of an environment image that the operator allow-lists and prepares in advance
-  (by default a coding toolset; for phase 4, the SWE-bench instance images). Installing packages or
-  cloning repositories needs a policy-gated mirror and its own amendment, and is a later phase (M4).
+- **D17 Network is off by default; an owner can turn on an allow-list, reached through the
+  platform's egress proxy only (decided on 2026-12-17, M4).** A session sees the read-only toolset of
+  an environment image that the operator allow-lists and prepares in advance (by default a coding
+  toolset; for phase 4, the SWE-bench instance images). Its Run's declaration may add
+  `"network": "allowlist"`: the session then downloads over HTTPS from the operator's default list
+  of package registries and git hosts, plus up to 20 exact host names of the owner, through the
+  egress proxy and nothing else (contracts/egress-and-abuse.md). The levels follow Claude Code's
+  cloud environments (None and Limited, O13) without its Full level, because unrestricted egress
+  on a service that any owner with credit can use is what mining pools, scans and floods need.
+  This replaces the first proposal (no network until a policy-gated mirror): an allow-list gives
+  installs and clones now, and a mirror can later be a cache behind the same proxy. It is built as
+  phase 2b, after the sessions of phase 2a, and needs the second step of the amendment of
+  principles IX and VI (plan.md).
 - **D18 Results are exported, not pushed.** The owner exports a diff against the baseline, or an
   archive, as a file of the owner. The platform holds no git credential and pushes nothing; pushing
   is the client's business.
@@ -230,6 +277,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   amendment update the constitution, the catalogue, the tests and the kill list together, which only
   the change that builds a phase can do; so nothing outside this folder changes now. Number 015 is
   used by the execution-authority work that is in review.
+- **D24 The guest keeps no network; one host socket per session leads to the proxy.** A session
+  keeps `--network=none` (E11, E24) and gets one host socket, mounted alone, that it can reach
+  because gVisor starts that session with `--host-uds=open` (O14); a relay on the guest's loopback
+  serves the usual proxy variables. Why: there is no raw IP, UDP, ICMP or DNS left to filter, and a
+  connection's session is known from its socket, not from anything the guest says. Alternative:
+  gVisor's network stack with firewall rules on the host (section 9).
+- **D25 The proxy ends the guest's TLS with a certificate of a deployment CA.** Only so can it hold
+  a request to downloads (methods, no body but git's fetch negotiation, no push), refuse credentials
+  and check that `Host` is the allowed name. The certificate is given to guests only; the key stays
+  in the proxy. Alternative: an allow-list of tunnels only (section 9).
+- **D26 The proxy is a container of its own that reuses Core's outbound policy.** Principle VI's
+  policy and the web reader's pinning exist in Core (E22) but not in the sandbox image (E23). A
+  container of its own can carry them, and its network can have no route to the platform's
+  services, so a fault in the proxy reaches nothing of the platform.
+- **D27 A narrower default list than Claude Code's, and exact names only for owners.** Package
+  registries and git hosts, written as exact names, without the cloud-storage and site-hosting
+  wildcards of Claude Code's default list (O13), because a host whose access logs anyone can read
+  turns a download's URL into a channel out (R8). Owners add exact names only; IP literals,
+  single-label names and the operator's deny list are refused; the list is checked before a name is
+  resolved.
+- **D28 Compute is bounded and recorded for every session, network or not.** Two CPUs, a CPU-time
+  budget measured on the host (the runtime's CPU limit today is per process, E24), the session
+  limits of D15, and the session's totals (requests, bytes, CPU seconds) in its closing event.
+  Mining is a compute abuse first; whether compute and egress are billed is M14.
 
 ## 5. Relation to each bounded context
 
@@ -241,16 +312,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 12 and a context window per model (phase 1); summary calls are accounted (phase 3) |
-| tooling (009) | the platform tool gate | two platform function names (phase 2) |
+| tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
 | sdk (012) | the client | workspace methods (phase 2) |
-| sandbox (013) | the isolation seam, gVisor, limits, admission | a session launch kind, environment images, admission by attempt (phase 2) |
+| sandbox (013) | the isolation seam, gVisor, limits, admission | a session launch kind, environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
 
 ## 6. Assumptions made (no sign-off was waited for)
 
 - The four phases are built in order, and each is one pull request into `dev` that catalogues its
-  invariants.
+  invariants, except phase 2, which is two (2a without network, then 2b with the allow-list).
 - The managed billing service keeps its admission, settlement and rejection contract; the route
   adds no call to it.
 - Bedrock's OpenAI-compatible endpoint accepts the message shapes that the Run path already sends
@@ -259,6 +330,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   memory cost per live session is not measured (R3).
 - The SWE-bench instance images can serve as environment images: their repository directory
   becomes the workspace and their prepared Python environment stays read-only.
+- gVisor lets a sandbox started with `--network=none` connect to a host socket mounted into it when
+  `--host-uds=open` is set (O14); this is measured with the real runtime in phase 2b.
+- The package tools in use honour the proxy variables and a CA bundle named by a variable (pip, npm,
+  git, cargo and Go do); a tool that does not cannot connect at all, which fails closed.
 
 ## 7. Left to the maintainer
 
@@ -266,12 +341,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **M2** 402 or 429 for insufficient credit (proposed: 402, D8).
 - **M3** The tool names, after the read-only audit of consumer functions named `terminal` or
   `file_editor` (proposed: OpenHands' names, D12; alternative: prefixed names).
-- **M4** Network for sessions through a policy-gated package mirror, with its own amendment of
-  principles VI and IX (proposed: a later phase).
+- **M4** Network for sessions. Decided on 2026-12-17: an allow-list through the platform's egress
+  proxy (D17, D24 to D28). Still open: the default list (proposed in
+  contracts/egress-and-abuse.md, section 5), whether owners add hosts and how many (proposed: up to
+  20 exact names), and the rollout (proposed: owners that the operator lists first, then every
+  owner).
 - **M5** Workspace retention and size (proposed: 72 hours after the last session closes, 1 GiB).
 - **M6** Session limits (proposed defaults in contracts/workspace-session.md), confirmed by
   measurement in phase 2.
-- **M7** The amendment of principle IX (text in plan.md), approved with phase 2.
+- **M7** The amendment of principles IX and VI (text in plan.md), in two steps: IX's unit of
+  disposal with phase 2a, and the network of IX and VI with phase 2b. Whether the first step is
+  MAJOR or MINOR; the second relaxes "no network" and is proposed as MAJOR.
 - **M8** The context window of each managed model, from the provider (Qwen3 Coder Next and GPT-OSS
   120B are on public model cards; Ergo 1.0, Kimi, Qwen3 Next 80B and GPT-OSS 20B are not verified
   here), and whether Bedrock's endpoint honours `stop`, so that the route can accept it.
@@ -283,6 +363,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering.
+- **M14** Billing of a session's compute and egress (proposed: recorded per session from phases 2a
+  and 2b, and charged only when the billing service offers a rate for them, since Core holds no
+  monetary rates (D22); until then the CPU budget, the byte bounds and the sessions per owner bound
+  what one owner can use).
 
 ## 8. Risks
 
@@ -298,14 +382,34 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   per-owner session limit, and a measurement in phase 2.
 - **R4 Model quality.** The model's published SWE-bench figures depend on the scaffold (O8); the
   phase 4 comparison is what says whether Core's scaffold is good enough.
-- **R5 Steering by repository content.** A file in the workspace can contain text that tries to
-  steer the model. The session has no network and no platform credential, edits stay in the
-  workspace, and the owner receives a diff to review; nothing is pushed.
+- **R5 Steering by repository content.** A file in the workspace, a downloaded package or a
+  fetched page can contain text that tries to steer the model. The session has no platform
+  credential, edits stay in the workspace, and the owner receives a diff to review; nothing is
+  pushed. With network on, such text cannot add a host (the list is the Run's snapshot), upload,
+  push or send a credential (contracts/egress-and-abuse.md, section 6).
 - **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget, the
   condensation, the completion cap and admission before every call bound it; the evaluation reports
   cost per resolved task.
 - **R7 Spec 015 is not merged.** Where the coding tools join the authority layer depends on which
   lands first (spec.md, Assumptions).
+- **R8 A channel out through listed hosts.** A download's URL can carry data, and a host on which an
+  attacker can read request records (the access logs of a site or bucket they own, the records of a
+  token they supplied) receives it. Mitigations: network off by default, a default list without such
+  hosts, exact names for owners, credentials refused, request and byte bounds. What remains: low
+  bandwidth, through hosts that the operator or the owner chose to list.
+- **R9 The proxy is a shared point of trust.** It sees every session's requests in the clear and
+  holds the CA key. Mitigations: its own container with no route to the platform, the key only
+  there, no content logged or stored, one socket per session, and no network at all when it fails.
+  A stolen key lets an attacker impersonate hosts to the platform's own guests only, and is rotated.
+- **R10 Shared addresses.** Every session leaves from the platform's addresses, so an upstream's
+  limits for anonymous clients are shared by all sessions, and one owner's abuse touches the
+  reputation of all. Mitigations: per-session bounds, sessions per owner, the log for abuse reports,
+  the owner gates; later, a caching mirror in front of the registries and credentials added by the
+  proxy (tasks.md, later phases).
+- **R11 Compute abuse.** A session can spend its CPU budget on work that is not the task, mining
+  among it, with or without network. Mitigations: the bounds of D28, sessions only inside admitted
+  Runs, CPU seconds recorded and visible beside the Run's calls, the owner gates, and charging for
+  compute (M14).
 
 ## 9. Alternatives considered
 
@@ -328,3 +432,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   is what the evidence supports (O5).
 - **The Responses API first**: fewer agents speak it today than Chat Completions; it can be added as
   an adapter later (D3).
+- **No network until a policy-gated mirror** (the first proposal for M4): the safest, but no install
+  or clone works until a mirror exists, and a mirror covers only what it mirrors. Replaced by D17 on
+  2026-12-17; a mirror can later sit behind the same proxy as a cache.
+- **gVisor's own network stack with firewall rules on the host**: the guest gets a real interface,
+  so raw IP, UDP and DNS have to be filtered outside it, and one wrong rule opens everything.
+  Rejected for D24.
+- **An allow-list of tunnels only** (the proxy checks the tunnel's host name and passes the
+  encrypted stream through): no CA is needed, but an upload, a push with a supplied token and a
+  `Host` inside the tunnel that differs from its name cannot be seen or refused. Rejected for D25.
+- **A level with unrestricted network** (Claude Code's Full): rejected (D17).

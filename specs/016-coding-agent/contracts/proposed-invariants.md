@@ -31,27 +31,31 @@ bearer key; serve a private model; send `[DONE]` before settlement; send `[DONE]
 usage; drop an unknown parameter instead of refusing it; forward the provider's error text; take
 the in-flight slot after the claim.
 
-## Phases 2 and 3: the context `coding`
+## Phases 2a, 2b and 3: the context `coding`
 
 | Id | Aggregate | Phase | Rule |
 |---|---|---|---|
-| INV-COD-01 | WorkspaceSession | 2 | Coding tools are offered and executed only for an Agent Mode Run whose snapshot declares the coding tool with an explicit mode; no request switches them on or widens the mode; a Run without the declaration is unchanged. |
-| INV-COD-02 | WorkspaceSession | 2 | Every coding command and file operation executes in a session sandbox of the runtime that separates tenants and hides the host, with no network, no platform credential and bounded resources; a session that cannot start refuses the call and nothing runs under another runtime or the legacy shell path. |
-| INV-COD-03 | CodingWorkspace | 2 | File operations act only under the workspace's mount path, resolved inside the guest; the host never opens a path that the guest controls (import, edit, search and diff run in a sandbox); the baseline and the undo history are out of the guest's reach or read-only for it. |
-| INV-COD-04 | CodingWorkspace | 2 | A workspace belongs to its thread's owner; only a Run of that owner on that thread uses it; its routes answer a foreign thread like a missing one; it is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, after which no session is admitted. |
-| INV-COD-05 | WorkspaceSession | 2 | A workspace has at most one live session; a session belongs to one attempt of one Run; a call is admitted only while its attempt is the Run's current attempt, checked under the Run's row lock; a newer attempt's first call closes the older session first; a superseded attempt's call executes nothing. |
-| INV-COD-06 | WorkspaceSession | 2 | Every shell call returns within its timeout; output to the model is capped with its head and tail kept and the omission marked; a session is bounded in idle time, lifetime, memory, processes, files and disk, and closes when a bound is passed. |
-| INV-COD-07 | WorkspaceSession | 2 | A coding call whose outcome is unknown when its worker is lost is never executed again; each editor change is atomic (the file is its old or its new content) and can be undone once. |
-| INV-COD-08 | WorkspaceSession | 2 | `str_replace` changes a file only when its text occurs exactly once; `create` never overwrites; `insert` names a line that exists; every refusal is a fixed text. |
-| INV-COD-09 | WorkspaceSession | 2 | In plan mode the workspace is mounted read-only and the editor offers `view` only; the mode is the Run's snapshot and nothing widens it. |
-| INV-COD-10 | WorkspaceSession | 2 | Every coding call is an Action of the Run, recorded by the harness with the tool, the operation, the outcome, the exit code, sizes and durations, and never a command, a path, file content, output or an error text. |
-| INV-COD-11 | WorkspaceSession | 2 | A tool call in a reply that ended because of its completion budget is not executed; the model receives a fixed text. |
+| INV-COD-01 | WorkspaceSession | 2a | Coding tools are offered and executed only for an Agent Mode Run whose snapshot declares the coding tool with an explicit mode; no request switches them on or widens the mode; a Run without the declaration is unchanged. |
+| INV-COD-02 | WorkspaceSession | 2a | Every coding command and file operation executes in a session sandbox of the runtime that separates tenants and hides the host, with no network of its own (only the egress path of INV-COD-14, when its Run turns network on), no platform credential and bounded resources; a session that cannot start refuses the call and nothing runs under another runtime or the legacy shell path. |
+| INV-COD-03 | CodingWorkspace | 2a | File operations act only under the workspace's mount path, resolved inside the guest; the host never opens a path that the guest controls (import, edit, search and diff run in a sandbox); the baseline and the undo history are out of the guest's reach or read-only for it. |
+| INV-COD-04 | CodingWorkspace | 2a | A workspace belongs to its thread's owner; only a Run of that owner on that thread uses it; its routes answer a foreign thread like a missing one; it is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, after which no session is admitted. |
+| INV-COD-05 | WorkspaceSession | 2a | A workspace has at most one live session; a session belongs to one attempt of one Run; a call is admitted only while its attempt is the Run's current attempt, checked under the Run's row lock; a newer attempt's first call closes the older session first; a superseded attempt's call executes nothing. |
+| INV-COD-06 | WorkspaceSession | 2a | Every shell call returns within its timeout; output to the model is capped with its head and tail kept and the omission marked; a session is bounded in idle time, lifetime, memory, processes, files, disk and CPU time (measured on the host), and closes when a bound is passed. |
+| INV-COD-07 | WorkspaceSession | 2a | A coding call whose outcome is unknown when its worker is lost is never executed again; each editor change is atomic (the file is its old or its new content) and can be undone once. |
+| INV-COD-08 | WorkspaceSession | 2a | `str_replace` changes a file only when its text occurs exactly once; `create` never overwrites; `insert` names a line that exists; every refusal is a fixed text. |
+| INV-COD-09 | WorkspaceSession | 2a | In plan mode the workspace is mounted read-only and the editor offers `view` only; the mode is the Run's snapshot and nothing widens it. |
+| INV-COD-10 | WorkspaceSession | 2a | Every coding call is an Action of the Run, recorded by the harness with the tool, the operation, the outcome, the exit code, sizes and durations, and never a command, a path, file content, output or an error text. |
+| INV-COD-11 | WorkspaceSession | 2a | A tool call in a reply that ended because of its completion budget is not executed; the model receives a fixed text. |
 | INV-COD-12 | ContextCondensation | 3 | Every context sent for a coding Run keeps the system message, the thread's first user message, the Run's own request and every tool exchange whole; condensation never edits or deletes a stored message. |
 | INV-COD-13 | ContextCondensation | 3 | A summary is used only when an engine ledger event records its message and a matching digest; each summary call is an accounted attempt of the Run's owner; when the system message, the request and the newest exchange do not fit, the Run ends with a fixed text and `context_exhausted` and no call is sent. |
+| INV-COD-14 | WorkspaceSession | 2b | A session has network only when its Run's snapshot declares the allow-list level, the operator's switch is on and the owner is permitted; its only path out is then the platform's egress proxy, through a socket made for that session and mounted alone; the guest has no network interface but loopback and no resolver of its own; when the proxy stops or the session closes, it has no network at all. |
+| INV-COD-15 | WorkspaceSession | 2b | The proxy forwards a request only to a host name on the session's list (the operator's default list less its deny list, plus at most 20 exact names of the owner from the Run's snapshot), checked before the name is resolved; never to an IP literal; over HTTPS on port 443 only; and only when every address of the name passes principle VI's policy (or the operator's private list for that exact origin), pinned for the session. |
+| INV-COD-16 | WorkspaceSession | 2b | Requests through the proxy are downloads: `GET` and `HEAD`, and `POST` only for a git fetch negotiation with a bounded body; a push, any other method or body, a protocol upgrade, a `Host` that differs from the tunnel's name and a credential header from the guest are refused; the proxy adds no credential. |
+| INV-COD-17 | WorkspaceSession | 2b | A session's requests per minute, open connections, bytes each way and time per request are bounded by default, and passing a bound refuses the request; each proxied request is logged with the session, the owner's hash, the host, the method, the status and the sizes, never a path, a query, a header value or a body; the session's closing event holds its totals and its CPU seconds. |
 
 | Id | Spans | Phase | Rule |
 |---|---|---|---|
-| PI-16 | coding, harness, sandbox | 2 | A coding command runs only while its Run's attempt is current, inside the sandbox made for that attempt, and has no effect after the attempt ends. |
+| PI-16 | coding, harness, sandbox | 2a | A coding command runs only while its Run's attempt is current, inside the sandbox made for that attempt, and has no effect after the attempt ends. |
 
 Planned proofs: `tests/invariants/test_coding_agent.py` runs the real engine over a scripted model
 (as spec 014's proofs do) with the session layer replaced by a recording double for the offline
@@ -59,7 +63,12 @@ rules (01, 04, 05, 07 to 13, PI-16); the real-runtime suite (`apps/core/tests/sa
 CI job `image`) runs the isolation probes of spec 013 inside a coding session, a link that leads out
 of the workspace, the read-only mount of plan mode and the limits (02, 03, 06, 09). A takeover test
 runs two attempts against one session; a condensation test replays a scripted 300-turn transcript
-through the context builder with a small window.
+through the context builder with a small window. For phase 2b, `tests/invariants/test_coding_egress.py`
+runs the proxy's decision over a table of requests with a scripted resolver (15, 16, 17: every check
+of [egress-and-abuse.md](egress-and-abuse.md), section 3, every bound of section 4, and a counting
+resolver that shows that a name off the list is never resolved); the real-runtime suite runs the
+network probes of its section 8 inside a session with network on, and checks that a session without
+network has no socket (14).
 
 Required mutants (examples): offer the tools without Agent Mode; default the mode to `build`; fall
 back to the legacy shell when gVisor fails; resolve an editor path on the host; skip the attempt
@@ -67,7 +76,11 @@ check at admission; keep the old session after a takeover; replay an unknown-out
 the edited file in place; accept a `str_replace` with two matches; mount the workspace writable in
 plan mode; record the command text; execute a cut-off call; drop the first user message; split a
 tool exchange; trust a summary without its event; send a context over budget instead of ending
-the Run.
+the Run. For phase 2b: resolve a name before checking the list; accept an IP literal; forward plain
+HTTP; skip principle VI's check for a host the owner added; drop the pin; allow a `POST` to
+`git-receive-pack`; forward an `Authorization` header; skip the `Host` check; mount the socket into
+a session without network; start a session with network on gVisor's own network stack instead of
+`--network=none`; log the request's path; drop the byte bound.
 
 ## Proposed gap
 

@@ -33,7 +33,7 @@ optional. Versions, settings and the deployment's commit are written into the re
 | turn budget per task | 100 model calls |
 | wall time per task | 60 minutes |
 | attempts per task | 1 (pass@1) |
-| network | none beyond what the arm needs to reach the model (arm A's runtime is started without outside network; arm B's sessions have none) |
+| network | none beyond what the arm needs to reach the model (arm A's runtime is started without outside network; arm B's sessions use the `none` level) |
 | environment | the task's own SWE-bench image: arm A runs in it as OpenHands' runtime; arm B mounts it as an environment root with the workspace at `/testbed`, seeded from the image's `/testbed` |
 | result | the diff of `/testbed` against the task's base commit |
 

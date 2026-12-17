@@ -4,6 +4,7 @@ Proposed; nothing here exists yet. A workspace holds a thread's coding files; a 
 gVisor sandbox with a persistent shell that works on them for one attempt of one Run. Rules:
 INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
 run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
+A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md).
 
 ## 1. Where things run
 
@@ -13,6 +14,7 @@ run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-mode
 | `terminal`, `file_editor`, search | the session sandbox: environment root read-only, tree writable (build) or read-only (plan), private `/tmp` | the host |
 | diff or archive (export) | a one-off sandbox execution: tree and baseline read-only, output writable | the host |
 | undo history, metadata, retention, deletion | the sandbox service on the host, on paths it made itself | the guest |
+| network requests (phase 2b, network on) | the egress proxy container, reached only through the session's own socket | the guest's own network, the sandbox service, the host's network |
 
 The host never opens, lists or follows a path inside the tree (INV-COD-03): the bytes it stores for
 undo come back from the guest helper as data, and the files it deletes are whole directories that
@@ -57,7 +59,11 @@ A session is opened by the first coding call of an attempt, after that call is a
 - if the owner already has `CODING_SESSIONS_PER_OWNER` (2) live sessions, the call is refused with
   `Too many coding sessions are open for this account.`;
 - if the sandbox cannot start under gVisor, the call is refused with
-  `The coding session is not available.` and no other runtime is tried (INV-COD-02).
+  `The coding session is not available.` and no other runtime is tried (INV-COD-02);
+- with network on (phase 2b), the sandbox service asks the egress proxy to open the session's socket
+  before the sandbox starts, and removes it when the session closes. If the proxy cannot open it,
+  the session opens without network, and the fact line of each `terminal` result says
+  `[network: not available]`; nothing is sent another way.
 
 ### Living
 
@@ -77,7 +83,7 @@ The session closes, and every process in it is killed, at the first of:
 | `erasure` | an admission check finds the owner under erasure |
 | `idle` | no call for `CODING_SESSION_IDLE_SECONDS` (600) |
 | `lifetime` | open for `CODING_SESSION_LIFETIME_SECONDS` (14,400) |
-| `limit` | memory, processes or disk over the session's limits |
+| `limit` | memory, processes, disk or CPU time over the session's limits |
 | `sandbox_error` | the sandbox failed |
 
 Core asks the sandbox service to close a session when the attempt ends (a harness hook beside the
@@ -96,8 +102,10 @@ presents it to Core's admission endpoint, which answers yes only if, under the R
 4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread.
 
 The answer carries the owner, the workspace, the mode and the environment taken from the Run's
-snapshot, never from the token or the request. A refused admission executes nothing, and closes the
-session of that attempt if one is live (INV-COD-05, PI-16).
+snapshot, and, in phase 2b, the session's EgressPolicy: the declaration's network level and hosts,
+after the operator's switch, owner gates and deny list (egress-and-abuse.md, section 4). None of it
+comes from the token or the request. A refused admission executes nothing, and closes the session
+of that attempt if one is live (INV-COD-05, PI-16).
 
 ## 5. Environments
 
@@ -114,8 +122,11 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 - An operator may list more roots (for phase 4, the SWE-bench instance images exported to roots, with
   `workspace_path` `/testbed`). Nothing is pulled when a session starts; a root that is missing or
   writable by the service is refused when the service starts.
-- An environment adds no network, no credential and no host path; the guest sees its root
-  read-only, the workspace, a private `/tmp` and its own `/proc`.
+- An environment adds no network (a session's network is its declaration's, phase 2b), no
+  credential and no host path. The guest sees its root read-only, the workspace, a private `/tmp`
+  (which holds `HOME`), its own `/proc` and, with network on, its egress socket and the CA
+  certificate at `/run/egress`. A root that holds a socket file is refused when the service starts,
+  so the only host socket a session can reach is its own.
 
 ## 6. Limits (proposed defaults, measured in phase 2)
 
@@ -124,6 +135,8 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | idle time | 600 s | `CODING_SESSION_IDLE_SECONDS` |
 | lifetime (and never beyond the attempt) | 14,400 s | `CODING_SESSION_LIFETIME_SECONDS` |
 | memory | 2 GiB | `CODING_SESSION_MEMORY_BYTES` |
+| CPU | 2 CPUs, where the deployment runs gVisor with cgroups | `CODING_SESSION_CPUS` |
+| CPU time, measured on the host (research E24) | 7,200 s | `CODING_SESSION_CPU_SECONDS` |
 | processes | 256 | `CODING_SESSION_PROCESSES` |
 | open files | 1,024 | from the hardened limits |
 | private `/tmp` | 512 MiB | `CODING_SESSION_TMP_BYTES` |
@@ -133,7 +146,8 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | retention after the last session closes | 72 hours | `CODING_WORKSPACE_RETENTION_SECONDS` |
 
 Every limit starts from a bounded default, as the hardened limits of spec 013 do; `0` does not mean
-unlimited here, and a value that is not a positive integer is a configuration error.
+unlimited here, and a value that is not a positive integer is a configuration error. The bounds of a
+session's network (phase 2b) are in [egress-and-abuse.md](egress-and-abuse.md), section 4.
 
 ## 7. Deletion and erasure
 
@@ -147,5 +161,7 @@ erasure's quarantine on, no session is admitted.
 ## 8. Record
 
 Every call is an Action of the Run, recorded by the harness; the coding events of the data model
-(`coding_session_opened`, `coding_session_closed`, `coding_call_finished`) add the session's facts.
-No event or log line holds a command, a path, file content, output or an error text (INV-COD-10).
+(`coding_session_opened`, `coding_session_closed`, `coding_call_finished`) add the session's facts,
+its CPU seconds included. No event or log line holds a command, a path, file content, output or an
+error text (INV-COD-10). With network on, the proxy logs one line per request and the closing event
+holds the session's totals (egress-and-abuse.md, section 4).

@@ -9,9 +9,10 @@ nothing else: no code, route, setting or image, and no change to the constitutio
 catalogue, the tests or the kill list. The rules that the design needs are written as proposed
 invariants and one proposed gap in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
 Each becomes a catalogued invariant, with its tests and required mutants, in the change that builds
-its phase (principle VIII), and the one constitution amendment that the design needs is proposed in
-[plan.md](plan.md) for the change that builds phase 2. The decisions that belong to the maintainer
-are M1 to M13 in [research.md](research.md).
+its phase (principle VIII), and the constitution amendment that the design needs (principles IX and
+VI) is proposed in [plan.md](plan.md), applied in two steps by the two pull requests of phase 2. The
+decisions that belong to the maintainer are M1 to M14 in [research.md](research.md); M4, network for
+sessions, was decided on 2026-12-17: an allow-list (research D17).
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -21,8 +22,12 @@ persistent shell with timeouts and truncated output, history condensing and an e
 SWE-bench. It orders the work in four phases: (1) an OpenAI-compatible chat completions route on
 Core for the managed models, billed through the managed billing that exists, which also lets
 external coding agents use those models; (2) coding tools that execute in the gVisor sandbox under
-the authorisation that exists; (3) history condensing for long Runs; (4) a small SWE-bench
-comparison with an established open-source agent on the same model.
+the authorisation that exists, first with no network (2a), then with an allow-listed network for
+downloads (2b); (3) history condensing for long Runs; (4) a small SWE-bench comparison with an
+established open-source agent on the same model. Revised on 2026-12-17: sessions get an
+allow-listed network like Claude Code's cloud environments, through the platform's egress proxy,
+instead of no network until a package mirror; how that design prevents abuse (crypto mining,
+attacks on other hosts, data exfiltration) is in [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md).
 
 What exists, verified on `dev` at `cb63f42` (each fact with its source and a command that reproduces
 it in [research.md](research.md), section 2):
@@ -42,9 +47,14 @@ it in [research.md](research.md), section 2):
   first, the task included, counts message text only and can cut through a tool exchange.
 - The managed Qwen worker asks for 2,048 completion tokens when the Assistant leaves its maximum on
   Auto, although Qwen3 Coder Next allows 16,384.
+- Core has one outbound network policy (principle VI) that resolves each name itself, refuses a name
+  when any answer is not public and pins the checked address; the MCP transport, the favicon
+  resolver and the web reader use it. A coding session's requests can pass the same policy at a
+  proxy.
 
-This context specifies the coding agent in four phases. Its proposed rules are `INV-COD-01` to
-`INV-COD-13` for the new context `coding` (this spec), `INV-INF-08` to `INV-INF-12` for `accounting`
+This context specifies the coding agent in four phases, the second in two pull requests. Its
+proposed rules are `INV-COD-01` to `INV-COD-17` for the new context `coding` (this spec),
+`INV-INF-08` to `INV-INF-12` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)) and the process invariant `PI-16`, with one proposed gap
 (`PG-01`) for the legacy truncation. The ids are proposals: the catalogue gives the next free number
@@ -148,8 +158,11 @@ body, and a log capture that searches for canary text from the request and the r
 ### User Story 4 - A coding Run reads, edits and tests code in an isolated workspace (Priority: P1, phase 2)
 
 An owner gives an Assistant in Agent Mode the coding tool, uploads an archive of a project to a
-thread's workspace and asks for a change. The model views files, edits them by exact replacement,
-runs the tests in a persistent shell and iterates. The owner exports the result as a diff file.
+thread's workspace and asks for a change. Files and folders reach the Run this way: a folder is
+imported into the workspace, the model reads the files it needs with its tools, and what it reads
+joins its context as tool results ([contracts/context-condensation.md](contracts/context-condensation.md),
+section 2). The model views files, edits them by exact replacement, runs the tests in a persistent
+shell and iterates. The owner exports the result as a diff file.
 
 **Why this priority**: this is the coding agent itself; without it the platform only resells model
 calls.
@@ -178,8 +191,9 @@ exports the diff, and checks that the diff holds exactly the change.
 ### User Story 5 - A coding session cannot outlive its attempt, leave its workspace or be replayed (Priority: P1, phase 2)
 
 A coding session is a gVisor sandbox with a persistent shell. It belongs to one attempt of one Run
-(spec 014), sees only its workspace and the read-only toolset of its environment, has no network,
-and dies with the attempt.
+(spec 014), sees only its workspace and the read-only toolset of its environment, has no network
+of its own (phase 2b adds downloads through the platform's proxy, User Story 8), and dies with the
+attempt.
 
 **Why this priority**: a long-lived shell is the most powerful tool the platform would offer; if it
 could outlive its owner's attempt, act after a takeover, reach another workspace or run again after
@@ -261,6 +275,47 @@ predictions and one instance per arm produces the report's every column.
 
 ---
 
+### User Story 8 - A coding session can download packages and clone repositories from allow-listed hosts, and nothing else (Priority: P1, phase 2b)
+
+An owner turns on network for a coding Assistant (`"network": "allowlist"`). Its sessions install
+the project's dependencies from the package registries and clone public repositories from the git
+hosts of the operator's default list, plus the few hosts the owner adds. They cannot reach any other
+host, upload, push, send a credential or go past their bounds. Without the declaration a session has
+no network at all.
+
+**Why this priority**: most projects cannot run their tests without installing their dependencies,
+and an operator cannot prepare an environment for every project; but a session with open network
+would let any owner with credit mine, attack other hosts, or have their own code carried out by
+injected text.
+
+**Independent Test** (planned, phase 2b): the proxy's decisions over a table of requests, offline,
+and a real session with network on that installs a package and clones a repository while every
+probe of [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8, fails.
+
+**Acceptance Scenarios**:
+
+1. **Given** a declaration with `"network": "allowlist"`, the operator's switch on and the owner
+   permitted, **When** the model runs `pip install` for a package on PyPI or `git clone` of a public
+   GitHub repository, **Then** it succeeds through the egress proxy (INV-COD-14, INV-COD-15).
+2. **Given** the same session, **When** a command asks for a host that is not on the list, an IP
+   literal or plain HTTP, **Then** it is refused with a fixed text and the name is never resolved
+   (INV-COD-15).
+3. **Given** a listed name that resolves to a private, loopback or metadata address, **When** it is
+   requested, **Then** principle VI's policy refuses it (INV-COD-15).
+4. **Given** a `POST` that is not a git fetch negotiation, a `git push`, a request with an
+   `Authorization` header or a `Host` that differs from the tunnel's name, **When** it reaches the
+   proxy, **Then** it is refused with a fixed text (INV-COD-16).
+5. **Given** any session, **When** code in it opens a raw socket, sends a UDP datagram or makes a DNS
+   query, **Then** it fails: the guest has no network interface but loopback (INV-COD-14).
+6. **Given** a session past its request, connection, byte or CPU-time bound, **When** it goes on,
+   **Then** its requests are refused or it closes with `limit`, and its totals are in its closing
+   event (INV-COD-06, INV-COD-17).
+7. **Given** a declaration without `network`, or the operator's switch off, **When** a session
+   starts, **Then** it has no socket and no proxy variables, and nothing in the Run can turn network
+   on (INV-COD-14).
+
+---
+
 ### Edge Cases
 
 - A client disconnects in the middle of a streamed completion: the provider stream is closed, the
@@ -284,9 +339,19 @@ predictions and one instance per arm produces the report's every column.
   cancels the Run or waits.
 - The owner's account enters erasure while a session is live: the next admission check fails, the
   session closes, and the workspace is deleted by the erasure process (principle II).
-- A repository contains text that tries to steer the model: the session has no network and no
-  platform credential, and the result reaches the owner only as a diff that they review
+- A repository, a downloaded package or a fetched page contains text that tries to steer the model:
+  the session has no platform credential; with network on, the text cannot add a host, upload, push
+  or send a credential; and the result reaches the owner only as a diff that they review
   (research.md, R5).
+- A tool ignores the proxy variables: it gets no connection at all, because the guest has no network
+  interface, never a direct one.
+- A package's install script reaches for a host off the list: the request is refused and the
+  install fails with the proxy's text; the `terminal` result names the refused host, so that the
+  model does not retry blindly.
+- The operator stops the proxy in the middle of a download: the session's network fails closed and
+  the session itself stays.
+- A host that the owner added resolves to a private address: refused when it is requested, by
+  principle VI's policy, whatever its name.
 
 ## Requirements *(mandatory)*
 
@@ -332,9 +397,9 @@ Phase 2 (coding tools):
   snapshot declares the coding tool with an explicit mode; no request switches them on or widens the
   mode; Runs without the declaration are unchanged. Proposed invariant: INV-COD-01.
 - **FR-011** (isolation): Every coding command and file operation MUST execute in a session sandbox
-  of the runtime that separates tenants and hides the host (gVisor), with no network, no platform
-  credential and bounded resources; a session that cannot start MUST refuse the call; the legacy
-  shell path MUST NOT be used. Proposed invariant: INV-COD-02.
+  of the runtime that separates tenants and hides the host (gVisor), with no network other than the
+  egress path of FR-024, no platform credential and bounded resources; a session that cannot start
+  MUST refuse the call; the legacy shell path MUST NOT be used. Proposed invariant: INV-COD-02.
 - **FR-012** (confinement): File operations MUST act only under the workspace's mount path, resolved
   inside the guest; the host MUST NOT open a path that the guest controls (import, edit, search and
   diff run in the guest); the baseline and the undo history MUST be invisible to the guest or
@@ -349,8 +414,8 @@ Phase 2 (coding tools):
   is superseded or is cancelled, and on idle and lifetime limits. Proposed invariants: INV-COD-05,
   PI-16.
 - **FR-015** (bounds): Every shell call MUST return within its timeout; output to the model MUST be
-  capped (head and tail with a marker); a session MUST be bounded in time, memory, processes, files
-  and disk. Proposed invariant: INV-COD-06.
+  capped (head and tail with a marker); a session MUST be bounded in time, CPU time, memory,
+  processes, files and disk. Proposed invariant: INV-COD-06.
 - **FR-016** (no replay, atomic edits): A call whose outcome is unknown when its worker is lost MUST
   NOT be executed again; each editor change MUST be atomic and undoable once. Proposed invariant:
   INV-COD-07.
@@ -370,30 +435,56 @@ Phase 2 (coding tools):
   baseline or as an archive, stored as a file of the owner through the Files service; the platform
   MUST hold no git credential and push nothing. Covered by INV-COD-03 and INV-COD-04.
 
+Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
+
+- **FR-023** (level): A session MUST have no network unless its Run's snapshot declares the
+  allow-list level, the operator's switch is on and the owner is permitted; nothing during a Run
+  (the model, a tool call, a file, a request) changes the level or the list. Proposed invariant:
+  INV-COD-14.
+- **FR-024** (path): A session's only path out MUST be the platform's egress proxy, through a socket
+  made for that session; the guest MUST have no network interface but loopback and no resolver of
+  its own; when the proxy is stopped, the session MUST have no network at all. Proposed invariant:
+  INV-COD-14.
+- **FR-025** (destinations): The proxy MUST forward a request only to a host name on the session's
+  list (the operator's default list less its deny list, plus at most 20 exact names of the owner),
+  checked before the name is resolved; never to an IP literal; over HTTPS on port 443 only; and only
+  when every address of the name passes principle VI's policy, pinned for the session. Proposed
+  invariant: INV-COD-15.
+- **FR-026** (downloads only, no credential): The proxy MUST allow only `GET`, `HEAD` and a git fetch
+  negotiation with a bounded body; it MUST refuse a push, any other method or body, a protocol
+  upgrade, a `Host` that differs from the tunnel's name and any credential header from the guest;
+  it MUST add no credential. Proposed invariant: INV-COD-16.
+- **FR-027** (bounds and record): A session's requests per minute, open connections, bytes each way
+  and time per request MUST be bounded by default; every proxied request MUST be logged with its
+  session, owner hash, host, method, status and sizes, and never a path, query, header value or
+  body; the session's closing event MUST hold its totals and its CPU seconds; the operator MUST be
+  able to withdraw network from one owner and from every session at once. Proposed invariant:
+  INV-COD-17.
+
 Phase 3 (condensation):
 
-- **FR-023** (what stays): The context of every model call of a coding Run MUST keep the system
+- **FR-028** (what stays): The context of every model call of a coding Run MUST keep the system
   message, the thread's first user message, the Run's own request and every tool exchange whole;
   the thread MUST keep every stored message unchanged. Proposed invariant: INV-COD-12.
-- **FR-024** (trust and cost): A summary MUST be used only if an engine ledger event records its
+- **FR-029** (trust and cost): A summary MUST be used only if an engine ledger event records its
   message and digest; each summary call MUST be an accounted attempt of the Run's owner; when nothing
   fits, the Run MUST end with a fixed text and `context_exhausted`. Proposed invariant: INV-COD-13.
-- **FR-025** (ordinary Runs): Runs without the coding tool MUST keep the legacy truncation until the
+- **FR-030** (ordinary Runs): Runs without the coding tool MUST keep the legacy truncation until the
   maintainer decides otherwise (M11); its faults are the proposed gap PG-01.
 
 Phase 4 (evaluation):
 
-- **FR-026** (comparison): The evaluation MUST follow contracts/evaluation-protocol.md: fixed
+- **FR-031** (comparison): The evaluation MUST follow contracts/evaluation-protocol.md: fixed
   instance lists, the same model and budgets for both arms, official grading, and a report of
   resolve rates, tokens and cost per resolved task. No invariant: it is a measurement, not a rule of
   the platform.
 
 Every phase:
 
-- **FR-027** (executable rules): The change that builds a phase MUST catalogue that phase's proposed
+- **FR-032** (executable rules): The change that builds a phase MUST catalogue that phase's proposed
   invariants with tests and required mutants, update the specs of the contexts it touches (002, 007,
-  013, 014 and this one), and, for phase 2, amend the constitution as proposed in plan.md, all in one
-  pull request (the constitution's governance).
+  009, 013, 014 and this one), and, for each of the two pull requests of phase 2, amend the
+  constitution as proposed in plan.md, all in one pull request (the constitution's governance).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -401,12 +492,14 @@ Every phase:
   mount, the baseline it was imported from and the undo history of the editor, owned by the thread's
   owner, with a retention.
 - **WorkspaceSession** (aggregate): one gVisor sandbox with one persistent shell, attached to a
-  workspace for one attempt of one Run; its states and the reasons it closes.
+  workspace for one attempt of one Run, with a socket to the egress proxy when its Run turns network
+  on; its states and the reasons it closes.
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
 - Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
-  **EnvironmentImage** (an operator's allow-listed guest toolset), **CompletionRequest** and
-  **ManagedModelCard** (route side, in the `accounting` context).
+  **EnvironmentImage** (an operator's allow-listed guest toolset), **EgressPolicy** (a session's
+  network level, host list and bounds), **CompletionRequest** and **ManagedModelCard** (route side,
+  in the `accounting` context).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service.
 
@@ -425,9 +518,9 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   request dispatches nothing.
 - **SC-003** (phase 1): Every route other than the two new ones behaves as before (the invariant
   suite and Core's unit tests pass unchanged), and `POST /v1/completions` is unchanged.
-- **SC-004** (phase 2): A coding Run imports, edits, tests and exports a small repository with no
+- **SC-004** (phase 2a): A coding Run imports, edits, tests and exports a small repository with no
   network, and the isolation probes of spec 013 pass inside a coding session.
-- **SC-005** (phase 2): After a takeover, the superseded attempt's session is closed and its late
+- **SC-005** (phase 2a): After a takeover, the superseded attempt's session is closed and its late
   call executes nothing, in a test with two attempts over the suite's database and a real sandbox
   (the row locking on MySQL is read, not run, as in spec 014).
 - **SC-006** (phase 3): Over a replayed 300-turn transcript, every built context is within its
@@ -438,6 +531,11 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   least one test and guarded by at least one required mutant, and the kill list passes.
 - **SC-009** (this change): The design adds files under `specs/016-coding-agent/` and nothing else
   (`git diff --stat origin/dev` shows that folder only), and every check of the repository passes.
+- **SC-010** (phase 2b): In a session with network on, `pip install` from PyPI and `git clone` of a
+  public repository succeed, while a raw socket, a UDP datagram, a DNS query, an IP literal, the
+  metadata address, an internal service name, a host off the list, an upload, a push and a credential
+  header all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
+  path, query or body.
 
 ## Assumptions
 
@@ -451,9 +549,12 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   (`_PLATFORM_TOOL_NAMES` in `tool_routing_mixin.py`).
 - The workspace belongs to a thread, not a Run, because a coding task spans several user messages
   and plan and build Runs on one thread share it (research.md, D14).
-- Session limits, retention and condensation thresholds are proposed defaults, not measurements;
-  phase 2 and phase 3 measure them as spec 013 measured the sandbox ([013
+- Session limits, network bounds, retention and condensation thresholds are proposed defaults, not
+  measurements; phases 2 and 3 measure them as spec 013 measured the sandbox ([013
   benchmarks](../013-execution-sandbox/benchmarks.md)).
+- gVisor lets a sandbox with no network connect to a host socket mounted into it when started with
+  `--host-uds=open`, and the package tools in use honour the proxy variables and a CA bundle given
+  by a variable (research.md, section 6); both are measured in phase 2b.
 - Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam
   and the inference accounting that exist: [002](../002-identity-access/spec.md) (keys, erasure),
   [003](../003-conversation/spec.md) (threads and messages), [004](../004-agent-configuration/spec.md)
@@ -469,9 +570,11 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 - An approve mode in which edits and commands wait for the client's approval (`action_required`),
   read-only explorer sub-runs through delegation, and steering a Run with messages that arrive at
   turn boundaries (M13).
-- Network for sessions: cloning public repositories and installing packages through a
-  platform-operated, policy-gated mirror. It needs its own constitution amendment (principles VI and
-  IX) and is not proposed here (M4).
+- Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads,
+  pushes and other writes from a session; git over SSH.
+- Credentials for private registries and repositories, added by the egress proxy to requests for
+  the hosts they belong to (like Claude Code's network secrets, research O13), and a caching mirror
+  in front of the default registries (research R10).
 - The OpenAI Responses API and the Anthropic Messages API on the route; tenant provider keys on the
   route (M1).
 - Adopting condensation for Runs that do not use the coding tool (M11).
