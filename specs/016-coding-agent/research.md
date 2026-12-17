@@ -146,6 +146,27 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Run's execution tree; a Run does not outlive the stream of the request that drives it.
   `git grep -n 'except (asyncio.CancelledError, GeneratorExit):' -- $C/orchestration/engine/orchestrator_core.py`;
   `git grep -n 'await self._native_exec.cancel_execution_tree(run_id)' -- $C/orchestration/engine/orchestrator_core.py`.
+- **E32** The Run path takes a managed `bedrock/` model with no provider credential, and a provider's
+  model with the owner's own key (a registered key for Hyperbolic, Together AI and DeepSeek; a
+  direct key is still accepted for some); local providers take none. The direct DeepSeek route
+  serves only DeepSeek Flash, and that route is chat-only: its worker runs with tools turned off.
+  `git grep -n 'registered_providers = {"hyperbolic", "together-ai", "deepseek-ai"}' -- $C/routers/inference_router.py`;
+  `git grep -n 'tools_enabled=False' -- $C/orchestration/workers/deepseek/deepseek_chat_inference.py`;
+  `git grep -n 'async for chunk in handler.stream_flash(' -- $C/orchestration/handlers/deep_seek_handler.py`.
+- **E33** Core keeps a registry of the deployment's own models: base models (a Hugging Face path
+  each), fine-tuned models (each with an owner) and their vLLM deployments (status, address and
+  `max_model_len`). The resolver maps `vllm/<Hugging Face path>`, `vllm/ftm_...`, `vllm/bm_...` and
+  `vllm/vllm_dep_...` to an active deployment and its context capacity, and the vLLM worker uses that
+  capacity as the model's window.
+  `git grep -n '^class BaseModel(Base)\|^class InferenceDeployment(Base)\|^class FineTunedModel(Base)\|max_model_len = Column' -- packages/orm/src/projectdavid_orm/projectdavid_orm/models.py`;
+  `git grep -n 'def resolve_vllm_route' -- $C/services/inference_resolver.py`;
+  `git grep -n 'local_max_model_len or self._configured_max_context_window' -- $C/orchestration/workers/base_workers/vllm_raw_worker.py`.
+- **E34** Core's inference path does not check who owns a fine-tuned model: the resolver matches the
+  deployment by the model's id alone, Core's API names the fine-tuned models only in account
+  erasure, and the owner checks are in the training service's routes.
+  `git grep -n '(InferenceDeployment.fine_tuned_model_id == target)' -- $C/services/inference_resolver.py`;
+  `git grep -n 'FineTunedModel\|fine_tuned_models' -- $C` (account erasure only);
+  `git grep -c 'user_id=user_id' -- apps/core/src/api/training/routers/fine_tuned_models_router.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -219,6 +240,22 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   coding agents"; its schema describes JSON-RPC messages, its stable protocol version is 1, and its
   repository is under the Apache 2.0 licence (`README.md` and `LICENSE` of
   [agentclientprotocol/agent-client-protocol](https://github.com/agentclientprotocol/agent-client-protocol)).
+  Its agent methods include `session/new`, `session/prompt`, `session/set_mode` and
+  `session/cancel`; its client methods include `session/update`, `session/request_permission`,
+  `fs/read_text_file` and `fs/write_text_file`; a tool call's content can be text, a diff (`path`,
+  `oldText`, `newText`) or a terminal (`schema/v1/meta.json` and `schema/v1/schema.json` of that
+  repository). Its Python SDK is the `agent-client-protocol` package, Apache 2.0, and says that v2
+  of the protocol is in preview ([agentclientprotocol/python-sdk](https://github.com/agentclientprotocol/python-sdk)).
+- **O16** Editor support for ACP (articles of 2025 and 2026, read 2026-12-17): Zed made it and runs
+  agents natively; JetBrains co-develops it and brings native support to its IDEs; Neovim and Emacs
+  have it through plugins; VS Code has no native support (its agent mode is built on MCP), but
+  community ACP client extensions exist on the VS Code Marketplace and on Open VSX
+  ([Zed: JetBrains on ACP](https://zed.dev/blog/jetbrains-on-acp),
+  [The Register, 2025-10-07](https://www.theregister.com/2025/10/07/jetbrains_acp_vs_code/),
+  [ACP Client for VS Code](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client)).
+- **O17** Cursor and Windsurf, both built from VS Code, install extensions from the Open VSX
+  registry, not from Microsoft's Marketplace ([Cursor: extensions](https://cursor.com/help/customization/extensions.md),
+  [Windsurf: plugins](https://docs.windsurf.com/windsurf/recommended-plugins)).
 
 ## 4. Decisions
 
@@ -348,20 +385,44 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   interpreter and the shell (E26), typed by the SDK, capped like the model's view, sent only to the
   stream of the request that drives the Run and never stored. Alternative: a live terminal
   connection like the computer tool's (section 9).
-- **D31 The route's sources: managed by default; a self-hosted deployment may add its own.** The
-  operator may turn on `local` (the deployment's `vllm/` and `ollama/` servers, E28) and
-  `provider_keys` (the key owner's own provider keys). Those calls are recorded and never billed by
-  the platform. The hosted platform keeps managed models only (M1, M15).
-- **D32 One operator map of model limits** gives the context window and completion cap of models
-  outside the managed registry; the route, the completion budget of coding Runs and condensation all
-  read it, so that self-hosted models are not second-class.
+- **D31 The route's sources: managed by default; a self-hosted deployment may add its own open
+  models** (decided on 2026-12-17, M15). The operator may turn on `local`: the open models that the
+  deployment serves itself through OpenAI-compatible servers, as its own models are served today:
+  base models downloaded from Hugging Face with an active vLLM deployment, its fine-tuned models
+  (each only to its owner, D37), and models of its own vLLM or Ollama servers that the operator
+  lists (E28, E33). Those calls go only to the deployment's own inference, are recorded and are
+  never billed by the platform. Provider keys are not a source of the route: an agent that brings a
+  provider key can call that provider directly (M1). The hosted platform keeps `managed` alone.
+- **D32 Windows and completion caps for models outside the managed registry** come from the
+  deployment's record when the model has one (`max_model_len`, E33) and otherwise from one operator
+  map (`MODEL_LIMITS`), which also gives completion caps (4,096 when it names none, the stateless
+  mode's cap today, E3). The route, the completion budget of coding Runs and condensation all read
+  them, so that self-hosted models are not second-class.
 - **D33 The self-host stack carries the coding agent.** The env example documents its settings;
   phase 2b adds the egress proxy on a network of its own (the stack's services share one network
   today, E29), a socket volume shared with the sandbox, and CA files that the launcher creates.
 - **D34 A reference CLI is a later phase; editors come after it.** The CLI is a thin layer over the
   SDK: it packs the current repository, streams the events and applies the exported diff to the
-  local checkout only after the user confirms; it never commits or pushes. An Agent Client Protocol
-  adapter (O15) and tools that run on the user's own machine are decisions for later (M16).
+  local checkout only after the user confirms; it never commits or pushes. What comes after it for
+  editors is D35.
+- **D35 After the CLI, editors come through an ACP mode of the same CLI** (`projectdavid-code --acp`;
+  decided on 2026-12-17, M16, which the maintainer left to this design). It is a small Python layer
+  over the CLI, with no new language, build or extension registry; it reaches Zed and JetBrains IDEs
+  natively, Neovim and Emacs through plugins, and VS Code, Cursor and Windsurf through the ACP client
+  extensions (O16, O17). ACP's tool-call updates carry the coding frames (a command and its output,
+  an edit as a diff), plan and build map to session modes, and the editor's permission request and
+  file writes apply the diff only after the user accepts (O15). It pins ACP v1, the stable version.
+  A VS Code extension over the CLI's event stream follows only if VS Code, Cursor and Windsurf users
+  need more than the ACP clients give; tools that run on the user's machine stay out (section 9).
+- **D36 A coding Run uses any model of the Run path that has a tool loop**: a managed model (billed
+  from the owner's credit by the managed transport), a provider's model with the owner's own key, or,
+  on a self-hosted Core, the deployment's own models (E32, E33). A Run that declares the coding tool
+  with a chat-only route (today the direct DeepSeek Flash route, E32) is refused when its stream is
+  requested, with a fixed text, instead of running as plain chat.
+- **D37 One owner check for fine-tuned models, in the resolver that the route and the Run path
+  share.** A fine-tuned model is resolved only for its owner, and another owner gets the answer of an
+  unknown model. The route needs it for its `local` source, and the Run path lacks it today (E34,
+  PG-02), so phase 1 adds it once for both instead of a second check at the route.
 
 ## 5. Relation to each bounded context
 
@@ -374,8 +435,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 13, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
+| training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example (phase 2a); the egress proxy service, its network and the CA files (phase 2b) |
-| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI later |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI and its ACP mode later |
 | sandbox (013) | the isolation seam, gVisor, limits, admission | a session launch kind, environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
@@ -431,11 +493,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   and 2b, and charged only when the billing service offers a rate for them, since Core holds no
   monetary rates (D22); until then the CPU budget, the byte bounds and the sessions per owner bound
   what one owner can use).
-- **M15** The route's sources on self-hosted deployments (proposed: `managed` by default; `local`
-  and `provider_keys` as opt-in settings for self-hosting only, D31).
-- **M16** What comes after the CLI for editors: an Agent Client Protocol adapter, and a mode in which
-  the tools run on the user's own machine through the `action_required` flow (proposed: both later,
-  each with its own design).
+- **M15** The route's sources on self-hosted deployments. Decided on 2026-12-17: managed models, and,
+  when the operator turns it on, the open models that the deployment serves itself (Hugging Face
+  models on its vLLM or Ollama servers, its fine-tuned models included). Provider keys on the route
+  stay a later option (D31, M1).
+- **M16** What comes after the CLI for editors. Decided on 2026-12-17, left to this design by the
+  maintainer: an ACP mode of the CLI (D35). Open: whether a VS Code extension follows, once the ACP
+  mode is used; tools that run on the user's own machine would need their own design.
 
 ## 8. Risks
 
@@ -490,6 +554,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   its user, cancels the Run (E31). Mitigations: the workspace keeps every change made so far, the
   thread keeps the tool messages, and the client continues with a new message on the same thread;
   Runs that go on without their stream are a later decision (M13).
+- **R15 ACP is young.** v2 is in preview (O15) and VS Code's support comes from community extensions
+  (O16). Mitigations: the ACP mode pins v1 through the protocol's own SDK and is a thin layer over
+  the CLI, so a protocol change touches that layer only; the CLI and the SDK do not depend on it.
 
 ## 9. Alternatives considered
 
@@ -529,3 +596,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **Tools on the user's own machine first**: the files would never leave the machine, but the
   platform's sandbox would no longer bound what a command does; the user's approval of every change
   would be the only control. Left for its own design (M16).
+- **A VS Code extension as the first editor step**: the most used editor family, with a native UI,
+  but a TypeScript project with its own build and two registries to publish to (the Marketplace,
+  and Open VSX for Cursor and Windsurf, O17), while the ACP mode reaches the same editors through
+  existing ACP clients. Kept as the step after the ACP mode if it is needed (D35).
+- **An MCP server that offers the coding agent as a tool**: VS Code's agent mode, Cursor and many
+  agents speak MCP, but the host's own agent would drive and the user would not see Project David's
+  session, its edits or its plan mode as an agent of the editor. Not chosen (D35).
+- **Provider keys on the self-hosted route now**: they add a second credential path to the route
+  (M1) for agents that can already call their provider directly. Left as a later option (M15).

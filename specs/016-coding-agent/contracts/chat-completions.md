@@ -2,10 +2,11 @@
 
 Proposed; nothing here exists yet. The route is a client edge over Core's managed transport: it
 speaks OpenAI Chat Completions to the caller and runs every completion as one accounted attempt of
-the key's owner. A self-hosted deployment may also serve its own models through it (section 4,
-"Other sources", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4). Rules:
-INV-IAM-10 and INV-INF-08 to INV-INF-13 ([proposed-invariants.md](proposed-invariants.md)). Facts
-it rests on: research.md E1 to E7, E28, O2, O12.
+the key's owner. A self-hosted deployment may also serve its own open models through it (section 4,
+"The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
+Rules: INV-IAM-10, INV-INF-08 to INV-INF-13 and INV-TRN-03
+([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, E28,
+E33, E34, O2, O12.
 
 ## 1. Routes and switches
 
@@ -22,8 +23,9 @@ it rests on: research.md E1 to E7, E28, O2, O12.
   completions of managed models answer 503 `service_unavailable` and the list holds no managed
   model; it is empty unless the operator turns on another source.
 - `OPENAI_COMPAT_SOURCES` (default `managed`) names the sources the route serves: `managed`, and,
-  for self-hosted deployments, `local` and `provider_keys`
-  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 4; INV-INF-13).
+  for self-hosted deployments, `local`, the open models that the deployment serves itself
+  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 4; INV-INF-13). Provider keys
+  are not a source (research M15).
 - `POST /v1/completions` and every other route are unchanged.
 
 ## 2. The key
@@ -104,15 +106,16 @@ any name, and any field not listed in this section.
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
 | client disconnects | 1 | 1 | settled if final usage arrived, otherwise held | 0 | yes |
 
-### Other sources (self-hosted deployments)
+### The local source (self-hosted deployments)
 
-For a model of the `local` or `provider_keys` source, steps 1 to 3, 6 and 9 are the same. Step 4
-opens the accounting scope with the owner, the model and, for `provider_keys`, the key owner's own
-provider key; step 5 calls the deployment's server or the provider with that key, never through the
-managed transport and never with another owner's key. There is no admission, settlement or
-rejection, so 402 never applies and `[DONE]` or the body is sent when the reply ends. The call is an
-inference usage attempt of the owner, recorded where usage persistence is on, as on the Run path
-(INV-INF-13).
+For a model of the `local` source, steps 1 to 3, 6 and 9 are the same. Step 4 opens the accounting
+scope with the owner and the model, with no provider key; step 5 calls the deployment's own
+inference through the worker that the Run path uses for that model (an active deployment from the
+registry, or the deployment's configured server), never through the managed transport and never an
+address the caller names. A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
+admission, settlement or rejection, so 402 never applies and `[DONE]` or the body is sent when the
+reply ends. The call is an inference usage attempt of the owner, recorded where usage persistence is
+on, as on the Run path (INV-INF-13).
 
 ## 5. Response, not streamed
 
@@ -179,9 +182,10 @@ therefore not retried, and an agent out of credit stops.
 ```
 
 - Only the public managed models (and those commissioned for the owner) while the managed path is
-  on, plus the models of the other sources that the operator turns on; an empty list otherwise. For
-  a model outside the managed registry, `context_window` and `max_completion_tokens` come from
-  `MODEL_LIMITS`, and the `supports_*` fields are left out.
+  on, plus, with `local`, the deployment's own open models that the key's owner may use; an empty
+  list otherwise. For a local model, `context_window` comes from its deployment's record or
+  `MODEL_LIMITS`, `max_completion_tokens` from `MODEL_LIMITS` or else 4,096, and the `supports_*`
+  fields are left out.
 - `created` is a fixed value per model kept in the registry, not the time of the request.
 - `context_window` comes from the provider's model card and is left out for a model whose window
   is not verified (research M8). The example's window is the model's native 262,144 tokens; the

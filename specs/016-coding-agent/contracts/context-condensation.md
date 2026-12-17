@@ -10,7 +10,8 @@ OpenHands keeps a head and a tail and summarises the middle (research O1).
 ## 1. Budget
 
 - `W`: the model's context window: from the managed registry (research D10), or for another model
-  from the operator's `MODEL_LIMITS` (research D32); a model with neither gets
+  from its deployment's record or the operator's `MODEL_LIMITS` (research D32, E33); a model with
+  none of these gets
   `CODING_DEFAULT_CONTEXT_WINDOW` (32,768 tokens), so that a self-hosted model is condensed too
   ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
 - `C`: the completion budget of the call.

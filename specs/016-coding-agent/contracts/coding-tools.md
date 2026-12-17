@@ -34,6 +34,12 @@ is created (research E10); the snapshot alone decides what the Run is offered. A
 declaration is offered nothing new and behaves as today. If the operator's switch or the owner's
 permission is withdrawn later, sessions start with no network and their instruction block says so.
 
+The model is the one the request that drives the Run names, as for every Run: a managed model, a
+provider's model with the owner's own key, or a self-hosted deployment's own model (research D36).
+A request that drives a coding Run with a chat-only route (today the direct DeepSeek Flash route,
+research E32) is refused with the fixed text `The coding tool needs a model that can call tools.`
+(INV-COD-01).
+
 ## 2. What the model is offered
 
 | Mode | `terminal` | `file_editor` |

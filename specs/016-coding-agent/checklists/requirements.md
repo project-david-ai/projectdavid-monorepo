@@ -29,7 +29,7 @@ or for a later phase.
 - [x] CHK007 Each phase is useful on its own, and its dependencies are stated (plan.md, tasks.md)
 - [x] CHK008 Every fact about the code has a command that reproduces it on `dev`; every outside fact names its source and the date it was read (research.md, sections 2 and 3)
 - [x] CHK009 Licences are checked: the OpenHands SDK, OpenCode and SWE-bench are MIT, the OpenHands application is MIT apart from its `enterprise/` directory (nothing taken from it), and the Claude Agent SDK is under commercial terms, so only its patterns are borrowed
-- [x] CHK010 What is out of scope is named (approve mode, sub-runs, steering, unrestricted network, uploads and pushes from a session, credentials added by the proxy and a caching mirror, other APIs, tenant provider keys on the hosted platform's route, condensation for ordinary Runs, a TypeScript SDK, editor plugins, an Agent Client Protocol adapter and tools that run on the user's own machine)
+- [x] CHK010 What is out of scope is named (approve mode, sub-runs, steering, unrestricted network, uploads and pushes from a session, credentials added by the proxy and a caching mirror, other APIs, provider keys on the route, condensation for ordinary Runs, a TypeScript SDK, a VS Code extension and tools that run on the user's own machine)
 
 ## Testability and traceability
 
@@ -49,5 +49,6 @@ or for a later phase.
 
 ## Clients and self-hosted deployments
 
-- [x] CHK021 A client app (a terminal CLI, a UI, an IDE) can drive the coding agent through the SDK on the hosted platform and on a self-hosted Core alike: workspace methods, typed events for the coding frames, the self-host stack and the route's own sources are specified with their rules (US9 to US11, FR-033 to FR-038, INV-COD-18, INV-INF-13, contracts/clients-and-self-hosting.md)
-- [ ] CHK022 The route's sources on self-hosted deployments (M15; its proposed answer keeps them off by default, so phase 1 can be built with it) and what comes after the CLI for editors (M16) are decided by the maintainer
+- [x] CHK021 A client app (a terminal CLI, a UI, an IDE) can drive the coding agent through the SDK on the hosted platform and on a self-hosted Core alike: workspace methods, typed events for the coding frames, the self-host stack and the route's own sources are specified with their rules (US9 to US11, FR-033 to FR-038, INV-COD-18, INV-INF-13, INV-TRN-03, contracts/clients-and-self-hosting.md)
+- [x] CHK022 The route's sources on self-hosted deployments (M15: managed models, plus the deployment's own open models when the operator turns them on; provider keys later) and the step after the CLI for editors (M16: an ACP mode of the CLI, left to this design by the maintainer) were decided on 2026-12-17
+- [x] CHK023 A gap found while designing is recorded with its fact and command and the phase that closes it (PG-02, research E34, INV-TRN-03 in phase 1), and the models a coding Run may use are stated, with the one route that cannot run coding tools refused (FR-010, research D36)

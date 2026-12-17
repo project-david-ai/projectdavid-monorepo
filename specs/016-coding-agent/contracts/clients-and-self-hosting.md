@@ -1,11 +1,11 @@
 # Contract: clients and self-hosted deployments
 
 Proposed; nothing here exists yet. Added on 2026-12-17 in the review of this design (research D29 to
-D34): a client app (a terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the
-hosted platform and on a self-hosted Core alike. Rules: INV-COD-18 and INV-INF-13
-([proposed-invariants.md](proposed-invariants.md)). The routes it relies on:
-[workspace-session.md](workspace-session.md), [coding-tools.md](coding-tools.md) and
-[chat-completions.md](chat-completions.md).
+D37, M15 and M16 decided the same day): a client app (a terminal CLI, a UI or an IDE) must be able
+to drive the coding agent, on the hosted platform and on a self-hosted Core alike. Rules:
+INV-COD-18, INV-INF-13 and INV-TRN-03 ([proposed-invariants.md](proposed-invariants.md)). The
+routes it relies on: [workspace-session.md](workspace-session.md), [coding-tools.md](coding-tools.md)
+and [chat-completions.md](chat-completions.md).
 
 ## 1. Two kinds of client
 
@@ -68,11 +68,14 @@ the SDK maps each to a typed event:
 
 | Part | Hosted platform | Self-hosted Core |
 |---|---|---|
-| Coding Runs (Core's agent, phases 2a and 3) | any model the Assistant names | the same: an owner's provider key (BYOK), the deployment's own `vllm/` or `ollama/` servers (research E28), or managed models where the deployment has them |
+| Coding Runs (Core's agent, phases 2a and 3) | any model of the Run path that has a tool loop: a managed model, billed from the owner's credit, or a provider's model with the owner's own key (research D36, E32) | the same, plus the deployment's own open models: its vLLM deployments of Hugging Face models, its fine-tuned models (each for its owner only, INV-TRN-03) and its Ollama models (research E28, E33) |
 | Sessions | gVisor (spec 013) | the same; a host that cannot run gVisor refuses every coding call, and the sandbox's doctor command says why (research E29) |
 | Network for sessions (phase 2b) | the egress proxy | the same container, added to the self-host stack (below) |
-| The OpenAI-compatible route (phase 1) | managed models only | managed models where present, plus the sources the operator turns on (below) |
-| Condensation (phase 3) | windows from the managed registry | windows from the operator's map of model limits (below) |
+| The OpenAI-compatible route (phase 1) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below) |
+| Condensation (phase 3) | windows from the managed registry | windows from the deployments' records or the operator's map of model limits (below) |
+
+A Run that declares the coding tool with a chat-only route (today the direct DeepSeek Flash route,
+research E32) is refused when its stream is requested, with a fixed text (INV-COD-01).
 
 ### Route sources (phase 1; INV-INF-13)
 
@@ -81,22 +84,29 @@ the SDK maps each to a typed event:
 | Source | Models | Billing |
 |---|---|---|
 | `managed` | the managed models (chat-completions.md) | the managed transport: admission and settlement |
-| `local` | the models of the deployment's own servers that the operator lists in `MODEL_LIMITS` (prefixes `vllm/` and `ollama/`) | none |
-| `provider_keys` | the models of the providers for which the key's owner registered a provider key (the provider-key routes that exist) | none; the owner's provider bills the owner |
+| `local` | the open models that the deployment serves itself (research D31, E33): base models downloaded from Hugging Face with an active vLLM deployment, as `vllm/<Hugging Face path>`, for every owner of the deployment; fine-tuned models with an active deployment, as `vllm/ftm_<id>`, for their owner only (INV-TRN-03); and models of the deployment's own vLLM or Ollama servers that the operator lists in `MODEL_LIMITS` (for example `ollama/<model>`) | none |
 
-For `local` and `provider_keys`, each call is still an inference usage attempt of the key's owner,
-recorded where usage persistence is on; the request contract, the fixed errors, the limits and the
-rules of chat-completions.md (no tool run, nothing stored) hold; 402 never applies. The route never
-uses another owner's provider key, and never sends a call to the managed billing service unless it
-is a managed model. The hosted platform keeps `managed` alone (M1, M15).
+For `local`, each call is still an inference usage attempt of the key's owner, recorded where usage
+persistence is on; the request contract, the fixed errors, the limits and the rules of
+chat-completions.md (no tool run, nothing stored) hold; 402 never applies. A call goes only to the
+deployment's own inference, through the worker that the Run path uses for that model, never to an
+address the caller names and never to the managed billing service. An inactive deployment's model is
+not listed and is `model_not_found`.
+
+Provider keys are not a source of the route (decided on 2026-12-17, research M15): an agent that
+brings a provider key can call that provider directly. The hosted platform keeps `managed` alone
+(M1).
 
 ### Model limits (phase 1; used by phases 2a and 3)
 
 `MODEL_LIMITS` is a JSON map from a model name to `{"context_window": <tokens>,
-"max_completion_tokens": <tokens>}` for models outside the managed registry. The route lists models
-and caps completions by it; a coding Run whose Assistant leaves the maximum on Auto asks for its
-completion cap (FR-021); condensation takes its window (context-condensation.md, section 1). A model
-that has no window anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
+"max_completion_tokens": <tokens>}` for models outside the managed registry. A model with an active
+deployment takes its window from its deployment's record (`max_model_len`, research E33) unless the
+map names it; a model that the map does not cap gets 4,096 completion tokens, the cap of Core's
+stateless mode today (research E3). The route lists models and caps completions by these values; a
+coding Run whose Assistant leaves the maximum on Auto asks for the completion cap (FR-021);
+condensation takes the window (context-condensation.md, section 1). A model that has no window
+anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
 
 ### The self-host stack (`packages/platform`)
 
@@ -107,9 +117,10 @@ that has no window anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for co
   sockets, in the root file and its packaged copy alike (a test keeps them equal, research E28). The
   launcher (`pdavid`), which already generates the deployment's secrets into `.env`, creates the
   egress CA files on first start and never overwrites them.
-- Local models: the stack's vLLM and Ollama overlays already point the API at a server of the
-  deployment (research E28); the operator lists each model it serves in `MODEL_LIMITS` and turns on
-  `local`.
+- Local models: the base and fine-tuned models that the deployment's training and inference
+  services deploy are found in its registry (research E33); a model of the stack's own vLLM or
+  Ollama server (the overlays, research E28) is listed in `MODEL_LIMITS`; the operator turns on
+  `local` in `OPENAI_COMPAT_SOURCES`.
 - A stack from before phase 2b has no proxy: its sessions have no network (they fail closed), and
   the start-up log says so when a declaration asks for network.
 
@@ -138,12 +149,27 @@ workspace.
 
 ## 6. Editors
 
-- An editor extension can call the REST routes or run the CLI.
+The step after the CLI (decided on 2026-12-17, research D35 and M16): an Agent Client Protocol mode
+of the same CLI, `projectdavid-code --acp`, which an editor starts as its agent and talks to over
+stdio (ACP v1, through the protocol's Python SDK, research O15).
+
+| ACP | The coding agent |
+|---|---|
+| `initialize`, `session/new` | the CLI's start: pack the editor's working directory, create or continue the thread, import the workspace |
+| `session/set_mode` | `plan` or `build`, the Assistant's coding mode |
+| `session/prompt` | a message on the thread and a Run; `session/cancel` closes the stream, which cancels the Run (research E31) |
+| `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`, `read` or `edit` for `file_editor`), its `coding_output` as text content, its `coding_edit` as a diff, its `coding_result` as the call's status |
+| `session/request_permission`, then `fs/write_text_file` | at the end, the exported diff is applied to the editor's files only after the user accepts; nothing is committed or pushed |
+
+- Reach (research O16, O17): Zed and JetBrains IDEs natively, Neovim and Emacs through plugins, and
+  VS Code, Cursor and Windsurf through the ACP client extensions on the Marketplace and Open VSX.
+- The work still runs in the platform's session sandbox; the editor's own terminal and file reads
+  (`terminal/*`, `fs/read_text_file`) are not used by the agent.
 - An agent that runs inside the editor and needs only models uses the OpenAI-compatible route
   (section 1).
-- The Agent Client Protocol standardises how an editor talks to a coding agent (research O15). An
-  adapter that exposes Core's coding agent to editors that speak it is a later decision (M16).
+- Later, if needed: a VS Code extension over the CLI's event stream, for VS Code, Cursor and
+  Windsurf (published to the Marketplace and to Open VSX).
 - Not designed here: tools that run on the user's own machine, where the files stay local and the
   platform runs only the loop and the model, through the `action_required` flow that client tools
   use today. It trades the sandbox for the user's approval of every change and command, and needs its
-  own design (M16).
+  own design.

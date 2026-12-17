@@ -144,20 +144,27 @@ for event in stream.stream_events(model="bedrock/qwen.qwen3-coder-next"):
 print(client.workspaces.download_diff(thread.id))    # apply it on your side
 ```
 
-A self-hosted deployment with its own model: start the stack with a local model server
-(`pdavid --mode up --ollama`, a flag that exists today), then set in its `.env`:
+A self-hosted deployment with its own open models: start the stack with a local model server
+(`pdavid --mode up --vllm` or `--ollama`, flags that exist today), then set in its `.env`:
 
 ```bash
 OPENAI_COMPAT_ENABLED=true
-OPENAI_COMPAT_SOURCES=local
+OPENAI_COMPAT_SOURCES=managed,local
 MODEL_LIMITS={"ollama/<model>": {"context_window": 65536, "max_completion_tokens": 8192}}
 ```
 
-The same SDK code runs with `model="ollama/<model>"`, and external agents reach the model through
-the route as in section 2. Nothing of it reaches the managed billing service. The reference CLI
-(a later phase) wraps the client above in one command:
+A Hugging Face model that the deployment's inference service runs is listed by the route as
+`vllm/<Hugging Face path>` with the window of its deployment, and each owner's fine-tuned models as
+`vllm/ftm_<id>` for that owner only; a model of the Ollama server is listed because `MODEL_LIMITS`
+names it. The same SDK code runs with any of them as `model`, and external agents reach them through
+the route as in section 2. Nothing of it reaches the managed billing service, and no provider key is
+used by the route.
+
+The reference CLI (a later phase) wraps the client above in one command:
 `projectdavid-code "make the failing test pass"`, which asks before it applies the diff and never
-commits or pushes.
+commits or pushes. After it, editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and
+VS Code, Cursor or Windsurf through an ACP client extension) start `projectdavid-code --acp` as
+their agent and review each edit as a diff before it is written.
 
 ## 7. Change the design
 

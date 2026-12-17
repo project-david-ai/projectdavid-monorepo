@@ -16,7 +16,7 @@ event types, reason codes and allow-listed detail keys of the ledger.
 Phase 1 (no Run, no thread)
   OpenAI client ──Bearer key──> POST /v1/chat/completions ──one accounted attempt──> managed transport ──> provider
                                  (validate, limit, translate)   claim, admit, finalize, settle
-                                 self-hosted, other sources on: the deployment's server, or the owner's provider key (no billing)
+                                 self-hosted, `local` on: the deployment's own open models (no billing)
 
 Phases 2 and 3 (an Agent Mode Run whose snapshot declares {"type": "coding", "mode": ...})
   client (SDK, CLI, UI) ──workspace routes, Run, its stream──> Core
@@ -154,10 +154,11 @@ Run with `context_exhausted`).
 - **ManagedModelCard** (in `accounting`): an entry of the managed registry: family, completion cap,
   context window (when verified), public, vision, tools and reasoning-effort support.
 - **ModelLimits** (in `accounting`): the context window and the completion cap of a model outside the
-  managed registry, from the operator's map (`MODEL_LIMITS`). The route lists and caps by it, a
-  coding Run asks for its cap when the Assistant leaves the maximum on Auto, and condensation takes
-  its window; a model with no window anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW`
-  ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4).
+  managed registry: the window from its deployment's record (`max_model_len`) when it has one, else
+  from the operator's map (`MODEL_LIMITS`); the cap from that map, else 4,096. The route lists and
+  caps by them, a coding Run asks for the cap when the Assistant leaves the maximum on Auto, and
+  condensation takes the window; a model with no window anywhere gets
+  `CODING_DEFAULT_CONTEXT_WINDOW` ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4).
 - **InFlightSlot** (in `accounting`): one of an owner's completions in flight, a Redis counter with
   an expiry so that a crashed process cannot hold a slot for ever.
 
@@ -211,7 +212,7 @@ hold the host but never a path, a query, a header value or a body.
 | `OPENAI_COMPAT_MAX_TOOLS` | 128 | chat-completions |
 | `OPENAI_COMPAT_MAX_IN_FLIGHT` | 8 per owner | chat-completions |
 | `OPENAI_COMPAT_KEEPALIVE_SECONDS` | 15 | chat-completions |
-| `OPENAI_COMPAT_SOURCES` | `managed` (`local` and `provider_keys` are opt-in, for self-hosted deployments) | chat-completions, clients-and-self-hosting |
+| `OPENAI_COMPAT_SOURCES` | `managed` (`local`, the deployment's own open models, is opt-in for self-hosted deployments) | chat-completions, clients-and-self-hosting |
 | `MODEL_LIMITS` | empty (a JSON map from a model name to its window and completion cap) | clients-and-self-hosting |
 | `CODING_ENVIRONMENTS` | the coding toolset only | workspace-session |
 | `CODING_WORKSPACE_ROOT`, `CODING_WORKSPACE_BYTES`, `CODING_WORKSPACE_RETENTION_SECONDS` | sandbox state directory, 1 GiB, 72 hours | workspace-session |
@@ -246,7 +247,8 @@ hold the host but never a path, a query, a header value or a body.
 | ledger (006) | the events above; their detail keys join the allow-list |
 | accounting (007) | the route's attempts; the summary calls of phase 3; the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b) |
+| training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
 | distribution (011) | the self-host stack: the coding settings in the env example (phase 2a); the egress proxy, its network, the socket volume and the CA files (phase 2b) |
-| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the reference CLI later |
+| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the reference CLI and its ACP mode later |
 | sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b) |
 | harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay |

@@ -20,7 +20,8 @@ of SWE-bench Verified tasks. The agent is Core's own loop and harness ([014](../
 OpenHands is used from outside, never embedded. Client apps (a terminal CLI, a UI, an IDE) drive
 the coding agent through the SDK, which gains workspace methods and typed events for the coding
 frames of a Run's stream (phase 2a); a self-hosted deployment runs the same agent, and its route may
-serve the deployment's own models (phase 1); a reference CLI is a later phase
+also serve the open models that the deployment runs itself (phase 1); a reference CLI is a later
+phase, and editors come after it through an Agent Client Protocol mode of the same CLI
 ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). This change is
 the design only; the facts, decisions and maintainer items are in [research.md](research.md).
 
@@ -35,7 +36,8 @@ adds `ripgrep` to the coding environment image; phase 2b's egress proxy reuses C
 policy module and the `cryptography` package that Core already depends on (for its certificates);
 phase 4's tool has its own environment with the `swebench` package and an OpenHands release (both
 MIT), outside Core's dependencies; the SDK needs none new (its directory upload packs with the
-standard library and, in a git repository, asks `git` for the file list)
+standard library and, in a git repository, asks `git` for the file list); the later ACP mode of the
+CLI uses the protocol's Python SDK (`agent-client-protocol`, Apache 2.0)
 
 **Storage**: no table and no column. The route writes inference usage attempts that exist. A
 workspace is a directory tree of the sandbox service (tree, baseline, undo history, metadata); a
@@ -68,17 +70,17 @@ a request through the proxy adds one TLS termination and the policy check per co
 name resolution per host per session. Masking costs no model call; a summary costs one accounted
 call per condensation
 
-**Constraints**: managed models only on the route, unless a self-hosted operator turns on its own
-sources (never the managed billing for them); no tool executed by the route; no content stored or
+**Constraints**: managed models only on the route, unless a self-hosted operator turns on the open
+models that the deployment serves itself (never billed by the platform, never a provider key); no tool executed by the route; no content stored or
 logged, the coding frames of a Run's stream included; no network in a session unless its Run's
 snapshot turns the allow-list on, and then downloads only, through the egress proxy only; no
 fallback to a weaker runtime; nothing replayed after a lost worker; ordinary chat and every existing
 route unchanged
 
 **Scale/Scope**: 2 route groups (3 paths), 2 coding tools, 4 workspace routes, 7 SDK workspace
-methods, 4 stream frame types, 1 new container (the egress proxy), 3 aggregates, 25 proposed rules
-(18 `coding`, 6 `accounting`, 1 `identity`) plus 1 process invariant, 1 proposed gap, 1 proposed
-amendment in two steps; a reference CLI later
+methods, 4 stream frame types, 1 new container (the egress proxy), 3 aggregates, 26 proposed rules
+(18 `coding`, 6 `accounting`, 1 `identity`, 1 `training`) plus 1 process invariant, 2 proposed
+gaps, 1 proposed amendment in two steps; a reference CLI and its ACP mode later
 
 ## Constitution Check
 
@@ -88,7 +90,7 @@ amendment of principles IX and VI below, made in two steps by its two pull reque
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `provider_keys` source it uses only the key owner's own provider key; a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run (INV-IAM-10, INV-INF-08, INV-INF-13, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18) |
+| I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18) |
 | II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step (INV-COD-04, PI-16) |
 | III Aggregates own their invariants | Passes | usage only through the inference usage service; Run and Action statuses only through their services; workspaces only through their service; the `condensation` key of a message's metadata is reserved for the engine (INV-INF-09, INV-COD-13) |
 | IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body; the coding frames of the stream are never stored, so the record stays what INV-COD-10 allows (INV-COD-10, INV-COD-13, INV-COD-17, INV-COD-18) |
@@ -150,12 +152,13 @@ its author.
 
 | Phase | Pull request | Builds | Catalogues | Depends on |
 |---|---|---|---|---|
-| 1 | `feat(core)`: OpenAI-compatible chat completions for managed models | the route, the bearer dependency, the in-flight limit, a context window per model, the route's sources and the model limits map for self-hosted deployments | INV-IAM-10 (002), INV-INF-08 to 13 (007) | nothing |
+| 1 | `feat(core)`: OpenAI-compatible chat completions for managed models | the route, the bearer dependency, the in-flight limit, a context window per model; for self-hosted deployments the `local` source (the deployment's own open models), the model limits map and the owner check on fine-tuned models in the shared resolver | INV-IAM-10 (002), INV-INF-08 to 13 (007), INV-TRN-03 (010), closing PG-02 | nothing |
 | 2a | `feat(core)`: coding tools in gVisor sessions | the `coding` tool type, `terminal`, `file_editor`, sessions with a CPU-time budget, workspaces and their routes, admission by attempt, the environment image, the coding frames of the stream, the SDK's workspace methods and coding events, the coding settings in the self-host env example | context `coding` (this spec), INV-COD-01 to 11, INV-COD-18, PI-16; step 1 of the amendment | spec 014 (merged); spec 015 if it lands first |
 | 2b | `feat(core)`: allow-listed network for coding sessions | the egress proxy container, the per-session socket and the guest relay, the `network` and `allowed_hosts` fields, the default and deny lists, the bounds, the log and the session's totals; the proxy, its network, the socket volume and the CA files in the self-host stack | INV-COD-14 to 17; step 2 of the amendment | phase 2a |
 | 3 | `feat(core)`: context condensation for coding Runs | masking, summaries, the exchange-preserving fallback, `context_exhausted`, windows from the managed registry or the model limits map | INV-COD-12, INV-COD-13; PG-01 as an open gap of `runs` | phase 2a |
 | 4 | `chore(tools)`: SWE-bench comparison | `tools/eval/swebench/`, the instance lists, the report | nothing (a measurement) | phases 1, 2a and 3 (both arms run without network) |
 | Later | `feat(sdk)`: reference CLI | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes | nothing new (it uses the SDK surface of phase 2a) | phase 2a |
+| Later | `feat(sdk)`: the CLI's ACP mode for editors | `projectdavid-code --acp`: ACP v1 sessions, the coding events as tool-call updates, plan and build as modes, the diff applied through the editor's permission request | nothing new | the CLI |
 
 ## Project Structure
 
@@ -191,7 +194,8 @@ apps/core/src/api/entities_api/
 ├── services/inflight_limit.py               # phase 1: per-owner completions in flight (Redis)
 ├── dependencies.py                          # phase 1: the key from Authorization: Bearer or X-API-Key, one check
 ├── clients/bedrock_models.py                # phase 1: context_window per model
-├── services/model_limits.py                 # phase 1: MODEL_LIMITS and the route's sources (self-hosted deployments)
+├── services/model_limits.py                 # phase 1: MODEL_LIMITS and the `local` source (self-hosted deployments)
+├── services/inference_resolver.py           # phase 1: the owner check on fine-tuned models (PG-02, INV-TRN-03)
 ├── platform_tools/definitions/coding/       # phase 2: terminal and file_editor definitions, plan and build variants
 ├── orchestration/mixins/coding_mixin.py     # phase 2: routes coding calls to the session, cut-off rule, the coding frames of the stream
 ├── routers/workspaces_router.py             # phase 2: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
@@ -213,7 +217,7 @@ packages/sdk/src/projectdavid/
 ├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
 ├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent
 ├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events
-└── cli/                                     # later: the reference CLI (projectdavid-code)
+└── cli/                                     # later: the reference CLI (projectdavid-code) and its ACP mode
 packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy, its network, the socket volume (and the packaged copy)
@@ -250,7 +254,8 @@ layer over it, so that no client reaches Core in a way the SDK cannot.
 | A second request header for keys | OpenAI clients send `Authorization: Bearer`; it is accepted on the two route groups only, through the one key check (research D5) |
 | OpenAI's vocabulary at the edge of the route | it is the client's protocol; inside, the attempt, its statuses and its accounting are Core's (research D3) |
 | Content (command output, diffs) in the coding frames of a Run's stream | a client cannot show the work as it happens without it; the frames go only to the stream of the request that drives the Run, are capped like the model's view and are never stored or logged (research D30, R12) |
-| Route sources other than managed models (`local`, `provider_keys`) | self-hosted deployments may have no managed models; the sources are off by default, never billed by the platform and never use another owner's key (research D31, R13) |
+| A route source other than managed models (`local`) | self-hosted deployments may have no managed models; the source is off by default, never billed by the platform, never a provider key, and serves a fine-tuned model only to its owner (research D31, D37, R13) |
+| A fix to the Run path in a route's pull request (the owner check on fine-tuned models) | the route needs the check for its `local` source; adding it once in the resolver that both paths share closes PG-02 instead of leaving a second, weaker path (research D37) |
 | Edits under `apps/` in phases 1 to 3 although the root `AGENTS.md` still says `apps/` is not edited | the same departure as in [014 plan](../014-agent-harness/plan.md#complexity-tracking): the monorepo is the source of truth since the cutover |
 
 Beyond those, the shared decisions in [001 plan](../001-platform-baseline/plan.md#complexity-tracking)

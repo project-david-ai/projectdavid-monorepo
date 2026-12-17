@@ -5,8 +5,9 @@ mutant exists yet. Each rule below is catalogued, with at least one test and one
 by the pull request that builds its phase (principle VIII). The ids are proposals: when a rule is
 catalogued it takes the next free number of its context, and this file is then replaced by the
 generated `invariants.md` of the context `coding`. The phase 1 rules belong to the contexts
-`identity` ([002](../../002-identity-access/spec.md)) and `accounting`
-([007](../../007-inference-accounting/spec.md)), and are written into those specs when catalogued.
+`identity` ([002](../../002-identity-access/spec.md)), `accounting`
+([007](../../007-inference-accounting/spec.md)) and `training`
+([010](../../010-training/spec.md)), and are written into those specs when catalogued.
 
 ## Phase 1: the route
 
@@ -18,7 +19,8 @@ generated `invariants.md` of the context `coding`. The phase 1 rules belong to t
 | INV-INF-10 | accounting | InferenceUsageAttempt | The route is stateless and runs nothing: it creates no Thread, Message, Run or Action, executes no tool (calls are returned to the caller), and stores or logs no text of the request or the reply. |
 | INV-INF-11 | accounting | InferenceUsageAttempt | The route refuses unknown parameters and parameters it cannot honour, naming them; it names in a header every parameter it accepts without applying; every error is an OpenAI error object with a fixed text, and no provider text or internal detail reaches the caller. |
 | INV-INF-12 | accounting | InferenceUsageAttempt | Body size, message and tool counts, the completion budget (at most the model's cap) and the owner's completions in flight are checked before the attempt is claimed; a request refused by any of them spends nothing. |
-| INV-INF-13 | accounting | InferenceUsageAttempt | The route serves a model of the deployment's own servers only when the operator turns on `local` and lists the model in `MODEL_LIMITS`, and a provider's model only when the operator turns on `provider_keys` and the key's owner has a provider key for it; such a call uses only that server or the key owner's own provider key, is a usage attempt of the key's owner, and never reaches the managed billing service. |
+| INV-INF-13 | accounting | InferenceUsageAttempt | The route serves the deployment's own open models only when the operator turns on `local`: base models with an active deployment, fine-tuned models with an active deployment (to their owner only, INV-TRN-03), and models of the deployment's own servers that `MODEL_LIMITS` lists; such a call goes only to the deployment's own inference, never to an address the caller names, is a usage attempt of the key's owner and never reaches the managed billing service; no provider key is ever a source of the route. |
+| INV-TRN-03 | training | FineTunedModel | A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the route; for another owner it is answered like an unknown model. Closes PG-02. |
 
 Planned proofs (`tests/invariants/test_openai_compat.py`, offline, over the transport's scripted
 provider and billing doubles): both headers on the new routes and on an unrelated route; erased,
@@ -26,23 +28,25 @@ expired and unknown keys give the same body; private and unknown models give the
 provider credential in the body is refused; the seven outcomes of
 [chat-completions.md](chat-completions.md) section 4 give their counts; canary text from a request
 and a reply never appears in the captured logs or in any table; each refused parameter is named.
-For the sources (13): with the default source a local model and a provider's model are
-`model_not_found`; with `local` on, a listed model is served and an unlisted one is not; with
-`provider_keys` on, a call carries the key owner's provider key and never another owner's, and an
-owner with none gets `model_not_found`; a local or provider call never reaches the billing double.
+For the local source (13): with the default source no local model is listed or served; with
+`local` on, an active base deployment is listed and served for every owner, an inactive one is not,
+and a model of the deployment's own server is listed only when `MODEL_LIMITS` names it; no local
+call reaches the billing double; a provider's model is `model_not_found` whatever the sources. For
+INV-TRN-03, over a scripted registry: another owner's fine-tuned model is refused on the route, on
+the Run path and in the stateless mode, and its owner's is served.
 
 Required mutants (examples): accept a bearer on `GET /v1/threads/{id}`; skip the erasure fence for a
 bearer key; serve a private model; send `[DONE]` before settlement; send `[DONE]` without final
 usage; drop an unknown parameter instead of refusing it; forward the provider's error text; take
-the in-flight slot after the claim; serve a local model with the default source; serve a local model
-that `MODEL_LIMITS` does not list; use another owner's provider key; send a local call to the
-billing service.
+the in-flight slot after the claim; serve a local model with the default source; list an inactive
+deployment; send a local call to the billing service; serve a provider's model with the owner's
+key; drop the owner filter from the resolver's fine-tuned match.
 
 ## Phases 2a, 2b and 3: the context `coding`
 
 | Id | Aggregate | Phase | Rule |
 |---|---|---|---|
-| INV-COD-01 | WorkspaceSession | 2a | Coding tools are offered and executed only for an Agent Mode Run whose snapshot declares the coding tool with an explicit mode; no request switches them on or widens the mode; a Run without the declaration is unchanged. |
+| INV-COD-01 | WorkspaceSession | 2a | Coding tools are offered and executed only for an Agent Mode Run whose snapshot declares the coding tool with an explicit mode; no request switches them on or widens the mode; a Run without the declaration is unchanged; a request that drives a coding Run with a chat-only route is refused with a fixed text. |
 | INV-COD-02 | WorkspaceSession | 2a | Every coding command and file operation executes in a session sandbox of the runtime that separates tenants and hides the host, with no network of its own (only the egress path of INV-COD-14, when its Run turns network on), no platform credential and bounded resources; a session that cannot start refuses the call and nothing runs under another runtime or the legacy shell path. |
 | INV-COD-03 | CodingWorkspace | 2a | File operations act only under the workspace's mount path, resolved inside the guest; the host never opens a path that the guest controls (import, edit, search and diff run in a sandbox); the baseline and the undo history are out of the guest's reach or read-only for it. |
 | INV-COD-04 | CodingWorkspace | 2a | A workspace belongs to its thread's owner; only a Run of that owner on that thread uses it; its routes answer a foreign thread like a missing one; it is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, after which no session is admitted. |
@@ -80,7 +84,8 @@ resolver that shows that a name off the list is never resolved); the real-runtim
 network probes of its section 8 inside a session with network on, and checks that a session without
 network has no socket (14).
 
-Required mutants (examples): offer the tools without Agent Mode; default the mode to `build`; fall
+Required mutants (examples): offer the tools without Agent Mode; default the mode to `build`; run
+a coding Run on a chat-only route as plain chat; fall
 back to the legacy shell when gVisor fails; resolve an editor path on the host; skip the attempt
 check at admission; keep the old session after a takeover; replay an unknown-outcome call; write
 the edited file in place; accept a `str_replace` with two matches; mount the workspace writable in
@@ -93,11 +98,16 @@ HTTP; skip principle VI's check for a host the owner added; drop the pin; allow 
 a session without network; start a session with network on gVisor's own network stack instead of
 `--network=none`; log the request's path; drop the byte bound.
 
-## Proposed gap
+## Proposed gaps
 
 | Id | Context | Severity | Gap |
 |---|---|---|---|
 | PG-01 | runs (005) | medium | The legacy truncation (`ConversationTruncator`, called from `_set_up_context_window`) drops the oldest non-system messages first, so the task goes first; counts message text only (tool calls and their arguments are not counted); may cut through a tool exchange (its own comment says so); and, for a Qwen worker given no settings, truncates at 128,000 tokens times 0.8 counted with the tokenizer of another model when one is available locally, whatever the model's window. Research E17. |
+| PG-02 | training (010) | medium | Core's inference path resolves a fine-tuned model by its id alone: the resolver matches the deployment by `fine_tuned_model_id`, and the inference path never reads the model's owner (Core's API names the fine-tuned models only in account erasure; the owner checks are in the training service's routes). Where owners share a deployment with training, one owner's Run can use another owner's fine-tuned model whose id it has. Research E34. |
+
+Phase 1 closes PG-02 with INV-TRN-03: the owner check is added once, to the resolver that the
+route, the Run path and the stateless mode share (research D37), and the gap is catalogued as
+closed in `training`.
 
 Phase 3 closes PG-01 for coding Runs. It is catalogued in phase 3 as an open gap of `runs`, with a
 strict expected failure for ordinary Runs, until the maintainer decides whether they adopt the

@@ -7,12 +7,14 @@
 **Status**: Draft, design only. Nothing in this folder is built. This change adds the design and
 nothing else: no code, route, setting or image, and no change to the constitution, the invariant
 catalogue, the tests or the kill list. The rules that the design needs are written as proposed
-invariants and one proposed gap in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
+invariants and two proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
 Each becomes a catalogued invariant, with its tests and required mutants, in the change that builds
 its phase (principle VIII), and the constitution amendment that the design needs (principles IX and
 VI) is proposed in [plan.md](plan.md), applied in two steps by the two pull requests of phase 2. The
 decisions that belong to the maintainer are M1 to M16 in [research.md](research.md); M4, network for
-sessions, was decided on 2026-12-17: an allow-list (research D17).
+sessions, was decided on 2026-12-17: an allow-list (research D17). M15 (a self-hosted route may also
+serve the open models the deployment runs itself) and M16 (an ACP mode of the CLI for editors) were
+decided the same day (research D31, D35).
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -29,8 +31,8 @@ allow-listed network like Claude Code's cloud environments, through the platform
 instead of no network until a package mirror; how that design prevents abuse (crypto mining,
 attacks on other hosts, data exfiltration) is in [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md).
 Also added on 2026-12-17: client apps (a terminal CLI, a UI, an IDE) and self-hosted deployments,
-which reach the same coding agent through the SDK and whose route can serve their own models
-([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)).
+which reach the same coding agent through the SDK and whose route can also serve the open models
+they run themselves ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)).
 
 What exists, verified on `dev` at `cb63f42` (each fact with its source and a command that reproduces
 it in [research.md](research.md), section 2):
@@ -59,8 +61,10 @@ This context specifies the coding agent in four phases, the second in two pull r
 reference CLI as a later phase. Its proposed rules are `INV-COD-01` to `INV-COD-18` for the new
 context `coding` (this spec), `INV-INF-08` to `INV-INF-13` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
-([002](../002-identity-access/spec.md)) and the process invariant `PI-16`, with one proposed gap
-(`PG-01`) for the legacy truncation. The ids are proposals: the catalogue gives the next free number
+([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
+([010](../010-training/spec.md)) and the process invariant `PI-16`, with two proposed gaps: `PG-01`
+for the legacy truncation and `PG-02` for fine-tuned models, which Core's inference path resolves
+without checking their owner. The ids are proposals: the catalogue gives the next free number
 of each context when a rule is catalogued.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -351,31 +355,35 @@ ledger event or log line.
 
 ---
 
-### User Story 10 - A self-hosted deployment runs the coding agent and the route with its own models (Priority: P2, phases 1 to 3)
+### User Story 10 - A self-hosted deployment runs the coding agent and the route with its own open models (Priority: P2, phases 1 to 3)
 
-An operator runs Core on their own servers with a local model server or their own provider keys.
-Their users drive the coding agent through the SDK as on the hosted platform, and their external
-agents use the OpenAI-compatible route with the deployment's own models.
+An operator runs Core on their own servers with open models it serves itself: models downloaded
+from Hugging Face and served by vLLM or Ollama through OpenAI-compatible servers, as the platform's
+own models are, its fine-tuned models included. Their users drive the coding agent through the SDK
+as on the hosted platform, and their external agents use the OpenAI-compatible route with those
+models and any managed models the deployment has.
 
 **Why this priority**: self-hosting is a way the platform is distributed (spec 011), and a design
 that serves only managed models would leave those deployments with an empty route and no window for
 condensation.
 
-**Independent Test** (planned, phases 1 to 3): on the self-host stack with a `vllm/` or `ollama/`
-model listed in `MODEL_LIMITS`, the OpenAI client completes a tool-calling exchange through the
-route with `OPENAI_COMPAT_SOURCES=local`, and a coding Run imports, edits, tests and exports a
-repository; no call reaches the managed billing service.
+**Independent Test** (planned, phases 1 to 3): on the self-host stack with an active vLLM
+deployment of a Hugging Face model, the OpenAI client lists it with its window and completes a
+tool-calling exchange through the route with `OPENAI_COMPAT_SOURCES=managed,local`, and a coding
+Run imports, edits, tests and exports a repository with it; no call reaches the managed billing
+service.
 
 **Acceptance Scenarios**:
 
 1. **Given** `OPENAI_COMPAT_SOURCES` left at `managed`, **When** a local model is requested, **Then**
    it is `model_not_found` (INV-INF-13).
-2. **Given** `local` turned on and a model listed in `MODEL_LIMITS`, **When** it is requested,
-   **Then** it is served, recorded as a usage attempt of the key's owner and never sent to the
-   managed billing service (INV-INF-13).
-3. **Given** `provider_keys` turned on, **When** a model of a provider is requested, **Then** only
-   the key owner's own provider key is used, and without one the model is `model_not_found`
-   (INV-INF-13).
+2. **Given** `local` turned on, **When** the key's owner lists the models, **Then** the list holds
+   the base models with an active deployment, the owner's own fine-tuned models with an active
+   deployment and the models of the deployment's own servers that `MODEL_LIMITS` names; a request
+   for one is served by the deployment's own inference, recorded as a usage attempt of the owner and
+   never sent to the managed billing service (INV-INF-13).
+3. **Given** another owner's fine-tuned model, **When** it is requested through the route or by a
+   Run, **Then** it is answered like an unknown model (INV-TRN-03).
 4. **Given** a host that cannot run gVisor, **When** a coding call arrives, **Then** it is refused
    with a fixed text, and the sandbox's doctor command names the cause (INV-COD-02).
 
@@ -443,8 +451,12 @@ checkout unchanged, and no commit or push is ever made.
 - A client disconnects in the middle of a coding Run: the Run is cancelled, as every Run is today
   when its stream closes (research E31); its session closes with the attempt, the workspace keeps
   its changes, and nothing is replayed.
-- A self-hosted deployment turns on `local` but does not list a model of its server in
-  `MODEL_LIMITS`: the route does not list that model and answers it `model_not_found`.
+- A model of the deployment's own server that has no active deployment in the registry and is not
+  in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
+  a deployment that stops being active.
+- An Assistant with the coding tool is run with a chat-only route (today the direct DeepSeek Flash
+  route, research E32): the request that drives the Run is refused with a fixed text, so it never
+  runs as plain chat (INV-COD-01).
 - A coding Run uses a model with no known window: condensation takes
   `CODING_DEFAULT_CONTEXT_WINDOW` (32,768 tokens).
 
@@ -491,7 +503,11 @@ Phase 2 (coding tools):
 
 - **FR-010** (activation): Coding tools MUST be offered and executed only for an Agent Mode Run whose
   snapshot declares the coding tool with an explicit mode; no request switches them on or widens the
-  mode; Runs without the declaration are unchanged. Proposed invariant: INV-COD-01.
+  mode; Runs without the declaration are unchanged. A coding Run MAY use any model of the Run path
+  that has a tool loop: a managed model (billed from the owner's credit) or a provider's model with
+  the owner's own key, and on a self-hosted Core its own models; a request that drives a coding Run
+  with a chat-only route MUST be refused with a fixed text (research D36). Proposed invariant:
+  INV-COD-01.
 - **FR-011** (isolation): Every coding command and file operation MUST execute in a session sandbox
   of the runtime that separates tenants and hides the host (gVisor), with no network other than the
   egress path of FR-024, no platform credential and bounded resources; a session that cannot start
@@ -592,19 +608,25 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   view, only in the stream of the request that drives the Run, and MUST NOT store or log them; the
   SDK MUST map them to typed events. Proposed invariant: INV-COD-18.
 - **FR-035** (route sources, phase 1): The route MUST serve only managed models unless the operator
-  turns on `local` or `provider_keys`; a call to those sources MUST use only the deployment's own
-  servers or the key owner's own provider key, MUST be recorded as a usage attempt of the owner and
-  MUST NOT reach the managed billing service. Proposed invariant: INV-INF-13.
+  turns on `local`; then it MUST also serve the open models that the deployment serves itself (base
+  models with an active deployment, fine-tuned models to their owner only, and models of its own
+  servers that `MODEL_LIMITS` names), each call going only to the deployment's own inference,
+  recorded as a usage attempt of the owner and never reaching the managed billing service. No
+  provider key is a source of the route (decided on 2026-12-17, research M15). A fine-tuned model
+  MUST be resolved only for its owner on every path. Proposed invariants: INV-INF-13, INV-TRN-03.
 - **FR-036** (model limits, phase 1): A model outside the managed registry MUST take its context
-  window and completion cap from the operator's map (`MODEL_LIMITS`), which the route, the
-  completion budget of coding Runs and condensation all use. No invariant: a configuration test
+  window from its deployment's record when it has one, else from the operator's map
+  (`MODEL_LIMITS`), and its completion cap from that map, else 4,096; the route, the completion
+  budget of coding Runs and condensation all use them. No invariant: a configuration test
   (tasks.md).
 - **FR-037** (self-host stack, phases 2a and 2b): The self-host stack MUST carry the coding agent:
   its settings in the env example with network off, the egress proxy on a network of its own with
   the sessions' socket volume, and CA files that the launcher creates once. No invariant: the
   platform package's tests (tasks.md).
-- **FR-038** (CLI, later phase): A reference CLI MUST apply an exported diff to the local checkout
-  only after the user confirms, and MUST never commit or push. No invariant: a later phase.
+- **FR-038** (CLI and editors, later phases): A reference CLI MUST apply an exported diff to the
+  local checkout only after the user confirms, and MUST never commit or push; its Agent Client
+  Protocol mode, the step after it for editors (decided on 2026-12-17, research D35), MUST apply the
+  diff only through the editor's permission request and file writes. No invariant: later phases.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -622,7 +644,8 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   **ModelLimits** (a window and a completion cap for a model outside the managed registry; route
   side, in the `accounting` context).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
-  inference usage attempt, the file of the Files service.
+  inference usage attempt, the file of the Files service, and the deployment's own models of the
+  `training` context (base models, fine-tuned models and their deployments).
 
 No table and no column are added: the workspace and the session are files and sandbox state, their
 lease is the attempt, and their record is ledger events. Full model: [data-model.md](data-model.md).
@@ -660,10 +683,10 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 - **SC-011** (phase 2a): A client built only on the SDK uploads a local directory, runs a coding Run,
   shows every command, its output and every edit as they happen, and downloads the diff; the
   frames' content appears in no table, ledger event or log line.
-- **SC-012** (phases 1 to 3, self-hosted): On the self-host stack with a local model listed in
-  `MODEL_LIMITS`, the OpenAI client completes a tool-calling exchange through the route, and a
-  coding Run imports, edits, tests and exports a repository, with no call to the managed billing
-  service.
+- **SC-012** (phases 1 to 3, self-hosted): On the self-host stack with an active vLLM deployment of
+  a Hugging Face model, the OpenAI client completes a tool-calling exchange through the route, and a
+  coding Run imports, edits, tests and exports a repository with that model, with no call to the
+  managed billing service; another owner's fine-tuned model is refused on both paths.
 
 ## Assumptions
 
@@ -705,8 +728,8 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 - Credentials for private registries and repositories, added by the egress proxy to requests for
   the hosts they belong to (like Claude Code's network secrets, research O13), and a caching mirror
   in front of the default registries (research R10).
-- The OpenAI Responses API and the Anthropic Messages API on the route; tenant provider keys on the
-  route of the hosted platform (M1).
-- A TypeScript SDK, editor plugins, an Agent Client Protocol adapter, and tools that run on the
+- The OpenAI Responses API and the Anthropic Messages API on the route; provider keys on the route,
+  on the hosted platform and on self-hosted deployments (M1, M15).
+- A TypeScript SDK, a VS Code extension (after the ACP mode, if needed), and tools that run on the
   user's own machine (M16).
 - Adopting condensation for Runs that do not use the coding tool (M11).

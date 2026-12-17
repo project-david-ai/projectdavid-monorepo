@@ -24,10 +24,10 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 ## Phase 0: Design (this change, done)
 
 - [X] T001 Verify on `dev` at `cb63f42` the facts the design rests on, each with a command that reproduces it (research.md, section 2)
-- [X] T002 Read the outside facts: OpenHands' tools, condenser and message shape, the licences of OpenHands, OpenCode and SWE-bench, the Claude Agent SDK's terms, the condensation evidence, the model cards, the SWE-bench harness, the OpenAI client's retries, Claude Code's cloud environments, gVisor's host socket flag and the Agent Client Protocol (research.md, section 3)
+- [X] T002 Read the outside facts: OpenHands' tools, condenser and message shape, the licences of OpenHands, OpenCode and SWE-bench, the Claude Agent SDK's terms, the condensation evidence, the model cards, the SWE-bench harness, the OpenAI client's retries, Claude Code's cloud environments, gVisor's host socket flag, the Agent Client Protocol and its Python SDK, editors' ACP support and the extension registries of VS Code's forks (research.md, section 3)
 - [X] T003 Write spec.md (11 user stories, 38 requirements, 12 success criteria), plan.md (constitution check, the proposed amendment of IX and VI in two steps, the five pull requests and the later CLI), data-model.md, quickstart.md and the contracts of each phase, egress-and-abuse.md and clients-and-self-hosting.md included
-- [X] T004 Write the proposed rules (INV-IAM-10, INV-INF-08 to 13, INV-COD-01 to 18, PI-16) and the proposed gap PG-01, each with its planned proof and required mutants (contracts/proposed-invariants.md)
-- [X] T005 Record the decisions D1 to D34, the maintainer items M1 to M16 and the risks R1 to R14 (research.md); revise the design for the allow-listed network (D17, M4) and for client apps and self-hosted deployments (D29 to D34), both decided on 2026-12-17
+- [X] T004 Write the proposed rules (INV-IAM-10, INV-INF-08 to 13, INV-TRN-03, INV-COD-01 to 18, PI-16) and the proposed gaps PG-01 and PG-02, each with its planned proof and required mutants (contracts/proposed-invariants.md)
+- [X] T005 Record the decisions D1 to D37, the maintainer items M1 to M16 and the risks R1 to R15 (research.md); revise the design for the allow-listed network (D17, M4), for client apps and self-hosted deployments (D29 to D34), for the route's sources on self-hosted deployments (D31, M15) and for the step after the CLI for editors (D35, M16), all decided on 2026-12-17
 
 ## Phase 1: the OpenAI-compatible route (US1, US2, US3, US10; one pull request)
 
@@ -39,9 +39,9 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 - [ ] T011 [US1] `GET /v1/models` and `GET /v1/models/{model}` (INV-INF-08)
 - [ ] T012 [US3] One log line per request with no content; the canary test over logs and tables (INV-INF-10)
 - [ ] T013 [US2] Confirm with the provider whether `stop` is honoured, which error code an over-long input gets, and the exact windows (M8); record the answers in research.md
-- [ ] T014 [US10] Route sources and model limits: `OPENAI_COMPAT_SOURCES` (`managed` by default; `local` for the models listed in `MODEL_LIMITS`; `provider_keys` with the key owner's own provider key only), those calls with no admission or settlement and recorded as usage attempts of the owner, and `MODEL_LIMITS` read by the model list and the completion budget (INV-INF-13; FR-035, FR-036)
-- [ ] T015 Catalogue INV-IAM-10 in `identity` and INV-INF-08 to 13 in `accounting`: catalogue entries, specs 002 and 007 (spec.md, data-model.md), `tests/invariants/test_openai_compat.py`, required mutants, rendered contracts, the kill list
-- [ ] T016 [P] Run the official OpenAI Python client and OpenHands end to end against a test deployment (SC-001), and against the self-host stack with a local model and `OPENAI_COMPAT_SOURCES=local` (the route's part of SC-012)
+- [ ] T014 [US10] The `local` source and model limits: `OPENAI_COMPAT_SOURCES` (`managed` by default, `local` opt-in); the deployment's active base and fine-tuned deployments from its registry and the models of its own servers that `MODEL_LIMITS` names; the call through the Run path's worker with no admission or settlement, recorded as a usage attempt of the owner; windows from the deployment records or `MODEL_LIMITS`, caps from `MODEL_LIMITS` or 4,096; the owner check on fine-tuned models in the resolver that the route, the Run path and the stateless mode share (INV-INF-13, INV-TRN-03; FR-035, FR-036)
+- [ ] T015 Catalogue INV-IAM-10 in `identity`, INV-INF-08 to 13 in `accounting` and INV-TRN-03 in `training` with PG-02 recorded as closed: catalogue entries, specs 002, 007 and 010 (spec.md, data-model.md), `tests/invariants/test_openai_compat.py`, required mutants, rendered contracts, the kill list
+- [ ] T016 [P] Run the official OpenAI Python client and OpenHands end to end against a test deployment (SC-001), and against the self-host stack with an active vLLM deployment of a Hugging Face model and `OPENAI_COMPAT_SOURCES=managed,local` (the route's part of SC-012)
 
 ## Phase 2a: coding tools in gVisor sessions, no network (US4, US5, US9, US10; one pull request)
 
@@ -52,7 +52,7 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 - [ ] T021 [P] [US4] Workspace store and routes: import in a sandbox, the baseline, the undo history on the host, export of a diff or an archive through the Files service, delete, the retention sweep, thread deletion, and the coding workspace root added to the sandbox's account drain (INV-COD-03, 04)
 - [ ] T022 [US5] Session manager: one live session per workspace keyed by attempt, the closing reasons, the per-owner limit, the idle and lifetime sweeps, the CPU rate where cgroups are used and the CPU-time budget measured on the sandbox's host processes (INV-COD-05, 06)
 - [ ] T023 [US5] Admission by attempt: the coding token (Run, attempt, Action, scope), Core's check under the Run's row lock, values from the Run's snapshot, and the harness hook that closes the session when the attempt ends (INV-COD-05, PI-16)
-- [ ] T024 [US4] Core: the `coding` tool type (explicit mode, Agent Mode, environment), the two definitions and the instruction block, the coding mixin, the platform names (or spec 015's registry), the cut-off rule and the completion budget default, from the managed registry or `MODEL_LIMITS` (INV-COD-01, 07, 09, 11; FR-021)
+- [ ] T024 [US4] Core: the `coding` tool type (explicit mode, Agent Mode, environment), the two definitions and the instruction block, the coding mixin, the platform names (or spec 015's registry), the cut-off rule, the completion budget default from the managed registry or `MODEL_LIMITS`, and the refusal of a chat-only route (INV-COD-01, 07, 09, 11; FR-010, FR-021)
 - [ ] T025 [P] [US4] Record: the `coding_session_opened`, `coding_session_closed` (with `cpu_seconds`) and `coding_call_finished` events and their detail keys in the ledger's allow-list (INV-COD-10)
 - [ ] T026 [P] Read-only audit of Assistants whose own functions are named `terminal` or `file_editor`, before the names are activated (M3, R1)
 - [ ] T027 [P] [US9] SDK: the `workspaces` client (create, import_archive, upload_directory with git's file list and the size check before upload, retrieve, export, download_diff, delete), `coding` in `PLATFORM_TOOLS`, SDK tests over scripted routes (FR-033; spec 012)
@@ -86,16 +86,17 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 
 - [ ] T044 [US11] The reference CLI `projectdavid-code` in the SDK package: pack the repository, run, stream the events, confirm, `git apply`; `--plan`, `--network`, `--model`, `--continue`; never commits or pushes; tests against a scripted deployment (FR-038, research D34)
 - [ ] T045 Approve mode, explorer sub-runs, steering, and coding Runs that go on when their stream closes (M13)
-- [ ] T046 An Agent Client Protocol adapter for editors, and tools that run on the user's own machine, each with its own design (M16)
+- [ ] T046 [US11] The CLI's ACP mode (`projectdavid-code --acp`, ACP v1 through the protocol's Python SDK): sessions, the coding events as tool-call updates with diffs and output, plan and build as session modes, cancellation, and the diff applied through the editor's permission request and file writes; tests against a scripted ACP client (FR-038, research D35, M16)
 - [ ] T047 Credentials for private registries and repositories, added by the egress proxy to requests for their own hosts (like Claude Code's network secrets), and a caching mirror in front of the default registries (research R10)
-- [ ] T048 Responses API and Anthropic Messages adapters; tenant provider keys on the hosted platform's route (M1)
+- [ ] T048 Responses API and Anthropic Messages adapters; provider keys on the route, hosted or self-hosted (M1, M15)
+- [ ] T049 If VS Code, Cursor and Windsurf users need more than the ACP client extensions give: a VS Code extension over the CLI's event stream, published to the Marketplace and to Open VSX; tools that run on the user's own machine would need their own design (M16)
 
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
   015's registry if it has landed. Phase 2b needs phase 2a. Phase 3 needs phase 2a. Phase 4 needs
   phases 1, 2a and 3 (phase 1 for arm A, phases 2a and 3 for arm B; both arms run without network).
-  The CLI (T044) needs phase 2a, and phase 2b for `--network`.
+  The CLI (T044) needs phase 2a, and phase 2b for `--network`; its ACP mode (T046) needs the CLI.
 - Inside phase 1: T006 and T007 first; T008 to T012 and T014 then; T015 closes the pull request.
 - Inside phase 2a: T017 first; T018, then T020 and T022, then T023 and T024; T028 after T024;
   T019, T021, T025 to T027 and T029 in parallel; T030 closes the pull request.
@@ -110,4 +111,6 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
   versions; M8 the windows and `stop`; M9 reasoning text on the route; M10 the evaluation's size,
   cost and margin; M11 condensation for ordinary Runs; M12 the allow-listed environments; M13 the
   later phases; M14 billing of a session's compute and egress; M15 the route's sources on
-  self-hosted deployments; M16 an Agent Client Protocol adapter and tools on the user's machine.
+  self-hosted deployments (decided: managed, plus the deployment's own open models when the operator
+  turns them on; provider keys later); M16 the step after the CLI for editors (decided: an ACP mode
+  of the CLI; a VS Code extension only if needed).
