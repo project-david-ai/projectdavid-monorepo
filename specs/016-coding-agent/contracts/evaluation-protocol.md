@@ -27,7 +27,7 @@ optional. Versions, settings and the deployment's commit are written into the re
 
 ## 3. Same conditions for both arms
 
-| Condition | Value (proposed; research M10) |
+| Condition | Value (accepted on 2026-12-17; research M10) |
 |---|---|
 | model and completion cap | Qwen3 Coder Next, 16,384 tokens per call |
 | turn budget per task | 100 model calls |
@@ -70,9 +70,10 @@ the difference in resolve rate with its interval.
 
 ## 6. Acceptance (the maintainer's decision, research M10)
 
-A proposed starting point: arm B is acceptable when its held-out resolve rate is not more than 5
-points below arm A's and its cost per resolved task is at most 1.2 times arm A's. Published figures
-for this model differ by setup (research O8), so only this paired comparison is evidence.
+The starting point, accepted with M10 on 2026-12-17: arm B is acceptable when its held-out resolve
+rate is not more than 5 points below arm A's and its cost per resolved task is at most 1.2 times
+arm A's. Published figures for this model differ by setup (research O8), so only this paired
+comparison is evidence.
 
 ## 7. Where it lives
 

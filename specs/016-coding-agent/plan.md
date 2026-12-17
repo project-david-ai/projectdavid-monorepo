@@ -119,9 +119,8 @@ into a sandbox of another owner."
 The invariants line of IX gains `INV-COD-02`, `INV-COD-05` and `PI-16`; principle X gains one
 sentence: "A coding session (principle IX) lives inside one attempt and is closed with it." Because
 the amendment lengthens the life of a sandbox, this plan treats it as a weakening of IX and so as a
-MAJOR version; the maintainer may judge it a definition of "one execution" for a new kind of
-runtime and so MINOR (research M7). Either way the Sync Impact Report, the catalogue, the tests and
-the kill list change in the same pull request, as the governance section requires.
+MAJOR version, as accepted on 2026-12-17 (research M7). The Sync Impact Report, the catalogue, the
+tests and the kill list change in the same pull request, as the governance section requires.
 
 **Step 2, with phase 2b.** Principle IX, second sentence, today, begins: "The sandbox MUST give the
 code no credential of the platform (it receives an allowlisted environment, never the service's),
@@ -141,9 +140,9 @@ coding session makes through the platform's egress proxy are outbound fetches of
 passes this policy and the session's allow-list, and an owner can never add a private address."
 
 The invariants line of VI gains `INV-COD-15`; that of IX gains `INV-COD-14`, `INV-COD-16` and
-`INV-COD-17`. This step relaxes "no network", so it is a MAJOR version whatever is decided for
-step 1 (research M7); the Sync Impact Report, the catalogue, the tests and the kill list change in
-the same pull request.
+`INV-COD-17`. This step relaxes "no network", so it is a MAJOR version too (research M7,
+accepted on 2026-12-17); the Sync Impact Report, the catalogue, the tests and the kill list change
+in the same pull request.
 
 ## Phases and pull requests
 

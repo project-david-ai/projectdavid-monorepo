@@ -74,9 +74,9 @@ silently. Nothing is stored whatever `store` says.
 ### Refused with 400 naming the parameter
 
 `n` other than 1, `logprobs`, `top_logprobs`, `logit_bias`, `response_format` other than
-`{"type": "text"}`, `stop` (until the provider's support is verified, research M8), `prediction`,
-`modalities`, `audio`, `web_search_options`, `functions`, `function_call`, a provider credential of
-any name, and any field not listed in this section.
+`{"type": "text"}`, `stop` (until the maintainer's model data confirms it, research M8),
+`prediction`, `modalities`, `audio`, `web_search_options`, `functions`, `function_call`, a provider
+credential of any name, and any field not listed in this section.
 
 ## 4. Order of work and billing
 
@@ -157,7 +157,7 @@ it.
 | Status | `type` | `code` | When |
 |---|---|---|---|
 | 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field |
-| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the input is too long (classified from the provider's error code, never forwarded; to verify in phase 1, research M8) |
+| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the input is too long (classified from the provider's error code, never forwarded; to confirm from the maintainer's model data, research M8) |
 | 400 | `invalid_request_error` | `provider_rejected` | the provider confirms the request invalid for another reason |
 | 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
 | 402 | `insufficient_quota` | `insufficient_quota` | the billing service refuses the hold (research D8, M2) |
@@ -187,9 +187,10 @@ therefore not retried, and an agent out of credit stops.
   `MODEL_LIMITS`, `max_completion_tokens` from `MODEL_LIMITS` or else 4,096, and the `supports_*`
   fields are left out.
 - `created` is a fixed value per model kept in the registry, not the time of the request.
-- `context_window` comes from the provider's model card and is left out for a model whose window
-  is not verified (research M8). The example's window is the model's native 262,144 tokens; the
-  provider's card says 256K, and phase 1 confirms the exact number the provider enforces.
+- `context_window` comes from the capability data that the maintainer provides (research M8) and
+  is left out for a model whose window it does not yet give. The example's window is the model's
+  native 262,144 tokens; the provider's card says 256K, and that data settles the exact number the
+  provider enforces.
 - `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
 
 ## 9. Logs and records

@@ -27,18 +27,18 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 - [X] T002 Read the outside facts: OpenHands' tools, condenser and message shape, the licences of OpenHands, OpenCode and SWE-bench, the Claude Agent SDK's terms, the condensation evidence, the model cards, the SWE-bench harness, the OpenAI client's retries, Claude Code's cloud environments, gVisor's host socket flag, the Agent Client Protocol and its Python SDK, editors' ACP support and the extension registries of VS Code's forks (research.md, section 3)
 - [X] T003 Write spec.md (11 user stories, 38 requirements, 12 success criteria), plan.md (constitution check, the proposed amendment of IX and VI in two steps, the five pull requests and the later CLI), data-model.md, quickstart.md and the contracts of each phase, egress-and-abuse.md and clients-and-self-hosting.md included
 - [X] T004 Write the proposed rules (INV-IAM-10, INV-INF-08 to 13, INV-TRN-03, INV-COD-01 to 18, PI-16) and the proposed gaps PG-01 and PG-02, each with its planned proof and required mutants (contracts/proposed-invariants.md)
-- [X] T005 Record the decisions D1 to D37, the maintainer items M1 to M16 and the risks R1 to R15 (research.md); revise the design for the allow-listed network (D17, M4), for client apps and self-hosted deployments (D29 to D34), for the route's sources on self-hosted deployments (D31, M15) and for the step after the CLI for editors (D35, M16), all decided on 2026-12-17
+- [X] T005 Record the decisions D1 to D37, the maintainer items M1 to M16 and the risks R1 to R15 (research.md); revise the design for the allow-listed network (D17, M4), for client apps and self-hosted deployments (D29 to D34), for the route's sources on self-hosted deployments (D31, M15) and for the step after the CLI for editors (D35, M16), all decided on 2026-12-17; record the review of the design on 2026-12-17 (M2, M3, M4, M7, M8, M10 and M14)
 
 ## Phase 1: the OpenAI-compatible route (US1, US2, US3, US10; one pull request)
 
-- [ ] T006 [US1] Add a context window, a fixed `created` value and tool and reasoning-effort support to each entry of `clients/bedrock_models.py`, from the providers' model cards; leave the window out where it is not verified (M8)
+- [ ] T006 [US1] Add a context window, a fixed `created` value and tool and reasoning-effort support to each entry of `clients/bedrock_models.py`, from the capability data that the maintainer provides (M8); leave a value out until that data gives it
 - [ ] T007 [US3] Key dependency for the new routes: `Authorization: Bearer` or `X-API-Key`, the one key check, the same-key rule, one fixed refusal (INV-IAM-10)
 - [ ] T008 [US1] Request model and checks: honoured, accepted and not applied (named in `X-ProjectDavid-Ignored-Params`), refused with 400 naming the parameter; text parts joined; tool results that answer no call refused (INV-INF-11)
 - [ ] T009 [US2] Per-owner completions in flight, a Redis counter with an expiry; every limit checked before the claim (INV-INF-12)
 - [ ] T010 [US2] The accounted call through the managed transport with no Run; translation into `chat.completion.chunk` frames; `[DONE]` only after settlement; the error frame; keepalive comments; the non-streamed body only after settlement (INV-INF-09)
 - [ ] T011 [US1] `GET /v1/models` and `GET /v1/models/{model}` (INV-INF-08)
 - [ ] T012 [US3] One log line per request with no content; the canary test over logs and tables (INV-INF-10)
-- [ ] T013 [US2] Confirm with the provider whether `stop` is honoured, which error code an over-long input gets, and the exact windows (M8); record the answers in research.md
+- [ ] T013 [US2] Take from the maintainer's capability data whether `stop` is honoured, which error code an over-long input gets, and the exact windows (M8); record them in research.md
 - [ ] T014 [US10] The `local` source and model limits: `OPENAI_COMPAT_SOURCES` (`managed` by default, `local` opt-in); the deployment's active base and fine-tuned deployments from its registry and the models of its own servers that `MODEL_LIMITS` names; the call through the Run path's worker with no admission or settlement, recorded as a usage attempt of the owner; windows from the deployment records or `MODEL_LIMITS`, caps from `MODEL_LIMITS` or 4,096; the owner check on fine-tuned models in the resolver that the route, the Run path and the stateless mode share (INV-INF-13, INV-TRN-03; FR-035, FR-036)
 - [ ] T015 Catalogue INV-IAM-10 in `identity`, INV-INF-08 to 13 in `accounting` and INV-TRN-03 in `training` with PG-02 recorded as closed: catalogue entries, specs 002, 007 and 010 (spec.md, data-model.md), `tests/invariants/test_openai_compat.py`, required mutants, rendered contracts, the kill list
 - [ ] T016 [P] Run the official OpenAI Python client and OpenHands end to end against a test deployment (SC-001), and against the self-host stack with an active vLLM deployment of a Hugging Face model and `OPENAI_COMPAT_SOURCES=managed,local` (the route's part of SC-012)
@@ -67,7 +67,7 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 - [ ] T033 [US8] The proxy's checks in the order of contracts/egress-and-abuse.md, section 3: the list before resolution, IP literals and plain HTTP refused, TLS ended with the deployment CA, the `Host` check, no upgrade, downloads only with the git fetch exception, credentials refused and cookies removed, principle VI's policy with pinning (reusing `outbound_network_policy`), verified TLS upstream, redirects handed to the client, the fixed texts (INV-COD-15, 16)
 - [ ] T034 [US8] Bounds and record: requests per minute, connections, bytes each way, time per request; one log line per request without path, query, header value or body; the session's totals in `coding_session_closed`; the switch and the owner gates (INV-COD-17)
 - [ ] T035 [P] [US8] Session side: the `network` and `allowed_hosts` fields and their 422 refusals, the EgressPolicy in the admission answer, the socket mounted alone at `/run/egress` with `--host-uds=open` for sessions with network only, the guest relay and the proxy and CA variables, the instruction block's network sentence, the refused-requests fact line, `[network: not available]`, and `refused_hosts` in `coding_result`
-- [ ] T036 [P] [US8] The default host list and the deny list (contracts/egress-and-abuse.md, section 5), reviewed by the maintainer (M4)
+- [ ] T036 [P] [US8] The default host list and the deny list (contracts/egress-and-abuse.md, section 5), as accepted on 2026-12-17 (M4)
 - [ ] T037 [P] [US10] Self-host stack, phase 2b part: the proxy service on a network of its own in the compose file and its packaged copy, the socket volume shared with the sandbox, the launcher creating the CA files once and never overwriting them, and a start-up log line when a declaration asks for network on a stack without the proxy; the platform package's tests (FR-037)
 - [ ] T038 Tests: `tests/invariants/test_coding_egress.py` (the decision table, a counting resolver), the network probes inside a real session (contracts/egress-and-abuse.md, section 8), the log canary, required mutants; measure installs and clones against the bounds and adjust the defaults (M4, M6)
 
@@ -105,12 +105,15 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 
 ## Follow-ups for the maintainer (research.md, section 7)
 
-- M1 tenant provider keys on the hosted platform's route; M2 402 or 429; M3 the tool names; M4
-  network for sessions (decided: an allow-list; open: the default list, owners' additions, the
-  rollout); M5 retention and size; M6 session limits; M7 the amendment of IX and VI and its
-  versions; M8 the windows and `stop`; M9 reasoning text on the route; M10 the evaluation's size,
-  cost and margin; M11 condensation for ordinary Runs; M12 the allow-listed environments; M13 the
-  later phases; M14 billing of a session's compute and egress; M15 the route's sources on
-  self-hosted deployments (decided: managed, plus the deployment's own open models when the operator
-  turns them on; provider keys later); M16 the step after the CLI for editors (decided: an ACP mode
-  of the CLI; a VS Code extension only if needed).
+- Decided on 2026-12-17, in the review of this design or before it: M2 (402); M3 (OpenHands' names,
+  after the audit); M4 (an allow-list, with the proposed default list, up to 20 owner names and the
+  proposed rollout); M7 (the amendment of IX and VI in two steps, each a MAJOR version); M10 (the
+  evaluation as proposed); M14 (compute and egress metered per session and charged once billing
+  has a rate; the tariffs and the financial model are the maintainer's, the integration is planned
+  jointly); M15 (managed, plus the deployment's own open models when the operator turns them on;
+  provider keys later); M16 (an ACP mode of the CLI; a VS Code extension only if needed).
+- Provided by the maintainer: M8, the capability data of each managed model (windows, caps and
+  `stop`), from which phase 1 takes its values (T006, T013).
+- Open: M1 tenant provider keys on the hosted platform's route; M5 retention and size; M6 session
+  limits; M9 reasoning text on the route; M11 condensation for ordinary Runs; M12 the allow-listed
+  environments; M13 the later phases.

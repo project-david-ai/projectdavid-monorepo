@@ -375,7 +375,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **D28 Compute is bounded and recorded for every session, network or not.** Two CPUs, a CPU-time
   budget measured on the host (the runtime's CPU limit today is per process, E24), the session
   limits of D15, and the session's totals (requests, bytes, CPU seconds) in its closing event.
-  Mining is a compute abuse first; whether compute and egress are billed is M14.
+  Mining is a compute abuse first; compute and egress are metered per session and charged once
+  the billing service has a rate for them (M14).
 - **D29 Clients drive the coding agent through the SDK and the routes that exist.** A CLI, a UI or
   an editor uses an Assistant with the coding tool, threads, files, Runs and their stream, plus a
   new `workspaces` client (E27). No second client protocol is added
@@ -461,38 +462,49 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 
 ## 7. Left to the maintainer
 
+The review of this design on 2026-12-17 approved it and its phased plan. It accepted M2, M3, the
+open parts of M4, M7, M10 and M14 as proposed, the maintainer took on the data of M8, and it
+confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal.
+
 - **M1** Whether tenant provider keys may use the route on the hosted platform (proposed: no; for
   self-hosted deployments, see M15).
-- **M2** 402 or 429 for insufficient credit (proposed: 402, D8).
-- **M3** The tool names, after the read-only audit of consumer functions named `terminal` or
-  `file_editor` (proposed: OpenHands' names, D12; alternative: prefixed names).
+- **M2** 402 or 429 for insufficient credit. Accepted on 2026-12-17: 402, as proposed (D8).
+- **M3** The tool names. Accepted on 2026-12-17: OpenHands' names, `terminal` and `file_editor`
+  (D12), activated only after the read-only audit of consumer functions that use them (R1); the
+  alternative was prefixed names.
 - **M4** Network for sessions. Decided on 2026-12-17: an allow-list through the platform's egress
-  proxy (D17, D24 to D28). Still open: the default list (proposed in
-  contracts/egress-and-abuse.md, section 5), whether owners add hosts and how many (proposed: up to
-  20 exact names), and the rollout (proposed: owners that the operator lists first, then every
-  owner).
+  proxy (D17, D24 to D28). Its open parts were accepted as proposed in the review the same day:
+  the default list of contracts/egress-and-abuse.md, section 5; owners may add up to 20 exact names;
+  the rollout starts with the owners that the operator lists, then every owner.
 - **M5** Workspace retention and size (proposed: 72 hours after the last session closes, 1 GiB).
 - **M6** Session limits (proposed defaults in contracts/workspace-session.md), confirmed by
   measurement in phase 2.
-- **M7** The amendment of principles IX and VI (text in plan.md), in two steps: IX's unit of
-  disposal with phase 2a, and the network of IX and VI with phase 2b. Whether the first step is
-  MAJOR or MINOR; the second relaxes "no network" and is proposed as MAJOR.
-- **M8** The context window of each managed model, from the provider (Qwen3 Coder Next and GPT-OSS
-  120B are on public model cards; Ergo 1.0, Kimi, Qwen3 Next 80B and GPT-OSS 20B are not verified
-  here), and whether Bedrock's endpoint honours `stop`, so that the route can accept it.
+- **M7** The amendment of principles IX and VI (text in plan.md). Accepted on 2026-12-17 as
+  proposed: two steps, IX's unit of disposal with phase 2a and the network of IX and VI with phase
+  2b, each a MAJOR version (plan.md treats the first as a weakening of IX; the second relaxes "no
+  network").
+- **M8** The context window of each managed model (Qwen3 Coder Next and GPT-OSS 120B are on public
+  model cards; Ergo 1.0, Kimi, Qwen3 Next 80B and GPT-OSS 20B are not verified here), and whether
+  Bedrock's endpoint honours `stop`, so that the route can accept it. Decided on 2026-12-17: the
+  maintainer provides the authoritative capability data of each managed model, and the registry
+  takes its windows, caps and `stop` support from it (T006, T013); until a value arrives, the route
+  leaves it out or refuses the parameter, as written.
 - **M9** Whether the route forwards reasoning text as `reasoning_content` (proposed: yes; the caller
   pays for those tokens).
-- **M10** The evaluation's size, cost ceiling and acceptance margin (contracts/evaluation-protocol.md
-  proposes 50 development and 100 held-out instances and a starting margin).
+- **M10** The evaluation's size, cost ceiling and acceptance margin. Accepted on 2026-12-17 as
+  contracts/evaluation-protocol.md proposes: 50 development and 100 held-out instances and its
+  starting margin; whether a result is good enough stays the maintainer's call.
 - **M11** Whether ordinary Runs adopt the condensation, which would close PG-01 for all Runs.
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs
   that go on when their stream closes (E31).
-- **M14** Billing of a session's compute and egress (proposed: recorded per session from phases 2a
-  and 2b, and charged only when the billing service offers a rate for them, since Core holds no
-  monetary rates (D22); until then the CPU budget, the byte bounds and the sessions per owner bound
-  what one owner can use).
+- **M14** Billing of a session's compute and egress. Accepted on 2026-12-17 as proposed: this work
+  meters them, recorded per session from phases 2a and 2b, and they are charged only when the
+  billing service offers a rate for them, since Core holds no monetary rates (D22). The commercial
+  tariffs and the financial model are the maintainer's, outside this design, and the integration
+  with billing is planned jointly. Until then the CPU budget, the byte bounds and the sessions per
+  owner bound what one owner can use.
 - **M15** The route's sources on self-hosted deployments. Decided on 2026-12-17: managed models, and,
   when the operator turns it on, the open models that the deployment serves itself (Hugging Face
   models on its vLLM or Ollama servers, its fine-tuned models included). Provider keys on the route
@@ -570,8 +582,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **A sandbox per command**, with the working directory and environment carried by the platform: it
   fits principle IX as written and costs about 70 ms of start-up per command (gVisor's measured p50
   in [013 benchmarks](../013-execution-sandbox/benchmarks.md)), but it loses background processes
-  and interactive programs, and every command starts cold. Kept as the fallback if the amendment of
-  M7 is refused.
+  and interactive programs, and every command starts cold. It was the fallback had the amendment of
+  M7 been refused; M7 was accepted on 2026-12-17.
 - **Reusing the `computer` tool's shell**: it is not behind the isolation seam (E15) and is not
   acceptable for coding.
 - **Summarisation only, or masking only**: summarisation costs a model call each time and loses

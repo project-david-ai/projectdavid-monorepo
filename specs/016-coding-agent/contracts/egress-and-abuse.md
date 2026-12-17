@@ -130,7 +130,7 @@ high while its Run makes few calls is visible there.
 | Setting | Default | Effect |
 |---|---|---|
 | `CODING_EGRESS_ENABLED` | `false` | off: no session gets a socket, and a declaration that asks for network is refused; stopping the proxy cuts every live session's network at once and changes nothing else |
-| `CODING_EGRESS_OWNERS` | empty (nobody) | the owners who may turn network on; `*` means every owner. Proposed rollout: listed owners first (M4) |
+| `CODING_EGRESS_OWNERS` | empty (nobody) | the owners who may turn network on; `*` means every owner. Rollout (accepted, M4): listed owners first, then every owner |
 | `CODING_EGRESS_DENIED_OWNERS` | empty | owners refused even when listed; applies to sessions that start after the change |
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS` | section 5, empty | the operator's lists |
 | `CODING_EGRESS_MAX_OWNER_HOSTS` | 20 | the owner's additions per declaration |
@@ -139,7 +139,7 @@ An owner's permission is checked when the session opens, from the admission answ
 (workspace-session.md, section 4); a single-owner setting of this kind already exists in Core
 (research E25).
 
-## 5. The default list (proposed; the operator owns it)
+## 5. The default list (accepted on 2026-12-17, M4; the operator owns it)
 
 Exact names, no wildcard:
 
