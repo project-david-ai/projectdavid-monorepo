@@ -117,6 +117,15 @@ RUN python -m pip check && \
 # --- Copy sandbox app code ---
 COPY src/api/sandbox /app/sandbox
 
+# Exercise the real handler as the service user. The upload transport is mocked;
+# persistence, subprocess execution, CSV bytes and artifact framing are real.
+COPY docker/sandbox/smoke_legacy.py /tmp/smoke_legacy.py
+RUN if [ "${INSTALL_GVISOR}" = "false" ]; then \
+        test ! -e /opt/gvisor/runsc && ! command -v runsc; \
+    fi && \
+    su -s /bin/sh -c 'PYTHONPATH=/app python /tmp/smoke_legacy.py' sandboxuser && \
+    rm /tmp/smoke_legacy.py
+
 # --- Utilities ---
 COPY docker/common/wait-for-it.sh     /app/wait-for-it.sh
 COPY docker/sandbox/supervisord.conf  /etc/supervisor/conf.d/supervisord.conf
