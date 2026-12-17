@@ -9,7 +9,10 @@ OpenHands keeps a head and a tail and summarises the middle (research O1).
 
 ## 1. Budget
 
-- `W`: the model's context window (from the registry, research D10).
+- `W`: the model's context window: from the managed registry (research D10), or for another model
+  from the operator's `MODEL_LIMITS` (research D32); a model with neither gets
+  `CODING_DEFAULT_CONTEXT_WINDOW` (32,768 tokens), so that a self-hosted model is condensed too
+  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
 - `C`: the completion budget of the call.
 - `m`: a margin, the larger of 1,024 tokens and 2% of `W`.
 - Input budget `B = W - C - m`. For Qwen3 Coder Next (`W` 262,144, `C` 16,384) `B` is 240,517.

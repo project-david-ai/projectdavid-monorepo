@@ -11,7 +11,7 @@ invariants and one proposed gap in [contracts/proposed-invariants.md](contracts/
 Each becomes a catalogued invariant, with its tests and required mutants, in the change that builds
 its phase (principle VIII), and the constitution amendment that the design needs (principles IX and
 VI) is proposed in [plan.md](plan.md), applied in two steps by the two pull requests of phase 2. The
-decisions that belong to the maintainer are M1 to M14 in [research.md](research.md); M4, network for
+decisions that belong to the maintainer are M1 to M16 in [research.md](research.md); M4, network for
 sessions, was decided on 2026-12-17: an allow-list (research D17).
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
@@ -28,6 +28,9 @@ established open-source agent on the same model. Revised on 2026-12-17: sessions
 allow-listed network like Claude Code's cloud environments, through the platform's egress proxy,
 instead of no network until a package mirror; how that design prevents abuse (crypto mining,
 attacks on other hosts, data exfiltration) is in [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md).
+Also added on 2026-12-17: client apps (a terminal CLI, a UI, an IDE) and self-hosted deployments,
+which reach the same coding agent through the SDK and whose route can serve their own models
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)).
 
 What exists, verified on `dev` at `cb63f42` (each fact with its source and a command that reproduces
 it in [research.md](research.md), section 2):
@@ -52,9 +55,9 @@ it in [research.md](research.md), section 2):
   resolver and the web reader use it. A coding session's requests can pass the same policy at a
   proxy.
 
-This context specifies the coding agent in four phases, the second in two pull requests. Its
-proposed rules are `INV-COD-01` to `INV-COD-17` for the new context `coding` (this spec),
-`INV-INF-08` to `INV-INF-12` for `accounting`
+This context specifies the coding agent in four phases, the second in two pull requests, and a
+reference CLI as a later phase. Its proposed rules are `INV-COD-01` to `INV-COD-18` for the new
+context `coding` (this spec), `INV-INF-08` to `INV-INF-13` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)) and the process invariant `PI-16`, with one proposed gap
 (`PG-01`) for the legacy truncation. The ids are proposals: the catalogue gives the next free number
@@ -316,6 +319,91 @@ probe of [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section
 
 ---
 
+### User Story 9 - A client app drives the coding agent and shows its work as it happens (Priority: P1, phase 2a)
+
+A developer builds a client (a terminal CLI, a UI or an editor extension) on the SDK. It uploads a
+local directory into a thread's workspace, starts a coding Run, shows each command, its output and
+each edit as they happen, and downloads the diff at the end. The same client works against the
+hosted platform and a self-hosted Core.
+
+**Why this priority**: a coding agent that its users cannot watch or steer from their own tools is
+hard to adopt; the SDK has no workspace methods and no events for coding calls today (research E26,
+E27).
+
+**Independent Test** (planned, phase 2a): an SDK test over a scripted Core stream maps each coding
+frame to its event; an end-to-end test with a scripted model uploads a directory, runs, receives
+every frame in order and downloads the diff; a canary test finds the frames' content in no table,
+ledger event or log line.
+
+**Acceptance Scenarios**:
+
+1. **Given** a local directory that is a git repository, **When** the client calls
+   `upload_directory`, **Then** the workspace holds the files git lists as tracked or as untracked
+   and not ignored, without `.git`, and an archive over the workspace limit is refused before it is
+   uploaded (contracts/clients-and-self-hosting.md, section 2).
+2. **Given** a coding Run in progress, **When** the model runs a command or edits a file, **Then**
+   the client receives `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`,
+   capped like the model's view (INV-COD-18).
+3. **Given** a client whose stream closed during a coding Run, **When** it comes back, **Then** the
+   Run was cancelled, as every Run is when its stream closes (research E31), the workspace holds
+   every change made so far, the thread's tool messages show what the model saw, and a new message
+   on the same thread continues the work; live output is not replayed (INV-COD-18).
+
+---
+
+### User Story 10 - A self-hosted deployment runs the coding agent and the route with its own models (Priority: P2, phases 1 to 3)
+
+An operator runs Core on their own servers with a local model server or their own provider keys.
+Their users drive the coding agent through the SDK as on the hosted platform, and their external
+agents use the OpenAI-compatible route with the deployment's own models.
+
+**Why this priority**: self-hosting is a way the platform is distributed (spec 011), and a design
+that serves only managed models would leave those deployments with an empty route and no window for
+condensation.
+
+**Independent Test** (planned, phases 1 to 3): on the self-host stack with a `vllm/` or `ollama/`
+model listed in `MODEL_LIMITS`, the OpenAI client completes a tool-calling exchange through the
+route with `OPENAI_COMPAT_SOURCES=local`, and a coding Run imports, edits, tests and exports a
+repository; no call reaches the managed billing service.
+
+**Acceptance Scenarios**:
+
+1. **Given** `OPENAI_COMPAT_SOURCES` left at `managed`, **When** a local model is requested, **Then**
+   it is `model_not_found` (INV-INF-13).
+2. **Given** `local` turned on and a model listed in `MODEL_LIMITS`, **When** it is requested,
+   **Then** it is served, recorded as a usage attempt of the key's owner and never sent to the
+   managed billing service (INV-INF-13).
+3. **Given** `provider_keys` turned on, **When** a model of a provider is requested, **Then** only
+   the key owner's own provider key is used, and without one the model is `model_not_found`
+   (INV-INF-13).
+4. **Given** a host that cannot run gVisor, **When** a coding call arrives, **Then** it is refused
+   with a fixed text, and the sandbox's doctor command names the cause (INV-COD-02).
+
+---
+
+### User Story 11 - A developer runs the coding agent from a terminal on their own repository (Priority: P3, later phase)
+
+A developer types one command in their repository. The CLI uploads the repository, starts a coding
+Run, shows the work as it happens, and at the end applies the diff to the local checkout after the
+developer confirms. It never commits or pushes.
+
+**Why this priority**: it is the first ready-made client and proves the SDK surface, but every part
+of it rests on User Story 9, so it comes after phase 2a.
+
+**Independent Test** (planned, later phase): the CLI against a test deployment with a scripted
+model on a small repository: the confirmation is asked before `git apply`, a refusal leaves the
+checkout unchanged, and no commit or push is ever made.
+
+**Acceptance Scenarios**:
+
+1. **Given** a repository with a failing test, **When** the developer runs the CLI with a request,
+   **Then** the commands, their output and the edits are shown as they happen, and the diff is
+   applied only after the developer confirms (contracts/clients-and-self-hosting.md, section 5).
+2. **Given** `--continue`, **When** the developer sends a follow-up, **Then** the same thread and
+   workspace are used.
+
+---
+
 ### Edge Cases
 
 - A client disconnects in the middle of a streamed completion: the provider stream is closed, the
@@ -352,6 +440,13 @@ probe of [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section
   the session itself stays.
 - A host that the owner added resolves to a private address: refused when it is requested, by
   principle VI's policy, whatever its name.
+- A client disconnects in the middle of a coding Run: the Run is cancelled, as every Run is today
+  when its stream closes (research E31); its session closes with the attempt, the workspace keeps
+  its changes, and nothing is replayed.
+- A self-hosted deployment turns on `local` but does not list a model of its server in
+  `MODEL_LIMITS`: the route does not list that model and answers it `model_not_found`.
+- A coding Run uses a model with no known window: condensation takes
+  `CODING_DEFAULT_CONTEXT_WINDOW` (32,768 tokens).
 
 ## Requirements *(mandatory)*
 
@@ -367,13 +462,14 @@ Phase 1 (the route):
   `X-API-Key`, verified by the one key check that exists (hash, expiry, erasure fence); a key sent in
   both headers MUST be the same; every other route MUST ignore a bearer as it does today; every
   refusal MUST use one fixed text. Proposed invariant: INV-IAM-10.
-- **FR-003** (models): The route MUST serve the managed models that are public (or commissioned for
-  the owner) and nothing else; it MUST refuse tenant provider credentials; an unknown, private or
+- **FR-003** (models): With its default source the route MUST serve the managed models that are
+  public (or commissioned for the owner) and nothing else (FR-035 adds the sources of self-hosted
+  deployments); it MUST refuse provider credentials in a request; an unknown, private or
   unavailable model MUST be `model_not_found`. Proposed invariant: INV-INF-08.
-- **FR-004** (billing): Each completion MUST be exactly one accounted attempt of the key's owner
-  through the managed transport that exists (claim, admission, dispatch, finalisation, settlement or
-  rejection); nothing is dispatched without admission, and success (`[DONE]` or the body) is sent
-  only after settlement. Proposed invariant: INV-INF-09.
+- **FR-004** (billing): Each completion of a managed model MUST be exactly one accounted attempt of
+  the key's owner through the managed transport that exists (claim, admission, dispatch,
+  finalisation, settlement or rejection); nothing is dispatched without admission, and success
+  (`[DONE]` or the body) is sent only after settlement. Proposed invariant: INV-INF-09.
 - **FR-005** (stateless): The route MUST create no Thread, Message, Run or Action, MUST execute no
   tool (tool calls are returned), and MUST store and log no text of the request or the reply.
   Proposed invariant: INV-INF-10.
@@ -483,8 +579,32 @@ Every phase:
 
 - **FR-032** (executable rules): The change that builds a phase MUST catalogue that phase's proposed
   invariants with tests and required mutants, update the specs of the contexts it touches (002, 007,
-  009, 013, 014 and this one), and, for each of the two pull requests of phase 2, amend the
-  constitution as proposed in plan.md, all in one pull request (the constitution's governance).
+  009, 011, 012, 013, 014 and this one), and, for each of the two pull requests of phase 2, amend
+  the constitution as proposed in plan.md, all in one pull request (the constitution's governance).
+
+Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
+
+- **FR-033** (SDK, phase 2a): The SDK MUST offer a method for each workspace route and a helper that
+  packs and uploads a local directory, refusing an archive over the workspace limit before it is
+  uploaded. No invariant: SDK tests (tasks.md).
+- **FR-034** (stream, phase 2a): Core MUST show each coding call in the Run's stream as
+  `coding_call`, `coding_output`, `coding_edit` and `coding_result` frames, capped like the model's
+  view, only in the stream of the request that drives the Run, and MUST NOT store or log them; the
+  SDK MUST map them to typed events. Proposed invariant: INV-COD-18.
+- **FR-035** (route sources, phase 1): The route MUST serve only managed models unless the operator
+  turns on `local` or `provider_keys`; a call to those sources MUST use only the deployment's own
+  servers or the key owner's own provider key, MUST be recorded as a usage attempt of the owner and
+  MUST NOT reach the managed billing service. Proposed invariant: INV-INF-13.
+- **FR-036** (model limits, phase 1): A model outside the managed registry MUST take its context
+  window and completion cap from the operator's map (`MODEL_LIMITS`), which the route, the
+  completion budget of coding Runs and condensation all use. No invariant: a configuration test
+  (tasks.md).
+- **FR-037** (self-host stack, phases 2a and 2b): The self-host stack MUST carry the coding agent:
+  its settings in the env example with network off, the egress proxy on a network of its own with
+  the sessions' socket volume, and CA files that the launcher creates once. No invariant: the
+  platform package's tests (tasks.md).
+- **FR-038** (CLI, later phase): A reference CLI MUST apply an exported diff to the local checkout
+  only after the user confirms, and MUST never commit or push. No invariant: a later phase.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -498,8 +618,9 @@ Every phase:
   a mask boundary, or a summary that replaces the middle of the history.
 - Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
   **EnvironmentImage** (an operator's allow-listed guest toolset), **EgressPolicy** (a session's
-  network level, host list and bounds), **CompletionRequest** and **ManagedModelCard** (route side,
-  in the `accounting` context).
+  network level, host list and bounds), **CompletionRequest**, **ManagedModelCard** and
+  **ModelLimits** (a window and a completion cap for a model outside the managed registry; route
+  side, in the `accounting` context).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service.
 
@@ -536,6 +657,13 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   metadata address, an internal service name, a host off the list, an upload, a push and a credential
   header all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
   path, query or body.
+- **SC-011** (phase 2a): A client built only on the SDK uploads a local directory, runs a coding Run,
+  shows every command, its output and every edit as they happen, and downloads the diff; the
+  frames' content appears in no table, ledger event or log line.
+- **SC-012** (phases 1 to 3, self-hosted): On the self-host stack with a local model listed in
+  `MODEL_LIMITS`, the OpenAI client completes a tool-calling exchange through the route, and a
+  coding Run imports, edits, tests and exports a repository, with no call to the managed billing
+  service.
 
 ## Assumptions
 
@@ -555,6 +683,8 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 - gVisor lets a sandbox with no network connect to a host socket mounted into it when started with
   `--host-uds=open`, and the package tools in use honour the proxy variables and a CA bundle given
   by a variable (research.md, section 6); both are measured in phase 2b.
+- A self-hosted deployment runs the same Core and sandbox images as the hosted platform; what
+  differs is its configuration and which model providers it has.
 - Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam
   and the inference accounting that exist: [002](../002-identity-access/spec.md) (keys, erasure),
   [003](../003-conversation/spec.md) (threads and messages), [004](../004-agent-configuration/spec.md)
@@ -576,5 +706,7 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   the hosts they belong to (like Claude Code's network secrets, research O13), and a caching mirror
   in front of the default registries (research R10).
 - The OpenAI Responses API and the Anthropic Messages API on the route; tenant provider keys on the
-  route (M1).
+  route of the hosted platform (M1).
+- A TypeScript SDK, editor plugins, an Agent Client Protocol adapter, and tools that run on the
+  user's own machine (M16).
 - Adopting condensation for Runs that do not use the coding tool (M11).

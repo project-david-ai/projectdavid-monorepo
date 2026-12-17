@@ -4,7 +4,8 @@ Proposed; nothing here exists yet. A workspace holds a thread's coding files; a 
 gVisor sandbox with a persistent shell that works on them for one attempt of one Run. Rules:
 INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
 run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
-A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md).
+A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md). The SDK's methods for
+the workspace routes: [clients-and-self-hosting.md](clients-and-self-hosting.md), section 2.
 
 ## 1. Where things run
 

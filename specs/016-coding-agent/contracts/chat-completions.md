@@ -2,9 +2,10 @@
 
 Proposed; nothing here exists yet. The route is a client edge over Core's managed transport: it
 speaks OpenAI Chat Completions to the caller and runs every completion as one accounted attempt of
-the key's owner. Rules: INV-IAM-10 and INV-INF-08 to INV-INF-12
-([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, O2,
-O12.
+the key's owner. A self-hosted deployment may also serve its own models through it (section 4,
+"Other sources", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4). Rules:
+INV-IAM-10 and INV-INF-08 to INV-INF-13 ([proposed-invariants.md](proposed-invariants.md)). Facts
+it rests on: research.md E1 to E7, E28, O2, O12.
 
 ## 1. Routes and switches
 
@@ -18,7 +19,11 @@ O12.
   and answer like any unknown path.
 - When it is `true` but the managed path is off (`BEDROCK_ENABLED`,
   `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` not all `true`),
-  completions answer 503 `service_unavailable` and the model list is empty.
+  completions of managed models answer 503 `service_unavailable` and the list holds no managed
+  model; it is empty unless the operator turns on another source.
+- `OPENAI_COMPAT_SOURCES` (default `managed`) names the sources the route serves: `managed`, and,
+  for self-hosted deployments, `local` and `provider_keys`
+  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 4; INV-INF-13).
 - `POST /v1/completions` and every other route are unchanged.
 
 ## 2. The key
@@ -99,6 +104,16 @@ any name, and any field not listed in this section.
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
 | client disconnects | 1 | 1 | settled if final usage arrived, otherwise held | 0 | yes |
 
+### Other sources (self-hosted deployments)
+
+For a model of the `local` or `provider_keys` source, steps 1 to 3, 6 and 9 are the same. Step 4
+opens the accounting scope with the owner, the model and, for `provider_keys`, the key owner's own
+provider key; step 5 calls the deployment's server or the provider with that key, never through the
+managed transport and never with another owner's key. There is no admission, settlement or
+rejection, so 402 never applies and `[DONE]` or the body is sent when the reply ends. The call is an
+inference usage attempt of the owner, recorded where usage persistence is on, as on the Run path
+(INV-INF-13).
+
 ## 5. Response, not streamed
 
 `200` with a `chat.completion` object, sent only after settlement:
@@ -144,11 +159,11 @@ it.
 | 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
 | 402 | `insufficient_quota` | `insufficient_quota` | the billing service refuses the hold (research D8, M2) |
 | 403 | `invalid_request_error` | `permission_denied` | a read-only key asks for a completion |
-| 404 | `invalid_request_error` | `model_not_found` | unknown, private, not managed or not available model; the text does not say which |
+| 404 | `invalid_request_error` | `model_not_found` | unknown, private, outside the sources turned on, or not available model; the text does not say which |
 | 413 | `invalid_request_error` | `request_too_large` | the body is over the limit |
 | 429 | `rate_limit_exceeded` | `rate_limit_exceeded` | no in-flight slot; `Retry-After` is set |
 | 502 | `server_error` | `upstream_error` | the provider failed, or the reply could not be settled (the non-streamed body is not sent) |
-| 503 | `server_error` | `service_unavailable` | the managed path is switched off |
+| 503 | `server_error` | `service_unavailable` | the managed path is switched off (for a managed model) |
 
 The official OpenAI client retries 408, 409, 429 and every status from 500 (research O12); 402 is
 therefore not retried, and an agent out of credit stops.
@@ -164,7 +179,9 @@ therefore not retried, and an agent out of credit stops.
 ```
 
 - Only the public managed models (and those commissioned for the owner) while the managed path is
-  on; an empty list otherwise.
+  on, plus the models of the other sources that the operator turns on; an empty list otherwise. For
+  a model outside the managed registry, `context_window` and `max_completion_tokens` come from
+  `MODEL_LIMITS`, and the `supports_*` fields are left out.
 - `created` is a fixed value per model kept in the registry, not the time of the request.
 - `context_window` comes from the provider's model card and is left out for a model whose window
   is not verified (research M8). The example's window is the model's native 262,144 tokens; the

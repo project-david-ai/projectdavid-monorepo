@@ -158,7 +158,8 @@ outcome only (INV-COD-10).
   the model gets the fixed text above and the turn counts against the budget.
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
-  (research E8, D21).
+  (research E8, D21); for a model outside the managed registry, the cap in the operator's
+  `MODEL_LIMITS` (research D32).
 - **Unknown outcomes (INV-COD-07).** A call whose worker was lost is closed by the harness as an
   unknown outcome and told to the model once (INV-HRN-09); it is never executed again, and the
   session it ran in is closed with its attempt.
@@ -169,3 +170,7 @@ outcome only (INV-COD-10).
 - **No git credential, no push.** The platform gives a session no credential of any kind, and the
   egress proxy refuses a push and any credential sent from the guest (phase 2b); the owner takes
   the result as an exported diff (workspace-session.md, section 2) and pushes it from their side.
+- **What a client sees (INV-COD-18).** Each call reaches the stream of the request that drives the
+  Run as `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`, capped like
+  the text the model sees and never stored
+  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 3).

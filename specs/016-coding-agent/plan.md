@@ -17,8 +17,12 @@ downloads, reached only through an egress proxy of the platform that applies pri
 outputs masked first, the middle summarised only when needed, the task and whole tool exchanges
 always kept. Phase 4 compares Core's coding agent with OpenHands on the same model on a fixed list
 of SWE-bench Verified tasks. The agent is Core's own loop and harness ([014](../014-agent-harness/plan.md));
-OpenHands is used from outside, never embedded. This change is the design only; the facts,
-decisions and maintainer items are in [research.md](research.md).
+OpenHands is used from outside, never embedded. Client apps (a terminal CLI, a UI, an IDE) drive
+the coding agent through the SDK, which gains workspace methods and typed events for the coding
+frames of a Run's stream (phase 2a); a self-hosted deployment runs the same agent, and its route may
+serve the deployment's own models (phase 1); a reference CLI is a later phase
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). This change is
+the design only; the facts, decisions and maintainer items are in [research.md](research.md).
 
 ## Technical Context
 
@@ -30,7 +34,8 @@ accounting services and Redis; phase 2 reuses the sandbox seam, `runsc` and the 
 adds `ripgrep` to the coding environment image; phase 2b's egress proxy reuses Core's outbound
 policy module and the `cryptography` package that Core already depends on (for its certificates);
 phase 4's tool has its own environment with the `swebench` package and an OpenHands release (both
-MIT), outside Core's dependencies
+MIT), outside Core's dependencies; the SDK needs none new (its directory upload packs with the
+standard library and, in a git repository, asks `git` for the file list)
 
 **Storage**: no table and no column. The route writes inference usage attempts that exist. A
 workspace is a directory tree of the sandbox service (tree, baseline, undo history, metadata); a
@@ -41,11 +46,14 @@ not the database) gains a context window per model
 **Testing**: pytest in `tests/invariants/` (offline: scripted managed provider and billing service
 for phase 1, a scripted model for phases 2 and 3), the real-runtime sandbox suite
 (`apps/core/tests/sandbox_isolation/`, CI job `image`) for sessions and, from phase 2b, their
-network probes; the proxy's decisions over a table of requests, offline; the required kill list,
-and the Core unit tests
+network probes; the proxy's decisions over a table of requests, offline; the SDK's tests
+(`packages/sdk/tests/`) for the workspace methods and the coding events over scripted routes and a
+scripted stream; the platform package's tests (`packages/platform/tests/`) for the self-host stack;
+the required kill list, and the Core unit tests
 
 **Target Platform**: the Core API container (route, engine, condensation), the sandbox container
-(sessions, workspaces) and, from phase 2b, the egress proxy container; the evaluation runs on a
+(sessions, workspaces) and, from phase 2b, the egress proxy container, on the hosted platform and in
+the self-host stack alike; clients on the user's machine through the SDK; the evaluation runs on a
 separate x86_64 machine with Docker
 
 **Project Type**: modules inside the existing web application and sandbox service, and one new
@@ -60,14 +68,17 @@ a request through the proxy adds one TLS termination and the policy check per co
 name resolution per host per session. Masking costs no model call; a summary costs one accounted
 call per condensation
 
-**Constraints**: managed models only on the route; no tool executed by the route; no content stored
-or logged; no network in a session unless its Run's snapshot turns the allow-list on, and then
-downloads only, through the egress proxy only; no fallback to a weaker runtime; nothing replayed
-after a lost worker; ordinary chat and every existing route unchanged
+**Constraints**: managed models only on the route, unless a self-hosted operator turns on its own
+sources (never the managed billing for them); no tool executed by the route; no content stored or
+logged, the coding frames of a Run's stream included; no network in a session unless its Run's
+snapshot turns the allow-list on, and then downloads only, through the egress proxy only; no
+fallback to a weaker runtime; nothing replayed after a lost worker; ordinary chat and every existing
+route unchanged
 
-**Scale/Scope**: 2 route groups (3 paths), 2 coding tools, 4 workspace routes, 1 new container (the
-egress proxy), 3 aggregates, 23 proposed rules (17 `coding`, 5 `accounting`, 1 `identity`) plus 1
-process invariant, 1 proposed gap, 1 proposed amendment in two steps
+**Scale/Scope**: 2 route groups (3 paths), 2 coding tools, 4 workspace routes, 7 SDK workspace
+methods, 4 stream frame types, 1 new container (the egress proxy), 3 aggregates, 25 proposed rules
+(18 `coding`, 6 `accounting`, 1 `identity`) plus 1 process invariant, 1 proposed gap, 1 proposed
+amendment in two steps; a reference CLI later
 
 ## Constitution Check
 
@@ -77,13 +88,13 @@ amendment of principles IX and VI below, made in two steps by its two pull reque
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own (INV-IAM-10, INV-INF-08, INV-COD-03, INV-COD-04, INV-COD-14) |
+| I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `provider_keys` source it uses only the key owner's own provider key; a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run (INV-IAM-10, INV-INF-08, INV-INF-13, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18) |
 | II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step (INV-COD-04, PI-16) |
 | III Aggregates own their invariants | Passes | usage only through the inference usage service; Run and Action statuses only through their services; workspaces only through their service; the `condensation` key of a message's metadata is reserved for the engine (INV-INF-09, INV-COD-13) |
-| IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body (INV-COD-10, INV-COD-13, INV-COD-17) |
+| IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body; the coding frames of the stream are never stored, so the record stays what INV-COD-10 allows (INV-COD-10, INV-COD-13, INV-COD-17, INV-COD-18) |
 | V Secrets never leave, errors say nothing | Passes | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16) |
 | VI Outbound access policy-gated | Passes for phases 1, 2a, 3 and 4; 2b needs the amendment below | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it (INV-COD-15, research D17) |
-| VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes (INV-COD-13) |
+| VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes; the four coding frames are new stream types that the SDK maps to typed events, and an older SDK skips them (INV-COD-13, INV-COD-18) |
 | VIII Invariants are executable | Passes as a plan | every proposed rule names its test and its required mutant (contracts/proposed-invariants.md); each is catalogued by the phase that builds it (tasks.md) |
 | IX Untrusted code in a disposable, least-privilege sandbox | Needs the amendment below for phase 2 | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16) |
 | X Agent execution explicit, bounded and durable | Passes | coding needs Agent Mode and a declared mode in the Run's snapshot; the engine stays the one loop; a session dies with its attempt; nothing is replayed (INV-COD-01, INV-COD-05, INV-COD-07) |
@@ -139,11 +150,12 @@ its author.
 
 | Phase | Pull request | Builds | Catalogues | Depends on |
 |---|---|---|---|---|
-| 1 | `feat(core)`: OpenAI-compatible chat completions for managed models | the route, the bearer dependency, the in-flight limit, a context window per model | INV-IAM-10 (002), INV-INF-08 to 12 (007) | nothing |
-| 2a | `feat(core)`: coding tools in gVisor sessions | the `coding` tool type, `terminal`, `file_editor`, sessions with a CPU-time budget, workspaces and their routes, admission by attempt, the environment image, SDK methods | context `coding` (this spec), INV-COD-01 to 11, PI-16; step 1 of the amendment | spec 014 (merged); spec 015 if it lands first |
-| 2b | `feat(core)`: allow-listed network for coding sessions | the egress proxy container, the per-session socket and the guest relay, the `network` and `allowed_hosts` fields, the default and deny lists, the bounds, the log and the session's totals | INV-COD-14 to 17; step 2 of the amendment | phase 2a |
-| 3 | `feat(core)`: context condensation for coding Runs | masking, summaries, the exchange-preserving fallback, `context_exhausted` | INV-COD-12, INV-COD-13; PG-01 as an open gap of `runs` | phase 2a |
+| 1 | `feat(core)`: OpenAI-compatible chat completions for managed models | the route, the bearer dependency, the in-flight limit, a context window per model, the route's sources and the model limits map for self-hosted deployments | INV-IAM-10 (002), INV-INF-08 to 13 (007) | nothing |
+| 2a | `feat(core)`: coding tools in gVisor sessions | the `coding` tool type, `terminal`, `file_editor`, sessions with a CPU-time budget, workspaces and their routes, admission by attempt, the environment image, the coding frames of the stream, the SDK's workspace methods and coding events, the coding settings in the self-host env example | context `coding` (this spec), INV-COD-01 to 11, INV-COD-18, PI-16; step 1 of the amendment | spec 014 (merged); spec 015 if it lands first |
+| 2b | `feat(core)`: allow-listed network for coding sessions | the egress proxy container, the per-session socket and the guest relay, the `network` and `allowed_hosts` fields, the default and deny lists, the bounds, the log and the session's totals; the proxy, its network, the socket volume and the CA files in the self-host stack | INV-COD-14 to 17; step 2 of the amendment | phase 2a |
+| 3 | `feat(core)`: context condensation for coding Runs | masking, summaries, the exchange-preserving fallback, `context_exhausted`, windows from the managed registry or the model limits map | INV-COD-12, INV-COD-13; PG-01 as an open gap of `runs` | phase 2a |
 | 4 | `chore(tools)`: SWE-bench comparison | `tools/eval/swebench/`, the instance lists, the report | nothing (a measurement) | phases 1, 2a and 3 (both arms run without network) |
+| Later | `feat(sdk)`: reference CLI | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes | nothing new (it uses the SDK surface of phase 2a) | phase 2a |
 
 ## Project Structure
 
@@ -161,6 +173,7 @@ specs/016-coding-agent/
 │   ├── coding-tools.md            # phase 2: the declaration and the two tools
 │   ├── workspace-session.md       # phase 2: workspaces, sessions, admission, limits
 │   ├── egress-and-abuse.md        # phase 2b: network levels, the egress proxy, bounds, threats and controls
+│   ├── clients-and-self-hosting.md # SDK methods, coding stream events, self-hosted deployments, the CLI
 │   ├── context-condensation.md    # phase 3: masking, summaries, fallback
 │   ├── evaluation-protocol.md     # phase 4: the comparison
 │   └── proposed-invariants.md     # the proposed rules and gap; replaced by the generated invariants.md when catalogued
@@ -178,8 +191,9 @@ apps/core/src/api/entities_api/
 ├── services/inflight_limit.py               # phase 1: per-owner completions in flight (Redis)
 ├── dependencies.py                          # phase 1: the key from Authorization: Bearer or X-API-Key, one check
 ├── clients/bedrock_models.py                # phase 1: context_window per model
+├── services/model_limits.py                 # phase 1: MODEL_LIMITS and the route's sources (self-hosted deployments)
 ├── platform_tools/definitions/coding/       # phase 2: terminal and file_editor definitions, plan and build variants
-├── orchestration/mixins/coding_mixin.py     # phase 2: routes coding calls to the session, cut-off rule
+├── orchestration/mixins/coding_mixin.py     # phase 2: routes coding calls to the session, cut-off rule, the coding frames of the stream
 ├── routers/workspaces_router.py             # phase 2: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
 ├── routers/sandbox_auth_router.py           # phase 2: admission by attempt for coding tokens
 ├── harness/hooks.py                         # phase 2: close the session when the attempt ends
@@ -195,7 +209,16 @@ apps/core/src/api/coding_egress/
 └── proxy.py                                 # phase 2b: per-session listeners, TLS, principle VI's policy and pinning, forwarding, the log
 apps/core/docker/coding_egress/              # phase 2b: the proxy's image and its network (outbound internet only)
 apps/core/docker/sandbox/                    # phase 2: the coding environment image (ripgrep added)
-packages/sdk/                                # phase 2: workspace methods
+packages/sdk/src/projectdavid/
+├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
+├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent
+├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events
+└── cli/                                     # later: the reference CLI (projectdavid-code)
+packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
+packages/platform/
+├── docker-compose.yml                       # 2b: the egress proxy, its network, the socket volume (and the packaged copy)
+├── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env)
+└── projectdavid_platform/start_orchestration.py  # 2b: the launcher creates the egress CA files once
 tests/invariants/test_openai_compat.py       # phase 1
 tests/invariants/test_coding_agent.py        # phases 2 and 3
 tests/invariants/test_coding_egress.py       # phase 2b
@@ -211,7 +234,9 @@ guest helper runs inside the sandbox so that no path the guest controls is opene
 The egress proxy is a container of its own (research D26): the sandbox image does not hold Core's
 outbound policy (research E23), and a proxy with no route to the platform's networks is a second
 wall behind the address check. Condensation sits in the engine's context building, where the
-legacy truncation is called today.
+legacy truncation is called today. The client side is the SDK because it is the platform's published
+client (spec 012) and works against the hosted platform and a self-hosted Core alike; the CLI is a
+layer over it, so that no client reaches Core in a way the SDK cannot.
 
 ## Complexity Tracking
 
@@ -224,6 +249,8 @@ legacy truncation is called today.
 | A deployment CA that guests trust | without ending TLS the proxy cannot hold requests to downloads, refuse credentials or check `Host` (research D25); the CA is trusted by guests only and its key stays in the proxy (research R9) |
 | A second request header for keys | OpenAI clients send `Authorization: Bearer`; it is accepted on the two route groups only, through the one key check (research D5) |
 | OpenAI's vocabulary at the edge of the route | it is the client's protocol; inside, the attempt, its statuses and its accounting are Core's (research D3) |
+| Content (command output, diffs) in the coding frames of a Run's stream | a client cannot show the work as it happens without it; the frames go only to the stream of the request that drives the Run, are capped like the model's view and are never stored or logged (research D30, R12) |
+| Route sources other than managed models (`local`, `provider_keys`) | self-hosted deployments may have no managed models; the sources are off by default, never billed by the platform and never use another owner's key (research D31, R13) |
 | Edits under `apps/` in phases 1 to 3 although the root `AGENTS.md` still says `apps/` is not edited | the same departure as in [014 plan](../014-agent-harness/plan.md#complexity-tracking): the monorepo is the source of truth since the cutover |
 
 Beyond those, the shared decisions in [001 plan](../001-platform-baseline/plan.md#complexity-tracking)

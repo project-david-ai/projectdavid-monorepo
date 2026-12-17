@@ -13,11 +13,12 @@ generated `invariants.md` of the context `coding`. The phase 1 rules belong to t
 | Id | Context | Aggregate | Rule |
 |---|---|---|---|
 | INV-IAM-10 | identity | ApiKey | A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes and is verified by the one key check (hash, expiry, erasure fence); a key sent in both headers must be the same key; every refusal is one fixed text. |
-| INV-INF-08 | accounting | InferenceUsageAttempt | The OpenAI-compatible route serves only managed models that are public or commissioned for the owner; it accepts no tenant provider credential; an unknown, private, unmanaged or unavailable model is answered `model_not_found` without saying which. |
-| INV-INF-09 | accounting | InferenceUsageAttempt | Each completion of the route is exactly one accounted attempt of the key's owner through the managed transport; nothing is dispatched without admission; `[DONE]` or the non-streamed body is sent only after settlement, and never when the final usage is missing. |
+| INV-INF-08 | accounting | InferenceUsageAttempt | With its default source the OpenAI-compatible route serves only managed models that are public or commissioned for the owner (INV-INF-13 adds the operator's other sources); it accepts no provider credential in a request; a model that is unknown, private, outside the sources turned on or unavailable is answered `model_not_found` without saying which. |
+| INV-INF-09 | accounting | InferenceUsageAttempt | Each completion of a managed model through the route is exactly one accounted attempt of the key's owner through the managed transport; nothing is dispatched without admission; `[DONE]` or the non-streamed body is sent only after settlement, and never when the final usage is missing. |
 | INV-INF-10 | accounting | InferenceUsageAttempt | The route is stateless and runs nothing: it creates no Thread, Message, Run or Action, executes no tool (calls are returned to the caller), and stores or logs no text of the request or the reply. |
 | INV-INF-11 | accounting | InferenceUsageAttempt | The route refuses unknown parameters and parameters it cannot honour, naming them; it names in a header every parameter it accepts without applying; every error is an OpenAI error object with a fixed text, and no provider text or internal detail reaches the caller. |
 | INV-INF-12 | accounting | InferenceUsageAttempt | Body size, message and tool counts, the completion budget (at most the model's cap) and the owner's completions in flight are checked before the attempt is claimed; a request refused by any of them spends nothing. |
+| INV-INF-13 | accounting | InferenceUsageAttempt | The route serves a model of the deployment's own servers only when the operator turns on `local` and lists the model in `MODEL_LIMITS`, and a provider's model only when the operator turns on `provider_keys` and the key's owner has a provider key for it; such a call uses only that server or the key owner's own provider key, is a usage attempt of the key's owner, and never reaches the managed billing service. |
 
 Planned proofs (`tests/invariants/test_openai_compat.py`, offline, over the transport's scripted
 provider and billing doubles): both headers on the new routes and on an unrelated route; erased,
@@ -25,11 +26,17 @@ expired and unknown keys give the same body; private and unknown models give the
 provider credential in the body is refused; the seven outcomes of
 [chat-completions.md](chat-completions.md) section 4 give their counts; canary text from a request
 and a reply never appears in the captured logs or in any table; each refused parameter is named.
+For the sources (13): with the default source a local model and a provider's model are
+`model_not_found`; with `local` on, a listed model is served and an unlisted one is not; with
+`provider_keys` on, a call carries the key owner's provider key and never another owner's, and an
+owner with none gets `model_not_found`; a local or provider call never reaches the billing double.
 
 Required mutants (examples): accept a bearer on `GET /v1/threads/{id}`; skip the erasure fence for a
 bearer key; serve a private model; send `[DONE]` before settlement; send `[DONE]` without final
 usage; drop an unknown parameter instead of refusing it; forward the provider's error text; take
-the in-flight slot after the claim.
+the in-flight slot after the claim; serve a local model with the default source; serve a local model
+that `MODEL_LIMITS` does not list; use another owner's provider key; send a local call to the
+billing service.
 
 ## Phases 2a, 2b and 3: the context `coding`
 
@@ -52,6 +59,7 @@ the in-flight slot after the claim.
 | INV-COD-15 | WorkspaceSession | 2b | The proxy forwards a request only to a host name on the session's list (the operator's default list less its deny list, plus at most 20 exact names of the owner from the Run's snapshot), checked before the name is resolved; never to an IP literal; over HTTPS on port 443 only; and only when every address of the name passes principle VI's policy (or the operator's private list for that exact origin), pinned for the session. |
 | INV-COD-16 | WorkspaceSession | 2b | Requests through the proxy are downloads: `GET` and `HEAD`, and `POST` only for a git fetch negotiation with a bounded body; a push, any other method or body, a protocol upgrade, a `Host` that differs from the tunnel's name and a credential header from the guest are refused; the proxy adds no credential. |
 | INV-COD-17 | WorkspaceSession | 2b | A session's requests per minute, open connections, bytes each way and time per request are bounded by default, and passing a bound refuses the request; each proxied request is logged with the session, the owner's hash, the host, the method, the status and the sizes, never a path, a query, a header value or a body; the session's closing event holds its totals and its CPU seconds. |
+| INV-COD-18 | WorkspaceSession | 2a | The coding frames of a Run's stream (`coding_call`, `coding_output`, `coding_edit`, `coding_result`) go only to the stream of the request that drives the Run, carry output and diffs capped like the model's view, and are never stored or logged; the record of a coding call stays what INV-COD-10 allows. |
 
 | Id | Spans | Phase | Rule |
 |---|---|---|---|
@@ -59,7 +67,9 @@ the in-flight slot after the claim.
 
 Planned proofs: `tests/invariants/test_coding_agent.py` runs the real engine over a scripted model
 (as spec 014's proofs do) with the session layer replaced by a recording double for the offline
-rules (01, 04, 05, 07 to 13, PI-16); the real-runtime suite (`apps/core/tests/sandbox_isolation/`,
+rules (01, 04, 05, 07 to 13, 18, PI-16; for 18, the four frames of each call arrive in order and
+capped, and a canary in a command's output and in an edit reaches the stream and no table, ledger
+event or log line); the real-runtime suite (`apps/core/tests/sandbox_isolation/`,
 CI job `image`) runs the isolation probes of spec 013 inside a coding session, a link that leads out
 of the workspace, the read-only mount of plan mode and the limits (02, 03, 06, 09). A takeover test
 runs two attempts against one session; a condensation test replays a scripted 300-turn transcript
@@ -76,7 +86,8 @@ check at admission; keep the old session after a takeover; replay an unknown-out
 the edited file in place; accept a `str_replace` with two matches; mount the workspace writable in
 plan mode; record the command text; execute a cut-off call; drop the first user message; split a
 tool exchange; trust a summary without its event; send a context over budget instead of ending
-the Run. For phase 2b: resolve a name before checking the list; accept an IP literal; forward plain
+the Run; log a `coding_output` frame; store a `coding_edit` diff in the Action; send output to the
+stream uncapped. For phase 2b: resolve a name before checking the list; accept an IP literal; forward plain
 HTTP; skip principle VI's check for a host the owner added; drop the pin; allow a `POST` to
 `git-receive-pack`; forward an `Authorization` header; skip the `Host` check; mount the socket into
 a session without network; start a session with network on gVisor's own network stack instead of

@@ -10,7 +10,7 @@ the repository root (line numbers are not given because they move). Outside fact
 
 ## 1. The question
 
-Turn the coding-agent design agreed in discussion into a Spec Kit design. The research answers four
+Turn the coding-agent design agreed in discussion into a Spec Kit design. The research answers six
 questions:
 
 1. What can a coding agent reuse from Core as it is, and what is missing?
@@ -20,6 +20,8 @@ questions:
 5. How can a session download packages and clone repositories without opening the platform to
    abuse: crypto mining, attacks on other hosts and data exfiltration? (Added on 2026-12-17, when
    an allow-list like Claude Code's was chosen for M4.)
+6. How do client apps (a terminal CLI, a UI, an IDE) reach the coding agent, on the hosted platform
+   and on a self-hosted Core with its own models? (Added on 2026-12-17.)
 
 ## 2. What exists (verified on `dev` at `cb63f42`)
 
@@ -113,6 +115,37 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **E25** Core already gates a capability to one owner by an operator setting (the commissioning of
   the private vision model).
   `git grep -n 'MANAGED_QWEN_VL_COMMISSIONING_USER_ID' -- $C/clients/bedrock_models.py`.
+- **E26** The SDK turns the frames of a Run's stream into typed events by their `type`
+  (`hot_code_output`, `code_status` and `shell_status` among them, sent by Core's code interpreter
+  and shell mixins) and returns nothing for a type it does not know.
+  `git grep -n 'elif c_type == "hot_code_output"\|elif c_type == "code_status"\|elif c_type == "shell_status"' -- packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py`;
+  `git grep -n '"type": "shell_status"\|"type": "code_status"' -- $C/orchestration/mixins`.
+- **E27** The SDK has no workspace client and no command-line script; the platform package's script
+  is the self-host launcher `pdavid`.
+  `git grep -n -i workspace -- packages/sdk/src/projectdavid/entity.py` (no match);
+  `grep -c 'project.scripts' packages/sdk/pyproject.toml` (0);
+  `grep -n -A1 '^\[project.scripts\]' packages/platform/pyproject.toml`.
+- **E28** Core picks a model's handler by its prefix, the local servers `vllm/` and `ollama/`
+  included, and the SDK registers an owner's own provider keys (BYOK). The self-host stack has
+  overlays that add a vLLM or an Ollama server and point the API at it (the launcher's `--vllm` and
+  `--ollama` flags), and a test keeps the packaged compose file equal to the root one.
+  `git grep -n '"ollama/": \|"vllm/": ' -- $C/orchestration/engine/inference_provider_selector.py`;
+  `git grep -n 'class ProviderKeysClient' -- packages/sdk/src`;
+  `git grep -n 'VLLM_BASE_URL=http://vllm_server:8000\|OLLAMA_BASE_URL=http://ollama:11434/v1' -- packages/platform/docker-compose.vllm.yml packages/platform/docker-compose.ollama.yml`;
+  `git grep -n 'def test_packaged_compose_matches_canonical_root_compose' -- packages/platform/tests`;
+  `git grep -n 'pdavid --mode up --ollama' -- packages/platform/projectdavid_platform/start_orchestration.py`.
+- **E29** The self-host compose puts every service, the sandbox included, on one network; the
+  platform's security notes make gVisor the sandbox's default and name a doctor command for a host
+  that cannot run it; the launcher generates the deployment's secrets into `.env`.
+  `grep -c my_custom_network packages/platform/projectdavid_platform/docker-compose.yml`;
+  `grep -c 'python -m sandbox.cli.doctor' packages/platform/SECURITY.md`;
+  `git grep -n 'def _generate_dot_env_file' -- packages/platform/projectdavid_platform/start_orchestration.py`.
+- **E30** The shared list of platform tool types lives in `projectdavid_common`.
+  `git grep -n '^PLATFORM_TOOLS = \[' -- packages/common/src/projectdavid_common/constants/tools.py`.
+- **E31** When the client closes a Run's stream, the loop treats it as a cancellation and cancels the
+  Run's execution tree; a Run does not outlive the stream of the request that drives it.
+  `git grep -n 'except (asyncio.CancelledError, GeneratorExit):' -- $C/orchestration/engine/orchestrator_core.py`;
+  `git grep -n 'await self._native_exec.cancel_execution_tree(run_id)' -- $C/orchestration/engine/orchestrator_core.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -182,6 +215,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **O14** gVisor's `runsc` flag `--host-uds` "controls permission to access host Unix-domain
   sockets", with the values `none`, `open`, `create` and `all`, default `none`
   (`runsc/config/flags.go` of [google/gvisor](https://github.com/google/gvisor)).
+- **O15** The Agent Client Protocol "standardizes communication between code editors (...) and
+  coding agents"; its schema describes JSON-RPC messages, its stable protocol version is 1, and its
+  repository is under the Apache 2.0 licence (`README.md` and `LICENSE` of
+  [agentclientprotocol/agent-client-protocol](https://github.com/agentclientprotocol/agent-client-protocol)).
 
 ## 4. Decisions
 
@@ -198,7 +235,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   agents speak. The Responses API and the Anthropic Messages API are later adapters over the same
   core.
 - **D4 Managed public models only.** The route sells managed inference; tenant provider keys on the
-  route would add a second credential path for no new capability (M1).
+  route would add a second credential path for no new capability (M1). On a self-hosted deployment
+  the operator may add its own sources (D31).
 - **D5 A bearer key on the two route groups only, through the one key check.** OpenAI clients send
   `Authorization: Bearer`; accepting it everywhere would change every route's surface. When both
   headers are sent they must name the same key, so a proxy cannot smuggle a second identity.
@@ -301,6 +339,29 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   budget measured on the host (the runtime's CPU limit today is per process, E24), the session
   limits of D15, and the session's totals (requests, bytes, CPU seconds) in its closing event.
   Mining is a compute abuse first; whether compute and egress are billed is M14.
+- **D29 Clients drive the coding agent through the SDK and the routes that exist.** A CLI, a UI or
+  an editor uses an Assistant with the coding tool, threads, files, Runs and their stream, plus a
+  new `workspaces` client (E27). No second client protocol is added
+  (contracts/clients-and-self-hosting.md).
+- **D30 Coding calls reach a client as frames of the Run's stream.** Four new frame types
+  (`coding_call`, `coding_output`, `coding_edit`, `coding_result`) beside those of the code
+  interpreter and the shell (E26), typed by the SDK, capped like the model's view, sent only to the
+  stream of the request that drives the Run and never stored. Alternative: a live terminal
+  connection like the computer tool's (section 9).
+- **D31 The route's sources: managed by default; a self-hosted deployment may add its own.** The
+  operator may turn on `local` (the deployment's `vllm/` and `ollama/` servers, E28) and
+  `provider_keys` (the key owner's own provider keys). Those calls are recorded and never billed by
+  the platform. The hosted platform keeps managed models only (M1, M15).
+- **D32 One operator map of model limits** gives the context window and completion cap of models
+  outside the managed registry; the route, the completion budget of coding Runs and condensation all
+  read it, so that self-hosted models are not second-class.
+- **D33 The self-host stack carries the coding agent.** The env example documents its settings;
+  phase 2b adds the egress proxy on a network of its own (the stack's services share one network
+  today, E29), a socket volume shared with the sandbox, and CA files that the launcher creates.
+- **D34 A reference CLI is a later phase; editors come after it.** The CLI is a thin layer over the
+  SDK: it packs the current repository, streams the events and applies the exported diff to the
+  local checkout only after the user confirms; it never commits or pushes. An Agent Client Protocol
+  adapter (O15) and tools that run on the user's own machine are decisions for later (M16).
 
 ## 5. Relation to each bounded context
 
@@ -311,9 +372,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3) |
-| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 12 and a context window per model (phase 1); summary calls are accounted (phase 3) |
+| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 13, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
-| sdk (012) | the client | workspace methods (phase 2) |
+| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example (phase 2a); the egress proxy service, its network and the CA files (phase 2b) |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI later |
 | sandbox (013) | the isolation seam, gVisor, limits, admission | a session launch kind, environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
@@ -337,7 +399,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 
 ## 7. Left to the maintainer
 
-- **M1** Whether tenant provider keys may use the route (proposed: no).
+- **M1** Whether tenant provider keys may use the route on the hosted platform (proposed: no; for
+  self-hosted deployments, see M15).
 - **M2** 402 or 429 for insufficient credit (proposed: 402, D8).
 - **M3** The tool names, after the read-only audit of consumer functions named `terminal` or
   `file_editor` (proposed: OpenHands' names, D12; alternative: prefixed names).
@@ -362,11 +425,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **M11** Whether ordinary Runs adopt the condensation, which would close PG-01 for all Runs.
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
-- **M13** The order of the later phases: approve mode, explorer sub-runs, steering.
+- **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs
+  that go on when their stream closes (E31).
 - **M14** Billing of a session's compute and egress (proposed: recorded per session from phases 2a
   and 2b, and charged only when the billing service offers a rate for them, since Core holds no
   monetary rates (D22); until then the CPU budget, the byte bounds and the sessions per owner bound
   what one owner can use).
+- **M15** The route's sources on self-hosted deployments (proposed: `managed` by default; `local`
+  and `provider_keys` as opt-in settings for self-hosting only, D31).
+- **M16** What comes after the CLI for editors: an Agent Client Protocol adapter, and a mode in which
+  the tools run on the user's own machine through the `action_required` flow (proposed: both later,
+  each with its own design).
 
 ## 8. Risks
 
@@ -410,6 +479,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   among it, with or without network. Mitigations: the bounds of D28, sessions only inside admitted
   Runs, CPU seconds recorded and visible beside the Run's calls, the owner gates, and charging for
   compute (M14).
+- **R12 Content in the stream.** Coding frames carry the owner's commands, output and edits to the
+  owner's own stream; a client that logs its stream keeps them. Mitigations: they go only to the
+  driving request's stream, are capped, and are never stored or logged by the platform (INV-COD-18).
+- **R13 Self-hosted deployments differ.** A host may not run gVisor, a stack may predate the egress
+  proxy, and a local model may have no known window. Mitigations: coding calls are refused with a
+  fixed text and the doctor names the cause; a stack without the proxy has no network (fail closed);
+  `MODEL_LIMITS` and a conservative default window.
+- **R14 A closed stream ends the Run.** A client that loses its connection, or a CLI interrupted by
+  its user, cancels the Run (E31). Mitigations: the workspace keeps every change made so far, the
+  thread keeps the tool messages, and the client continues with a new message on the same thread;
+  Runs that go on without their stream are a later decision (M13).
 
 ## 9. Alternatives considered
 
@@ -442,3 +522,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   encrypted stream through): no CA is needed, but an upload, a push with a supplied token and a
   `Host` inside the tunnel that differs from its name cannot be seen or refused. Rejected for D25.
 - **A level with unrestricted network** (Claude Code's Full): rejected (D17).
+- **A live terminal connection for coding sessions**, like the computer tool's room: richer (a client
+  could type into the shell), but a second channel into a session beside the model's calls, with its
+  own admission. The stream frames of D30 show the same work without it; a read-only view can be
+  added later.
+- **Tools on the user's own machine first**: the files would never leave the machine, but the
+  platform's sandbox would no longer bound what a command does; the user's approval of every change
+  would be the only control. Left for its own design (M16).

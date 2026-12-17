@@ -105,7 +105,61 @@ python report.py --prices <operator price table> --out ../../../specs/016-coding
 The command names are placeholders for the tool phase 4 builds; the protocol is
 [contracts/evaluation-protocol.md](contracts/evaluation-protocol.md).
 
-## 6. Change the design
+## 6. Clients and self-hosting (planned)
+
+A client app on the SDK, against the hosted platform or a self-hosted Core alike (phase 2a;
+[contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). The `workspaces`
+client and the `Coding*` events are planned; the rest exists today.
+
+```python
+from projectdavid import Entity
+from projectdavid.events import CodingCallEvent, CodingEditEvent, CodingOutputEvent, ContentEvent
+
+client = Entity(base_url=BASE_URL, api_key=PD_KEY)
+
+assistant = client.assistants.create_assistant(
+    name="coder",
+    instructions="Fix bugs in the user's repository and run its tests.",
+    tools=[{"type": "coding", "mode": "build"}],
+    agent_mode=True,
+)
+thread = client.threads.create_thread()
+client.workspaces.upload_directory(thread.id, ".")   # packs the repository and imports it
+message = client.messages.create_message(
+    thread_id=thread.id, role="user", assistant_id=assistant.id,
+    content="Make the failing test in tests/test_parser.py pass.",
+)
+run = client.runs.create_run(assistant_id=assistant.id, thread_id=thread.id)
+
+stream = client.synchronous_inference_stream
+stream.setup(thread_id=thread.id, assistant_id=assistant.id, message_id=message.id, run_id=run.id)
+for event in stream.stream_events(model="bedrock/qwen.qwen3-coder-next"):
+    if isinstance(event, CodingCallEvent):
+        print("$", event.command or event.path)
+    elif isinstance(event, (CodingOutputEvent, ContentEvent)):
+        print(event.content, end="")
+    elif isinstance(event, CodingEditEvent):
+        print(event.diff)
+
+print(client.workspaces.download_diff(thread.id))    # apply it on your side
+```
+
+A self-hosted deployment with its own model: start the stack with a local model server
+(`pdavid --mode up --ollama`, a flag that exists today), then set in its `.env`:
+
+```bash
+OPENAI_COMPAT_ENABLED=true
+OPENAI_COMPAT_SOURCES=local
+MODEL_LIMITS={"ollama/<model>": {"context_window": 65536, "max_completion_tokens": 8192}}
+```
+
+The same SDK code runs with `model="ollama/<model>"`, and external agents reach the model through
+the route as in section 2. Nothing of it reaches the managed billing service. The reference CLI
+(a later phase) wraps the client above in one command:
+`projectdavid-code "make the failing test pass"`, which asks before it applies the diff and never
+commits or pushes.
+
+## 7. Change the design
 
 Edit the documents in this folder. When a phase is built, its rules move from
 [contracts/proposed-invariants.md](contracts/proposed-invariants.md) into the catalogue with their

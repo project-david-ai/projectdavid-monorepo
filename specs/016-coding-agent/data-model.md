@@ -16,8 +16,11 @@ event types, reason codes and allow-listed detail keys of the ledger.
 Phase 1 (no Run, no thread)
   OpenAI client ──Bearer key──> POST /v1/chat/completions ──one accounted attempt──> managed transport ──> provider
                                  (validate, limit, translate)   claim, admit, finalize, settle
+                                 self-hosted, other sources on: the deployment's server, or the owner's provider key (no billing)
 
 Phases 2 and 3 (an Agent Mode Run whose snapshot declares {"type": "coding", "mode": ...})
+  client (SDK, CLI, UI) ──workspace routes, Run, its stream──> Core
+     the stream carries coding_call, coding_output, coding_edit, coding_result (never stored)
   OrchestratorCore.process_conversation (the one loop, inside the harness of spec 014)
      │ context building: legacy truncation replaced by condensation for coding Runs (phase 3)
      │ tool call terminal / file_editor ──> Action (harness records it)
@@ -150,6 +153,11 @@ Run with `context_exhausted`).
   and the names of the parameters accepted and not applied.
 - **ManagedModelCard** (in `accounting`): an entry of the managed registry: family, completion cap,
   context window (when verified), public, vision, tools and reasoning-effort support.
+- **ModelLimits** (in `accounting`): the context window and the completion cap of a model outside the
+  managed registry, from the operator's map (`MODEL_LIMITS`). The route lists and caps by it, a
+  coding Run asks for its cap when the Assistant leaves the maximum on Auto, and condensation takes
+  its window; a model with no window anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW`
+  ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4).
 - **InFlightSlot** (in `accounting`): one of an owner's completions in flight, a Redis counter with
   an expiry so that a crashed process cannot hold a slot for ever.
 
@@ -181,6 +189,12 @@ hold the host but never a path, a query, a header value or a body.
 ## What the client is told
 
 - Through the route: OpenAI objects and error objects with fixed texts (contracts/chat-completions.md).
+- In a coding Run's stream (phase 2a): for each coding call, `coding_call`, then `coding_output` or
+  `coding_edit`, then `coding_result`, with output and diffs capped like the model's view, sent only
+  to the stream of the request that drives the Run and never stored or logged; the SDK maps them to
+  typed events (INV-COD-18, contracts/clients-and-self-hosting.md, section 3). Closing the stream
+  cancels the Run, as for every Run today (research E31); a client that comes back reads the tool
+  messages and the harness progress, and nothing is replayed.
 - In a coding Run: each tool result is the text that the model sees (a capped command output, a
   numbered excerpt of a file, or a fixed refusal); a Run that cannot continue ends with a fixed text
   and its reason code, as every Agent Mode Run does (INV-HRN-05).
@@ -197,6 +211,8 @@ hold the host but never a path, a query, a header value or a body.
 | `OPENAI_COMPAT_MAX_TOOLS` | 128 | chat-completions |
 | `OPENAI_COMPAT_MAX_IN_FLIGHT` | 8 per owner | chat-completions |
 | `OPENAI_COMPAT_KEEPALIVE_SECONDS` | 15 | chat-completions |
+| `OPENAI_COMPAT_SOURCES` | `managed` (`local` and `provider_keys` are opt-in, for self-hosted deployments) | chat-completions, clients-and-self-hosting |
+| `MODEL_LIMITS` | empty (a JSON map from a model name to its window and completion cap) | clients-and-self-hosting |
 | `CODING_ENVIRONMENTS` | the coding toolset only | workspace-session |
 | `CODING_WORKSPACE_ROOT`, `CODING_WORKSPACE_BYTES`, `CODING_WORKSPACE_RETENTION_SECONDS` | sandbox state directory, 1 GiB, 72 hours | workspace-session |
 | `CODING_SESSION_IDLE_SECONDS`, `CODING_SESSION_LIFETIME_SECONDS` | 600, 14,400 | workspace-session |
@@ -211,6 +227,7 @@ hold the host but never a path, a query, a header value or a body.
 | `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 | coding-tools |
 | `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
+| `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
 
 ## Process invariant
 
@@ -227,8 +244,9 @@ hold the host but never a path, a query, a header value or a body.
 | agent (004) | the Assistant declares `coding` with its mode and must be in Agent Mode |
 | runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here |
 | ledger (006) | the events above; their detail keys join the allow-list |
-| accounting (007) | the route's attempts; the summary calls of phase 3; the context window of each model |
+| accounting (007) | the route's attempts; the summary calls of phase 3; the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b) |
-| sdk (012) | workspace methods |
+| distribution (011) | the self-host stack: the coding settings in the env example (phase 2a); the egress proxy, its network, the socket volume and the CA files (phase 2b) |
+| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the reference CLI later |
 | sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b) |
 | harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay |

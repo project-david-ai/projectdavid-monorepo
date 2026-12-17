@@ -24,12 +24,12 @@ or for a later phase.
 
 ## Requirement completeness
 
-- [x] CHK005 Every functional requirement names the proposed rule that makes it testable, or says why none does (FR-009, FR-021, FR-031)
-- [x] CHK006 No `[NEEDS CLARIFICATION]` markers remain; what is open is the maintainer's items M1 to M14, each with a proposed answer, none of which blocks phase 1; M4 (network for sessions) was decided on 2026-12-17
+- [x] CHK005 Every functional requirement names the proposed rule that makes it testable, or says why none does (FR-009, FR-021, FR-031, FR-033, FR-036, FR-037, FR-038)
+- [x] CHK006 No `[NEEDS CLARIFICATION]` markers remain; what is open is the maintainer's items M1 to M16, each with a proposed answer, none of which blocks phase 1; M4 (network for sessions) was decided on 2026-12-17
 - [x] CHK007 Each phase is useful on its own, and its dependencies are stated (plan.md, tasks.md)
 - [x] CHK008 Every fact about the code has a command that reproduces it on `dev`; every outside fact names its source and the date it was read (research.md, sections 2 and 3)
 - [x] CHK009 Licences are checked: the OpenHands SDK, OpenCode and SWE-bench are MIT, the OpenHands application is MIT apart from its `enterprise/` directory (nothing taken from it), and the Claude Agent SDK is under commercial terms, so only its patterns are borrowed
-- [x] CHK010 What is out of scope is named (approve mode, sub-runs, steering, unrestricted network, uploads and pushes from a session, credentials added by the proxy and a caching mirror, other APIs, tenant provider keys on the route, condensation for ordinary Runs)
+- [x] CHK010 What is out of scope is named (approve mode, sub-runs, steering, unrestricted network, uploads and pushes from a session, credentials added by the proxy and a caching mirror, other APIs, tenant provider keys on the hosted platform's route, condensation for ordinary Runs, a TypeScript SDK, editor plugins, an Agent Client Protocol adapter and tools that run on the user's own machine)
 
 ## Testability and traceability
 
@@ -46,3 +46,8 @@ or for a later phase.
 - [x] CHK018 The design adds no table, column or Run status; generated code has no network of its own, and a session's downloads go only through the egress proxy, to allow-listed hosts, with no credential
 - [x] CHK019 Abuse is answered threat by threat (crypto mining, attacks on other hosts, reaching the platform, theft of data, exfiltration of the owner's code, malicious downloads, cost, the proxy as a target), each with what stops it and what remains (contracts/egress-and-abuse.md, section 6)
 - [ ] CHK020 The default host list, the owners' additions and the rollout (M4), and the billing of a session's compute and egress (M14), are decided by the maintainer before phase 2b
+
+## Clients and self-hosted deployments
+
+- [x] CHK021 A client app (a terminal CLI, a UI, an IDE) can drive the coding agent through the SDK on the hosted platform and on a self-hosted Core alike: workspace methods, typed events for the coding frames, the self-host stack and the route's own sources are specified with their rules (US9 to US11, FR-033 to FR-038, INV-COD-18, INV-INF-13, contracts/clients-and-self-hosting.md)
+- [ ] CHK022 The route's sources on self-hosted deployments (M15; its proposed answer keeps them off by default, so phase 1 can be built with it) and what comes after the CLI for editors (M16) are decided by the maintainer
