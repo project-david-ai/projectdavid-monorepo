@@ -2,39 +2,7 @@
 # MULTI-STAGE DOCKERFILE (SANDBOX)
 # -------------------------
 
-# === Stage 0: base_workers layer (common bootstrap) ============================================
-FROM python:3.11-slim AS base
-WORKDIR /install
-
-RUN pip install --upgrade pip setuptools wheel
-
-# === Stage 1: install UNHASHED packages ===============================================
-FROM base AS unhashed_builder
-
-COPY sandbox_reqs_unhashed.txt .
-
-# Add OpenCV headless so cv2 won't look for libGL.so.1
-RUN echo "opencv-python-headless" >> sandbox_reqs_unhashed.txt
-
-RUN pip install \
-    --prefix=/install/packages \
-    --default-timeout=1800 \
-    --retries 30 \
-    -r sandbox_reqs_unhashed.txt
-
-# === Stage 2: install HASHED stable packages ==========================================
-FROM base AS hashed_builder
-
-COPY sandbox_reqs_hashed.txt .
-
-RUN pip install \
-    --prefix=/install/packages \
-    --require-hashes \
-    --default-timeout=600 \
-    --retries 10 \
-    -r sandbox_reqs_hashed.txt
-
-# === Stage 3: runtime container =======================================================
+# === Runtime container =======================================================
 FROM python:3.11-slim AS sandbox-runtime
 WORKDIR /app
 
@@ -130,23 +98,33 @@ RUN useradd -ms /bin/bash sandboxuser && \
 RUN mkdir -p /app /var/log/supervisor && \
     chown -R sandboxuser:sandboxuser /app /var/log/supervisor
 
-# --- Copy installed packages from both build stages ---
-# NOTE: these two layers are merged into /usr/local sequentially.
-# If both stages resolve different versions of the same package, the compiled
-# C extensions (.so files) and pure-Python files can end up mismatched.
-# The force-reinstall step below fixes any such collisions.
-COPY --from=unhashed_builder /install/packages /usr/local
-COPY --from=hashed_builder   /install/packages /usr/local
+# Install into one Python environment, using the hashed lock as the authority
+# for overlapping dependencies. Never merge independently resolved package trees.
+COPY sandbox_reqs_hashed.txt sandbox_reqs_unhashed.txt /tmp/sandbox-dependencies/
+RUN python -c "from pathlib import Path; p = Path('/tmp/sandbox-dependencies/sandbox_reqs_hashed.txt'); p.with_name('constraints.txt').write_text(chr(10).join(line.rstrip().removesuffix(chr(92)).rstrip() for line in p.read_text().splitlines() if line and not line[0].isspace() and not line.startswith('#')) + chr(10))" && \
+    python -m pip install --require-hashes --no-cache-dir --default-timeout=600 --retries 10 \
+        -r /tmp/sandbox-dependencies/sandbox_reqs_hashed.txt && \
+    python -m pip install --no-cache-dir --default-timeout=1800 --retries 30 \
+        -c /tmp/sandbox-dependencies/constraints.txt \
+        -r /tmp/sandbox-dependencies/sandbox_reqs_unhashed.txt && \
+    rm -rf /tmp/sandbox-dependencies
 
-# --- Resolve package version conflicts introduced by the two-stage merge ---
-# charset-normalizer is the known offender: the unhashed and hashed stages can
-# resolve different versions whose compiled C extensions (.so) and pure-Python
-# files end up mismatched after the sequential COPY. Force a clean reinstall
-# to get a single coherent wheel.
-RUN pip install --force-reinstall --no-cache-dir charset-normalizer
+# Fail the build on dependency conflicts, broken scientific imports or JWT collisions.
+RUN python -m pip check && \
+    python -c "import numpy as np, pandas as pd, cv2, scipy, sklearn, matplotlib, seaborn, aiofiles; from importlib.metadata import version; assert np.__version__ == '1.26.4'; assert pd.__version__ == '2.3.3'; assert version('opencv-python-headless') == '4.11.0.86'; assert version('aiofiles') == '24.1.0'; a = np.arange(1, 1001, dtype=np.int64); df = pd.DataFrame({'number': a, 'square': a*a}); assert tuple(df.sum()) == (500500, 333833500); assert cv2.cvtColor(np.zeros((2,2,3), dtype=np.uint8), cv2.COLOR_BGR2GRAY).shape == (2,2)" && \
+    python -c "import jwt; from importlib.metadata import packages_distributions; assert {name.lower() for name in packages_distributions().get('jwt', [])} == {'pyjwt'}; token = jwt.encode({'sub': 'build-smoke'}, 'build-only-test-key-not-a-secret-32', algorithm='HS256'); assert jwt.decode(token, 'build-only-test-key-not-a-secret-32', algorithms=['HS256'])['sub'] == 'build-smoke'"
 
 # --- Copy sandbox app code ---
 COPY src/api/sandbox /app/sandbox
+
+# Exercise the real handler as the service user. The upload transport is mocked;
+# persistence, subprocess execution, CSV bytes and artifact framing are real.
+COPY docker/sandbox/smoke_legacy.py /tmp/smoke_legacy.py
+RUN if [ "${INSTALL_GVISOR}" = "false" ]; then \
+        test ! -e /opt/gvisor/runsc && ! command -v runsc; \
+    fi && \
+    su -s /bin/sh -c 'PYTHONPATH=/app python /tmp/smoke_legacy.py' sandboxuser && \
+    rm /tmp/smoke_legacy.py
 
 # --- Utilities ---
 COPY docker/common/wait-for-it.sh     /app/wait-for-it.sh

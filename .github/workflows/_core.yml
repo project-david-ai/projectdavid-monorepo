@@ -199,6 +199,8 @@ jobs:
         with:
           context: apps/core
           file: apps/core/${{ matrix.dockerfile }}
+          # T019: the released sandbox uses an explicitly configured direct-Python runtime.
+          build-args: ${{ matrix.component == 'sandbox' && 'INSTALL_GVISOR=false' || '' }}
           push: false
           platforms: linux/amd64
           cache-from: type=gha,scope=${{ matrix.component }}
