@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.74.4](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.3...core-v1.74.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **sandbox:** verify pinned gVisor runtime during image build ([c23b635](https://github.com/project-david-ai/projectdavid-monorepo/commit/c23b635283dbe367a691523bbea6d3ac728577da))
+* **sandbox:** verify pinned gVisor runtime during image build ([06da249](https://github.com/project-david-ai/projectdavid-monorepo/commit/06da2499d59a47e6713b05de87c228dabc73a832))
+
 ## [1.74.3](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.2...core-v1.74.3) (2026-12-17)
 
 
