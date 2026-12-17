@@ -79,10 +79,11 @@ cache that two tenants shared (GAP-40), orchestration tool names that a tenant c
 attached a vector store (GAP-43), all low, and a training application that skipped the erasure
 fence and the kind of a key (GAP-44, medium). Three product decisions were built in the safest
 form that keeps existing behaviour (a read-only kind of key, the standalone sandbox token kept
-and bounded, a share that carries the use and never the credential) and are for the maintainer to
-confirm. What is left is for the maintainer, in
-[015 research](../015-execution-authority/research.md) (M1, M2, M3, M5, M11 to M15; M10 was decided
-and done) and [015 tasks](../015-execution-authority/tasks.md) (T035 to T044; T038 is done).
+and bounded, a share that carries the use and never the credential), and the maintainer accepted
+them as built on 2026-12-17. What is left is for the maintainer, in
+[015 research](../015-execution-authority/research.md) (M5, M11 to M15; M1 to M3 were accepted and
+M10 was decided and done) and [015 tasks](../015-execution-authority/tasks.md) (T039 to T044; T035
+to T038 are done).
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/015-execution-authority`, that narrows this baseline to one context with its own plan and

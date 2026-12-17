@@ -25,7 +25,8 @@ tenant could declare for its own functions (GAP-41), a dispatcher that routed a 
 training application that skipped the erasure fence and the kind of key (GAP-44). Three product
 decisions that have no single right answer were built in the safest form that keeps existing
 behaviour (a read-only kind of key, the standalone sandbox token kept and bounded, a share that
-carries the use and never the credential) and are named for the maintainer to confirm.
+carries the use and never the credential), and the maintainer's review of 2026-12-17 accepted all
+three as built.
 
 The fixes reuse what exists: the Assistant's declaration is the one input of the tool gate and is
 read through one registry and one function (`services/tool_authority.py`); the engine's own keys of
