@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.74.3](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.2...core-v1.74.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* eliminate JWT and scientific dependency collisions ([e38bf90](https://github.com/project-david-ai/projectdavid-monorepo/commit/e38bf90eb9900e9401af44b5a455072164536ca1))
+* restore direct Python release baseline ([c4ca317](https://github.com/project-david-ai/projectdavid-monorepo/commit/c4ca3172e6a034aadc6135e4c97477a9cad5aee9))
+
 ## [1.74.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.1...core-v1.74.2) (2026-12-16)
 
 
