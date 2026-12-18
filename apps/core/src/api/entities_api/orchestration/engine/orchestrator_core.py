@@ -480,6 +480,15 @@ class OrchestratorCore(
             accumulated += ccontent
             should_skip = True
 
+        elif ctype == "tool_call":
+            # The stream normaliser reports a call when the call's closing tag arrives.
+            # Close its block, so that a next call opens its own: two calls written
+            # back to back would otherwise share one <fc> block that the parser cannot
+            # split, and both would be lost.
+            if current_block == "fc":
+                accumulated += "</fc>"
+                current_block = None
+
         elif ctype == "reasoning":
             if current_block != "think":
                 if current_block:
@@ -544,6 +553,12 @@ class OrchestratorCore(
                 state.current_block = "fc"
 
             state.accumulated += ccontent
+
+        elif ctype == "tool_call":
+            # As in _handle_chunk_accumulation: a finished call closes its block.
+            if state.current_block == "fc":
+                state.accumulated += "</fc>"
+                state.current_block = None
 
         elif ctype == "reasoning":
             if state.current_block != "think":
