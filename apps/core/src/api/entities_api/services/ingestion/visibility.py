@@ -6,7 +6,7 @@ All destructive paths must share the tenant lock before worker activation.
 
 from datetime import datetime, timezone
 
-from sqlalchemy import inspect, or_, select, text
+from sqlalchemy import column, inspect, or_, select, table
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import File, VectorStore, VectorStoreFile
@@ -19,6 +19,14 @@ from src.api.entities_api.services.ingestion.lifecycle import (
 from src.api.entities_api.services.ingestion.payload_contract import (
     MANAGED_MARKER,
     RAW_MARKER,
+)
+
+_RAW_BYTES = table(
+    "pd_raw_bytes",
+    column("point_id"),
+    column("payer"),
+    column("store_id"),
+    column("collection_name"),
 )
 
 
@@ -133,11 +141,13 @@ def query_visible_store(
         if inspect(db.connection()).has_table("pd_raw_bytes"):
             raw_ids = (
                 db.execute(
-                    text(
-                        "SELECT point_id FROM pd_raw_bytes WHERE payer=:p AND store_id=:s "
-                        "AND collection_name=:c FOR UPDATE"
-                    ),
-                    {"p": owner_id, "s": store.id, "c": store.collection_name},
+                    select(_RAW_BYTES.c.point_id)
+                    .where(
+                        _RAW_BYTES.c.payer == owner_id,
+                        _RAW_BYTES.c.store_id == store.id,
+                        _RAW_BYTES.c.collection_name == store.collection_name,
+                    )
+                    .with_for_update()
                 )
                 .scalars()
                 .all()
