@@ -13,15 +13,16 @@ maintainer, registered and closed in the same pull request), 2026-12-17 (the fir
 coding agent: GAP-45 registered and closed with INV-TRN-03), 2026-12-18 (the coding agent's local
 source: GAP-46 and GAP-47 registered and closed with PI-17; the computer shell and the sandbox
 container: GAP-48 and GAP-49 registered and closed with INV-SBX-10 and INV-SBX-11; constitution
-v1.7.0, no gap registered) |
+v1.7.0, no gap registered; a managed call runs to its end when its reader leaves: INV-INF-14,
+no gap registered) |
 **Constitution**: v1.7.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (129 invariants, 49 gaps: 0 open, 49 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (130 invariants, 49 gaps: 0 open, 49 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 709 of 709 required mutants of those guards are killed by the suite. The
+enforced in code, and 712 of 712 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1686,10 +1687,11 @@ first left alone, were corrected on the maintainer's decision (M10).
 
 ## What was verified and what was not
 
-- **Verified offline**: 715 invariant test cases against the real production code (129 invariants,
-  15 contexts), 709 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4 cores (216
-  seconds as an unprivileged user for the 1124 after constitution v1.7.0 on 2026-12-18, 173 seconds
+- **Verified offline**: 718 invariant test cases against the real production code (130 invariants,
+  15 contexts), 712 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4 cores (209
+  seconds as an unprivileged user for the 1129 after INV-INF-14 on 2026-12-18, 216 seconds for the
+  1124 after constitution v1.7.0 the same day, 173 seconds
   for the 1123 after the computer shell and tool history work earlier that day, 166 seconds for the
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then

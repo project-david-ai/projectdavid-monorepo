@@ -307,7 +307,9 @@ async def chat_completions(request: Request):
                 source = local_events(
                     entry, chat, budget, line.owner, line.request_id, SessionLocal
                 )
-            producer = CompletionProducer(source, on_end=release)
+            producer = CompletionProducer(
+                source, on_end=release, managed=entry.source == "managed"
+            )
         except BaseException:
             await release()
             raise

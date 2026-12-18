@@ -233,6 +233,10 @@ answers without the result; the run spends turns and gives a wrong answer with n
   arrives after its run has finished.
 - A late provider thread that reports completion after cancellation must not revive the run
   (mutant M-RUN-10).
+- A run stopped or cancelled while a managed model answers (its owner cancels it, or the client
+  closes its stream, for example when a page is left) is cancelled at once; the model call in
+  progress runs to its end, and its usage is recorded and settled against the run, which stays
+  cancelled (INV-INF-14 in [007](../007-inference-accounting/spec.md), decided on 2026-12-18).
 - `expired` has no timestamp column; `expires_at` is the run's deadline, not a terminal
   timestamp, and no status change moves it.
 - Foreign run ids answer 404, like missing ones, since GAP-10 of [002](../002-identity-access/spec.md)

@@ -6302,10 +6302,10 @@ mutants:
     invariant: INV-INF-09
     file: apps/core/src/api/entities_api/services/openai_compat_service.py
     edits:
-      - find: "        if not self._task.done() and not self.final_usage:\n            self._task.cancel()"
+      - find: "        if not self._task.done() and not self._managed:\n            self._task.cancel()"
         replace: "        if not self._task.done():\n            self._task.cancel()"
-    tests: [test_openai_compat.py::test_a_caller_who_leaves_cancels_before_the_final_usage_and_settles_after_it]
-    rationale: A caller who leaves after the final usage cancels the call too, so a completion the provider finished and measured is never settled.
+    tests: [test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short]
+    rationale: A caller who leaves cancels the task of a managed completion too, so the owner's slot is given back while the call still runs, and calls that nobody reads escape the in-flight limit.
 
   - id: M-INF09-05
     invariant: INV-INF-09
@@ -6461,6 +6461,33 @@ mutants:
         replace: "LOCAL_PROVIDERS = frozenset({\"vllm\", \"ollama\", \"together-ai\"})\n"
     tests: [test_openai_compat.py::test_a_providers_model_is_never_a_source_whatever_the_operator_names]
     rationale: A provider the owner's keys reach becomes a source of the route once the operator names its model in `MODEL_LIMITS`.
+
+  - id: M-INF09-07
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "                source, on_end=release, managed=entry.source == \"managed\"\n"
+        replace: "                source, on_end=release, managed=False\n"
+    tests: [test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short]
+    rationale: The route hands every completion over as a local one, so a client who leaves a managed completion cancels its task and gives its slot back while the call still runs.
+
+  - id: M-INF14-01
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        if is_bedrock_runtime_url(self.base_url):\n            # A managed call holds credit: it runs to its end whoever stops reading it.\n"
+        replace: "        if False:\n            # A managed call holds credit: it runs to its end whoever stops reading it.\n"
+    tests: [test_openai_compat.py::test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles]
+    rationale: A managed call is read in its reader's task again, so a Run stopped while the model answers, a page left or a turn that ends cuts the call short and its hold is never settled.
+
+  - id: M-INF14-02
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                if not self._released:\n                    self._frames.put_nowait(frame)\n"
+        replace: "                if True:\n                    self._frames.put_nowait(frame)\n"
+    tests: [test_openai_compat.py::test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles]
+    rationale: A call its reader left keeps every frame that follows, so the rest of a reply nobody reads stays in memory and reaches a reader that resumes the stream after its turn closed it.
 
   - id: M-TRN03-01
     invariant: INV-TRN-03

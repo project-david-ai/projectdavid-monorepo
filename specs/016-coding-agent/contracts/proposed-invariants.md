@@ -9,6 +9,9 @@ are in the generated contracts of `identity`
 ([010](../../010-training/contracts/invariants.md)); the table below keeps the proposals. The
 catalogued INV-INF-13 differs in one point: a local call is accounted as the Run path accounts it,
 which records no usage attempt today (research E35, M17). PG-02 is catalogued as GAP-45, closed.
+INV-INF-14 (a managed call runs to its end whoever stops reading it, research D38) was added on
+2026-12-18 while phase 1 was built, and the catalogued INV-INF-09 says that a caller who leaves
+does not cut the call short.
 Each later rule is catalogued, with at least one test and one required mutant, by the pull request
 that builds its phase (principle VIII); it then takes the next free number of its context, and
 this file is replaced by the generated `invariants.md` of the context `coding`.

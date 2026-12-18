@@ -712,12 +712,13 @@ invariants:
       the provider's final usage and an acknowledged settlement, never when either is missing. A
       request that the provider confirms invalid (a value it refuses, or an input longer than the
       model's context window) releases its hold; a refusal of any other shape keeps it for
-      reconciliation. A caller who leaves before the final usage cancels the call and the hold
-      stays for reconciliation; after it, the call finishes and settles.
+      reconciliation. A caller who leaves never cuts the call short: it runs to its end like any
+      other (INV-INF-14) and keeps the owner's in-flight slot until then.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection
   - id: INV-INF-10
@@ -780,6 +781,23 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries
       - apps/core/src/api/entities_api/services/openai_compat_service.py::local_events
       - apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits
+  - id: INV-INF-14
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed call is never cut short by whoever reads it. When its reader goes away (a Run
+      stopped or cancelled while the model answers, a stream closed when a page is left, a turn
+      that ends without reading on, a client that leaves the OpenAI-compatible route), the call
+      runs to its end in a task of its own: its attempt is finalised with what the provider
+      reported and its hold settles, or is released when the provider confirms the request
+      invalid, exactly as if it had been read to the end, also after its Run was cancelled.
+      Nothing more reaches the reader that left, and only a shutdown of the process cancels the
+      call.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::stream_chat_completion
   - id: PI-03
     kind: process
     context: accounting

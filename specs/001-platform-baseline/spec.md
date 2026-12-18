@@ -32,7 +32,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
 | [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17 | none (GAP-13, GAP-19, GAP-46 and GAP-47 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | none (GAP-17 closed) |
-| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-13, PI-03, PI-04, PI-09 | none |
+| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-14, PI-03, PI-04, PI-09 | none |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
@@ -306,9 +306,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (129) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (130) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (709) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (712) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (49) is either open, and then encoded as a strict expected
   failure (none today), or closed (49), and then guarded by its regression tests and at least one

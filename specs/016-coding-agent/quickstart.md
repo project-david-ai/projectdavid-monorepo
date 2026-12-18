@@ -8,7 +8,7 @@ judged against real use.
 
 ```bash
 cd tests/invariants
-python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 13, INV-TRN-03)
+python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03)
 python mutation/run_kill_list.py --context accounting --context identity --context training
 python -m pytest -m "not mutation"                  # the whole suite without the mutants
 ```

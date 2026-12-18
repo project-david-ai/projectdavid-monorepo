@@ -379,3 +379,11 @@ test cases, 1123 without the mutants, 1829 collected, 706 mutants and 49 gaps (0
 more proof and 709 of 709 mutants are killed (the 3 new ones). The counts are 129 invariants, 715
 invariant test cases, 1124 without the mutants, 1833 collected, 709 mutants and 49 gaps (0 open,
 49 closed).
+
+- [X] T091 HIGH [US3] A managed call runs to its end whoever stops reading it (the maintainer's decision of 2026-12-18 for a client that leaves the OpenAI-compatible route and for a stopped Run): catalogue INV-INF-14 in `accounting`, restate INV-INF-09, prove both in `tests/invariants/test_openai_compat.py` and add the mutants M-INF09-07, M-INF14-01 and M-INF14-02 (M-INF09-04 restated); specs 005, 007 and 016 (007: T009; 016: T051, research D38)
+
+**Checkpoint (2026-12-18, a managed call runs to its end)**: one invariant is added and proved
+(INV-INF-14 in `accounting`), none encoded as an expected failure; 712 of 712 mutants are killed
+(the 3 new ones and the restated one). No gap is registered, since the rule was changed by
+decision rather than found broken. The counts are 130 invariants, 718 invariant test cases, 1129
+without the mutants, 1841 collected, 712 mutants and 49 gaps (0 open, 49 closed).

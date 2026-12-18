@@ -91,6 +91,10 @@ contexts: INV-IAM-10 (the bearer key of the route), INV-INF-08 to INV-INF-13 (wh
 serves, how it spends and what it never does) and INV-TRN-03 (a fine-tuned model is resolved only
 for its owner). The last closes GAP-45 (medium), which the design had found: the resolver that
 every inference path shares served a fine-tuned model to any owner who had its id (T083 to T085).
+On 2026-12-18 the same pull request added INV-INF-14 in `accounting`: a managed call runs to its
+end whoever stops reading it (a stopped Run, a closed stream, a client that leaves the route), so
+its hold settles instead of staying on the owner's credit; INV-INF-09 says the same for the route
+(T091).
 
 On 2026-12-18 the same pull request grew twice. Checking the route's local source found that a
 prompt Core writes as text itself lost a run's tool exchanges (GAP-46) and that two calls written
@@ -143,7 +147,9 @@ for the 672 mutants; on 2026-12-18, as an unprivileged user, 166 seconds for the
 seconds for the 676 mutants, and after the computer shell and tool history work of the same day
 173 seconds for the 1123 tests and 812 seconds for the 706 mutants, and after constitution v1.7.0
 216 seconds for the 1124 tests and 79 seconds for the 125 mutants of the sandbox context, the only
-context it touched (M-SBX07-02 survives as root, as
+context it touched, and after INV-INF-14 209 seconds for the 1129 tests and 239 seconds for the
+42 mutants of the accounting context and the 2 identity mutants on the route's files (M-SBX07-02
+survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
 539 on 2026-12-15 and 7 minutes 22 seconds for 436 on 2026-12-14), about 18 minutes for the whole
 suite; both vary with the load of the machine, the 5 minutes that the baseline fitted into ended
@@ -156,7 +162,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 15 contexts, 129 invariants, 715 invariant test cases (1833 with the registry, harness and kill-list cases), 709 mutants, 49 gaps (0 open, 49 closed)
+**Scale/Scope**: 15 contexts, 130 invariants, 718 invariant test cases (1841 with the registry, harness and kill-list cases), 712 mutants, 49 gaps (0 open, 49 closed)
 
 ## Constitution Check
 
@@ -172,7 +178,7 @@ v1.7.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05) |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 709 of 709 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 712 of 712 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)) |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
@@ -236,7 +242,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 709 required mutants
+    ├── kill_list.yaml           # 712 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

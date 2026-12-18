@@ -1211,16 +1211,20 @@ class CompletionProducer:
     """Run one completion in its own task and hand its events over through a queue.
 
     The task owns the accounting scope from start to end, so a client that goes away does not
-    tear it down half way. When the caller leaves before the provider's final usage has arrived,
-    the call is cancelled (the hold stays for reconciliation); after it, the call is left to
-    finish and settle (chat-completions.md, section 4). The slot is released when the task ends.
+    tear it down half way. A managed call is never cut short when the caller leaves: it runs
+    to its end and settles (chat-completions.md, section 4, decided on 2026-12-18), and its
+    task keeps the owner's slot until then, so a call nobody reads still counts against the
+    owner's limit. A local call holds no credit and is cancelled. The slot is released when the
+    task ends.
     """
 
-    def __init__(self, source, *, on_end):
+    def __init__(self, source, *, on_end, managed=False):
         self._queue: asyncio.Queue = asyncio.Queue()
         self.final_usage = False
         self._on_end = on_end
         self._released = False
+        self._managed = managed
+        self._abandoned = False
         self._task = asyncio.get_running_loop().create_task(self._run(source))
         _RUNNING.add(self._task)
         self._task.add_done_callback(_RUNNING.discard)
@@ -1240,7 +1244,8 @@ class CompletionProducer:
                         continue
                     if event[0] == "done":
                         await self._release()
-                    self._queue.put_nowait(event)
+                    if not self._abandoned:
+                        self._queue.put_nowait(event)
         except CompatError as exc:
             await self._release()
             self._queue.put_nowait(exc)
@@ -1261,7 +1266,9 @@ class CompletionProducer:
         return None if item is _END else item
 
     def abandon(self) -> None:
-        if not self._task.done() and not self.final_usage:
+        """The caller went away: keep no more events; cancel only a local call."""
+        self._abandoned = True
+        if not self._task.done() and not self._managed:
             self._task.cancel()
 
     async def wait(self) -> None:

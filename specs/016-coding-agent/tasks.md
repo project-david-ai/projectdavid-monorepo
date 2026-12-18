@@ -52,6 +52,8 @@ models and `context_length_exceeded` for an over-long input (M8, O22); the windo
 wait for the maintainer's data; T016 waits for a test deployment; CHK014 (the defaults confirmed
 by measurement) is not yet measured for the route.
 
+- [X] T051 [US2] A managed call that its reader leaves runs to its end and settles, on the route and on the Run path (decided on 2026-12-18, research D38): each managed call runs in a task of its own (`_ManagedCall` in `clients/unified_async_client.py`), the route keeps a managed completion and its slot until the call ends, INV-INF-09 restated and INV-INF-14 catalogued in `accounting` with the mutants M-INF09-07, M-INF14-01 and M-INF14-02 [done 2026-12-18]
+
 ## Phase 2a: coding tools in gVisor sessions, no network (US4, US5, US9, US10; one pull request)
 
 - [ ] T017 Apply step 1 of the amendment (principle IX's unit of disposal) and the sentence in principle X from plan.md, with the Sync Impact Report; catalogue the context `coding` (spec 016, aggregates CodingWorkspace, WorkspaceSession, ContextCondensation) with INV-COD-01 to 11, INV-COD-18 and PI-16

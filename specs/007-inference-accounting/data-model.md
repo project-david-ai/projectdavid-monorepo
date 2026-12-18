@@ -14,7 +14,7 @@ Core's usage, provider key and credential services. Invariant ids refer to
 | `attempt_id`, `owner_user_id` | identity and owner | immutable; exact replay returns the row, any difference conflicts (INV-INF-02) |
 | `provider`, `requested_model`, `upstream_model`, `provider_key_id`, `logical_request_id` | what was asked of whom | the provider key must be the owner's active key of that provider (PI-09) |
 | `run_id`, `root_run_id`, `thread_id`, requested and effective assistant, `execution_epoch_id`, `execution_actor_id` | lineage | verified against live rows the owner owns; stateless attempts carry none (INV-INF-02) |
-| `transport_status` | `pending` -> `streaming` -> `completed`, `failed`, `incomplete`, `cancelled` or `closed` | claimed once, finalised once (PI-03) |
+| `transport_status` | `pending` -> `streaming` -> `completed`, `failed`, `incomplete`, `cancelled` or `closed` | claimed once, finalised once (PI-03); a managed call ends `cancelled` or `closed` only when the process stops, since it runs to its end whoever stops reading it (INV-INF-14) |
 | `authority`, `usage_is_final`, `estimator` | `provider_reported`, `estimated` or `unavailable` | consistent with the counts (INV-INF-01) |
 | `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `reasoning_output_tokens` | counts | total = input + output; cached within input; reasoning within output; held by the service and by check constraints (INV-INF-01) |
 | `provider_response_id`, `invalid_usage_frames`, `conflicting_response_ids` | stream diagnostics | conflicted attempts are excluded from summaries (INV-INF-03) |

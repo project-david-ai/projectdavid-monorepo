@@ -4,7 +4,7 @@ Proposed; nothing here exists yet. The route is a client edge over Core's manage
 speaks OpenAI Chat Completions to the caller and runs every completion as one accounted attempt of
 the key's owner. A self-hosted deployment may also serve its own open models through it (section 4,
 "The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
-Rules: INV-IAM-10, INV-INF-08 to INV-INF-13 and INV-TRN-03
+Rules: INV-IAM-10, INV-INF-08 to INV-INF-14 and INV-TRN-03
 ([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, E28,
 E33, E34, O2, O12.
 
@@ -96,8 +96,15 @@ provider credential of any name, and any field not listed in this section.
    (a value it refuses, or an input longer than the model's window, section 7) is rejected (the
    hold is released); otherwise the attempt is settled.
 8. Only after settlement: send `[DONE]`, or the non-streamed body.
-9. Release the slot (also when anything above fails; the slot expires on its own if the process
-   dies).
+9. Release the slot when the call ends (also when anything above fails; the slot expires on its
+   own if the process dies).
+
+A client that leaves does not cut a managed call short (decided on 2026-12-18, research D38): the
+call runs to its end in a task of its own, steps 7 and 8 happen as if the client had stayed (with
+nobody left to send `[DONE]` or the body to), and the slot is held until the call ends, so calls
+that nobody reads still count against the owner's limit (INV-INF-09, INV-INF-14). The same holds
+for a Run's call that its reader leaves. Only a shutdown of the process cancels such a call; its
+hold then stays for reconciliation, as for any call the process dies in.
 
 | Outcome | Claims | Admissions | Settlements | Rejections | Provider called |
 |---|---|---|---|---|---|
@@ -107,7 +114,7 @@ provider credential of any name, and any field not listed in this section.
 | provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
 | provider fails (other than a confirmed invalid request) | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
-| client disconnects | 1 | 1 | settled if final usage arrived, otherwise held | 0 | yes |
+| client disconnects | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
 
 ### The local source (self-hosted deployments)
 

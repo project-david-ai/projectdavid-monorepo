@@ -18,8 +18,9 @@ credentials behind them. It takes the owner and the erasure fence from Identity 
 ([006](../006-execution-ledger/spec.md)); run usage flows back to runs as a read model. Since
 2026-12-17 it also holds the rules of the OpenAI-compatible route of
 [016](../016-coding-agent/spec.md) (phase 1), which spends through the same attempt ledger and
-the same managed transport as a Run. Its rules are the invariants `INV-INF-01` to `INV-INF-13`
-and the process invariants `PI-03`, `PI-04` and `PI-09` in
+the same managed transport as a Run. Since 2026-12-18 a managed call that its reader leaves
+runs to its end and settles, on the Run path as on the route. Its rules are the invariants
+`INV-INF-01` to `INV-INF-14` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py` and
 `tests/invariants/test_openai_compat.py`. The code keeps every rule today.
@@ -139,7 +140,9 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    confirms the request invalid (a value it refuses, or an input longer than the model's window,
    answered `context_length_exceeded`), **Then** the hold is released; **When** the final usage is
    missing, the settlement is not acknowledged or the provider refuses in any other way, **Then**
-   nothing is sent as done and the hold stays for reconciliation (INV-INF-09).
+   nothing is sent as done and the hold stays for reconciliation; **When** the caller leaves
+   before the end, **Then** the call still runs to its end and settles, and keeps the owner's
+   in-flight slot until then (INV-INF-09).
 3. **Given** a request whose messages carry tool calls and results, **When** it is served, **Then**
    no Thread, Message, Run or Action exists afterwards, the model's tool call is returned to the
    caller, and no text of the request or the reply is in any table or log line (INV-INF-10).
@@ -154,6 +157,35 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    models and the models that `MODEL_LIMITS` names are served by the deployment's own inference,
    never by the managed billing service; a provider's model is never served (INV-INF-13).
 
+### User Story 5 - A managed call is never cut short by its reader (Priority: P1)
+
+A user stops a Run, or leaves the page that shows it, while a managed model is answering; a
+turn ends without reading its stream on; a client leaves the OpenAI-compatible route halfway
+through a reply. The call runs to its end anyway, in a task of its own: its attempt is finalised
+with what the provider reported, and its hold settles (or is released when the provider confirms
+the request invalid), exactly as if it had been read to the end. The Run is cancelled at once as
+before; only the model call in progress finishes (decided on 2026-12-18,
+[016](../016-coding-agent/research.md), D38).
+
+**Why this priority**: a call cut short leaves its hold on the owner's credit with no final usage
+to settle it, so the credit stays locked until a reconciliation; reading the call to its end
+settles it at once at the price of the reply, within its budget.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_openai_compat.py -k "leaves"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a managed call of a Run whose reader is cancelled (the Run is stopped), whose stream
+   is closed (the page is left) or whose turn ends without reading on, **When** the provider
+   finishes, **Then** the attempt is `completed` with the provider's final usage and one
+   settlement, even though the Run was cancelled first (INV-INF-14).
+2. **Given** such a call, **When** its reader has left, **Then** nothing more of the reply reaches
+   the reader, even when the stream is read again (INV-INF-14).
+3. **Given** a client that leaves the route before the provider's final usage or after it,
+   **When** the provider finishes, **Then** the call settles, and the owner's in-flight slot is
+   held until it ends (INV-INF-09, INV-INF-14).
+
+
 ### Edge Cases
 
 - Exact replays of an attempt reservation return the original row; any difference conflicts.
@@ -163,6 +195,9 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
   refused (M-PI04-01 accepts a truthy value and is killed).
 - Concurrency: resolution locks the provider key row against revocation. SQLite ignores row
   locks, so this is reviewed, not proved.
+- The process stops while a managed call whose reader left is still running: the call is
+  cancelled with the process, its attempt ends `cancelled` and its hold stays for
+  reconciliation, as for any call the process dies in.
 
 ## Requirements *(mandatory)*
 
@@ -202,7 +237,8 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
   dispatched without admission, and the body or `[DONE]` MUST be sent only after the provider's
   final usage and an acknowledged settlement; a request that the provider confirms invalid (a value
   it refuses, or an input longer than the model's window) MUST release its hold, and any other
-  refusal MUST keep it for reconciliation. Invariant: INV-INF-09.
+  refusal MUST keep it for reconciliation; a caller who leaves MUST NOT cut the call short, and
+  the call MUST keep the owner's in-flight slot until it ends. Invariant: INV-INF-09.
 - **FR-013** (route statelessness): The route MUST create no Thread, Message, Run or Action, MUST
   execute no tool, and MUST NOT store or log any text of the request or the reply.
   Invariant: INV-INF-10.
@@ -217,6 +253,12 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
   operator turns `local` on, MUST send such a call only to the deployment's own inference and
   never to the managed billing service, and MUST never serve a provider's model.
   Invariant: INV-INF-13.
+- **FR-017** (calls run to their end): A managed call MUST run to its end whoever stops reading
+  it (a Run stopped or cancelled, a closed stream, a turn that ends, a client that leaves the
+  route): its attempt MUST be finalised with what the provider reported and its hold settled, or
+  released when the provider confirms the request invalid, also after its Run was cancelled;
+  nothing more MUST reach the reader that left, and only a shutdown of the process MUST cancel it.
+  Invariant: INV-INF-14.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -232,12 +274,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 16 invariants of this context (13 aggregate, 3 process) are proved by at least
-  one test (35 test functions: 8 in `test_inference_accounting.py`, 6 in `test_credentials.py` and
-  21 in `test_openai_compat.py`); checked by `test_registry.py`.
-- **SC-002**: All 35 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
-  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04); checked by
-  `python mutation/run_kill_list.py --context accounting`.
+- **SC-001**: All 17 invariants of this context (14 aggregate, 3 process) are proved by at least
+  one test (38 test functions: 8 in `test_inference_accounting.py`, 6 in `test_credentials.py` and
+  24 in `test_openai_compat.py`); checked by `test_registry.py`.
+- **SC-002**: All 42 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
+  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01 and M-INF14-02); checked
+  by `python mutation/run_kill_list.py --context accounting`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test.
 

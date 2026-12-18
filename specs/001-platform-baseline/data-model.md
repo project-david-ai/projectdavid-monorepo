@@ -30,8 +30,9 @@ published request and response language), `apps/core` (the services that enforce
 The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) is proposed and not
 catalogued yet, so it has no row: its rules (INV-COD-01 to INV-COD-18) enter the catalogue, and the
 context this map, in phase 2a of its plan (016: T017). Its phase 1 added rules to existing contexts
-only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-13, the OpenAI-compatible route in
-the row of inference accounting) and training (INV-TRN-03, the owner check in the row of training).
+only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
+the row of inference accounting, and a managed call that runs to its end whoever stops reading
+it) and training (INV-TRN-03, the owner check in the row of training).
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
 validation language used by Core, the services package and the SDK. That kernel is why a

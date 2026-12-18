@@ -649,71 +649,220 @@ def test_nothing_is_done_until_the_settlement_is_acknowledged(world):
     assert _spent(world) == (2, 2, 2, 0, 2)
 
 
-@pytest.mark.invariant("INV-INF-09")
-def test_a_caller_who_leaves_cancels_before_the_final_usage_and_settles_after_it(world):
-    service = world.service
-    gate = {}
+def _held_reply(world, *, after):
+    """The provider sends `after` frames of its reply, then waits until the test lets it go
+    on; with `after` equal to the whole reply (its final usage too), [DONE] waits."""
+    frames = Provider.reply("Hello", "!")
+    gate = asyncio.Event()
 
-    full = len(Provider.reply("Hello"))
+    async def body():
+        for index, frame in enumerate(frames):
+            if index == after:
+                await gate.wait()
+            yield f"data: {json.dumps(frame)}\n\n".encode()
+        if after == len(frames):
+            await gate.wait()
+        yield b"data: [DONE]\n\n"
 
-    def gated(after):
-        """A provider that stops after `after` frames until the test lets it go on; after all
-        of them (the final usage included), it is [DONE] that waits."""
-        frames = Provider.reply("Hello")
-
-        async def body():
-            for index, frame in enumerate(frames):
-                if index == after:
-                    await gate["go"].wait()
-                yield f"data: {json.dumps(frame)}\n\n".encode()
-            if after == len(frames):
-                await gate["go"].wait()
-            yield b"data: [DONE]\n\n"
-
-        def handler(request):
-            world.provider.calls.append(json.loads(request.content))
-            return httpx.Response(
-                200, content=body(), headers={"content-type": "text/event-stream"}
-            )
-
-        return handler
-
-    async def leave(after, settled):
-        gate["go"] = asyncio.Event()
-        world.provider.handler = gated(after)
-        request = service.parse_request(
-            json.dumps({"model": MANAGED, "messages": OK_PROMPT}).encode()
+    def handler(request):
+        world.provider.calls.append(json.loads(request.content))
+        return httpx.Response(
+            200, content=body(), headers={"content-type": "text/event-stream"}
         )
-        entry = service.CatalogueEntry(MANAGED, "managed", 16384)
-        released = []
 
-        async def on_end():
-            released.append(True)
+    world.provider.handler = handler
+    return gate
 
-        producer = service.CompletionProducer(
-            service.managed_events(
-                entry, request, 1024, world.owner.id, service.Observation()
-            ),
-            on_end=on_end,
-        )
-        assert (await producer.next())[0] == "content"
+
+async def _leave_the_route(world):
+    """A streamed completion through the real application whose client goes away after the
+    first words: the request is read whole, and then the client disconnects."""
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    request = {"model": MANAGED, "messages": OK_PROMPT, "stream": True}
+    body = json.dumps(request).encode()
+    gone = asyncio.Event()
+    sent: list = []
+    asked = False
+
+    async def receive():
+        nonlocal asked
+        if not asked:
+            asked = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+        if b"Hello" in message.get("body", b""):
+            gone.set()
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/chat/completions",
+        "raw_path": b"/v1/chat/completions",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode()),
+            (b"authorization", f"Bearer {world.key}".encode()),
+        ],
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+    }
+    await app(scope, receive, send)
+    bodies = [m for m in sent if m["type"] == "http.response.body"]
+    return b"".join(m.get("body", b"") for m in bodies)
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-14")
+def test_a_caller_who_leaves_never_cuts_a_managed_call_short(world):
+    """The client leaves while the provider still answers, before its final usage or after it:
+    the call runs to its end and settles, and keeps the owner's slot until then."""
+    from src.api.entities_api.clients.unified_async_client import (
+        unfinished_managed_calls,
+    )
+
+    slot = f"openai_compat:in_flight:{world.owner.id}"
+    full = len(Provider.reply("Hello", "!"))
+
+    async def leave(after):
+        gate = _held_reply(world, after=after)
+        settled = world.billing.count("settle")
+        streamed = await _leave_the_route(world)
+        assert b"Hello" in streamed and b"[DONE]" not in streamed
+        # The client is gone and the provider has not finished: nothing is settled or
+        # released yet, and the call still holds its slot.
+        await asyncio.sleep(0.05)
+        assert world.billing.count("settle") == settled
+        assert len(world.counter.sets[slot]) == 1
+        gate.set()
+        await unfinished_managed_calls()
         for _ in range(500):
-            if producer.final_usage or after < full:
+            if not world.counter.sets[slot]:
                 break
             await asyncio.sleep(0.01)
-        assert producer.final_usage is (after == full)
-        producer.abandon()  # the caller went away
-        gate["go"].set()
-        await producer.wait()
-        assert released == [True]
-        assert world.billing.count("settle") == settled
+        assert world.counter.sets[slot] == {}
+        assert world.billing.count("settle") == settled + 1
 
-    # Before the provider's final usage: the call is cancelled and the hold is kept.
-    asyncio.run(leave(after=2, settled=0))
-    # After it, while [DONE] and the settlement are still to come: the call is left to
-    # finish, and it settles.
-    asyncio.run(leave(after=full, settled=1))
-    assert world.billing.count("admit") == 2 and world.billing.count("reject") == 0
+    # Before the provider's final usage, then after it while [DONE] and the settlement wait.
+    asyncio.run(leave(after=2))
+    asyncio.run(leave(after=full))
+    assert _spent(world) == (2, 2, 2, 0, 2)
+    for attempt in _attempts(world):
+        assert attempt.transport_status == "completed"
+        assert attempt.usage_is_final is True
+        assert (attempt.input_tokens, attempt.output_tokens) == (7, 3)
+
+
+# --------------------------------------------------------------------------- INV-INF-14
+def _says_hello(frame):
+    return any(
+        choice.get("delta", {}).get("content") == "Hello"
+        for choice in frame.get("choices", [])
+    )
+
+
+@pytest.mark.invariant("INV-INF-14")
+@pytest.mark.parametrize("leaves", ["cancelled", "closed", "turn_ended"])
+def test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles(world, leaves):
+    """A Run stopped while the model answers (its reader is cancelled), a page left (the
+    stream is closed) or a turn that ends without reading on (its scope closes the stream):
+    the call runs to its end, even after the Run is cancelled, its attempt is finalised with the
+    provider's final usage and its hold settles; nothing more reaches the reader."""
+    from projectdavid_orm.enums import StatusEnum
+    from src.api.entities_api.clients.bedrock_models import MODELS
+    from src.api.entities_api.clients.bedrock_runtime_config import (
+        BedrockRuntimeConfig,
+    )
+    from src.api.entities_api.clients.inference_accounting_context import (
+        InferenceIdentity,
+        inference_accounting_scope,
+        inference_accounting_turn,
+    )
+    from src.api.entities_api.clients.unified_async_client import (
+        unfinished_managed_calls,
+    )
+
+    thread = world.make.thread(world.owner)
+    assistant = world.make.assistant(world.owner, model=MANAGED)
+    run = world.make.run(world.owner, thread, assistant, status="in_progress")
+    identity = InferenceIdentity(
+        owner_user_id=world.owner.id,
+        requested_model=MANAGED,
+        run_id=run.id,
+        thread_id=thread.id,
+        requested_assistant_id=assistant.id,
+    )
+    name = MANAGED.removeprefix("bedrock/")
+    config = (
+        BedrockRuntimeConfig.load_for_model(name)
+        if MODELS[name].runtime_region is not None
+        else BedrockRuntimeConfig.load()
+    )
+    payload = {"messages": OK_PROMPT, "model": name, "max_completion_tokens": 1024}
+
+    async def scenario():
+        gate = _held_reply(world, after=2)
+        client = world.service.get_cached_client(config.api_key, config.base_url)
+        read: list = []
+        kept: list = []
+        heard = asyncio.Event()
+
+        async def reader():
+            # As the Run path reads a model: the Run's scope, then one turn of it.
+            async with inference_accounting_scope(identity):
+                async with inference_accounting_turn():
+                    stream = client.stream_chat_completion(**payload)
+                    async for frame in stream:
+                        read.append(frame)
+                        if _says_hello(frame):
+                            heard.set()
+                            if leaves != "cancelled":
+                                break
+                    if leaves == "closed":
+                        await stream.aclose()
+                    else:
+                        kept.append(stream)  # left unread when the turn ends
+
+        task = asyncio.create_task(reader())
+        await heard.wait()
+        if leaves == "cancelled":
+            # The reader now waits for the provider's next words.
+            await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            await task
+        # The reader is gone while the provider still answers: the attempt is still open
+        # and nothing is settled yet. The Run is cancelled, as a stopped Run is.
+        assert [a.transport_status for a in _attempts(world)] == ["streaming"]
+        assert world.billing.count("settle") == 0
+        run.status = StatusEnum("cancelled")
+        world.db.commit()
+        gate.set()
+        await unfinished_managed_calls()
+        # A stream its reader left gives nothing more, even when it is read again.
+        for stream in kept:
+            assert [frame async for frame in stream] == []
+        return read
+
+    read = asyncio.run(scenario())
+    assert sum(1 for frame in read if _says_hello(frame)) == 1
+    assert not any(frame.get("usage") for frame in read)
+    assert _spent(world) == (1, 1, 1, 0, 1)
+    (attempt,) = _attempts(world)
+    assert attempt.transport_status == "completed"
+    assert attempt.usage_is_final is True
+    assert (attempt.input_tokens, attempt.output_tokens) == (7, 3)
+    assert attempt.run_id == run.id
 
 
 # --------------------------------------------------------------------------- INV-INF-10

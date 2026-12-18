@@ -8,7 +8,7 @@ the suite is required to catch.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 2 min)
-python -m pytest                     # plus the 709 required mutants (about 15 min on 4 cores)
+python -m pytest                     # plus the 712 required mutants (about 15 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);

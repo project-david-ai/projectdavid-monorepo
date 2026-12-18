@@ -510,6 +510,18 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   share.** A fine-tuned model is resolved only for its owner, and another owner gets the answer of an
   unknown model. The route needs it for its `local` source, and the Run path lacks it today (E34,
   PG-02), so phase 1 adds it once for both instead of a second check at the route.
+- **D38 A managed call that its reader leaves runs to its end and settles (decided on
+  2026-12-18).** Until then a call was read in its reader's task: a client that left the route
+  before the final usage, a Run stopped while the model answered, a page left or a turn that ended
+  without reading on closed the provider stream, the attempt ended `cancelled` or `closed`, and
+  its hold stayed on the owner's credit with no final usage to settle it. Each managed call now
+  runs in a task of its own that its readers only wait on: whoever leaves, the call reaches its
+  end, its final usage is recorded and its hold settles (or is released on a confirmed invalid
+  request), so the owner pays for the whole reply within its budget and no credit stays locked.
+  The Run itself is still cancelled at once (E31); only the model call in progress finishes. On
+  the route, a call that nobody reads keeps the owner's in-flight slot until it ends (INV-INF-09,
+  INV-INF-14). Alternative considered: keep cancelling and leave the hold to a reconciliation;
+  refused, since it locks the owner's credit for a reply the provider may have finished.
 
 ## 5. Relation to each bounded context
 
@@ -520,7 +532,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3) |
-| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 13, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
+| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example (phase 2a); the egress proxy service, its network and the CA files (phase 2b) |
@@ -623,7 +635,9 @@ M17 was added while phase 1 was built.
 - **R2 A retry after an ambiguous settlement.** The OpenAI client retries a 5xx (O12); an attempt
   whose usage was not final stays held for reconciliation while the retry is a new attempt, so the
   owner may pay for both after reconciliation. This is the Run path's behaviour today; the route
-  adds a retrying client to it. Mitigation: the in-flight limit, and the reconciliation that exists.
+  adds a retrying client to it. Mitigation: the in-flight limit; since 2026-12-18 a call that its
+  client leaves is no longer held (D38), which leaves only failures without final usage; a held
+  attempt is the billing service's to reconcile.
 - **R3 Session density.** A live gVisor sentry per active coding Run costs memory for the length of
   the attempt; spec 013 measured short executions only. Mitigation: idle and lifetime limits, a
   per-owner session limit, and a measurement in phase 2.

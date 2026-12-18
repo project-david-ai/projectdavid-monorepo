@@ -11,11 +11,11 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 13 | 0 | 0 | 13 |
+| aggregate | 14 | 0 | 0 | 14 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 16 | 0 | 0 | 16 |
+| **all** | 17 | 0 | 0 | 17 |
 
-37 test functions prove them, 0 open gaps touch them and 39 mutants are required to be killed.
+38 test functions prove them, 0 open gaps touch them and 42 mutants are required to be killed.
 
 ## Verify
 
@@ -96,11 +96,11 @@ With its default source the OpenAI-compatible route serves only the managed mode
 
 ### INV-INF-09: aggregate InferenceUsageAttempt, enforced
 
-Each completion of a managed model through the route is exactly one accounted attempt of the key's owner through the managed transport: nothing is dispatched without the billing service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after the provider's final usage and an acknowledged settlement, never when either is missing. A request that the provider confirms invalid (a value it refuses, or an input longer than the model's context window) releases its hold; a refusal of any other shape keeps it for reconciliation. A caller who leaves before the final usage cancels the call and the hold stays for reconciliation; after it, the call finishes and settles.
+Each completion of a managed model through the route is exactly one accounted attempt of the key's owner through the managed transport: nothing is dispatched without the billing service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after the provider's final usage and an acknowledged settlement, never when either is missing. A request that the provider confirms invalid (a value it refuses, or an input longer than the model's context window) releases its hold; a refusal of any other shape keeps it for reconciliation. A caller who leaves never cuts the call short: it runs to its end like any other (INV-INF-14) and keeps the owner's in-flight slot until then.
 
-- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection`
-- Tests: `test_openai_compat.py::test_a_caller_who_leaves_cancels_before_the_final_usage_and_settles_after_it`, `test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_a_stream_ends_with_usage_and_done_only_after_settlement`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged`
-- Mutants: M-INF09-01, M-INF09-02, M-INF09-03, M-INF09-04, M-INF09-05, M-INF09-06
+- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection`
+- Tests: `test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_a_stream_ends_with_usage_and_done_only_after_settlement`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged`
+- Mutants: M-INF09-01, M-INF09-02, M-INF09-03, M-INF09-04, M-INF09-05, M-INF09-06, M-INF09-07
 
 ### INV-INF-10: aggregate InferenceUsageAttempt, enforced
 
@@ -133,6 +133,14 @@ The route serves the deployment's own open models only when the operator turns `
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries`, `apps/core/src/api/entities_api/services/openai_compat_service.py::local_events`, `apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits`
 - Tests: `test_openai_compat.py::test_a_local_models_tool_call_is_returned_to_the_caller`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_openai_compat.py::test_the_default_source_serves_no_local_model`
 - Mutants: M-INF13-01, M-INF13-02, M-INF13-03, M-INF13-04
+
+### INV-INF-14: aggregate InferenceUsageAttempt, enforced
+
+A managed call is never cut short by whoever reads it. When its reader goes away (a Run stopped or cancelled while the model answers, a stream closed when a page is left, a turn that ends without reading on, a client that leaves the OpenAI-compatible route), the call runs to its end in a task of its own: its attempt is finalised with what the provider reported and its hold settles, or is released when the provider confirms the request invalid, exactly as if it had been read to the end, also after its Run was cancelled. Nothing more reaches the reader that left, and only a shutdown of the process cancels the call.
+
+- Code: `apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall`, `apps/core/src/api/entities_api/clients/unified_async_client.py::stream_chat_completion`
+- Tests: `test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles`
+- Mutants: M-INF14-01, M-INF14-02
 
 ### PI-03: process across identity, runs, accounting, enforced
 
@@ -198,7 +206,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF09-01 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The transport hands over its terminal marker when the provider ends, before the settlement, so the caller is told the completion is done when the wallet may never be charged. | `test_nothing_is_done_until_the_settlement_is_acknowledged` |
 | M-INF09-02 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Usage that is not the provider's final usage (for example counts on a delta frame) is settled as if it were. | `test_a_failed_or_unfinished_reply_is_held_and_never_done` |
 | M-INF09-03 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The managed model is called without the billing service's admission, so an account without credit still spends the provider's tokens. | `test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement` |
-| M-INF09-04 | INV-INF-09 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A caller who leaves after the final usage cancels the call too, so a completion the provider finished and measured is never settled. | `test_a_caller_who_leaves_cancels_before_the_final_usage_and_settles_after_it` |
+| M-INF09-04 | INV-INF-09 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A caller who leaves cancels the task of a managed completion too, so the owner's slot is given back while the call still runs, and calls that nobody reads escape the in-flight limit. | `test_a_caller_who_leaves_never_cuts_a_managed_call_short` |
 | M-INF09-05 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Any validation error with no parameter is taken for an over-long input, so a refusal whose meaning is unknown releases its hold instead of waiting for reconciliation. | `test_an_input_longer_than_the_window_is_named_and_releases_its_hold` |
 | M-INF09-06 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The provider's refusal of an over-long input is not recognised, so its hold waits for reconciliation and the caller gets 502, which the official client retries, instead of `context_length_exceeded`. | `test_an_input_longer_than_the_window_is_named_and_releases_its_hold` |
 | M-INF10-01 | INV-INF-10 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A debugging line logs the request body, so prompts, tool output and secrets in them reach the logs. | `test_the_route_runs_nothing_and_stores_or_logs_no_text` |
@@ -216,3 +224,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF13-02 | INV-INF-13 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A deployment that is not active is listed as a model the owner may use. | `test_local_sources_serve_active_deployments_and_named_models_without_billing` |
 | M-INF13-03 | INV-INF-13 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A call to a local model is sent through the managed transport, toward the managed billing service, instead of to the deployment's own inference. | `test_local_sources_serve_active_deployments_and_named_models_without_billing` |
 | M-INF13-04 | INV-INF-13 | `apps/core/src/api/entities_api/services/model_limits.py` | A provider the owner's keys reach becomes a source of the route once the operator names its model in `MODEL_LIMITS`. | `test_a_providers_model_is_never_a_source_whatever_the_operator_names` |
+| M-INF09-07 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The route hands every completion over as a local one, so a client who leaves a managed completion cancels its task and gives its slot back while the call still runs. | `test_a_caller_who_leaves_never_cuts_a_managed_call_short` |
+| M-INF14-01 | INV-INF-14 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A managed call is read in its reader's task again, so a Run stopped while the model answers, a page left or a turn that ends cuts the call short and its hold is never settled. | `test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles` |
+| M-INF14-02 | INV-INF-14 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call its reader left keeps every frame that follows, so the rest of a reply nobody reads stays in memory and reaches a reader that resumes the stream after its turn closed it. | `test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles` |

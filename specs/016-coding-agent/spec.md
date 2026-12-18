@@ -62,7 +62,7 @@ it in [research.md](research.md), section 2):
 
 This context specifies the coding agent in four phases, the second in two pull requests, and a
 reference CLI as a later phase. Its proposed rules are `INV-COD-01` to `INV-COD-18` for the new
-context `coding` (this spec), `INV-INF-08` to `INV-INF-13` for `accounting`
+context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
 ([010](../010-training/spec.md)) and the process invariant `PI-16`, with two proposed gaps: `PG-01`
@@ -418,9 +418,10 @@ checkout unchanged, and no commit or push is ever made.
 
 ### Edge Cases
 
-- A client disconnects in the middle of a streamed completion: the provider stream is closed, the
-  attempt is finalised with the usage known; without final usage the hold stays for reconciliation
-  (as on the Run path).
+- A client disconnects in the middle of a streamed completion: the call is not cut short. It runs
+  to its end, its attempt is finalised with the provider's final usage and it settles, as if the
+  client had stayed, and it holds the owner's in-flight slot until then (INV-INF-09, INV-INF-14;
+  decided on 2026-12-18, research D38).
 - A client retries after a 5xx: each retry is a new attempt with its own admission; an earlier
   attempt whose settlement was ambiguous stays held until reconciliation (research.md, R2).
 - A request carries `n` above 1, `logprobs`, a JSON response format, `stop` for a model that does
@@ -458,7 +459,8 @@ checkout unchanged, and no commit or push is ever made.
   principle VI's policy, whatever its name.
 - A client disconnects in the middle of a coding Run: the Run is cancelled, as every Run is today
   when its stream closes (research E31); its session closes with the attempt, the workspace keeps
-  its changes, and nothing is replayed.
+  its changes, and nothing is replayed. A managed model call in progress runs to its end and
+  settles (INV-INF-14).
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
@@ -494,7 +496,8 @@ Phase 1 (the route):
 - **FR-004** (billing): Each completion of a managed model MUST be exactly one accounted attempt of
   the key's owner through the managed transport that exists (claim, admission, dispatch,
   finalisation, settlement or rejection); nothing is dispatched without admission, and success
-  (`[DONE]` or the body) is sent only after settlement. Proposed invariant: INV-INF-09.
+  (`[DONE]` or the body) is sent only after settlement; a client that leaves MUST NOT cut the call
+  short (decided on 2026-12-18). Proposed invariant: INV-INF-09; catalogued with INV-INF-14.
 - **FR-005** (stateless): The route MUST create no Thread, Message, Run or Action, MUST execute no
   tool (tool calls are returned), and MUST store and log no text of the request or the reply.
   Proposed invariant: INV-INF-10.

@@ -53,6 +53,77 @@ _REJECTIONS = {
 }
 
 
+_END = object()
+# The managed calls still running, held so that a call whose reader left is not collected.
+_UNFINISHED: set = set()
+
+
+class _ManagedCall:
+    """One managed provider call, run in a task of its own (spec 016, decided on 2026-12-18).
+
+    The provider request, the durable accounting and the wallet settlement all run in this
+    task; whoever reads the call only waits for its frames. So a reader that goes away (a Run
+    stopped or cancelled while the model answers, a client that leaves the OpenAI-compatible
+    route, a turn that stops reading) never cuts the call short: it runs to its end, its final
+    usage is recorded and its hold settles, or is released when the provider confirms the
+    request invalid, exactly as if it had been read to the end. A released call keeps no
+    frames; only a shutdown of the process cancels it.
+    """
+
+    def __init__(self, raw):
+        self._raw = raw
+        self._frames: asyncio.Queue = asyncio.Queue()
+        self._released = False
+
+    def start(self):
+        task = asyncio.get_running_loop().create_task(self._run())
+        _UNFINISHED.add(task)
+        task.add_done_callback(_UNFINISHED.discard)
+
+    async def _run(self):
+        try:
+            async for frame in self._raw:
+                if not self._released:
+                    self._frames.put_nowait(frame)
+        except BaseException as exc:
+            if not self._released:
+                self._frames.put_nowait(exc)
+            elif not isinstance(exc, asyncio.CancelledError):
+                # Fixed words only: never a provider or billing message.
+                _REJECTION_LOG.warning(
+                    "MANAGED_CALL_FINISHED_WITHOUT_READER outcome=%s",
+                    type(exc).__name__,
+                )
+            if not isinstance(exc, Exception):
+                raise
+        finally:
+            self._frames.put_nowait(_END)
+
+    async def next(self):
+        """The next frame, or _END; the call's own exception is raised here."""
+        item = await self._frames.get()
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    def release(self):
+        """The reader left: drop the frames still to come and let the call finish."""
+        self._released = True
+        while not self._frames.empty():
+            self._frames.get_nowait()
+
+    async def aclose(self):
+        # The accounting scope closes the streams it tracks when its turn or Run ends; a
+        # managed call is released, never cancelled.
+        self.release()
+
+
+async def unfinished_managed_calls() -> None:
+    """Wait until every managed call whose reader left has finished (tests, shutdown)."""
+    while _UNFINISHED:
+        await asyncio.gather(*tuple(_UNFINISHED), return_exceptions=True)
+
+
 async def _confirmed_validation_rejection(response):
     """Recognize only the verified Bedrock HTTP validation error contracts.
 
@@ -176,6 +247,20 @@ class AsyncUnifiedInferenceClient:
             accounting_scope=scope,
             **kwargs,
         )
+        if is_bedrock_runtime_url(self.base_url):
+            # A managed call holds credit: it runs to its end whoever stops reading it.
+            call = _ManagedCall(raw)
+            if scope is not None:
+                scope.track(call)
+            call.start()
+            try:
+                while (frame := await call.next()) is not _END:
+                    yield frame
+            finally:
+                call.release()
+                if scope is not None:
+                    scope.discard(call)
+            return
         if scope is not None:
             scope.track(raw)
         try:
