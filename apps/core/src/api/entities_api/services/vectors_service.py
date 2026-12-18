@@ -245,33 +245,46 @@ class VectorStoreDBService:
                 ) from e
 
     def delete_vector_store_file_by_path(
-        self, vector_store_id: str, file_path: str
+        self, vector_store_id: str, file_path: str, *, commit: bool = True
     ) -> bool:
-        """Deletes a VectorStoreFile record by path and decrements file count."""
+        """Remove all exact raw file locators; the caller may own the transaction."""
         store = self.db.get(VectorStore, vector_store_id)
         if not store:
             raise VectorStoreNotFoundError(f"Store '{vector_store_id}' not found.")
-        file_to_delete = (
+        candidates = (
             self.db.query(VectorStoreFile)
             .filter(
                 VectorStoreFile.vector_store_id == vector_store_id,
                 VectorStoreFile.file_path == file_path,
                 VectorStoreFile.source_file_id.is_(None),
             )
-            .first()
+            .order_by(VectorStoreFile.id)
+            .with_for_update()
+            .populate_existing()
+            .all()
         )
-        if not file_to_delete:
+        # Match Qdrant's exact path semantics despite MySQL collation rules.
+        files = [
+            row
+            for row in candidates
+            if row.vector_store_id == vector_store_id and row.file_path == file_path
+        ]
+        if not files:
             raise VectorStoreFileNotFoundError(
                 f"File path '{file_path}' not found in store '{vector_store_id}'."
             )
-        store.file_count = max(store.file_count - 1, 0)
-        store.updated_at = int(time.time())
         try:
-            self.db.delete(file_to_delete)
-            self.db.commit()
+            store.file_count = max(store.file_count - len(files), 0)
+            store.updated_at = int(time.time())
+            for row in files:
+                self.db.delete(row)
+            self.db.flush()
+            if commit:
+                self.db.commit()
             return True
         except Exception as e:
-            self.db.rollback()
+            if commit:
+                self.db.rollback()
             raise VectorStoreDBError(f"DB error deleting file record: {e}") from e
 
     def list_vector_store_files(

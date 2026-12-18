@@ -268,27 +268,48 @@ class VectorStoreManager(BaseVectorStore):
     # point / file deletion helpers
     # ------------------------------------------------------------------ #
     def delete_points(self, store_name: str, point_ids: List[str]) -> None:
-        self.client.delete(
+        result = self.client.delete(
             collection_name=store_name,
             points_selector=qdrant.PointIdsList(points=point_ids),
             wait=True,
         )
+        if result.status != qdrant.UpdateStatus.COMPLETED:
+            raise VectorStoreError("Point deletion was not confirmed")
 
     def delete_file_from_store(self, store_name: str, file_path: str) -> dict:
+        """Delete legacy points only. Metered points require SQL detach first."""
         try:
             cond = qdrant.FieldCondition(
                 key="file_path", match=qdrant.MatchValue(value=file_path)
             )
             predicate = qdrant.Filter.model_validate(
-                {"must": [cond, {"is_empty": {"key": MANAGED_MARKER}}]}
+                {
+                    "must": [
+                        cond,
+                        {"is_empty": {"key": MANAGED_MARKER}},
+                        {"is_empty": {"key": RAW_MARKER}},
+                    ]
+                }
             )
-            result = self.client.delete(
-                collection_name=store_name,
-                points_selector=qdrant.FilterSelector(filter=predicate),
-                wait=True,
-            )
-            if result.status != qdrant.UpdateStatus.COMPLETED:
-                raise VectorStoreError("Raw vector deletion was not confirmed")
+            # Capture immutable IDs under the owner fence. A delayed remote
+            # deletion must never match a new upload sharing this path.
+            offset = None
+            while True:
+                points, next_offset = self.client.scroll(
+                    collection_name=store_name,
+                    scroll_filter=predicate,
+                    limit=256,
+                    offset=offset,
+                    with_payload=False,
+                    with_vectors=False,
+                )
+                if points:
+                    self.delete_points(store_name, [point.id for point in points])
+                if next_offset is None:
+                    break
+                if next_offset == offset:
+                    raise VectorStoreError("Legacy deletion scroll did not advance")
+                offset = next_offset
             return {
                 "deleted_file": file_path,
                 "store_name": store_name,

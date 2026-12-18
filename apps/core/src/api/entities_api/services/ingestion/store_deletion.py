@@ -79,6 +79,7 @@ def begin_store_deletion(
     if permanent:
         from .inventory import (
             detach_association_inventory,
+            detach_raw_inventory,
             inventory_available,
             require,
         )
@@ -106,6 +107,7 @@ def begin_store_deletion(
                 ).first(),
                 "unresolved store inventory",
             )
+        detach_raw_inventory(db, store)
         store.config = {**(store.config or {}), PURGE_INTENT: True}
     return True
 
