@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.75.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.75.0...core-v1.75.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **core:** pin vector inventory ORM runtime dependency ([765e10f](https://github.com/project-david-ai/projectdavid-monorepo/commit/765e10f52009338062f07b971a2ef444cd40488f))
+* **core:** pin vector inventory ORM runtime dependency ([8b4c08a](https://github.com/project-david-ai/projectdavid-monorepo/commit/8b4c08a23ec8a299dc6c4f3d98cb4dcd03477fdf))
+
 ## [1.75.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.4...core-v1.75.0) (2026-12-18)
 
 
