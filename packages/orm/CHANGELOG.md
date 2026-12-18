@@ -55,6 +55,19 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.24.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.23.0...orm-v1.24.0) (2026-12-18)
+
+
+### Features
+
+* **core:** establish shadow vector inventory and idempotent raw publication ([2535856](https://github.com/project-david-ai/projectdavid-monorepo/commit/2535856c4ad798c63ac9e9d998db53a34768b14b))
+* **core:** establish shadow vector storage inventory ([e1456d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/e1456d651af012756cce840ed4d1908aa4f3979d))
+
+
+### Bug Fixes
+
+* **core:** enforce idempotent raw vector publication and accounting ([6d30a17](https://github.com/project-david-ai/projectdavid-monorepo/commit/6d30a17294f758bf685c86f120a800a95c17a270))
+
 ## [1.23.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.22.0...orm-v1.23.0) (2026-12-14)
 
 

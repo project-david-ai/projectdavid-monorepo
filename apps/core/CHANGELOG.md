@@ -30,6 +30,20 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.75.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.4...core-v1.75.0) (2026-12-18)
+
+
+### Features
+
+* **core:** establish shadow vector inventory and idempotent raw publication ([2535856](https://github.com/project-david-ai/projectdavid-monorepo/commit/2535856c4ad798c63ac9e9d998db53a34768b14b))
+* **core:** establish shadow vector storage inventory ([e1456d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/e1456d651af012756cce840ed4d1908aa4f3979d))
+
+
+### Bug Fixes
+
+* **core:** enforce idempotent raw vector publication and accounting ([6d30a17](https://github.com/project-david-ai/projectdavid-monorepo/commit/6d30a17294f758bf685c86f120a800a95c17a270))
+* **core:** use dialect-aware locking for raw vector visibility ([224562b](https://github.com/project-david-ai/projectdavid-monorepo/commit/224562bc77229b1becb383f457d1500507c1050b))
+
 ## [1.74.4](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.74.3...core-v1.74.4) (2026-12-17)
 
 
