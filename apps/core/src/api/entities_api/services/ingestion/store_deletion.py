@@ -8,7 +8,7 @@ This is not a certificate that detached execution has drained.
 
 from uuid import uuid4
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select, text
 
 from src.api.entities_api.models.models import VectorStore, VectorStoreFile
 from src.api.entities_api.services.erasure_state import require_mutable_user
@@ -77,6 +77,35 @@ def begin_store_deletion(
     store.status = StoreStatus.deleted
     store.updated_at = now
     if permanent:
+        from .inventory import (
+            detach_association_inventory,
+            inventory_available,
+            require,
+        )
+
+        if inventory_available(db):
+
+            rows = (
+                db.execute(
+                    select(VectorStoreFile)
+                    .where(VectorStoreFile.vector_store_id == store.id)
+                    .order_by(VectorStoreFile.id)
+                    .with_for_update()
+                )
+                .scalars()
+                .all()
+            )
+            for row in rows:
+                detach_association_inventory(db, store, row)
+            require(
+                not db.execute(
+                    text(
+                        "SELECT 1 FROM pd_native_bytes WHERE store_id=:s LIMIT 1 FOR UPDATE"
+                    ),
+                    {"s": store.id},
+                ).first(),
+                "unresolved store inventory",
+            )
         store.config = {**(store.config or {}), PURGE_INTENT: True}
     return True
 

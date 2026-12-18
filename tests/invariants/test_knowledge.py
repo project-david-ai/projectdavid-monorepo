@@ -491,7 +491,7 @@ def test_search_sees_only_published_generations_of_live_owned_sources(
         condition["match"]["value"]
         for alternative in boundary["should"]
         for condition in alternative.get("must", [])
-        if condition["key"] == "ingestion_generation"
+        if condition.get("key") == "ingestion_generation"
     ]
     assert generations == ["g-live"]
     assert published.id in str(boundary)

@@ -5,12 +5,14 @@ association locks. Callers must not perform external writes outside the fence.
 This module is intentionally not registered with any router or running worker.
 """
 
+import os
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import object_session
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import File, VectorStore, VectorStoreFile
@@ -280,13 +282,19 @@ class IngestionLifecycle:
         with self.fence(claim):
             pass
 
-    def complete(self, claim, expected_count, verify_count):
+    def complete(self, claim, expected_count, verify_count, *, evidence=None):
         """Publish only after the caller verifies the exact generation count."""
         if expected_count <= 0:
             raise ValueError("Cannot publish an empty document.")
         with self.fence(claim) as row:
             if verify_count(claim) != expected_count:
                 raise IngestionConflict("Indexed chunk count mismatch.")
+            if os.environ.get("VECTOR_INVENTORY_SHADOW") == "1":
+                from .inventory import record
+
+                if evidence is None:
+                    raise IngestionConflict("Missing inventory evidence.")
+                record(object_session(row), claim, "publish", evidence)
             row.indexed_chunk_count = expected_count
             row.status = Status.completed
             row.processed_at = self.clock()

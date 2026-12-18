@@ -28,6 +28,11 @@ from . import execution_ledger as _execution_ledger  # noqa: E402, F401
 from . import provider_keys as _provider_keys  # noqa: E402, F401
 from .base import Base
 from .inference_usage import InferenceUsageAttempt  # noqa: F401
+from .vector_inventory import raw_receipts as _raw_receipts
+from .vector_inventory import tables as _vector_inventory_tables
+
+_vector_inventory_tables(Base.metadata)
+_raw_receipts(Base.metadata)
 
 # --- Association Tables ---
 

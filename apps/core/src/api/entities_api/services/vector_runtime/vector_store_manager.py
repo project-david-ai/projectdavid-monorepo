@@ -14,6 +14,7 @@ from qdrant_client.models import Filter
 
 from src.api.entities_api.services.ingestion.payload_contract import (
     MANAGED_MARKER,
+    RAW_MARKER,
     validate_raw_metadata,
 )
 
@@ -131,6 +132,8 @@ class VectorStoreManager(BaseVectorStore):
         vectors: List[List[float]],
         metadata: List[dict],
         vector_name: Optional[str] = None,
+        *,
+        metered: bool = False,
     ) -> Dict[str, Any]:
         """
         Upsert vectors + payloads into *store_name*.
@@ -163,18 +166,26 @@ class VectorStoreManager(BaseVectorStore):
         if any(len(v) != size for v in vectors):
             raise ValueError("Vector dimensions do not match collection")
 
+        if metered and any("text" in md for md in metadata):
+            raise ValueError("Metered metadata cannot override text.")
         points = [
             qdrant.PointStruct(
                 id=self._generate_vector_id(),
                 vector={vector_name: vec} if vector_name is not None else vec,
-                payload={"text": txt, **meta},
+                payload={
+                    "text": txt,
+                    **meta,
+                    **({RAW_MARKER: True} if metered else {}),
+                },
             )
             for txt, vec, meta in zip(texts, vectors, metadata)
         ]
 
         upsert_kwargs = {"collection_name": store_name, "points": points, "wait": True}
         try:
-            self.client.upsert(**upsert_kwargs)
+            result = self.client.upsert(**upsert_kwargs)
+            if metered and result.status != qdrant.UpdateStatus.COMPLETED:
+                raise VectorStoreError("Raw publication not confirmed.")
             return {
                 "status": "success",
                 "points_inserted": len(points),
@@ -244,7 +255,11 @@ class VectorStoreManager(BaseVectorStore):
                 "id": p.id,
                 "score": p.score,
                 "text": (p.payload or {}).get("text"),
-                "metadata": {k: v for k, v in (p.payload or {}).items() if k != "text"},
+                "metadata": {
+                    k: v
+                    for k, v in (p.payload or {}).items()
+                    if k not in ("text", RAW_MARKER)
+                },
             }
             for p in res
         ]
