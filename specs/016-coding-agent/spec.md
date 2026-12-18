@@ -423,8 +423,12 @@ checkout unchanged, and no commit or push is ever made.
   (as on the Run path).
 - A client retries after a 5xx: each retry is a new attempt with its own admission; an earlier
   attempt whose settlement was ambiguous stays held until reconciliation (research.md, R2).
-- A request carries `n` above 1, `logprobs`, a JSON response format, `stop`, legacy `functions` or a
-  tool that is not a function: refused with 400 naming the parameter, before anything is spent.
+- A request carries `n` above 1, `logprobs`, a JSON response format, `stop` for a model that does
+  not honour it, legacy `functions` or a tool that is not a function: refused with 400 naming the
+  parameter, before anything is spent.
+- A request's messages and completion budget exceed the model's window: the provider refuses it,
+  the route answers 400 `context_length_exceeded` and the hold is released (research.md, O22 and
+  M8).
 - A `tool` message answers no tool call of the preceding assistant message: refused with 400 before
   admission, because a provider would refuse it after admission.
 - A coding Assistant leaves its maximum completion tokens on Auto: coding Runs use the model's
@@ -501,9 +505,9 @@ Phase 1 (the route):
   claimed. Proposed invariant: INV-INF-12.
 - **FR-009** (catalogue): The managed model registry MUST state each model's context window from the
   capability data that the maintainer provides or, until that data gives it, from the provider's
-  published documentation, a rounded figure as its lower bound; the model list MUST show the window
-  and the completion cap, and a model whose window neither gives is listed without it
-  (research.md, M8 and O18).
+  published documentation, a rounded figure as its lower bound, or from a live check of the
+  provider's endpoint; the model list MUST show the window and the completion cap, and a model
+  whose window none of these gives is listed without it (research.md, M8, O18 and O22).
 
 Phase 2 (coding tools):
 
@@ -698,10 +702,10 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 ## Assumptions
 
 - The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`; Qwen3 Coder
-  Next is the default coding model (a 256K-token window and 16K output on its provider's model card,
-  stated as 256,000 tokens until the maintainer's model data settles the exact figure, M8 and O18;
-  Core caps its completions at 16,384), with GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's
-  2,048-token completion cap is too small for file creation.
+  Next is the default coding model (a 256K-token window and 16K output on its provider's model card;
+  its endpoint reports a limit of 262,144 tokens, output included, O22; Core caps its completions
+  at 16,384), with GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's 2,048-token completion cap
+  is too small for file creation.
 - Spec 015 (execution authority) is in review at the time of writing. Where it lands first, the
   coding tools join its single registry of routed tools and its read-only keys are refused by
   completions; where it does not, the coding tools join the platform tool gate that exists

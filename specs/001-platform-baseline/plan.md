@@ -124,12 +124,13 @@ under 20 minutes on 4 cores (measured 2026-12-16, as an unprivileged user as in 
 and 133 seconds for the 971 and then 972 tests that run on every change and 165 to 188 seconds for
 the 1031 of the final tree, and 878 seconds for the kill list of 647 mutants; on 2026-12-17, 166
 seconds as root and 177 seconds as an unprivileged user for the 1090 tests and 696 seconds as root
-for the 672 mutants (M-SBX07-02 survives as root, as the quickstart warns, and is killed as an
-unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for 539
-on 2026-12-15 and 7 minutes 22 seconds for 436 on 2026-12-14), about 18 minutes for the whole suite;
-both vary with the load of the machine, the 5 minutes that the baseline fitted into ended with the
-mutants that the fixes added, the 15 minutes that followed ended with the extension of the execution
-authority change, and the kill list runs every night, not on every change)
+for the 672 mutants; on 2026-12-18, as an unprivileged user, 166 seconds for the 1092 tests and 653
+seconds for the 676 mutants (M-SBX07-02 survives as root, as the quickstart warns, and is killed as
+an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
+539 on 2026-12-15 and 7 minutes 22 seconds for 436 on 2026-12-14), about 18 minutes for the whole
+suite; both vary with the load of the machine, the 5 minutes that the baseline fitted into ended
+with the mutants that the fixes added, the 15 minutes that followed ended with the extension of the
+execution authority change, and the kill list runs every night, not on every change)
 
 **Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
@@ -137,7 +138,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 15 contexts, 126 invariants, 691 invariant test cases (1762 with the registry, harness and kill-list cases), 672 mutants, 45 gaps (0 open, 45 closed)
+**Scale/Scope**: 15 contexts, 126 invariants, 692 invariant test cases (1768 with the registry, harness and kill-list cases), 676 mutants, 45 gaps (0 open, 45 closed)
 
 ## Constitution Check
 
@@ -153,7 +154,7 @@ v1.5.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05) |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 672 of 672 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 676 of 676 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-09 and PI-14: GAP-20 to GAP-25 closed 2026-12-14 (see [013 plan](../013-execution-sandbox/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)) |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
@@ -214,7 +215,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 672 required mutants
+    ├── kill_list.yaml           # 676 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

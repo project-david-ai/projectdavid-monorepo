@@ -62,6 +62,7 @@ field below is checked before the attempt is claimed, so a refused request spend
 | `stream_options.include_usage` | when `true`, a usage chunk precedes `[DONE]` |
 | `max_completion_tokens`, `max_tokens` | either (the same value if both); 1 to the model's completion cap; absent means the cap |
 | `reasoning_effort` | `low`, `medium` or `high`, for a model whose family supports it; otherwise 400 |
+| `stop` | a string or a list of 1 to 4 non-empty strings, sent to the provider as a list, for Qwen3 Next 80B A3B and Qwen3 Coder Next (decided on 2026-12-18, research M8 and O22); otherwise 400. `null`, `""` and `[]` mean none, for every model |
 
 ### Accepted and not applied
 
@@ -74,10 +75,10 @@ silently. Nothing is stored whatever `store` says.
 ### Refused with 400 naming the parameter
 
 `n` other than 1, `logprobs`, `top_logprobs`, `logit_bias`, `response_format` other than
-`{"type": "text"}`, `stop` (until the maintainer's model data confirms it, research M8; the
-provider documents it for GPT-OSS only, research O19), `prediction`, `modalities`, `audio`,
-`web_search_options`, `functions`, `function_call`, a provider credential of any name, and any
-field not listed in this section.
+`{"type": "text"}`, `stop` for any other model (the provider documents it for GPT-OSS only,
+research O19, and a live check found Ergo 1.0's turn ended with an empty answer, O22),
+`prediction`, `modalities`, `audio`, `web_search_options`, `functions`, `function_call`, a
+provider credential of any name, and any field not listed in this section.
 
 ## 4. Order of work and billing
 
@@ -92,7 +93,8 @@ field not listed in this section.
 5. Dispatch to the provider through the managed transport, unchanged.
 6. Stream or collect the reply (sections 5 and 6).
 7. Finalise the attempt with the provider's final usage; a request the provider confirms as invalid
-   is rejected (the hold is released); otherwise the attempt is settled.
+   (a value it refuses, or an input longer than the model's window, section 7) is rejected (the
+   hold is released); otherwise the attempt is settled.
 8. Only after settlement: send `[DONE]`, or the non-streamed body.
 9. Release the slot (also when anything above fails; the slot expires on its own if the process
    dies).
@@ -161,7 +163,7 @@ it.
 | Status | `type` | `code` | When |
 |---|---|---|---|
 | 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field |
-| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the input is too long (classified from the provider's error code, never forwarded; not built yet: the provider does not document that code for the endpoint the transport calls, research O20, so it comes from the maintainer's model data, research M8; until then such an input gets `provider_rejected` or 502 `upstream_error`, depending on the shape of the provider's refusal) |
+| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation |
 | 400 | `invalid_request_error` | `provider_rejected` | the provider confirms the request invalid for another reason |
 | 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
 | 402 | `insufficient_quota` | `insufficient_quota` | the billing service refuses the hold (research D8, M2) |
@@ -180,7 +182,7 @@ therefore not retried, and an agent out of credit stops.
 ```json
 {"object": "list", "data": [
   {"id": "bedrock/qwen.qwen3-coder-next", "object": "model", "created": 1770163200,
-   "owned_by": "projectdavid", "context_window": 256000, "max_completion_tokens": 16384,
+   "owned_by": "projectdavid", "context_window": 262144, "max_completion_tokens": 16384,
    "supports_tools": true, "supports_vision": false, "supports_reasoning_effort": false}
 ]}
 ```
@@ -193,9 +195,10 @@ therefore not retried, and an agent out of credit stops.
 - `created` is a fixed value per model kept in the registry, not the time of the request.
 - `context_window` comes from the capability data that the maintainer provides (research M8) and,
   until that data gives it, from the provider's documentation (research O18), a rounded figure
-  stated as its lower bound; it is left out for a model whose window neither gives. The example's
-  256,000 is the provider's 256K read that way (the model's native window is 262,144 tokens); the
-  maintainer's data settles the exact number that the provider enforces.
+  stated as its lower bound, or from a live check (research O22); it is left out for a model whose
+  window none of these gives. The example's 262,144 is the limit that the endpoint reported for
+  Qwen3 Coder Next, whose card rounds it to 256K; the limit counts the requested output tokens
+  with the input.
 - `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
 
 ## 9. Logs and records

@@ -39,7 +39,7 @@ as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
 
 ## Phase 3: The OpenAI-compatible route (spec 016, phase 1)
 
-- [X] T008 [US4] Catalogue INV-INF-08 to INV-INF-13 under context `accounting`, prove them in `tests/invariants/test_openai_compat.py` (21 test functions) and add the required mutants M-INF08-01 to M-INF13-04 [done 2026-12-17: `routers/openai_compat_router.py`, `services/openai_compat_service.py`, `services/model_limits.py` and `services/inflight_limit.py`; the managed transport raises `ManagedRequestRejected` for a request the provider refuses, and is otherwise unchanged] (016: T007 to T012, T014, T015)
+- [X] T008 [US4] Catalogue INV-INF-08 to INV-INF-13 under context `accounting`, prove them in `tests/invariants/test_openai_compat.py` (21 test functions) and add the required mutants M-INF08-01 to M-INF13-04 [done 2026-12-17: `routers/openai_compat_router.py`, `services/openai_compat_service.py`, `services/model_limits.py` and `services/inflight_limit.py`; the managed transport raises `ManagedRequestRejected` for a request the provider refuses, and is otherwise unchanged; on 2026-12-18 it also recognises the endpoint's refusal of an over-long input (`ManagedContextLengthExceeded`, answered `context_length_exceeded` with the hold released) and forwards `stop` only for a model whose registry entry allows it, proved by 2 more test functions and the mutants M-INF09-05, M-INF09-06, M-INF11-05 and M-INF11-06] (016: T007 to T013, T014, T015)
 
 **Checkpoint (2026-12-17)**: 16 invariants proved by 35 test functions, 35 of 35 accounting mutants
 killed, no gap.

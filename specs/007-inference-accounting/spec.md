@@ -135,10 +135,11 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    the request is refused by name (INV-INF-08).
 2. **Given** a completion, **When** it succeeds, **Then** it is one claimed, admitted and settled
    attempt of the owner, and its body or `[DONE]` is sent only after the settlement; **When** the
-   owner has no credit, **Then** 402 and the provider is never called; **When** the provider refuses
-   the request, **Then** the hold is released; **When** the final usage is missing or the settlement
-   is not acknowledged, **Then** nothing is sent as done and the hold stays for reconciliation
-   (INV-INF-09).
+   owner has no credit, **Then** 402 and the provider is never called; **When** the provider
+   confirms the request invalid (a value it refuses, or an input longer than the model's window,
+   answered `context_length_exceeded`), **Then** the hold is released; **When** the final usage is
+   missing, the settlement is not acknowledged or the provider refuses in any other way, **Then**
+   nothing is sent as done and the hold stays for reconciliation (INV-INF-09).
 3. **Given** a request whose messages carry tool calls and results, **When** it is served, **Then**
    no Thread, Message, Run or Action exists afterwards, the model's tool call is returned to the
    caller, and no text of the request or the reply is in any table or log line (INV-INF-10).
@@ -199,13 +200,16 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
 - **FR-012** (route billing): Each completion of a managed model through the route MUST be exactly
   one accounted attempt of the key's owner through the managed transport; nothing MUST be
   dispatched without admission, and the body or `[DONE]` MUST be sent only after the provider's
-  final usage and an acknowledged settlement. Invariant: INV-INF-09.
+  final usage and an acknowledged settlement; a request that the provider confirms invalid (a value
+  it refuses, or an input longer than the model's window) MUST release its hold, and any other
+  refusal MUST keep it for reconciliation. Invariant: INV-INF-09.
 - **FR-013** (route statelessness): The route MUST create no Thread, Message, Run or Action, MUST
   execute no tool, and MUST NOT store or log any text of the request or the reply.
   Invariant: INV-INF-10.
 - **FR-014** (route parameters and errors): The route MUST refuse unknown parameters and
-  parameters it cannot honour, naming them; MUST name the parameters it accepts without applying;
-  and MUST answer every error with an OpenAI error object with a fixed text. Invariant: INV-INF-11.
+  parameters it cannot honour for the model (such as `stop`), naming them; MUST name the
+  parameters it accepts without applying; and MUST answer every error with an OpenAI error object
+  with a fixed text. Invariant: INV-INF-11.
 - **FR-015** (route limits): The body size, the message and tool counts, the completion budget and
   the owner's completions in flight MUST be checked before the attempt is claimed.
   Invariant: INV-INF-12.

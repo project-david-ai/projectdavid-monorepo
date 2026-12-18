@@ -31,6 +31,7 @@ from src.api.entities_api.clients.bedrock_models import (
     LISTED_SINCE,
     MODELS,
     permits_qwen_vl_commissioning,
+    valid_stop,
 )
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
@@ -42,6 +43,7 @@ from src.api.entities_api.clients.inference_accounting_context import (
 from src.api.entities_api.clients.inference_usage import InferenceUsage
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.clients.unified_async_client import (
+    ManagedContextLengthExceeded,
     ManagedRequestRejected,
     get_cached_client,
 )
@@ -245,6 +247,17 @@ def provider_rejected() -> CompatError:
     )
 
 
+def context_length_exceeded() -> CompatError:
+    return CompatError(
+        400,
+        "invalid_request_error",
+        "context_length_exceeded",
+        "The messages and the requested completion exceed the model's maximum"
+        " context length.",
+        param="messages",
+    )
+
+
 def upstream_error() -> CompatError:
     return CompatError(
         502,
@@ -279,6 +292,7 @@ _HONOURED = frozenset(
         "max_completion_tokens",
         "max_tokens",
         "reasoning_effort",
+        "stop",
         "n",
         "response_format",
     }
@@ -303,7 +317,6 @@ _REFUSED = frozenset(
         "logprobs",
         "top_logprobs",
         "logit_bias",
-        "stop",
         "prediction",
         "modalities",
         "audio",
@@ -340,6 +353,7 @@ class ChatRequest:
     budget: Optional[int] = None
     budget_param: str = "max_completion_tokens"
     reasoning_effort: Optional[str] = None
+    stop: tuple = ()
     image_message: Optional[int] = None
     ignored: tuple = ()
 
@@ -565,6 +579,16 @@ def _count(value, param: str) -> Optional[int]:
     return value
 
 
+def _stop(value) -> tuple:
+    """The stop sequences: one string or a list of up to four; none when unset."""
+    if _unset(value):
+        return ()
+    sequences = [value] if isinstance(value, str) else value
+    if not valid_stop(sequences):
+        raise invalid("stop")
+    return tuple(sequences)
+
+
 def parse_request(body: bytes) -> ChatRequest:
     """Check a request body (INV-INF-11, INV-INF-12). Nothing is spent on a refusal."""
     try:
@@ -625,6 +649,7 @@ def parse_request(body: bytes) -> ChatRequest:
     effort = data.get("reasoning_effort")
     if effort is not None and effort not in _EFFORTS:
         raise invalid("reasoning_effort")
+    stop = _stop(data.get("stop"))
     if named:
         ignored.append("name")
     if strict:
@@ -639,6 +664,7 @@ def parse_request(body: bytes) -> ChatRequest:
         budget=budget,
         budget_param=budget_param,
         reasoning_effort=effort,
+        stop=stop,
         image_message=first_image,
         ignored=tuple(sorted(ignored)),
     )
@@ -655,6 +681,7 @@ class CatalogueEntry:
     tools: bool = True
     vision: bool = False
     reasoning_effort: Optional[str] = None
+    stop: bool = False
 
     def describe(self) -> dict:
         body = {
@@ -693,6 +720,7 @@ def _managed_entries(owner_user_id: str) -> list:
                 tools=spec.tools,
                 vision=spec.vision,
                 reasoning_effort=spec.reasoning_effort,
+                stop=spec.stop,
             )
         )
     return entries
@@ -801,6 +829,8 @@ def check_for_model(request: ChatRequest, entry: CatalogueEntry) -> int:
         raise invalid(request.budget_param)
     if request.reasoning_effort is not None and entry.reasoning_effort is None:
         raise unsupported("reasoning_effort")
+    if request.stop and not entry.stop:
+        raise unsupported("stop")
     if request.image_message is not None and not entry.vision:
         raise unsupported(f"messages[{request.image_message}].content")
     if request.tools and not entry.tools:
@@ -1078,6 +1108,8 @@ def _managed_payload(request: ChatRequest, name: str, spec, budget: int) -> dict
     effort = request.reasoning_effort or spec.reasoning_effort
     if effort is not None:
         payload["reasoning_effort"] = effort
+    if request.stop:
+        payload["stop"] = list(request.stop)
     return payload
 
 
@@ -1114,6 +1146,8 @@ async def managed_events(entry, request, budget, owner_user_id, observation):
                         break
     except InsufficientManagedCredit:
         raise insufficient_quota() from None
+    except ManagedContextLengthExceeded:
+        raise context_length_exceeded() from None
     except ManagedRequestRejected:
         raise provider_rejected() from None
     except CompatError:

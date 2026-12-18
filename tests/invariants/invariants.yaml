@@ -692,13 +692,16 @@ invariants:
       key's owner through the managed transport: nothing is dispatched without the billing
       service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after
       the provider's final usage and an acknowledged settlement, never when either is missing. A
-      caller who leaves before the final usage cancels the call and the hold stays for
-      reconciliation; after it, the call finishes and settles.
+      request that the provider confirms invalid (a value it refuses, or an input longer than the
+      model's context window) releases its hold; a refusal of any other shape keeps it for
+      reconciliation. A caller who leaves before the final usage cancels the call and the hold
+      stays for reconciliation; after it, the call finishes and settles.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection
   - id: INV-INF-10
     kind: aggregate
     context: accounting
@@ -717,13 +720,15 @@ invariants:
     context: accounting
     aggregate: InferenceUsageAttempt
     rule: >-
-      The route refuses an unknown parameter and a parameter it cannot honour, naming it, before
-      anything is spent; it names in a header every parameter it accepts without applying; every
-      error is an OpenAI error object with a fixed text, and no text of a provider or a local
-      server and no internal detail reaches the caller.
+      The route refuses an unknown parameter and a parameter it cannot honour for the model (such
+      as `stop` for a model that does not honour it), naming it, before anything is spent; it
+      names in a header every parameter it accepts without applying; every error is an OpenAI
+      error object with a fixed text, and no text of a provider or a local server and no internal
+      detail reaches the caller.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError
       - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames
   - id: INV-INF-12

@@ -6003,6 +6003,24 @@ mutants:
     tests: [test_openai_compat.py::test_a_caller_who_leaves_cancels_before_the_final_usage_and_settles_after_it]
     rationale: A caller who leaves after the final usage cancels the call too, so a completion the provider finished and measured is never settled.
 
+  - id: M-INF09-05
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        and \"maximum context length is\" in error[\"message\"]\n"
+        replace: ""
+    tests: [test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold]
+    rationale: Any validation error with no parameter is taken for an over-long input, so a refusal whose meaning is unknown releases its hold instead of waiting for reconciliation.
+
+  - id: M-INF09-06
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        return _CONTEXT_LENGTH\n"
+        replace: "        return None\n"
+    tests: [test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold]
+    rationale: The provider's refusal of an over-long input is not recognised, so its hold waits for reconciliation and the caller gets 502, which the official client retries, instead of `context_length_exceeded`.
+
   - id: M-INF10-01
     invariant: INV-INF-10
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
@@ -6047,6 +6065,24 @@ mutants:
         replace: "            if not isinstance(call_id, str):\n"
     tests: [test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent]
     rationale: A tool result that answers no call is accepted, so the provider refuses the request only after the hold was admitted.
+
+  - id: M-INF11-05
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if request.stop and not entry.stop:\n        raise unsupported(\"stop\")\n"
+        replace: "    if False:\n        raise unsupported(\"stop\")\n"
+    tests: [test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it]
+    rationale: The `stop` parameter passes the route's checks for a model that does not honour it, so the caller gets 502 from the transport instead of a refusal that names the parameter.
+
+  - id: M-INF11-06
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        payload[\"stop\"] = list(request.stop)\n"
+        replace: "        pass\n"
+    tests: [test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it]
+    rationale: The `stop` parameter is accepted and never sent, so the caller's stop sequences do nothing and no header says so.
 
   - id: M-INF12-01
     invariant: INV-INF-12

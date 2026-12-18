@@ -43,6 +43,7 @@ SERVICE = "src.api.entities_api.services.openai_compat_service"
 ROUTER = "src.api.entities_api.routers.openai_compat_router"
 MANAGED = "bedrock/qwen.qwen3-coder-next"
 PRIVATE = "bedrock/us.amazon.ergo-1.0"
+NO_STOP = "bedrock/openai.gpt-oss-120b-1:0"  # public; `stop` is not forwarded to it
 DEPLOYED = "http://inference_worker:8000/vllm_dep_open"
 CONFIGURED = "http://configured.invalid:8000"
 CANARY = "canary-0c4d5e7f"
@@ -560,6 +561,45 @@ def test_a_request_the_provider_refuses_releases_its_hold(world):
     assert _spent(world) == (1, 1, 0, 1, 1)
 
 
+def _over_long(message):
+    """The endpoint's refusal of an over-long input, as measured (spec 016, O22)."""
+    return {
+        "error": {
+            "message": message,
+            "type": "invalid_request_error",
+            "param": None,
+            "code": "validation_error",
+        }
+    }
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-11")
+def test_an_input_longer_than_the_window_is_named_and_releases_its_hold(world):
+    world.provider.status = 400
+    world.provider.error_body = _over_long(
+        f"This model's maximum context length is 262144 tokens. {CANARY}"
+    )
+    for stream in (False, True):
+        response = _complete(world, stream=stream)
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert (error["code"], error["param"], error["type"]) == (
+            "context_length_exceeded",
+            "messages",
+            "invalid_request_error",
+        )
+        assert CANARY not in response.text
+    assert _spent(world) == (2, 2, 0, 2, 2)
+    # The same refusal without that phrase is not known to mean it: the hold waits for
+    # reconciliation and the caller gets 502.
+    world.provider.error_body = _over_long(f"provider words {CANARY}")
+    response = _complete(world)
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "upstream_error"
+    assert CANARY not in response.text
+    assert _spent(world) == (3, 3, 0, 2, 3)
+
+
 @pytest.mark.invariant("INV-INF-09", "INV-INF-11")
 def test_a_failed_or_unfinished_reply_is_held_and_never_done(world):
     world.provider.status = 500
@@ -771,7 +811,6 @@ REFUSED = [
     ("logprobs", True, "unsupported_parameter"),
     ("top_logprobs", 2, "unsupported_parameter"),
     ("logit_bias", {"50256": -100}, "unsupported_parameter"),
-    ("stop", ["\n"], "unsupported_parameter"),
     ("prediction", {"type": "content", "content": "x"}, "unsupported_parameter"),
     ("modalities", ["text", "audio"], "unsupported_parameter"),
     ("audio", {"voice": "alloy"}, "unsupported_parameter"),
@@ -799,6 +838,34 @@ def test_a_parameter_the_route_cannot_honour_is_refused_by_name(
         "invalid_request_error",
     )
     assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+@pytest.mark.invariant("INV-INF-11")
+def test_stop_reaches_only_a_model_that_honours_it(world):
+    refusals = [(NO_STOP, value, "unsupported_parameter") for value in (["\n"], "\n")]
+    refusals += [
+        (MANAGED, value, "invalid_value")
+        for value in (5, [""], ["a", 1], ["a", "b", "c", "d", "e"], {"a": "b"})
+    ]
+    for model, value, code in refusals:
+        response = _complete(world, model=model, stop=value)
+        assert response.status_code == 400, (model, value)
+        error = response.json()["error"]
+        assert (error["code"], error["param"]) == (code, "stop")
+    assert _spent(world) == (0, 0, 0, 0, 0)
+    for value, sent in (
+        (["7", "\n\n"], ["7", "\n\n"]),
+        ("7", ["7"]),
+        (None, None),
+        ([], None),
+    ):
+        response = _complete(world, stop=value)
+        assert response.status_code == 200
+        assert "X-ProjectDavid-Ignored-Params" not in response.headers
+        assert world.provider.calls[-1].get("stop") == sent
+    # An unset value is accepted for every model, as before.
+    assert _complete(world, model=NO_STOP, stop=[]).status_code == 200
+    assert "stop" not in world.provider.calls[-1]
 
 
 @pytest.mark.invariant("INV-INF-11")

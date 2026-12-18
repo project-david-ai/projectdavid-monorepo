@@ -18,7 +18,7 @@ coding agent: GAP-45 registered and closed with INV-TRN-03) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 672 of 672 required mutants of those guards are killed by the suite. The
+enforced in code, and 676 of 676 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1569,18 +1569,19 @@ first left alone, were corrected on the maintainer's decision (M10).
 
 ## What was verified and what was not
 
-- **Verified offline**: 691 invariant test cases against the real production code (126 invariants,
-  15 contexts), 672 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 692 invariant test cases against the real production code (126 invariants,
+  15 contexts), 676 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4 cores (166
-  seconds as root and 177 seconds as an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141
-  and 133 seconds for 971 and then 972 tests, and 165 to 188 seconds in four runs for the 1031 of
-  the final tree, on 2026-12-16; 92 seconds for 931 on 2026-12-15) and the kill list 11 to 15
-  minutes (696 seconds for the 672 mutants on 2026-12-17, as root, where M-SBX07-02 survives and is
-  killed as an unprivileged user; as an unprivileged user, 878 seconds for the 647 mutants of the
-  final tree on 2026-12-16, 685 seconds for the 579 before the extension while other commands ran, 8
-  minutes 11 seconds for the 539 of 2026-12-15 and 7 minutes 22 seconds for the 436 of 2026-12-14;
-  both vary with the load of the machine), so the whole suite takes about 18 minutes; the kill list
-  runs every night, the tests on every change.
+  seconds as an unprivileged user for the 1092 of 2026-12-18; 166 seconds as root and 177 seconds as
+  an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
+  972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
+  seconds for 931 on 2026-12-15) and the kill list 11 to 15 minutes (653 seconds for the 676 mutants
+  on 2026-12-18 as an unprivileged user, all killed; 696 seconds for the 672 mutants on 2026-12-17,
+  as root, where M-SBX07-02 survives and is killed as an unprivileged user; as an unprivileged user,
+  878 seconds for the 647 mutants of the final tree on 2026-12-16, 685 seconds for the 579 before
+  the extension while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7
+  minutes 22 seconds for the 436 of 2026-12-14; both vary with the load of the machine), so the
+  whole suite takes about 18 minutes; the kill list runs every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

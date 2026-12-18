@@ -15,7 +15,7 @@ from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
 
-from .bedrock_models import MODELS, permits_qwen_vl_commissioning
+from .bedrock_models import MODELS, permits_qwen_vl_commissioning, valid_stop
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
@@ -39,33 +39,59 @@ class ManagedRequestRejected(RuntimeError):
     """
 
 
-async def _confirmed_validation_rejection(response):
-    """Recognize only the verified Bedrock HTTP validation error contract.
+class ManagedContextLengthExceeded(ManagedRequestRejected):
+    """The provider confirmed that the input and the requested output exceed the
+    model's context window (spec 016, research O22): released like any rejection."""
 
-    Never log the body or propagate provider-controlled strings. Unrecognized,
-    malformed, oversized and interrupted responses remain ambiguous.
+
+# The verified refusals, by the fixed classification that the rejection log carries.
+_INVALID_VALUE = "bedrock_http_400_invalid_value"
+_CONTEXT_LENGTH = "bedrock_http_400_context_length"
+_REJECTIONS = {
+    _INVALID_VALUE: ManagedRequestRejected,
+    _CONTEXT_LENGTH: ManagedContextLengthExceeded,
+}
+
+
+async def _confirmed_validation_rejection(response):
+    """Recognize only the verified Bedrock HTTP validation error contracts.
+
+    Return the refusal's fixed classification, or None. Never log the body or
+    propagate provider-controlled strings: the message is only searched for the
+    context-length phrase. Unrecognized, malformed, oversized and interrupted
+    responses remain ambiguous.
     """
     if response.status_code != 400:
-        return False
+        return None
     raw = bytearray()
     try:
         async for chunk in response.aiter_bytes(chunk_size=4096):
             raw.extend(chunk)
             if len(raw) > 8192:
-                return False
+                return None
         data = json.loads(raw)
     except (httpx.HTTPError, ValueError, UnicodeError):
-        return False
+        return None
     if not isinstance(data, dict) or set(data) != {"error"}:
-        return False
+        return None
     error = data["error"]
-    return (
-        isinstance(error, dict)
-        and error.get("type") == "invalid_request_error"
-        and error.get("code") == "invalid_value"
+    if not isinstance(error, dict) or error.get("type") != "invalid_request_error":
+        return None
+    if (
+        error.get("code") == "invalid_value"
         and isinstance(error.get("param"), str)
         and 1 <= len(error["param"]) <= 64
-    )
+    ):
+        return _INVALID_VALUE
+    # The OpenAI-compatible endpoint's refusal of an over-long input (research O22).
+    if (
+        error.get("code") == "validation_error"
+        and error.get("param") is None
+        and isinstance(error.get("message"), str)
+        and "maximum context length is" in error["message"]
+    ):
+        return _CONTEXT_LENGTH
+    return None
 
 
 class AsyncUnifiedInferenceClient:
@@ -217,7 +243,9 @@ class AsyncUnifiedInferenceClient:
                     "reasoning_effort",
                     "tool_choice",
                     "stream_options",
+                    "stop",
                 }
+                or ("stop" in kwargs and not (spec.stop and valid_stop(kwargs["stop"])))
                 or not isinstance(kwargs.get("max_completion_tokens"), int)
                 or isinstance(kwargs.get("max_completion_tokens"), bool)
                 or not 1 <= kwargs["max_completion_tokens"] <= spec.completion_cap
@@ -294,13 +322,15 @@ class AsyncUnifiedInferenceClient:
             async with self.client.stream("POST", url, json=payload) as response:
                 if response.status_code != 200:
                     if managed:
-                        rejected = await _confirmed_validation_rejection(response)
-                        if rejected:
+                        rejection = await _confirmed_validation_rejection(response)
+                        if rejection is not None:
+                            rejected = True
                             _REJECTION_LOG.info(
-                                "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=bedrock_http_400_invalid_value",
+                                "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=%s",
                                 usage_meter.attempt_id,
+                                rejection,
                             )
-                            raise ManagedRequestRejected(
+                            raise _REJECTIONS[rejection](
                                 "Inference provider unavailable."
                             )
                         raise RuntimeError("Inference provider unavailable.")
