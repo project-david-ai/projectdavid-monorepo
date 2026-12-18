@@ -1,0 +1,228 @@
+"""Run execution context, PI-17: a prompt that Core writes as text carries every tool exchange.
+
+The vLLM worker of the Run path, and the local source of the OpenAI-compatible route, send a
+model a prompt that Core renders itself, one template per model family. The templates print a
+message's role and text. A call turn (an assistant message with ``tool_calls``) has no text of
+its own, and six of the eight templates know no ``tool`` role, so a model saw neither the call
+it had made nor, in most families, the result: the turn after a call was an empty assistant
+turn, a bare result or nothing (GAP-46). While a model writes its calls, the engine collected
+the text of each call into one block until the stream ended, so two calls written back to back
+shared a block that no parser can split and both were lost (GAP-47).
+
+The proofs run the real template code, the real role normaliser that prepares a saved history,
+the real stream code of the vLLM worker (only its HTTP request is captured), the real request
+parser of the route and the real stream normaliser and engine accumulation. The tool-call parser
+is a Rust extension that this suite does not build, so a call is read here as the parser's
+pattern reads it: one JSON object inside each ``<fc>`` block.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import json
+import re
+
+import pytest
+
+from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
+from src.api.entities_api.clients.vllm_raw_stream import VLLMRawStream, render_prompt
+from src.api.entities_api.orchestration.engine.orchestrator_core import (
+    OrchestratorCore,
+    StreamState,
+)
+from src.api.entities_api.orchestration.mixins.context_mixin import ContextMixin
+
+SERVICE = "src.api.entities_api.services.openai_compat_service"
+
+# One model of each family that has a template of its own.
+FAMILIES = {
+    "qwen": "Qwen/Qwen3-8B",
+    "llama3": "meta-llama/Llama-3.1-8B-Instruct",
+    "deepseek": "deepseek-ai/DeepSeek-V3",
+    "gpt_oss": "openai/gpt-oss-20b",
+    "mistral": "mistralai/Mistral-7B-Instruct-v0.3",
+    "gemma": "google/gemma-3-12b-it",
+    "moonshot": "moonshotai/Kimi-K2-Instruct",
+    "phi": "microsoft/Phi-4-mini-instruct",
+}
+
+# The pattern of the tool-call parser (apps/core/rust/fc_parser): one JSON object per block.
+_BLOCK = re.compile(r"(?is)<fc>\s*(?P<payload>\{.*?\})\s*</fc>")
+
+
+def calls_in(text: str) -> list[dict]:
+    """The calls a parser finds in ``text``: each block that holds exactly one JSON object."""
+    found = []
+    for match in _BLOCK.finditer(text):
+        try:
+            payload = json.loads(match.group("payload"))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get("name"), str):
+            found.append(payload)
+    return found
+
+
+def _call(call_id: str, city: str) -> dict:
+    return {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": "get_weather", "arguments": json.dumps({"city": city})},
+    }
+
+
+def _assert_exchange_is_visible(prompt: str) -> None:
+    """Each call in its turn, then its result under the tool's name, in order."""
+    calls = calls_in(prompt)
+    assert [c["arguments"] for c in calls] == [{"city": "Paris"}, {"city": "London"}]
+    question = prompt.index("Paris and London?")
+    paris_call = prompt.index('"city": "Paris"')
+    paris_result = prompt.index('{"temp_c": 18}')
+    london_call = prompt.index('"city": "London"')
+    london_result = prompt.index('{"temp_c": 11}')
+    assert question < paris_call < paris_result < london_call < london_result
+    named = re.findall(r"get_weather\):\s*\{\"temp_c\": (\d+)\}", prompt)
+    assert named == ["18", "11"], "each result names the tool it came from"
+    assert "null" not in prompt and "None" not in prompt
+
+
+# The two forms that reach the templates on the Run path: the cache keeps the worker's saved
+# call turn as the JSON list it wrote, the database reload gives the call turn no text at all.
+SAVED_HISTORY = [
+    {"role": "system", "content": "You can call tools."},
+    {"role": "user", "content": "Weather in Paris and London?"},
+    {"role": "assistant", "content": json.dumps([_call("c1", "Paris")])},
+    {"role": "tool", "tool_call_id": "c1", "content": '{"temp_c": 18}'},
+    {"role": "assistant", "content": None, "tool_calls": [_call("c2", "London")]},
+    {"role": "tool", "tool_call_id": "c2", "content": '{"temp_c": 11}'},
+]
+
+
+@pytest.mark.invariant("PI-17")
+@pytest.mark.parametrize("family", sorted(FAMILIES))
+def test_every_family_sees_each_call_and_each_result_of_the_run_path(family):
+    # GAP-46 (closed): the worker's history, after the role normaliser that the worker applies
+    # before it renders, reaches every family's template with each call and each result.
+    history = ContextMixin._normalize_roles(SAVED_HISTORY)
+    assert [m.get("tool_calls") is not None for m in history] == [
+        False,
+        False,
+        True,
+        False,
+        True,
+        False,
+    ], "the normaliser still reads both saved forms of a call turn"
+
+    prompt = render_prompt(FAMILIES[family], history)
+
+    _assert_exchange_is_visible(prompt)
+
+
+class _CapturingStream(VLLMRawStream):
+    """The real stream code of the vLLM worker with its HTTP request captured."""
+
+    def __init__(self):
+        self.payloads: list[dict] = []
+
+    async def _http_stream(self, url, payload):
+        self.payloads.append({"url": url, **payload})
+        yield {"type": "content", "content": "ok"}
+
+
+def _local_prompt(body: dict, base_url: str) -> str:
+    service = importlib.import_module(SERVICE)
+    request = service.parse_request(json.dumps(body).encode())
+    stream = _CapturingStream()
+
+    async def drain():
+        async for _ in stream._stream_vllm_raw(
+            messages=request.text_messages(),
+            model=body["model"].split("/", 1)[1],
+            max_tokens=64,
+            think=False,
+            tools=request.tools or None,
+            base_url=base_url,
+        ):
+            pass
+
+    asyncio.run(drain())
+    (payload,) = stream.payloads
+    return payload["prompt"]
+
+
+@pytest.mark.invariant("PI-17")
+@pytest.mark.parametrize(
+    "base_url",
+    ["http://configured.invalid:8000", "http://inference_worker:8000/vllm_dep_open"],
+    ids=["configured-server", "deployment"],
+)
+def test_the_route_sends_a_clients_tool_exchange_to_a_local_model(base_url):
+    # GAP-46 (closed): an agent that calls the route keeps its own history and sends the call
+    # turn with no text, as OpenAI clients do. The prompt that reaches the deployment or the
+    # configured server carries the calls and the results, never ``null``.
+    body = {
+        "model": "vllm/Qwen/Qwen3-8B",
+        "messages": [
+            {"role": "user", "content": "Weather in Paris and London?"},
+            {"role": "assistant", "content": None, "tool_calls": [_call("c1", "Paris")]},
+            {"role": "tool", "tool_call_id": "c1", "content": '{"temp_c": 18}'},
+            {"role": "assistant", "content": None, "tool_calls": [_call("c2", "London")]},
+            {"role": "tool", "tool_call_id": "c2", "content": '{"temp_c": 11}'},
+        ],
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_weather",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ],
+    }
+
+    prompt = _local_prompt(body, base_url)
+
+    _assert_exchange_is_visible(prompt)
+
+
+async def _normalised(text: str, size: int) -> list:
+    async def deltas():
+        for start in range(0, len(text), size):
+            yield {"choices": [{"delta": {"content": text[start : start + size]}}]}
+
+    return [chunk async for chunk in DeltaNormalizer.async_iter_deltas(deltas(), "r")]
+
+
+BACK_TO_BACK = (
+    '<fc>{"name": "get_weather", "arguments": {"city": "Paris"}}</fc>'
+    '<fc>{"name": "get_weather", "arguments": {"city": "London"}}</fc>'
+)
+
+
+@pytest.mark.invariant("PI-17")
+@pytest.mark.parametrize("size", [len(BACK_TO_BACK), 7, 1], ids=["whole", "7", "1"])
+def test_two_calls_written_back_to_back_are_two_calls(size):
+    # GAP-47 (closed): the stream normaliser reports each call when its closing tag arrives;
+    # both accumulations of the engine (the one the turn is parsed from and the stream state)
+    # close the call's block there, whatever size the deltas have.
+    chunks = asyncio.run(_normalised(BACK_TO_BACK, size))
+    assert [c["type"] for c in chunks].count("tool_call") == 2
+
+    block, accumulated, reply, decision = None, "", "", ""
+    for chunk in chunks:
+        block, accumulated, reply, decision, _ = (
+            OrchestratorCore._handle_chunk_accumulation(
+                None, chunk, block, accumulated, reply, decision
+            )
+        )
+    state = StreamState()
+    for chunk in chunks:
+        OrchestratorCore._update_stream_state(None, chunk, state)
+
+    for text in (accumulated, state.accumulated):
+        found = calls_in(text)
+        assert [c["arguments"] for c in found] == [
+            {"city": "Paris"},
+            {"city": "London"},
+        ], text

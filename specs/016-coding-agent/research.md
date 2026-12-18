@@ -52,7 +52,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   context window: Ergo 1.0 131,072; GPT-OSS 120B and 20B 16,000; Kimi K3 and K3.1 2,048; Qwen3
   Next 80B 8,192; Qwen3 Coder Next 16,384 (London region); the private vision model 2,048.
   `git grep -n -A 2 'BedrockModel(' -- $C/clients/bedrock_models.py`;
-  `git grep -c context_window -- $C/clients/bedrock_models.py` (no match).
+  `git grep -c context_window -- $C/clients/bedrock_models.py` (no match on `cb63f42`; phase 1
+  added the field, and the windows that it holds since 2026-12-18 are those of O18).
 - **E8** The managed Qwen worker asks for 2,048 completion tokens when the Assistant's maximum is
   unset.
   `git grep -n 'min(2048' -- $C/orchestration/workers/bedrock/bedrock_qwen.py`.
@@ -167,6 +168,35 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n '(InferenceDeployment.fine_tuned_model_id == target)' -- $C/services/inference_resolver.py`;
   `git grep -n 'FineTunedModel\|fine_tuned_models' -- $C` (account erasure only);
   `git grep -c 'user_id=user_id' -- apps/core/src/api/training/routers/fine_tuned_models_router.py`.
+- **E35** (found while building phase 1, on `dev` at `361f83b`) The Run path records no usage
+  attempt for the deployment's own models: the accounting scope opens only for Hyperbolic, Together
+  AI and Bedrock ("deliberately excluded from this first rollout"), so a vLLM or Ollama call of a
+  Run leaves no attempt row, whatever `INFERENCE_USAGE_PERSISTENCE` says. The design's sentence that
+  a local call of the route is "recorded where usage persistence is on, as on the Run path" was
+  therefore wrong in its first half; phase 1 keeps the second (the route accounts such a call as the
+  Run path does) and M17 asks whether both should be metered.
+  `git grep -n '_SUPPORTED = frozenset' -- $C/clients/inference_accounting_context.py`.
+- **E36** (found on 2026-12-18, on `dev` at `361f83b` and on the phase 1 branch) The managed
+  transport recognised one refusal from the provider only: a 400 whose error is
+  `invalid_request_error` with the code `invalid_value` and a parameter name. The route answers
+  that refusal 400 `provider_rejected` and any other failure of the provider 502 `upstream_error`.
+  Since the decision of the same day (M8) the transport also recognises the endpoint's refusal of
+  an over-long input (O22), which the route answers 400 `context_length_exceeded`; both release
+  the hold.
+  `git grep -n 'error.get("code") == "invalid_value"' -- $C/clients/unified_async_client.py`;
+  `git grep -n 'maximum context length is' -- $C/clients/unified_async_client.py`;
+  `git grep -n -A 5 'except ManagedContextLengthExceeded:' -- $C/services/openai_compat_service.py`.
+- **E37** (found on 2026-12-18, while the `local` source was checked, on `dev` at `361f83b` and on
+  the phase 1 branch) A prompt that Core writes as text itself, through the vLLM worker that the
+  Run path and the `local` source use, lost a run's tool exchanges: the family templates print a
+  message's role and text, so a call turn showed as an empty assistant turn (a client's, from the
+  route, as `null`), and six of the eight templates print no `tool` message, so the model never saw
+  a result. The engine also collected two calls written back to back into one block that the parser
+  cannot read, so neither ran. Both were fixed in the phase 1 pull request (spec 005, PI-17; GAP-46
+  and GAP-47): `text_protocol_history` writes each exchange in Core's text protocol before any
+  template runs, and the engine closes a call's block at its end.
+  `git grep -n 'text_protocol_history' -- $C/clients/vllm_raw_stream.py`;
+  `git grep -n 'def text_protocol_history' -- $C/clients/renderers/tool_history.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -211,8 +241,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **O9** GPT-OSS 120B on Bedrock: a 128K-token context window and 16K output tokens
   ([AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html)).
   Core caps it at 16,000 (E7).
-- **O10** No public model card for Ergo 1.0 was found; its window has to come from the provider
-  (M8).
+- **O10** No public model card for Ergo 1.0 was found on 2026-12-17; its window has to come from
+  the provider (M8). The provider's card and its guide for coding tools were found on 2026-12-18
+  (O18).
 - **O11** The SWE-bench harness, MIT ([SWE-bench/SWE-bench](https://github.com/SWE-bench/SWE-bench)),
   grades predictions in Docker with
   `python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified --predictions_path <file> --max_workers <n> --run_id <id>`;
@@ -256,6 +287,60 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **O17** Cursor and Windsurf, both built from VS Code, install extensions from the Open VSX
   registry, not from Microsoft's Marketplace ([Cursor: extensions](https://cursor.com/help/customization/extensions.md),
   [Windsurf: plugins](https://docs.windsurf.com/windsurf/recommended-plugins)).
+- **O18** (read 2026-12-18) The context window and the output limit of each managed model in the
+  provider's documentation. Ergo 1.0: a 1M-token window and 128K output tokens
+  ([model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html));
+  the provider's guide for coding tools sets the exact window, 1,048,568, for OpenCode
+  (`limit.context`), Codex (`model_context_window`) and Claude Code
+  (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)
+  ([coding tools](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0-coding-tools.html)).
+  GPT-OSS 120B and 20B: 128,000 and 16K output (O9;
+  [OpenAI models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-openai.html),
+  [20B card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-20b.html)).
+  Kimi K3 and K3.1: 1M, with no output limit given
+  ([K3](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html),
+  [K3.1](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3-1-highspeed.html)).
+  Qwen3 Next 80B A3B: 256K and 8K
+  ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-next-80b-a3b.html)).
+  Qwen3 Coder Next: 256K and 16K (O8). Qwen3 VL 235B A22B, the private vision model: 256K and 8K
+  ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-vl-235b-a22b.html)).
+  The registry states each window as written, and a rounded one as its lower bound (256K as
+  256,000, 1M as 1,000,000): a window stated too small makes a client condense a little early,
+  while one stated too large lets it send an input that the provider refuses. Qwen3 Coder
+  Next's is the limit that its endpoint reported instead (O22).
+- **O19** (read 2026-12-18) `stop` is documented for GPT-OSS only: the provider's page for the
+  OpenAI models says that a Chat Completions request carries the fields of OpenAI's Create chat
+  completion, and maps `stop` to Converse's `stopSequences` (O18, OpenAI models). The page for
+  the Chat Completions API lists no parameters and refers to OpenAI's documentation
+  ([Chat Completions](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html)).
+  Nothing found says whether Ergo 1.0, Kimi or the Qwen models honour it; O22 measured it.
+- **O20** (read 2026-12-18) An input longer than the window: the provider documents the error
+  only for InvokeModel, a `ValidationException` saying that the input is too long for the
+  requested model
+  ([knowledge center](https://repost.aws/knowledge-center/bedrock-validation-exception-errors)).
+  Nothing found says what its OpenAI-compatible endpoint, which the managed transport calls,
+  answers; O22 measured it for Qwen3 Coder Next. A refusal that the transport does not recognise
+  gets 502 `upstream_error`, which the official OpenAI client retries (E36, O12).
+- **O21** (read 2026-12-18) Reasoning on the managed models. Ergo 1.0 reasons at a fixed effort:
+  the values `low` to `max` are accepted and change nothing, `none` is refused with 400, and an
+  output limit under 8,192 tokens can end in an empty answer with finish `length`, because the
+  reasoning uses the limit first (O18, coding tools). Kimi K3 and K3.1 take the efforts `none` to
+  `max`, `max` by default, and their Chat Completions answers carry no reasoning (O18, Kimi
+  cards), so the route has no `reasoning_content` to return for them (M9).
+- **O22** (measured on 2026-12-18 on Bedrock's OpenAI-compatible endpoint, five requests) With
+  `"stop": ["7"]` and the prompt "Write the numbers from 1 to 20, separated by commas and
+  spaces, and nothing else.", Qwen3 Next 80B A3B and Qwen3 Coder Next answered
+  "1, 2, 3, 4, 5, 6, " with finish `stop`, and so did Kimi K3.1 with reasoning effort `none`
+  (67 completion tokens counted). Ergo 1.0, allowed 8,192 completion tokens, answered nothing
+  with finish `stop`, its 49 completion tokens all reasoning: the sequence most likely matched
+  inside its hidden reasoning (no request without `stop` was made). Kimi with reasoning on, Kimi
+  K3, Qwen3 VL and GPT-OSS were not tried. About 300,000 tokens of input to Qwen3 Coder Next got
+  a 400 whose error is `invalid_request_error` with the code `validation_error` and no
+  parameter; its message says that the model's maximum context length is 262,144 tokens and
+  counts the requested output tokens with the input. It came before any reply, with no usage.
+  The transport did not recognise that refusal (E36), so the route answered it 502
+  `upstream_error` and the hold waited for reconciliation, until the decision of the same day
+  (M8). The other models' answer to an over-long input was not tried.
 
 ## 4. Decisions
 
@@ -280,11 +365,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **D6 Stateless, and no tool is run.** The caller owns its loop and its tools; the route returns
   tool calls. No Thread, Message, Run or Action is created, so the route adds no state to Core.
 - **D7 Fail closed on the request.** Unknown parameters and parameters the managed transport cannot
-  honour (`n` above 1, `logprobs`, JSON response formats, `stop`, legacy `functions`) are refused
-  with 400 naming the parameter. Sampling controls (`temperature`, `top_p`, the penalties, `seed`)
-  are accepted and not applied, because the managed transport keeps each model's verified provider
-  default (E5), and they are named in a response header so that nothing is silently dropped. Text
-  parts are joined because OpenHands sends them (O2) and the transport refuses lists (E5).
+  honour (`n` above 1, `logprobs`, JSON response formats, `stop` for a model that does not honour it
+  (M8), legacy `functions`) are refused with 400 naming the parameter. Sampling controls
+  (`temperature`, `top_p`, the penalties, `seed`) are accepted and not applied, because the managed
+  transport keeps each model's verified provider default (E5), and they are named in a response
+  header so that nothing is silently dropped. Text parts are joined because OpenHands sends them
+  (O2) and the transport refuses lists (E5).
 - **D8 Insufficient credit is 402, not 429.** OpenAI's own service uses 429 with the type
   `insufficient_quota`, but the official client retries 429 (O12), so an agent out of credit would
   retry until its budget of retries is spent. 402 keeps OpenAI's error type and code and is not
@@ -424,6 +510,38 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   share.** A fine-tuned model is resolved only for its owner, and another owner gets the answer of an
   unknown model. The route needs it for its `local` source, and the Run path lacks it today (E34,
   PG-02), so phase 1 adds it once for both instead of a second check at the route.
+- **D38 A managed call that its reader leaves runs to its end and settles (decided on
+  2026-12-18).** Until then a call was read in its reader's task: a client that left the route
+  before the final usage, a Run stopped while the model answered, a page left or a turn that ended
+  without reading on closed the provider stream, the attempt ended `cancelled` or `closed`, and
+  its hold stayed on the owner's credit with no final usage to settle it. Each managed call now
+  runs in a task of its own that its readers only wait on: whoever leaves, the call reaches its
+  end, its final usage is recorded and its hold settles (or is released on a confirmed invalid
+  request), so the owner pays for the whole reply within its budget and no credit stays locked.
+  The Run itself is still cancelled at once (E31); only the model call in progress finishes. On
+  the route, a call that nobody reads keeps the owner's in-flight slot until it ends (INV-INF-09,
+  INV-INF-14). Alternative considered: keep cancelling and leave the hold to a reconciliation;
+  refused, since it locks the owner's credit for a reply the provider may have finished.
+- **D39 Account erasure waits for a call that outlives its caller (decided on 2026-12-18, in the
+  review of phase 1).** Once a call runs on without its reader (D38), the request that started it
+  can end while the provider still answers. Erasure waited for the account's requests in progress
+  and its Runs, not for its attempts, and the end of an attempt took the same fence as new work, so
+  an erasure in that window deleted the call's attempt with the account and refused its end: the
+  usage was never recorded and the billing service had nothing to settle the hold from (GAP-50).
+  Now erasure deletes nothing while an attempt of the account is reserved or streaming, in any
+  process, nor while a managed call of the account still runs in the erasing process, until its end
+  is recorded and its request to settle has returned; the end of an attempt admitted before the
+  quarantine is recorded while the erasure is pending; and the attempt of a call whose process died
+  is closed by an operator with proof that it cannot run
+  (`python -m src.api.entities_api.daemons.recover_inference_attempts`), never because of its age
+  (PI-18, constitution 1.8.0, principle II). Core serves an attempt's record only to a key of its
+  owner, and the quarantine revokes every key, so a billing service that holds credit for an account
+  settles or releases it before it asks Core to erase the account; an erasure started in Core alone
+  leaves such holds to the service's own reconciliation. The billing service's own release of a hold
+  is its rule, not Core's; what Core guarantees it is that a record which has ended never changes, so
+  a release decided on an ended record cannot race with a late settlement. Alternative considered:
+  let erasure cancel the account's calls and delete at once; refused, since it loses the usage of a
+  reply the provider may have finished and leaves a hold that nothing can settle.
 
 ## 5. Relation to each bounded context
 
@@ -434,12 +552,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3) |
-| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 13, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
+| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example (phase 2a); the egress proxy service, its network and the CA files (phase 2b) |
 | sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI and its ACP mode later |
-| sandbox (013) | the isolation seam, gVisor, limits, admission | a session launch kind, environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b) |
+| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
 
@@ -464,7 +582,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 
 The review of this design on 2026-12-17 approved it and its phased plan. It accepted M2, M3, the
 open parts of M4, M7, M10 and M14 as proposed, the maintainer took on the data of M8, and it
-confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal.
+confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal, and
+M17 was added while phase 1 was built.
 
 - **M1** Whether tenant provider keys may use the route on the hosted platform (proposed: no; for
   self-hosted deployments, see M15).
@@ -488,7 +607,18 @@ confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its pr
   Bedrock's endpoint honours `stop`, so that the route can accept it. Decided on 2026-12-17: the
   maintainer provides the authoritative capability data of each managed model, and the registry
   takes its windows, caps and `stop` support from it (T006, T013); until a value arrives, the route
-  leaves it out or refuses the parameter, as written.
+  leaves it out or refuses the parameter, as written. On 2026-12-18 the registry took each window
+  from the provider's documentation instead of leaving it out (O18), and Qwen3 Coder Next's from
+  a live check (O22); the maintainer's data replaces any value that it contradicts. Decided on
+  2026-12-18 from that check (O22): the route accepts `stop` for Qwen3 Next 80B A3B and Qwen3
+  Coder Next only, since a stop sequence can end a reasoning model's turn inside its hidden
+  reasoning (Ergo 1.0 answered nothing); and the transport treats the endpoint's refusal of an
+  over-long input as a confirmed rejection, for that shape with its "maximum context length"
+  message only, so that the route answers `context_length_exceeded` and the hold is released
+  (E36). Still open: `stop` for GPT-OSS (documented, O19, not tried), Kimi and Qwen3 VL; how the
+  other models refuse an over-long input; the windows that are still rounded (Kimi, Qwen3 Next
+  80B, Qwen3 VL); and whether the completion caps should change for coding agents (Kimi's 2,048
+  is too small for file creation).
 - **M9** Whether the route forwards reasoning text as `reasoning_content` (proposed: yes; the caller
   pays for those tokens).
 - **M10** The evaluation's size, cost ceiling and acceptance margin. Accepted on 2026-12-17 as
@@ -512,6 +642,10 @@ confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its pr
 - **M16** What comes after the CLI for editors. Decided on 2026-12-17, left to this design by the
   maintainer: an ACP mode of the CLI (D35). Open: whether a VS Code extension follows, once the ACP
   mode is used; tools that run on the user's own machine would need their own design.
+- **M17** Whether calls to the deployment's own models (vLLM and Ollama) are metered, on the route
+  and on the Run path alike (E35). Proposed: yes, as usage attempts of the owner that no billing
+  reads, once the accounting scope covers those providers and their workers report the final usage;
+  until then the route accounts them as the Run path does, which records nothing.
 
 ## 8. Risks
 
@@ -521,7 +655,9 @@ confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its pr
 - **R2 A retry after an ambiguous settlement.** The OpenAI client retries a 5xx (O12); an attempt
   whose usage was not final stays held for reconciliation while the retry is a new attempt, so the
   owner may pay for both after reconciliation. This is the Run path's behaviour today; the route
-  adds a retrying client to it. Mitigation: the in-flight limit, and the reconciliation that exists.
+  adds a retrying client to it. Mitigation: the in-flight limit; since 2026-12-18 a call that its
+  client leaves is no longer held (D38), which leaves only failures without final usage; a held
+  attempt is the billing service's to reconcile.
 - **R3 Session density.** A live gVisor sentry per active coding Run costs memory for the length of
   the attempt; spec 013 measured short executions only. Mitigation: idle and lifetime limits, a
   per-owner session limit, and a measurement in phase 2.

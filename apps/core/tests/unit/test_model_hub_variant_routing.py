@@ -27,6 +27,12 @@ class BaseModel(Base):
     endpoint = Column(String)
 
 
+class FineTunedModel(Base):
+    __tablename__ = "fine_tuned_models"
+    id = Column(String, primary_key=True)
+    user_id = Column(String)
+
+
 class InferenceDeployment(Base):
     __tablename__ = "inference_deployments"
     id = Column(String, primary_key=True)
@@ -47,6 +53,7 @@ RUNTIME_ROOT = "/opt/projectdavid/model-hub/models"
 VARIANT = "qwen3-8b-awq-4bit"
 ENDPOINT = f"{RUNTIME_ROOT}/qwen3-8b/{VARIANT}/{'a' * 24}"
 URL = "http://inference_worker:8000/vllm_dep_Test"
+OWNER = "user_Owner"
 
 
 def load_resolver():
@@ -70,6 +77,7 @@ def load_resolver():
         Optional=Optional,
         Session=Session,
         BaseModel=BaseModel,
+        FineTunedModel=FineTunedModel,
         InferenceDeployment=InferenceDeployment,
         StatusEnum=SimpleNamespace(active="active"),
         logging_utility=Mock(),
@@ -94,6 +102,8 @@ class RoutingTests(unittest.TestCase):
 
     def add(self, endpoint=ENDPOINT, key="Test", status="active", url=URL, ftm=None):
         self.db.add(BaseModel(id="bm_" + key, endpoint=endpoint))
+        if ftm is not None:
+            self.db.add(FineTunedModel(id=ftm, user_id=OWNER))
         self.db.add(
             InferenceDeployment(
                 id="dep_" + key,
@@ -107,8 +117,8 @@ class RoutingTests(unittest.TestCase):
         )
         self.db.commit()
 
-    def resolve(self, tag=VARIANT):
-        return self.resolver.resolve_vllm_url(self.db, tag)
+    def resolve(self, tag=VARIANT, owner=None):
+        return self.resolver.resolve_vllm_url(self.db, tag, owner_user_id=owner)
 
     def test_registered_variant_with_and_without_prefix(self):
         self.add()
@@ -124,7 +134,18 @@ class RoutingTests(unittest.TestCase):
             "vllm/ftm_Adapter",
             "vllm/Qwen/Qwen2.5-1.5B-Instruct-AWQ",
         ):
-            self.assertEqual(self.resolve(tag), URL)
+            self.assertEqual(self.resolve(tag, owner=OWNER), URL)
+            # The deployment serves a fine-tuned model: nobody else resolves it, by any of
+            # its identifiers (INV-TRN-03).
+            self.assertIsNone(self.resolve(tag, owner="user_Other"))
+            self.assertIsNone(self.resolve(tag))
+
+    def test_a_base_deployment_still_serves_every_owner(self):
+        self.add(endpoint="Qwen/Qwen2.5-1.5B-Instruct-AWQ")
+        for owner in (OWNER, "user_Other", None):
+            self.assertEqual(
+                self.resolve("vllm/Qwen/Qwen2.5-1.5B-Instruct-AWQ", owner=owner), URL
+            )
 
     def test_bare_hostname_legacy_route(self):
         self.add(url="172.20.0.2")
@@ -168,8 +189,9 @@ class RoutingTests(unittest.TestCase):
 
     def test_adapter_is_not_implicit_base(self):
         self.add(ftm="ftm_Adapter")
-        self.assertIsNone(self.resolve())
-        self.assertEqual(self.resolve("ftm_Adapter"), URL)
+        self.assertIsNone(self.resolve(owner=OWNER))
+        self.assertEqual(self.resolve("ftm_Adapter", owner=OWNER), URL)
+        self.assertIsNone(self.resolve("ftm_Adapter", owner="user_Other"))
 
     def test_missing_hostname_does_not_match(self):
         self.add(url=None)

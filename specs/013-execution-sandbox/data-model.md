@@ -8,8 +8,9 @@ persisted in the database: the sandbox service keeps files and processes only.
 
 ### ExecutionSandbox
 
-One disposable sandbox for one execution of one script. Started by an isolation runtime
-(`SandboxRuntime.launch`), ended by the handler (`StreamingCodeExecutionHandler`).
+One disposable sandbox for one execution of one script, or for one computer shell session. Started
+by an isolation runtime (`SandboxRuntime.launch`), ended by the handler
+(`StreamingCodeExecutionHandler`) or by the session (`PersistentShellSession`).
 
 | Part | Meaning | Rule |
 |---|---|---|
@@ -18,12 +19,16 @@ One disposable sandbox for one execution of one script. Started by an isolation 
 | launched process | the front-end process in its own session and process group | killed with its group on every end while it still runs, reaped, its runtime state cleaned once (PI-14) |
 | limits | the nine limits of the execution | see IsolationPolicy (INV-SBX-05, INV-SBX-06) |
 | specification (gVisor) | an OCI bundle written to a private directory `bundles/sbx-<random>` (0700, `config.json` 0600) | read-only skeleton root, read-only interpreter files, `/proc`, tmpfs `/dev`, `/dev/shm`, `/tmp`, the workspace read-write; no capability, no new privilege, own pid, ipc, uts, mount and network namespaces, `runsc --network=none` (INV-SBX-03) |
+| program | the script (`python3 -u` on it), or for a shell session `bash --noprofile --norc` reading the commands on its standard input (`LaunchRequest.shell`) | the same runtime, environment, specification and limits for both; a shell gets no terminal, no network and no elevated mode, and is refused when the configuration is refused or the runtime failed its check (INV-SBX-10) |
 | declared guarantees | `isolating`, `tenant_isolated`, `host_isolated` | never more than the runtime gives: gVisor `T,T,T`, Firejail `T,F,F`, `none` `F,F,F`; a runtime that is not `tenant_isolated` and `host_isolated` is unsafe and says so in the log at start-up and for every execution (INV-SBX-04) |
 
 Lifecycle: `prepared` (script written into the workspace) to `running` (launched, watchdog polling,
 output streamed) to `ended` (killed if still running, reaped, runtime state cleaned, workspace
 disposed of or kept for its run, files uploaded, socket closed). A sandbox that cannot be prepared
-or started goes straight to `ended` with a fixed message (PI-14).
+or started goes straight to `ended` with a fixed message (PI-14). A shell session runs from its
+first command until the shell exits, the client leaves, the idle timer fires or a limit stops it;
+then the shell's process group is killed, its pipes are closed and its workspace is removed
+(INV-SBX-10).
 
 ### SandboxWorkspace
 
@@ -40,13 +45,13 @@ The one host directory an execution may write.
 ### IsolationPolicy (value object)
 
 The runtime that is selected and the limits that apply to it, derived from the environment of the
-service when it starts.
+service when it starts, and the boundary of the container that the service runs in.
 
 | Setting | Meaning | Rule |
 |---|---|---|
 | `SANDBOX_RUNTIME` | `gvisor`, `none` or `firejail` | unset or blank: `gvisor`; an explicit name wins; an unknown name is a configuration error (INV-SBX-02) |
 | `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` | the acknowledgement, for local development only | `none` and `firejail` are refused (a configuration error, so every execution is refused) unless this holds exactly `generated-code-can-reach-the-host-and-other-tenants` after trimming and lowercasing; `true`, `1`, a partial sentence and `DISABLE_FIREJAIL` do not count, and no generated configuration sets it (INV-SBX-02, INV-SBX-04, INV-SBX-09) |
-| `DISABLE_FIREJAIL` | retired for the Code Interpreter | selects nothing; when it is `true` the start-up log and the doctor say what it no longer does. The computer shell, a separate surface, still reads it |
+| `DISABLE_FIREJAIL` | retired | selects nothing, for generated code or for the computer shell; when it is `true` the start-up log and the doctor say what it no longer does, and the generated configuration no longer writes it |
 | `SANDBOX_LIMIT_*` | one variable per limit | a positive integer replaces the limit, `0`, `unlimited` or `none` removes it on purpose, blank is ignored, anything else is a configuration error, never an unlimited sandbox (INV-SBX-05) |
 | `SANDBOX_GVISOR_PLATFORM` | `systrap` (default), `ptrace` or `kvm` | other values are a configuration error. `kvm` needs `/dev/kvm` and was not run (T020) |
 | `SANDBOX_GVISOR_DEBUG_LOG` | an absolute directory | off by default (the logs are large). When set, runsc writes its own debug logs there; `python -m sandbox.cli.doctor --debug` sets it for one self-test and prints the error lines of every stage. A relative path is a configuration error |
@@ -74,6 +79,16 @@ scratch space, for gVisor none. Memory is charged by proportional share of the a
 shared pages of the whole process tree (INV-SBX-06). The "soft" limits are polled every half
 second.
 
+The container that the compose files start the service in is part of the policy (INV-SBX-11,
+INV-SBX-09):
+
+| Part | Rule |
+|---|---|
+| network | `sandbox_network` only: a bridge network that only the API also joins, `internal: true` (no route to another network or the internet) and the isolated gateway mode (its bridge has no gateway address on the host, so no service of the host answers either; Docker Engine 28.0 or later); no published port |
+| settings | the twenty names that the service reads, listed without values (`ADMIN_API_KEY`, `SANDBOX_API_BASE_URL`, `SANDBOX_RUNTIME`, `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`, seven `SANDBOX_GVISOR_*` and nine `SANDBOX_LIMIT_*`), each taken from the configuration file or left unset; never the whole file. `ADMIN_API_KEY` is the one credential: the service calls the API's internal sandbox routes with it (a narrower credential is T027) |
+| privileges | `seccomp:unconfined` and `apparmor:unconfined`, which gVisor needs, and nothing wider: no added capability, no device, not privileged, no host namespace, no engine socket |
+| image | the service and every shell run as the unprivileged `sandboxuser`; no `sudo` and no sudoers rule (INV-SBX-10) |
+
 ## What the client is told
 
 The WebSocket frames are unchanged: output lines, `process_complete` with the exit code, `complete`
@@ -87,6 +102,9 @@ failure, a path or a traceback):
 | Anything else that went wrong (PI-14) | `System Error: the execution failed unexpectedly.` |
 | An artifact could not be uploaded | `Artifact upload failed: <file names>` |
 | The code matched the blocklist (not a boundary) | `Security violation: Forbidden import or command detected.` |
+| A computer shell cannot start: a refused configuration, a runtime that failed its check or failed to launch (INV-SBX-10) | `Computer shell unavailable. Contact the operator.` |
+| A computer shell was asked for with elevated rights (INV-SBX-10) | `Elevated computer shells are not available.` |
+| The shell exited or was stopped | `The shell ended.` (a limit that stopped it is named, as for an execution) |
 
 ## Relationships to other contexts
 

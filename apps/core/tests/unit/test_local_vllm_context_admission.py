@@ -152,14 +152,14 @@ class ContextAdmissionTests(unittest.TestCase):
 
     def test_resolved_route_carries_runtime_capacity(self):
         self.add_route()
-        route = self.resolver.resolve_vllm_route(self.db, VARIANT)
+        route = self.resolver.resolve_vllm_route(self.db, VARIANT, owner_user_id=None)
         self.assertEqual(route["url"], URL)
         self.assertEqual(route["deployment_id"], "dep_Test")
         self.assertEqual(route["max_model_len"], 2048)
 
     def test_legacy_route_capacity_is_preserved(self):
         self.add_route(hostname="172.20.0.2", max_model_len=4096)
-        route = self.resolver.resolve_vllm_route(self.db, "bm_Test")
+        route = self.resolver.resolve_vllm_route(self.db, "bm_Test", owner_user_id=None)
         self.assertEqual(route["url"], "http://172.20.0.2:8000")
         self.assertEqual(route["max_model_len"], 4096)
 

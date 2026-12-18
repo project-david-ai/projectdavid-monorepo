@@ -1,7 +1,9 @@
-# Control inventory: Code Interpreter isolation
+# Control inventory: Code Interpreter and computer shell isolation
 
 Every control that stands between model-written code and the tenant, the host or the platform,
-what provides it under each runtime, and what proves it. "Yes" means the control is in place and
+what provides it under each runtime, and what proves it. Since 2026-12-18 the computer shell starts
+through the same runtime, so the controls of the first four tables hold for each shell as for each
+execution, and the sandbox container itself is the second wall (the last two tables). "Yes" means the control is in place and
 proved; "No" means the runtime does not provide it, and such a runtime (`none`, Firejail) is
 refused unless the operator states the acknowledgement, which is how GAP-21 to GAP-24 were closed
 (C09); "n/a" means it does not apply to that runtime. Invariant proofs are in `tests/invariants/test_sandbox.py`, probes in
@@ -18,7 +20,7 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 | C04 | The runtime is chosen by `SANDBOX_RUNTIME`; unset selects gVisor, whatever `DISABLE_FIREJAIL` or the operating system say; an explicit name wins | service | Yes | Yes | Yes | INV-SBX-02; GAP-21 closed |
 | C05 | An unknown runtime, an unacknowledged unsafe runtime, a malformed limit or a runtime that cannot start refuses every execution in fixed words, and a handler with no runtime refuses too; no fallback | service | Yes | Yes | Yes | INV-SBX-02 |
 | C06 | The real Firejail option list is run once at start-up | runtime | n/a | Yes | n/a | INV-SBX-08 |
-| C07 | The platform's generated configuration selects gVisor and never carries the acknowledgement; every compose file that starts the sandbox gives its container the privileges that were measured and nothing wider | tooling | n/a | n/a | Yes | INV-SBX-09; GAP-21 closed |
+| C07 | The platform's generated configuration selects gVisor and never carries the acknowledgement or `DISABLE_FIREJAIL`; every compose file that starts the sandbox gives its container the privileges that were measured and nothing wider | tooling | n/a | n/a | Yes | INV-SBX-09, INV-SBX-11; GAP-21 closed |
 | C08 | A script outside the workspace is not started | runtime | n/a | n/a | Yes | INV-SBX-03 |
 | C09 | A runtime that does not separate tenants and hide the host is refused unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds its full sentence (`true`, `1` and `DISABLE_FIREJAIL` do not count) | service | Yes | Yes | n/a | INV-SBX-02, INV-SBX-04; GAP-22, GAP-23 closed |
 
@@ -71,12 +73,37 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 | C50 | `python -m sandbox.cli.doctor` reports what the selected runtime can do on this host, runs a throwaway self-test and exits non-zero when it is not ready. When gVisor is not ready it names the container or host setting that applies (Docker's AppArmor profile, a seccomp filter, the host's restriction on user namespaces) and `--debug` prints the error lines of runsc's own logs | tooling | `apps/core/tests/unit/test_sandbox_doctor.py` |
 | C51 | The image installs `runsc` by default (`INSTALL_GVISOR=true`), from a pinned release whose SHA-512 is checked before it is unpacked | image | INV-SBX-09 (the test parses the Dockerfile and the workflow's pin) and the CI job `image` |
 | C52 | The workflow `sandbox-isolation` runs the probes with gVisor and Firejail installed, and builds the sandbox image, loads the repository's AppArmor profile and starts the image under the generated configuration (start-up check, probes, no fallback without the profile); both fail when a runtime is missing | CI | `SANDBOX_ISOLATION_REQUIRED=1`, the job `image` |
-| C53 | The start-up log and the doctor say when the retired `DISABLE_FIREJAIL=true` is still set, and that it no longer selects a runtime for generated code | tooling | INV-SBX-02 (`test_the_retired_switch_is_reported_and_chooses_nothing`), `test_sandbox_doctor.py` |
-| C54 | The sandbox container is started without Docker's AppArmor profile and seccomp filter, which stop runsc (measured), and with nothing wider: not privileged, no host namespaces, no engine socket | image | INV-SBX-09 (`test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`), M-SBX09-07 to M-SBX09-09, the job `image` |
+| C53 | The start-up log and the doctor say when the retired `DISABLE_FIREJAIL=true` still reaches the container, and that it no longer chooses anything, for generated code or for the computer shell | tooling | INV-SBX-02 (`test_the_retired_switch_is_reported_and_chooses_nothing`), `test_sandbox_doctor.py` |
+| C54 | The sandbox container is started without Docker's AppArmor profile and seccomp filter, which stop runsc (measured), and with nothing wider: not privileged, no added capability, no device, no host namespaces, no engine socket | image | INV-SBX-09 (`test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`), M-SBX09-07 to M-SBX09-09, M-SBX09-12, M-SBX09-13, the job `image` |
 | C55 | The AppArmor profile that lets runsc, and nothing else, create user namespaces on a host that restricts them (Ubuntu 24.04 and later); it names the binary the image installs, not the link in the PATH | host | INV-SBX-09 (`test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`), M-SBX09-10, M-SBX09-11, the job `image` |
+
+## The computer shell
+
+| # | Control | Layer | `none` | Firejail | gVisor | Proof |
+|---|---|---|---|---|---|---|
+| C60 | Each session starts `bash` through the runtime's seam, never beside it, so the shell gets what that runtime gives generated code: the allowlisted environment (C01) and, where the runtime provides them, the closed sandbox and no network (C10 to C19), the limits (C31 to C34) and the disposal (C40 to C43) | service and runtime | Yes (the runtime itself hides nothing) | Yes | Yes | INV-SBX-10 (`test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`), M-SBX10-01, M-SBX10-02, M-SBX10-06, M-SBX10-09; GAP-48 closed |
+| C61 | In gVisor the shell is `bash` in the closed sandbox of generated code, and its commands reach it on its standard input | runtime | n/a | n/a | Yes | INV-SBX-10 (`test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`), M-SBX10-07, M-SBX10-08 |
+| C62 | An elevated shell, a configuration that the sandbox refuses and a runtime that failed its start-up check refuse the session in fixed words; no shell starts outside the runtime | service | Yes | Yes | Yes | INV-SBX-10 (`test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`), M-SBX10-03 to M-SBX10-05 |
+| C63 | However a session ends, the shell, what it started and the session's workspace are gone | service | Yes | Yes | Yes | INV-SBX-10 (`test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`), M-SBX10-10, M-SBX10-11 |
+| C64 | The image gives its user no way to root: no `sudo`, no sudoers rule, the service runs as `sandboxuser` | image | Yes | Yes | Yes | INV-SBX-10 (`test_the_sandbox_image_gives_its_user_no_way_to_root`), M-SBX10-12, M-SBX10-13 |
+| C65 | No terminal: each command is an `eval` of its text with nothing to read on its standard input, so a syntax error ends that command and a command that reads its input gets an end of file | service | Yes | Yes | Yes | `apps/core/tests/unit/test_sandbox_computer_shell.py`, the shell probes |
+
+## The container (the second wall)
+
+| # | Control | Layer | Proof |
+|---|---|---|---|
+| C70 | Every compose file that starts the sandbox lists the names that the sandbox service reads and never hands it a whole configuration file; `ADMIN_API_KEY` is the one credential among them | tooling | INV-SBX-11 (`test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`), M-SBX11-03 to M-SBX11-05 |
+| C71 | The sandbox joins only a network that the API alone shares; it is internal (no route to another network or the internet) and its bridge has no gateway address on the host (the isolated gateway mode, Docker Engine 28.0 or later); where the kernel has IPv6 on, the bridge keeps the link-local IPv6 address that the kernel gives every interface, and the boundary check probes it from the sandbox | tooling | INV-SBX-11 (`test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`), M-SBX11-01, M-SBX11-02, M-SBX11-06 to M-SBX11-09 |
+| C72 | The sandbox container publishes no port and has no extra host entries; only the API reaches it | tooling | INV-SBX-11 (the same test) |
+| C73 | The orchestration tooling reads a name listed without a value as unset, and no generated configuration writes `DISABLE_FIREJAIL` | tooling | `apps/core/tests/unit/test_docker_manager_cli.py`, INV-SBX-09 (`test_the_configuration_the_platform_generates_selects_an_isolating_runtime`) |
+| C74 | On a real engine, for the development compose file and the platform's: canary values stand in for every credential and only the sandbox's arrives; from the sandbox container nothing answers but its own network, while the same targets answer from the stack's network (the controls) | CI | `apps/core/tests/sandbox_isolation/container_boundary.py`, the job `image` |
+| C75 | The checks of C70 to C72 do not trust a list: every compose file and every generator of one that the repository ships is found by a search of the tree, and a file that those checks do not read may not define the sandbox service or its network, run the sandbox's image or put a service other than the API on that network | tooling | INV-SBX-11 (`test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`), M-SBX11-10 to M-SBX11-12 |
+| C76 | A deployment that keeps a compose file of its own gets the change as an override file, the order, read-only checks that print names only, the rollback and the credentials to rotate; under constitution v1.7.0 the boundary is in place there only once those checks pass. An upgrade that checks it (T031) and a doctor that reports it (T032) are planned | operator | [migration-plan.md](migration-plan.md), sections 9.2 to 9.5 (the override file's merge measured with Docker Compose 5.7.1) |
 
 ## Controls that are not provided
 
 The regex blocklist of the handler is not counted (research D10). Rate limiting, per-tenant
 quotas and abuse detection are application policies outside this context (threat-model R10). The
-computer shell's own wrapper is outside the seam (T019).
+one credential of the sandbox container is the platform's admin key, which is wider than the
+sandbox's calls need (T027). The computer shell has no network at all rather than an allow-list
+(T028).

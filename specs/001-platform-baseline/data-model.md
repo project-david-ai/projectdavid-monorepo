@@ -16,16 +16,23 @@ published request and response language), `apps/core` (the services that enforce
 | Agent configuration | Assistant: tools, MCP-managed tools, shares | `assistants_service.py`, `mcp_tool_config.py` | Customer of identity and tooling | [004](../004-agent-configuration/spec.md) |
 | Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language | [005](../005-run-execution/spec.md) |
 | Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
-| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py` | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
+| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py`, and the OpenAI-compatible route (`routers/openai_compat_router.py`, `services/openai_compat_service.py`) | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
 | Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity; supplier of runs (retrieval) | [008](../008-knowledge/spec.md) |
 | Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network | [009](../009-tool-integration/spec.md) |
-| Training | TrainingJob | `apps/core/src/api/training/services/training_service.py` | Customer of identity | [010](../010-training/spec.md) |
+| Training | TrainingJob; FineTunedModel | `apps/core/src/api/training/services/training_service.py`, `services/inference_resolver.py` (the owner check on inference) | Customer of identity; supplier of inference (its fine-tuned models, to their owner only) | [010](../010-training/spec.md) |
 | Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
 | Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
-| Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py` | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
+| Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
+
+The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) is proposed and not
+catalogued yet, so it has no row: its rules (INV-COD-01 to INV-COD-18) enter the catalogue, and the
+context this map, in phase 2a of its plan (016: T017). Its phase 1 added rules to existing contexts
+only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
+the row of inference accounting, and a managed call that runs to its end whoever stops reading
+it) and training (INV-TRN-03, the owner check in the row of training).
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
 validation language used by Core, the services package and the SDK. That kernel is why a
@@ -45,7 +52,8 @@ several contexts at once.
   `is_protected`, `expires_at`. Invariants: hash-only storage (INV-IAM-01), admission rule
   (INV-IAM-02), protected keys outside self-service (INV-IAM-03).
 - **AccountErasure** (root): receipt keyed by `sha256("core-account-erasure:v1:" + user_id)`,
-  state `pending` or `complete` (INV-IAM-05). Process invariant PI-02 (quarantine first).
+  state `pending` or `complete` (INV-IAM-05). Process invariants PI-02 (quarantine first) and
+  PI-18 (deletion waits until the inference calls admitted before the quarantine have ended).
 
 ### Conversation
 
@@ -74,7 +82,8 @@ several contexts at once.
   (INV-RUN-05). Status writes go through `_apply_status_transition`, which moves timestamps with
   the status (INV-RUN-04). A model turn of the DeepSeek, Qwen or default worker that ends with
   no reply and no tool call completes no run: the engine asks once more and then fails the run
-  (PI-13).
+  (PI-13). A prompt that Core writes as text itself carries every tool call and result of the run,
+  and two calls written back to back stay two calls (PI-17).
 
 ### Execution ledger
 
@@ -127,8 +136,13 @@ several contexts at once.
   INV-SBX-05).
 - Default state: gVisor, selected when `SANDBOX_RUNTIME` is unset; `none` and Firejail, which do
   not separate tenants or hide the host, are refused unless the operator states the
-  acknowledgement; `DISABLE_FIREJAIL` chooses nothing for the Code Interpreter. Control
-  inventory, threat model and the six closed gaps are in [013](../013-execution-sandbox/spec.md).
+  acknowledgement; `DISABLE_FIREJAIL` chooses nothing. The computer shell starts through the same
+  runtime, with the same environment and no network, and there is no elevated shell
+  (INV-SBX-10). The sandbox container holds only the settings that its service reads and shares a
+  network only with the API, which has no route out and no gateway address on the host
+  (INV-SBX-11).
+  Control inventory, threat model and the eight closed gaps are in
+  [013](../013-execution-sandbox/spec.md).
 
 ### Agent harness
 
@@ -170,6 +184,8 @@ several contexts at once.
 ### Training, distribution, SDK
 
 - **TrainingJob** (root): owner, status, cancellation (INV-TRN-01, INV-TRN-02).
+- **FineTunedModel** (root): owner, base model, the deployments that serve it; resolved for
+  inference only for its owner on every path (INV-TRN-03, GAP-45 closed 2026-12-17).
 - **License** (value object validated offline): Ed25519-signed payload, expiry, grace marker
   (INV-DST-01, INV-DST-02).
 - **RunMonitor** (SDK): polls a run and must recognise every published status (PI-11).
@@ -193,6 +209,8 @@ several contexts at once.
 | PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
 | PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 to GAP-25 closed) |
 | PI-15 | Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery program) its status, its open Actions, its outcome event, its actor and its attempt change in one transaction; a Run is never terminal while its attempt is running or an Action of it is open, and an attempt is never ended while its Run is not | runs, ledger | enforced (GAP-29 closed) |
+| PI-17 | A prompt that Core writes as text itself carries each tool call in its assistant turn, as the `<fc>` block of Core's protocol, and each result in a user turn named after its tool, for every model family; the end of each call closes its block | runs, conversation, accounting | enforced (GAP-46 and GAP-47 closed) |
+| PI-18 | Erasure deletes nothing while an inference call admitted before the quarantine has not ended (an attempt reserved or streaming in any process; a managed call until it has recorded its end and its request to settle has returned); the end of such a call is recorded while erasure is pending, and only proof that it cannot run closes it in its place | identity, accounting | enforced (GAP-50 closed) |
 
 ## Lock order (reviewed, not tested)
 
@@ -201,6 +219,12 @@ erasure receipt, then the resource** (thread, run, credential). Run admission ad
 the thread before reading active runs, and provider key resolution locks the key row against
 revocation. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`, so these orders are
 recorded here and in research.md rather than proved.
+
+Erasure's wait for inference calls (PI-18) keeps that order: under the user row and the receipt,
+`erase_user` locks the account's unfinished attempts, and the end of an attempt (its terminal
+observation or its recovery with proof) locks the user row before the attempt row, so a late end
+and the erasure's check take turns instead of interleaving. On SQLite this too is reviewed, not
+proved.
 
 The agent harness adds one order inside the run context: the Run, then its open Actions, then the
 attempt (the ledger epoch). The engine's fenced writes, the takeover of a stalled lease, the end

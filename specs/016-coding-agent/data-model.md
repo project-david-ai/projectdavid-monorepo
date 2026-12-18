@@ -150,9 +150,10 @@ Run with `context_exhausted`).
   `unknown` (the worker was lost; closed by the harness, INV-HRN-09).
 - **CompletionRequest** (in `accounting`): the validated and normalised route request: model,
   messages as text, tools, tool choice, completion budget, stream, include usage, reasoning effort,
-  and the names of the parameters accepted and not applied.
+  stop sequences, and the names of the parameters accepted and not applied.
 - **ManagedModelCard** (in `accounting`): an entry of the managed registry: family, completion cap,
-  context window (when verified), public, vision, tools and reasoning-effort support.
+  context window (from the maintainer's data or, until it gives one, the provider's documentation
+  or a live check), public, vision, tools, reasoning-effort and `stop` support.
 - **ModelLimits** (in `accounting`): the context window and the completion cap of a model outside the
   managed registry: the window from its deployment's record (`max_model_len`) when it has one, else
   from the operator's map (`MODEL_LIMITS`); the cap from that map, else 4,096. The route lists and
@@ -212,6 +213,7 @@ hold the host but never a path, a query, a header value or a body.
 | `OPENAI_COMPAT_MAX_TOOLS` | 128 | chat-completions |
 | `OPENAI_COMPAT_MAX_IN_FLIGHT` | 8 per owner | chat-completions |
 | `OPENAI_COMPAT_KEEPALIVE_SECONDS` | 15 | chat-completions |
+| `OPENAI_COMPAT_SLOT_SECONDS` | 3,600 (how long a slot that was never given back holds) | chat-completions |
 | `OPENAI_COMPAT_SOURCES` | `managed` (`local`, the deployment's own open models, is opt-in for self-hosted deployments) | chat-completions, clients-and-self-hosting |
 | `MODEL_LIMITS` | empty (a JSON map from a model name to its window and completion cap) | clients-and-self-hosting |
 | `CODING_ENVIRONMENTS` | the coding toolset only | workspace-session |

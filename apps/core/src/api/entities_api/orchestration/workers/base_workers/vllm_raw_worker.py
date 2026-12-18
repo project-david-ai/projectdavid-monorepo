@@ -553,7 +553,10 @@ class VLLMDefaultBaseWorker(
             mesh_resolved_url = None
             db_session = SessionLocal()
             try:
-                mesh_route = InferenceResolver.resolve_vllm_route(db_session, model)
+                # A fine-tuned model resolves only for the Run's owner (INV-TRN-03).
+                mesh_route = InferenceResolver.resolve_vllm_route(
+                    db_session, model, owner_user_id=self._run_user_id
+                )
                 mesh_resolved_url = mesh_route.get("url") if mesh_route else None
                 local_max_model_len = (
                     mesh_route.get("max_model_len") if mesh_route else None

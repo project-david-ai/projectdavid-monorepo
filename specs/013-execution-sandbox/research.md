@@ -29,6 +29,16 @@ a product that was not run here is marked "documentation".
 7. **Decide with the maintainer.** The first version kept the default and left four gaps open by
    decision. The maintainer decided on 2026-12-14 that this made no sense and asked for the
    optimal gVisor sandbox as the default with every gap closed (D12).
+8. **Extend to the computer shell and the container** (2026-12-18, the maintainer's request): the
+   shell was registered as GAP-48 and the container's configuration and network as GAP-49, both
+   closed in the same change (D14, D15). The shell probes ran against the three real runtimes, and
+   the container's network against a real Docker engine, where `internal: true` alone turned out
+   not to be enough (D15).
+9. **Follow the control to the deployments** (2026-12-18, the maintainer asked why the rollout
+   steps are not part of the compose files): a release does not bring a compose change to a
+   deployment that keeps a compose file of its own, so the migration plan gives that deployment the
+   change as an override file, and the suite finds every compose file of the repository by itself
+   (D16; constitution v1.7.0). The context now has 125 required mutants.
 
 ## Decisions
 
@@ -183,14 +193,14 @@ a product that was not run here is marked "documentation".
   an installation that cannot run gVisor loses the Code Interpreter until its host is fixed or its
   operator states the acknowledgement; [migration-plan.md](migration-plan.md) says what to check
   first.
-- **Not changed**: the computer shell still reads `DISABLE_FIREJAIL` (T019), so the generated
-  configuration keeps that variable, commented as being for the computer shell only.
+- **Changed since** (2026-12-18, D14): the computer shell runs in the same runtime, so
+  `DISABLE_FIREJAIL` chooses nothing at all and the generated configuration no longer carries it.
 
 ### D13. The container's settings were measured in the real image, not assumed
 
 - **Decision**: the sandbox container runs with `seccomp:unconfined` and `apparmor:unconfined`
-  (and, until T019 and T024, the `SYS_ADMIN` and `/dev/fuse` that the computer shell's Firejail
-  needs), and the repository ships an AppArmor profile that lets runsc, and nothing else, create
+  (the `SYS_ADMIN` and `/dev/fuse` that the computer shell's Firejail needed were dropped on
+  2026-12-18, D14 and D15), and the repository ships an AppArmor profile that lets runsc, and nothing else, create
   user namespaces on a host that restricts them. The settings are pinned by INV-SBX-09, the profile
   is checked against the Dockerfile by the same invariant, and the doctor names whichever setting
   stops gVisor when it is not ready.
@@ -206,11 +216,100 @@ a product that was not run here is marked "documentation".
   host's restriction on user namespaces off (works, documented as the alternative, but it widens the
   host for every program); running runsc as root in the container (rejected: it gives up the
   rootless design, in which the sentry owns nothing on the host); a profile that confines the container
-  more tightly than "unconfined" (the right end state, T024; it needs the computer shell separated
-  first and was not attempted).
+  more tightly than "unconfined" (the right end state, T024; the computer shell no longer stands in
+  the way (D14), and it was not attempted).
 - **Cost**: the container has fewer protections than Docker's defaults (threat-model R12). They are
   the ones gVisor's own sentry replaces for generated code, and the service runs as an unprivileged
   user, but an escape from gVisor would land in a container with them off.
+
+### D14. The computer shell runs in the runtime of generated code
+
+- **Decision**: a shell session starts `bash` through the runtime's seam (`LaunchRequest` with
+  `shell=True`), so it gets what generated code gets from the configured runtime: gVisor by default,
+  with its own kernel, the closed sandbox, the allowlisted environment, no network, the hardened
+  limits and the same disposal. Commands reach the shell on its standard input, each as an `eval` of
+  its text with nothing to read on its own standard input, followed by a sentinel that marks its end.
+  A request for an elevated shell, a configuration that the sandbox refuses and a runtime that failed
+  its start-up check refuse the session in fixed words. The image has no `sudo` and no sudoers rule,
+  and the shell's own Firejail call and network rules are gone. (INV-SBX-10, GAP-48)
+- **Rationale**: the maintainer's decision of 2026-12-18. A shell's commands come from a model and act
+  on the operating system directly, so they are generated code that comes in by another door; a shell
+  beside the sandbox, with the service's environment and the container's network, made every control
+  of this context moot for it. Reusing the seam gives one set of rules and one set of proofs, not a
+  second wrapper to keep in step.
+- **Alternatives**: repair the shell's Firejail wrapper (rejected for the reasons of D7: it would
+  still share the host's kernel and see the host); a terminal in the guest (not chosen: the client
+  sends whole commands and reads their output, and the standard-input protocol needs nothing more
+  from the runtime); a network through an allow-list (the right end state for a coding agent; it waits
+  for the egress proxy of spec 016, T028); an elevated mode for administrators (rejected: no caller
+  needs root in the guest, and a root shell in the container would be the way out of it).
+- **Cost**: a command that needs the network fails, a command that waits for input reads an end of
+  file, and an interactive program gets no terminal.
+
+### D15. The sandbox container holds only what it reads and reaches only the API
+
+- **Decision**: every compose file that starts the sandbox lists the names that the service reads
+  (twenty; `ADMIN_API_KEY` is the one credential) in place of `env_file`, each without a value, so it
+  is passed from the configuration file or the shell when it is set there and not at all otherwise.
+  The container joins only `sandbox_network`, which the API alone shares, declared `internal: true`
+  with the isolated gateway mode for IPv4 and IPv6; it publishes no port and adds no capability or
+  device. The orchestration tooling reads a name listed without a value as unset. A boundary check on
+  a real engine (`apps/core/tests/sandbox_isolation/container_boundary.py`) runs in CI for the
+  development compose file and for the platform's. (INV-SBX-11, INV-SBX-09, GAP-49)
+- **Rationale**: the runtime is the first wall and the container is the second, for when the first
+  fails (constitution, principle IX, v1.6.0). With the whole configuration file and the stack's
+  network, one escape from the runtime, or one runtime acknowledged as unsafe, reached every
+  credential and every service. The invariant derives the list from the sandbox's source, so a name
+  cannot be read without being listed, nor listed without being read.
+- **Measured**: on Docker Engine 29.9.3, `internal: true` alone kept the sandbox from other networks,
+  published ports, the internet and outside names, but a service of the host that listened on every
+  address answered through the bridge's gateway address. With the isolated gateway mode the bridge
+  has no address on the host and that service no longer answers. The mode arrived in Docker Engine
+  28.0 and is accepted only on an internal network (documentation). That guest's kernel has IPv6
+  off; on the CI runner, whose kernel has it on, the bridge has no IPv4 address but keeps the
+  link-local IPv6 address that the kernel gives every interface. Docker 26.0.2 and later turn IPv6
+  off on a container's interface in a network without IPv6 (its fix for CVE-2024-32473), so the
+  sandbox should have no way to that address; the boundary check probes it from the sandbox.
+- **Alternatives**: `internal: true` alone (measured above: the host stays reachable); a firewall
+  rule on the host (rejected: outside the compose file, so each deployment would add it by hand and
+  nothing could check it offline); `network_mode: none` with a socket shared with the API (rejected
+  for now: the API reaches the sandbox over HTTP and WebSocket, and the sandbox calls the API back,
+  so both services would change); hosts of its own for the sandbox (the end state at scale, D9 and
+  [migration-plan.md](migration-plan.md) section 8; not needed to close the gap).
+- **Cost**: a deployment needs Docker Engine 28.0 or later; the development compose file no longer
+  publishes the sandbox's port (T030); the one credential is still the platform's admin key (T027).
+
+### D16. A deployment's own compose file gets the control by hand, checked where it lands
+
+- **Decision**: the suite checks every compose file and every generator of one that the repository
+  ships, found by a search of the tree and not from a list (INV-SBX-11). For a deployment that keeps
+  a compose file of its own, section 9.2 of [migration-plan.md](migration-plan.md) gives the change
+  as an override file (`!reset`, `!override`), the order, the checks, the rollback and the
+  credentials; the control is in place there only once the checks of section 9.3 pass (constitution
+  v1.7.0, development workflow). T031 would make the governed Core deployment check the boundary on
+  every upgrade, and T032 the doctor.
+- **Rationale**: a release carries the repository's compose files, and a deployment that keeps its
+  own keeps its old arrangement after the upgrade. A tool that changes only image pins cannot bring
+  a change of networks or settings, by design: it refuses any other change of the effective
+  configuration, which is what makes an unattended upgrade safe. And the suite read a fixed list of
+  compose files, so a file added later would have escaped its checks too.
+- **Measured**: with Docker Compose 5.7.1 the override file gives the sandbox exactly what the
+  shipped compose files give it, whatever form the earlier file used for the keys it resets
+  (migration plan, section 9.6). The search finds the thirteen compose files and the one generator
+  of the repository; three required mutants (an overlay that no check read handing the sandbox the
+  whole `.env`, an overlay running the sandbox's image under another name, an overlay defining its
+  network again; M-SBX11-10 to M-SBX11-12) are killed by it and by no other test.
+- **Alternatives**: editing the deployment's compose file in place (it works, and section 9.2 lists
+  what changes, but the edit sits among the pins that an upgrade tool rewrites and is harder to
+  review or take back than one file); a third compose file (rejected: a tool that names its files,
+  as the governed deployment does, would not read it, and its next upgrade would recreate the
+  sandbox without the boundary); letting the upgrade tool apply changes of structure (rejected for
+  now: it would give an unattended upgrade the power to change networks and credentials, which its
+  refusal of any other change exists to prevent); the deployment running the release's own compose
+  file with an override of its own for what differs (the end state, in which a control arrives with
+  the release; the decision of whoever owns the deployment).
+- **Cost**: until T031 or that end state, each such control needs one hand step in every deployment
+  that keeps a compose file of its own.
 
 ## Open questions
 
@@ -221,4 +320,8 @@ a product that was not run here is marked "documentation".
   have them is the question.
 - What do Kata and Firecracker cost on a KVM host, and can the long-lived tier use them (T020)?
 - Should `none` and Firejail be removed entirely once local development has another way to run the
-  Code Interpreter, and the computer shell moved behind the seam (T019)?
+  Code Interpreter and the computer shell?
+- Does each deployment with a compose file of its own run Docker Engine 28.0 or later, and has it moved
+  to the boundary of D15 (T029)?
+- Which network should the computer shell get once the coding agent's egress proxy exists (T028), and
+  which credential should the sandbox hold in place of the admin key (T027)?

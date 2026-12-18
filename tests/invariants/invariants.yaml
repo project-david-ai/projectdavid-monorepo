@@ -59,7 +59,7 @@ contexts:
     spec: specs/009-tool-integration
   training:
     name: Training
-    aggregates: [TrainingJob]
+    aggregates: [TrainingJob, FineTunedModel]
     spec: specs/010-training
   distribution:
     name: Distribution and licensing
@@ -70,7 +70,7 @@ contexts:
     aggregates: [RunMonitor]
     spec: specs/012-client-sdk
   sandbox:
-    name: Execution sandbox (Code Interpreter isolation)
+    name: Execution sandbox (Code Interpreter and computer shell isolation)
     aggregates: [ExecutionSandbox, SandboxWorkspace, IsolationPolicy]
     spec: specs/013-execution-sandbox
   harness:
@@ -126,6 +126,9 @@ invariants:
     rule: >-
       A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown
       user is not found (404), and every mutation path takes this fence in its own transaction.
+      The end of work admitted before the quarantine is not new work: an ingestion worker's
+      acknowledgement and an inference attempt's terminal observation or proven recovery are
+      still recorded while erasure is pending, and erasure waits for them (PI-18).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user
@@ -194,6 +197,20 @@ invariants:
       - apps/core/src/api/entities_api/routers/users_router.py::update_user
       - apps/core/src/api/entities_api/serializers.py::UserUpdate
       - apps/core/src/api/entities_api/services/user_service.py::update_user
+  - id: INV-IAM-10
+    kind: aggregate
+    context: identity
+    aggregate: ApiKey
+    rule: >-
+      A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes, and
+      there it passes the one key check (hash, expiry, the erasure fence, the kind of key); a
+      request that sends a key in both headers must send the same key; every refused key gets one
+      fixed answer, and a read-only key may list the models but not ask for a completion.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
   - id: PI-02
     kind: process
     context: identity
@@ -207,6 +224,26 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
       - apps/core/src/api/entities_api/dependencies.py::get_api_key
+  - id: PI-18
+    kind: process
+    context: identity
+    spans: [identity, accounting]
+    rule: >-
+      Account erasure deletes nothing while an inference call admitted before its quarantine
+      has not ended. An attempt of the account that is reserved or streaming keeps the receipt
+      pending (409), in any process; a managed call that runs on after its caller left keeps
+      its owner active in its own process until it has recorded its end and its request to
+      settle has returned. Such an attempt may record its terminal observation while erasure is
+      pending, or be closed by an operator with proof that its call cannot run (PI-04); a
+      retry then completes and the records go with the account. Other tenants' attempts
+      neither block nor go.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::require_inference_drain
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::InferenceUsageService
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall
+      - apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry
   # ------------------------------------------------------------------ conversation
   - id: INV-CNV-01
     kind: aggregate
@@ -484,6 +521,24 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
       - apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY
+  - id: PI-17
+    kind: process
+    context: runs
+    spans: [runs, conversation, accounting]
+    rule: >-
+      A prompt that Core writes as text itself (the vLLM worker of the Run path and the local
+      source of the OpenAI-compatible route) carries every tool exchange in a form that every
+      model family's template prints: each call in its assistant turn, as the `<fc>` block that
+      Core's system prompt asks a model to write, never as an empty turn or `null`, and each
+      result in a user turn that names the tool it came from, never left to a template that knows
+      no `tool` role. While a model writes its calls, the end of each call closes its block, so
+      two calls written back to back are two calls and neither is lost.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/renderers/tool_history.py::text_protocol_history
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate
@@ -654,6 +709,118 @@ invariants:
     status: enforced
     code:
       - packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py::ProviderKeyCreate
+  - id: INV-INF-08
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      With its default source the OpenAI-compatible route serves only the managed models that are
+      public or commissioned for the key's owner (INV-INF-13 adds the operator's other source); it
+      accepts no provider credential in a request; a model that is unknown, private, outside the
+      sources turned on or not served for the owner is answered `model_not_found` in the same
+      words, without saying which.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_managed_entries
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::find_model
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+  - id: INV-INF-09
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Each completion of a managed model through the route is exactly one accounted attempt of the
+      key's owner through the managed transport: nothing is dispatched without the billing
+      service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after
+      the provider's final usage and an acknowledged settlement, never when either is missing. A
+      request that the provider confirms invalid (a value it refuses, or an input longer than the
+      model's context window) releases its hold; a refusal of any other shape keeps it for
+      reconciliation. A caller who leaves never cuts the call short: it runs to its end like any
+      other (INV-INF-14) and keeps the owner's in-flight slot until then.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection
+  - id: INV-INF-10
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route is stateless and runs nothing: it creates no Thread, Message, Run or Action,
+      executes no tool (a model's tool calls are returned to the caller), and stores or logs no
+      text of the request or the reply; its one log line per request carries ids, the model,
+      token counts, the status and the duration.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::_Line
+  - id: INV-INF-11
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route refuses an unknown parameter and a parameter it cannot honour for the model (such
+      as `stop` for a model that does not honour it), naming it, before anything is spent; it
+      names in a header every parameter it accepts without applying; every error is an OpenAI
+      error object with a fixed text, and no text of a provider or a local server and no internal
+      detail reaches the caller.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames
+  - id: INV-INF-12
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The body size, the message and tool counts, the completion budget (at most the model's cap)
+      and the owner's completions in flight are checked before the attempt is claimed; a request
+      refused by any of them spends nothing, and a completion gives its slot back when it ends (a
+      slot left by a process that died expires).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::_read_body
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
+      - apps/core/src/api/entities_api/services/inflight_limit.py::InFlightLimiter
+  - id: INV-INF-13
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route serves the deployment's own open models only when the operator turns `local` on:
+      base models with an active deployment, fine-tuned models with an active deployment (to their
+      owner only, INV-TRN-03) and models of the deployment's own servers that `MODEL_LIMITS`
+      names. Such a call goes only to the deployment's own inference, never to an address the
+      caller names; it is accounted as the Run path accounts a call to the deployment's own
+      inference (nothing is recorded) and never reaches the managed billing service. A provider
+      that the owner's keys reach is never a source of the route.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::local_events
+      - apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits
+  - id: INV-INF-14
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed call is never cut short by whoever reads it. When its reader goes away (a Run
+      stopped or cancelled while the model answers, a stream closed when a page is left, a turn
+      that ends without reading on, a client that leaves the OpenAI-compatible route), the call
+      runs to its end in a task of its own: its attempt is finalised with what the provider
+      reported and its hold settles, or is released when the provider confirms the request
+      invalid, exactly as if it had been read to the end, also after its Run was cancelled.
+      Nothing more reaches the reader that left, and only a shutdown of the process cancels the
+      call.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::stream_chat_completion
   - id: PI-03
     kind: process
     context: accounting
@@ -842,6 +1009,20 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/training/services/training_service.py::cancel_training_job
+  - id: INV-TRN-03
+    kind: aggregate
+    context: training
+    aggregate: FineTunedModel
+    rule: >-
+      A fine-tuned model is resolved for inference only for its owner, on the Run path, in the
+      stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an
+      unknown model, and the deployment that serves it is not reached by its base model's name
+      either.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_resolver.py::usable_by
+      - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
+      - apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate
@@ -1049,8 +1230,8 @@ invariants:
       installs the pinned, digest-checked gVisor release by default; and every compose file gives
       the sandbox container the privileges that were measured to run it (no AppArmor profile of
       Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user
-      namespace) and nothing wider (not privileged, no host namespaces, no container-engine
-      socket). The repository ships the AppArmor profile that lets runsc create a user namespace on
+      namespace) and nothing wider (no added capability, no device, not privileged, no host
+      namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on
       a host that restricts them, for the binary that the image installs and for nothing else.
     status: enforced
     code:
@@ -1064,6 +1245,50 @@ invariants:
       - apps/core/docker/sandbox/apparmor/sandbox-runsc
       - apps/core/docker-compose.dev.example.yml
       - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+  - id: INV-SBX-10
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      The computer shell is untrusted code of the same kind as generated code and runs in the same
+      sandbox. Each session starts its shell through the runtime that the configuration chooses
+      for the Code Interpreter (gVisor by default: its own kernel, no network, a read-only root and
+      the session's workspace as the only writable host path), with the allowlisted environment
+      of generated code and the workspace as its home. A session that asks for an elevated shell,
+      whose configuration the sandbox refuses or whose runtime failed the start-up check is
+      refused in fixed words and nothing is started: there is no fallback to a shell outside the
+      sandbox, and the sandbox image gives its user no way to root. Whichever way a session ends,
+      the shell and everything it started are killed, the runtime is cleaned up and the workspace
+      is removed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/src/api/sandbox/services/shell_session.py::shell_environment
+      - apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::program_command
+      - apps/core/docker/sandbox/Dockerfile
+  - id: INV-SBX-11
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      The sandbox container reaches only the API and holds only what the sandbox service reads.
+      Every compose file that the platform ships puts the sandbox on a network of its own that
+      only the API shares, that has no route out (internal) and whose bridge has no gateway
+      address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the
+      whole .env, exactly the variables that the sandbox's source reads, of which the API's admin
+      key is the only credential. No other compose file of the repository defines the sandbox
+      service or that network, runs the sandbox's image or puts a service other than the API on that
+      network; the suite finds those files and the generators by itself, not from a list.
+    status: enforced
+    code:
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
   - id: PI-14
     kind: process
     context: sandbox
@@ -3001,3 +3226,183 @@ gaps:
       - test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses
       - test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one
       - test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack
+  - id: GAP-45
+    severity: medium
+    status: closed
+    title: Core resolved a fine-tuned model for inference by its id alone
+    invariants: [INV-TRN-03]
+    observed:
+      - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
+    impact: >-
+      The resolver matched a deployment by its fine-tuned model's id, and also by its base model's
+      name, and never read the model's owner (the owner checks were only in the training service's
+      routes). Where owners share a deployment with training, a Run of one owner could use another
+      owner's fine-tuned model whose id it had, and a request that named the base model could reach
+      the deployment that serves another owner's adapter.
+    remediation: >-
+      Check the owner once, in the resolver that the Run path, the stateless mode and the
+      OpenAI-compatible route share.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the
+      resolver names the owner, and a deployment that serves a fine-tuned model is used only for
+      that model's owner, whichever identifier matched it; the stateless mode refuses an id that
+      resolves nowhere instead of sending it to the configured server.
+    regression_tests:
+      - test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path
+  - id: GAP-46
+    severity: medium
+    status: closed
+    title: A prompt that Core rendered itself hid tool calls and dropped tool results
+    invariants: [PI-17]
+    observed:
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt
+      - apps/core/src/api/entities_api/clients/renderers/deepseek.py::_render_deepseek
+    impact: >-
+      The family templates print a message's role and text. A call turn has no text of its own,
+      so the model saw an empty assistant turn (or `null`, for a client's call turn on the
+      route's local source), and six of the eight templates print no `tool` message, so in those
+      families the model never saw a result. A model served by vLLM through Core could not tell
+      what it had called or what came back, and called again or answered without the result.
+    remediation: >-
+      Write the exchange as text before any template runs: each call as the `<fc>` block of
+      Core's tool protocol in its turn, and each result in a user turn named after its tool.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18 (spec 016, phase 1, found while the local source was checked): the shared
+      template entry point rewrites every exchange first (`text_protocol_history`), so the Run
+      path's vLLM worker, the Sovereign Forge deployments and the route's local source all send
+      each call and each result, for every family.
+    regression_tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+  - id: GAP-47
+    severity: medium
+    status: closed
+    title: Two tool calls written back to back were lost
+    invariants: [PI-17]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
+    impact: >-
+      The stream normaliser reports the text of each call and, at its closing tag, the call
+      itself. The engine ignored the second report and collected the text of every call into one
+      block until the stream ended, so a model that wrote two calls with nothing between them
+      produced one block holding two objects, which the parser cannot read: neither call ran.
+      Workers that parse calls from text (vLLM, Hermes, Ollama, Llama and the default worker)
+      were affected; the workers that take structured calls were not.
+    remediation: >-
+      Close a call's block when the normaliser reports the call, in both accumulations of the
+      engine.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18 (spec 016, phase 1): `_handle_chunk_accumulation` and
+      `_update_stream_state` close the block on the normaliser's call report, so each call gets a
+      block of its own whatever the size of the deltas.
+    regression_tests:
+      - test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls
+  - id: GAP-48
+    severity: critical
+    status: closed
+    title: The computer shell ran outside the sandbox with the service's environment
+    invariants: [INV-SBX-10]
+    observed:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/docker/sandbox/Dockerfile
+    impact: >-
+      The computer shell did not use the runtime seam of the Code Interpreter. It started bash
+      under a Firejail call of its own, or with no isolation at all when the retired
+      DISABLE_FIREJAIL switch was set, which every generated configuration did; it inherited the
+      sandbox service's whole environment, credentials included; an elevated session ran bash
+      through sudo, which the image allowed; and the shell's network filter left the internet
+      open. Commands that a model chose could read the service's credentials and the files of
+      other sessions, and reach whatever the container's network reached.
+    remediation: >-
+      Start the shell through the runtime of generated code with the allowlisted environment,
+      refuse elevated sessions and remove sudo from the image.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18: each session starts bash through the configured runtime (gVisor by
+      default: its own kernel, no network, a read-only root, the session's workspace as the only
+      writable host path) with the allowlisted environment; an elevated session, a configuration
+      the sandbox refuses and a runtime that failed its start-up check are refused in fixed words
+      with nothing started; the image has no sudo, no sudoers rule and no network filter for the
+      shell. The shell has no network until the allow-listed egress of spec 016.
+    regression_tests:
+      - test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment
+      - test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code
+      - test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox
+      - test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root
+  - id: GAP-49
+    severity: high
+    status: closed
+    title: The sandbox container shared the stack's network and the whole .env
+    invariants: [INV-SBX-11, INV-SBX-09]
+    observed:
+      - packages/platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    impact: >-
+      Every compose file put the sandbox container on the one bridge network of the stack, with
+      the database, Redis, Qdrant, Samba and the other services, and handed it the whole .env file,
+      which holds the database passwords, the signing secrets and the provider keys. A process
+      running in the container itself (an unsafe runtime, the computer shell before GAP-48 was
+      closed, or code that escaped a sandbox) could read every secret of the deployment and reach
+      every internal service directly. The container was also granted SYS_ADMIN and /dev/fuse,
+      which only the computer shell's Firejail call used.
+    remediation: >-
+      Give the sandbox a network that only the API shares and that has no route out, hand it only
+      the variables it reads, and drop what gVisor does not need.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18: every compose file that the platform ships (the platform compose and its
+      packaged copy, the generated one and the dev example) puts the sandbox on `sandbox_network`
+      (internal, shared only with the API), publishes no port of it, lists the variables that the
+      sandbox reads in place of the .env file (the admin key is the only credential among them)
+      and gives the container no added capability and no device. The network also has Docker's
+      isolated gateway mode (Docker Engine 28.0 or later): on a real engine an internal network
+      alone still let a container reach the host's own services through its bridge's address,
+      and with the mode the bridge has none. The CI job `image` checks both compose files on a
+      real engine (`apps/core/tests/sandbox_isolation/container_boundary.py`).
+    regression_tests:
+      - test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads
+      - test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out
+      - test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured
+  - id: GAP-50
+    severity: medium
+    status: closed
+    title: Erasure could delete the usage record of a call that had not ended
+    invariants: [PI-18]
+    observed:
+      - apps/core/src/api/entities_api/services/account_erasure.py
+      - apps/core/src/api/entities_api/services/inference_usage_service.py
+      - apps/core/src/api/entities_api/clients/unified_async_client.py
+    impact: >-
+      Account erasure waited for the account's HTTP requests and Runs but not for its inference
+      attempts. A managed call runs on in a task of its own after its caller leaves (INV-INF-14),
+      and its Run, when it has one, is already cancelled; any call can also outlive the
+      quarantine in a process other than the one that erases. Erasure then deleted the account,
+      and the user deletion took the call's attempt with it. The call's own end was refused
+      too: the terminal observation took the same fence as new work, so even while the erasure
+      was pending the attempt stayed streaming. The provider's usage of the call was never
+      recorded, and nothing was left for a wallet to settle the call's hold from.
+    remediation: >-
+      Make erasure wait until every attempt of the account has ended, keep a managed call's
+      owner active until the call is over, let the end of an admitted attempt be recorded while
+      erasure is pending, and give operators a way to close the attempt of a call that died.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18, raised in the review of the pull request that let managed calls run on
+      without their reader. Erasure refuses with 409, keeping the receipt pending and deleting
+      nothing, while an attempt of the account is reserved or streaming
+      (`require_inference_drain`, under the user's row lock, so it holds across processes); a
+      managed call keeps its owner counted in the request activity registry until its task ends,
+      that is until its end is recorded and its request to settle has returned
+      (`RequestActivityRegistry.retain_account`); the terminal observation and the recovery
+      with proof take a fence of their own that only a missing owner refuses
+      (`_admit_end`); and the operator command
+      `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an account's
+      unfinished attempts and closes one only with `--confirmed-inactive`.
+    regression_tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled

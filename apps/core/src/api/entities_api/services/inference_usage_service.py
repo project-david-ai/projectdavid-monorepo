@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.erasure_state import lock_user, require_mutable_user
 
 
 class UsageLedgerError(RuntimeError):
@@ -214,6 +214,19 @@ class InferenceUsageService:
             if exc.status_code in (404, 409):
                 raise UsageConflict("Accounting owner unavailable") from None
             raise
+
+    @staticmethod
+    def _admit_end(db: Session, owner_user_id: str) -> None:
+        """Admission for the end of an attempt, never for new work (PI-18).
+
+        A pending erasure does not refuse it: the attempt was claimed before the
+        quarantine, erasure waits for its end, and refusing the end would keep the
+        account pending for ever or lose the call's evidence. Only an owner that is
+        gone refuses. Same lock prefix as admission: the User row first.
+        """
+        _identifier(owner_user_id, "owner_user_id")
+        if lock_user(db, owner_user_id) is None:
+            raise UsageConflict("Accounting owner unavailable")
 
     @staticmethod
     def _lookup(
@@ -534,10 +547,11 @@ class InferenceUsageService:
 
         Finalization uses the stored identity, not live Run/credential rows:
         deletion/revocation after dispatch must not erase its historical use.
-        Account erasure admission still applies. No missing row is recreated.
+        A pending account erasure does not refuse it (PI-18): erasure waits for
+        this observation instead. No missing row is recreated.
         """
         _validate_outcome(outcome)
-        self._admit(db, owner_user_id)
+        self._admit_end(db, owner_user_id)
         row = self._locked(db, owner_user_id, attempt_id)
         values = asdict(outcome)
         if row.transport_status in _TERMINAL:
@@ -566,11 +580,14 @@ class InferenceUsageService:
 
         Age alone is NOT proof. The trusted caller must have fenced the worker
         or otherwise proved it cannot dispatch/finalize this attempt. Never
-        replace a terminal observation or manufacture token counts.
+        replace a terminal observation or manufacture token counts. Allowed
+        while the owner's erasure is pending, which waits for it (PI-18). The
+        row lock orders it against a late finalization: whichever commits
+        first is the attempt's only terminal observation.
         """
         if confirmed_inactive is not True:
             raise UsageValidationError("Recovery requires confirmed worker inactivity")
-        self._admit(db, owner_user_id)
+        self._admit_end(db, owner_user_id)
         row = self._locked(db, owner_user_id, attempt_id)
         if row.transport_status in _TERMINAL:
             return False
@@ -578,3 +595,28 @@ class InferenceUsageService:
         row.finished_at_us = max(_now_us(), row.created_at_us, row.started_at_us or 0)
         db.flush()
         return True
+
+
+def require_inference_drain(db: Session, user_id: str) -> None:
+    """Called by account erasure while holding the quarantined user's row lock (PI-18).
+
+    A reserved or streaming attempt belongs to a call admitted before the
+    quarantine that has not recorded how it ended; its row is that call's
+    accounting evidence and the user deletion would cascade to it. Erasure
+    waits (409, receipt kept) instead. Age is not an end: only the call's own
+    terminal observation, or a recovery with proof of inactivity, ends it.
+    """
+    unfinished = db.execute(
+        select(InferenceUsageAttempt.attempt_id)
+        .where(
+            InferenceUsageAttempt.owner_user_id == user_id,
+            InferenceUsageAttempt.transport_status.not_in(_TERMINAL),
+        )
+        .limit(1)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if unfinished is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Account deletion is pending inference accounting reconciliation.",
+        )

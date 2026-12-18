@@ -103,7 +103,7 @@ WebSocket endpoints require a short-lived signed JWT issued by the main API. The
 
 ### Sandbox — Code Interpreter
 
-gVisor is the default runtime: with `SANDBOX_RUNTIME` unset, generated code runs in a gVisor sandbox of its own, and the sandbox image installs the pinned `runsc` release. `SANDBOX_RUNTIME` can also name `none` or `firejail`, but neither separates tenants from each other or hides the host, so the sandbox refuses them (every execution is refused with a fixed message) unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds the sentence `generated-code-can-reach-the-host-and-other-tenants`. That is for local development only: no generated file contains it, and the log says `UNSAFE SANDBOX` when the service starts and for every execution. `DISABLE_FIREJAIL` no longer selects a runtime for generated code (it still configures the computer shell, below). Design, threat model, measurements and the upgrade guide: [`specs/013-execution-sandbox/`](../../specs/013-execution-sandbox/).
+gVisor is the default runtime: with `SANDBOX_RUNTIME` unset, generated code runs in a gVisor sandbox of its own, and the sandbox image installs the pinned `runsc` release. `SANDBOX_RUNTIME` can also name `none` or `firejail`, but neither separates tenants from each other or hides the host, so the sandbox refuses them (every execution is refused with a fixed message) unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds the sentence `generated-code-can-reach-the-host-and-other-tenants`. That is for local development only: no generated file contains it, and the log says `UNSAFE SANDBOX` when the service starts and for every execution. `DISABLE_FIREJAIL` no longer selects anything, for generated code or for the computer shell (below). Design, threat model, measurements and the upgrade guide: [`specs/013-execution-sandbox/`](../../specs/013-execution-sandbox/).
 
 | Runtime | What it gives | What it does not give |
 |---|---|---|
@@ -113,29 +113,28 @@ gVisor is the default runtime: with `SANDBOX_RUNTIME` unset, generated code runs
 
 Every runtime starts from the hardened limits (300 s wall time and CPU time, 1 GiB of memory, 256 processes, 256 MiB per file, 1024 open files, 256 MiB of `/tmp`, 1 GiB of workspace, 16 MiB of output); each is set with `SANDBOX_LIMIT_*` (see `.env.example`), and the start-up log names a limit that the chosen runtime cannot enforce itself. A configuration the sandbox refuses, or a runtime that cannot start (for example a host that cannot run gVisor), makes every execution fail with a fixed message; the service never falls back to a weaker runtime. `python -m sandbox.cli.doctor` reports what a host can do before an upgrade, names the setting that stops gVisor when it is not ready, and `--debug` shows runsc's own error lines.
 
-gVisor runs rootless in the sandbox container, which therefore runs without Docker's default AppArmor profile and seccomp filter (`apparmor:unconfined`, `seccomp:unconfined`, measured: each stops runsc in the image) and, for the computer shell's Firejail, with `SYS_ADMIN` and `/dev/fuse`. The service runs as an unprivileged user and the generated code runs inside gVisor, not in the container, but an escape from gVisor would meet a container with fewer protections than Docker's defaults (tracked as follow-up T024). A host that restricts unprivileged user namespaces (Ubuntu 24.04 and later) needs the AppArmor profile that the repository ships for `runsc` (`apps/core/docker/sandbox/apparmor/sandbox-runsc`), which allows user namespaces for that one binary, or the host-wide `kernel.apparmor_restrict_unprivileged_userns=0`; a compose file from an earlier version needs the `apparmor:unconfined` line. Without them the sandbox refuses every execution and says why.
+gVisor runs rootless in the sandbox container, which therefore runs without Docker's default AppArmor profile and seccomp filter (`apparmor:unconfined`, `seccomp:unconfined`, measured: each stops runsc in the image); it has no added capability and no device. The service runs as an unprivileged user, and generated code and the computer shell run inside gVisor, not in the container, but an escape from gVisor would meet a container with fewer protections than Docker's defaults (narrower profiles in place of the two `unconfined` settings are follow-up T024). The container joins a network of its own that only the API shares and that has no route out, and it receives only `ADMIN_API_KEY` and the `SANDBOX_*` settings, never the whole `.env` (INV-SBX-11). A host that restricts unprivileged user namespaces (Ubuntu 24.04 and later) needs the AppArmor profile that the repository ships for `runsc` (`apps/core/docker/sandbox/apparmor/sandbox-runsc`), which allows user namespaces for that one binary, or the host-wide `kernel.apparmor_restrict_unprivileged_userns=0`; a compose file from an earlier version needs the `apparmor:unconfined` line. Without them the sandbox refuses every execution and says why.
 
 A static blocklist rejects submissions containing `__import__`, `exec`, `eval`, `subprocess`, `os.system`, `shutil.rmtree`, and related patterns before execution, and syntax is validated with `ast.parse` before the process is spawned. These are convenience checks that catch mistakes; they are **not a security boundary**. Isolation comes from the runtime. Workspaces are removed after each execution, a failed removal is logged, and leftovers are swept.
 
-An installation made before this change has `DISABLE_FIREJAIL=true` in its `.env`, which used to run generated code without isolation. It now selects nothing for the Code Interpreter: the sandbox runs gVisor, or refuses executions where the host cannot run it, and the log says why. Read the upgrade guide in the specification before upgrading a deployment that serves other people.
+An installation made before this change has `DISABLE_FIREJAIL=true` in its `.env`, which used to run generated code without isolation. It now selects nothing: the sandbox runs gVisor, or refuses executions where the host cannot run it, and the log says why. Read the upgrade guide in the specification before upgrading a deployment that serves other people.
 
 ---
 
 ### Sandbox — Computer Shell
 
-The persistent shell uses firejail with per-process network namespace isolation:
+Each computer shell session runs in the runtime that `SANDBOX_RUNTIME` chooses for the Code Interpreter, through the same seam (INV-SBX-10). With gVisor, the default:
 
-- A new network namespace is created per shell session (`--net=eth0`)
-- iptables netfilter rules applied inside that namespace:
-  - Loopback allowed
-  - Outbound DNS allowed
-  - RFC-1918 ranges blocked (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) — Docker-internal services unreachable from the shell
-  - Public internet allowed
-- At most one PTY process is alive per room at any time — stale sessions are torn down before new ones are registered
+- The shell is `bash` in a gVisor sandbox of its own: the read-only skeleton root, the session's workspace as the only writable host path, a private `/tmp`, **no network**
+- It inherits only the allowlisted environment: no `ADMIN_API_KEY` and no other credential of the service
+- The memory and workspace limits are watched for the whole session and the output of each command is capped; a session that crosses one is ended and names the limit
+- An elevated session is refused, and the image has no `sudo`
+- A sandbox that is failed or refused (an unknown runtime, an unacknowledged unsafe runtime, a host that cannot run gVisor) refuses the session in fixed words; nothing falls back to a shell without isolation
+- At most one shell is alive per room at any time — stale sessions are torn down before new ones are registered
 - Sessions auto-destruct after 5 minutes of inactivity
-- Files generated during a session are harvested and uploaded to the file server on session end, then the session directory is wiped
+- Files generated during a session are harvested and uploaded to the file server on session end, then the session directory is removed
 
-`COMPUTER_SHELL_ALLOW_NET=true` bypasses the netfilter rules entirely. This must never be set in production.
+Because the shell has no network, `pip install`, `curl` and other downloads do not work in it; network access for it waits for the allow-listed egress of [`specs/016-coding-agent/`](../../specs/016-coding-agent/). With an unsafe runtime (`none` or `firejail`, behind the acknowledgement) the shell runs as the service user with the filtered environment, as generated code does.
 
 ---
 
@@ -170,10 +169,11 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | `api_user@%` MySQL grant for tunnel deployments | Addressable | Restrict to tunnel IP range post-deployment |
 | Docker socket access required by orchestrator and training worker | By design | Restrict Docker socket access to trusted users on the host |
 | HF_TOKEN visible via `docker inspect` | By design | Apply host-level access controls on the Docker socket |
-| No inter-container network policy | By design | Implement Docker network policies for segmented deployments |
+| One shared network for every service but the sandbox | By design | The sandbox has a network of its own that only the API shares (INV-SBX-11); segment the other services with Docker network policies |
 | `shell=True` on Windows subprocess paths | By design | Windows-only; all arguments are internally constructed |
 | `StrictHostKeyChecking=accept-new` on tunnel first connect | Addressable | Pre-populate `known_hosts` and set `StrictHostKeyChecking=yes` |
-| A default install runs the computer shell without Firejail (`DISABLE_FIREJAIL=true`) | Addressable | The computer shell is a separate surface that is not behind the Code Interpreter's runtime seam (follow-up T019 in `specs/013-execution-sandbox/tasks.md`); do not enable the `computer` tool for users you do not trust until it is |
+| The computer shell has no network | By design | Downloads in the shell wait for the allow-listed egress of `specs/016-coding-agent/` |
+| The sandbox service holds an admin key (`ADMIN_API_KEY`) | Addressable | It calls the API's internal sandbox routes with it; generated code and the computer shell never see it. A credential that reaches only those routes is follow-up T027 in `specs/013-execution-sandbox/tasks.md` |
 | `SANDBOX_RUNTIME=none` or `firejail` (behind `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`) does not separate tenants and leaves host files readable | By design | Development only; the default `gvisor` separates them, see `specs/013-execution-sandbox/` |
 | Rate limiting at nginx layer only | By design | No application-layer rate limiting — nginx is the enforcement point |
 

@@ -1,11 +1,18 @@
-"""Pluggable isolation for the Code Interpreter sandbox.
+"""Pluggable isolation for the Code Interpreter and the computer shell.
 
-``code_execution_service`` launches untrusted Python through a
-``SandboxRuntime``; gVisor is the default. See ``specs/013-execution-sandbox``
-for the design, the threat model and the upgrade guide.
+``code_execution_service`` launches untrusted Python, and ``shell_session``
+the computer shell, through a ``SandboxRuntime``; gVisor is the default. See
+``specs/013-execution-sandbox`` for the design, the threat model and the
+upgrade guide.
 """
 
-from .base import Launched, LaunchRequest, SandboxRuntime, terminate_process
+from .base import (
+    SHELL_COMMAND,
+    Launched,
+    LaunchRequest,
+    SandboxRuntime,
+    terminate_process,
+)
 from .environment import CHILD_ENV_ALLOWLIST, build_child_env
 from .policy import (
     HARDENED_LIMITS,
@@ -45,6 +52,7 @@ __all__ = [
     "RUNTIME_NAMES",
     "ResourceLimits",
     "ResourceWatchdog",
+    "SHELL_COMMAND",
     "SandboxRuntime",
     "UNSAFE_ACKNOWLEDGEMENT",
     "UNSAFE_ACKNOWLEDGEMENT_VARIABLE",

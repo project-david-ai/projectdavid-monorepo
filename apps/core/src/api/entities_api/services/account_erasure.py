@@ -28,6 +28,7 @@ from .erasure_state import (
     lock_user,
     subject_hash,
 )
+from .inference_usage_service import require_inference_drain
 from .ingestion.activity import require_ingestion_drain
 from .ingestion.erasure_inventory import (
     assert_erasure_accounted,
@@ -143,6 +144,9 @@ def erase_user(storage, user_id: str) -> None:
 
     The quarantine boundary does not independently establish that
     previously admitted requests or detached workers have stopped.
+    Nothing is deleted while the account has an inference attempt that has
+    not recorded its end (PI-18): such a call may still be running after its
+    request ended, and its attempt is the evidence its accounting needs.
     """
     receipt_id = subject_hash(user_id)
 
@@ -152,6 +156,9 @@ def erase_user(storage, user_id: str) -> None:
     # Registration precedes the fresh authentication receipt read.
     # Once quarantine commits, an already-admitted HTTP request is
     # still counted; a newly registered request cannot pass admission.
+    # A managed provider call stays counted until it has recorded its end
+    # and its request to settle has returned, also after its request ended
+    # (PI-18).
     # This is a necessary local check, not proof of detached-worker drain.
     if request_activity.active_count(user_id):
         raise HTTPException(
@@ -182,6 +189,8 @@ def erase_user(storage, user_id: str) -> None:
         # The quarantine and canonical lock prevent new activity admission.
         # Do not touch physical resources while a detached worker may retain data.
         require_ingestion_drain(db, user_id)
+        # Durable, so it also holds for calls running in another process.
+        require_inference_drain(db, user_id)
 
         tables = Base.metadata.tables
 

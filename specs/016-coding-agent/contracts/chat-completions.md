@@ -4,7 +4,7 @@ Proposed; nothing here exists yet. The route is a client edge over Core's manage
 speaks OpenAI Chat Completions to the caller and runs every completion as one accounted attempt of
 the key's owner. A self-hosted deployment may also serve its own open models through it (section 4,
 "The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
-Rules: INV-IAM-10, INV-INF-08 to INV-INF-13 and INV-TRN-03
+Rules: INV-IAM-10, INV-INF-08 to INV-INF-14 and INV-TRN-03
 ([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, E28,
 E33, E34, O2, O12.
 
@@ -62,6 +62,7 @@ field below is checked before the attempt is claimed, so a refused request spend
 | `stream_options.include_usage` | when `true`, a usage chunk precedes `[DONE]` |
 | `max_completion_tokens`, `max_tokens` | either (the same value if both); 1 to the model's completion cap; absent means the cap |
 | `reasoning_effort` | `low`, `medium` or `high`, for a model whose family supports it; otherwise 400 |
+| `stop` | a string or a list of 1 to 4 non-empty strings, sent to the provider as a list, for Qwen3 Next 80B A3B and Qwen3 Coder Next (decided on 2026-12-18, research M8 and O22); otherwise 400. `null`, `""` and `[]` mean none, for every model |
 
 ### Accepted and not applied
 
@@ -74,9 +75,10 @@ silently. Nothing is stored whatever `store` says.
 ### Refused with 400 naming the parameter
 
 `n` other than 1, `logprobs`, `top_logprobs`, `logit_bias`, `response_format` other than
-`{"type": "text"}`, `stop` (until the maintainer's model data confirms it, research M8),
-`prediction`, `modalities`, `audio`, `web_search_options`, `functions`, `function_call`, a provider
-credential of any name, and any field not listed in this section.
+`{"type": "text"}`, `stop` for any other model (the provider documents it for GPT-OSS only,
+research O19, and a live check found Ergo 1.0's turn ended with an empty answer, O22),
+`prediction`, `modalities`, `audio`, `web_search_options`, `functions`, `function_call`, a
+provider credential of any name, and any field not listed in this section.
 
 ## 4. Order of work and billing
 
@@ -91,10 +93,18 @@ credential of any name, and any field not listed in this section.
 5. Dispatch to the provider through the managed transport, unchanged.
 6. Stream or collect the reply (sections 5 and 6).
 7. Finalise the attempt with the provider's final usage; a request the provider confirms as invalid
-   is rejected (the hold is released); otherwise the attempt is settled.
+   (a value it refuses, or an input longer than the model's window, section 7) is rejected (the
+   hold is released); otherwise the attempt is settled.
 8. Only after settlement: send `[DONE]`, or the non-streamed body.
-9. Release the slot (also when anything above fails; the slot expires on its own if the process
-   dies).
+9. Release the slot when the call ends (also when anything above fails; the slot expires on its
+   own if the process dies).
+
+A client that leaves does not cut a managed call short (decided on 2026-12-18, research D38): the
+call runs to its end in a task of its own, steps 7 and 8 happen as if the client had stayed (with
+nobody left to send `[DONE]` or the body to), and the slot is held until the call ends, so calls
+that nobody reads still count against the owner's limit (INV-INF-09, INV-INF-14). The same holds
+for a Run's call that its reader leaves. Only a shutdown of the process cancels such a call; its
+hold then stays for reconciliation, as for any call the process dies in.
 
 | Outcome | Claims | Admissions | Settlements | Rejections | Provider called |
 |---|---|---|---|---|---|
@@ -104,7 +114,7 @@ credential of any name, and any field not listed in this section.
 | provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
 | provider fails (other than a confirmed invalid request) | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
-| client disconnects | 1 | 1 | settled if final usage arrived, otherwise held | 0 | yes |
+| client disconnects | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
 
 ### The local source (self-hosted deployments)
 
@@ -112,10 +122,15 @@ For a model of the `local` source, steps 1 to 3, 6 and 9 are the same. Step 4 op
 scope with the owner and the model, with no provider key; step 5 calls the deployment's own
 inference through the worker that the Run path uses for that model (an active deployment from the
 registry, or the deployment's configured server), never through the managed transport and never an
-address the caller names. A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
+address the caller names. That worker writes the prompt as text itself: the client's tool calls and
+results reach the model in Core's text protocol, each call as an `<fc>` block in its assistant turn
+and each result in a user turn named after its tool, for every model family (PI-17, research E37).
+A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
 admission, settlement or rejection, so 402 never applies and `[DONE]` or the body is sent when the
-reply ends. The call is an inference usage attempt of the owner, recorded where usage persistence is
-on, as on the Run path (INV-INF-13).
+reply ends. The call is accounted as the Run path accounts a call to the deployment's own inference
+(INV-INF-13). As built, that records no usage attempt: the accounting scope covers Hyperbolic,
+Together AI and Bedrock only, on the Run path as on the route (research E35); whether these calls
+are metered is M17.
 
 ## 5. Response, not streamed
 
@@ -144,7 +159,8 @@ Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when any ignored pa
 - a usage chunk with `choices: []` when `stream_options.include_usage` is `true`;
 - `data: [DONE]` only after settlement;
 - `: keepalive` comment lines every `OPENAI_COMPAT_KEEPALIVE_SECONDS` (default 15) while no frame
-  is due;
+  is due (an in-flight slot expires after `OPENAI_COMPAT_SLOT_SECONDS`, default 3,600, if the process
+  that took it dies before it gives it back);
 - on a failure after the stream began: one `data: {"error": {...}}` frame with a fixed text (section
   7), then the stream closes without `[DONE]`.
 
@@ -157,7 +173,7 @@ it.
 | Status | `type` | `code` | When |
 |---|---|---|---|
 | 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field |
-| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the input is too long (classified from the provider's error code, never forwarded; to confirm from the maintainer's model data, research M8) |
+| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation |
 | 400 | `invalid_request_error` | `provider_rejected` | the provider confirms the request invalid for another reason |
 | 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
 | 402 | `insufficient_quota` | `insufficient_quota` | the billing service refuses the hold (research D8, M2) |
@@ -187,10 +203,12 @@ therefore not retried, and an agent out of credit stops.
   `MODEL_LIMITS`, `max_completion_tokens` from `MODEL_LIMITS` or else 4,096, and the `supports_*`
   fields are left out.
 - `created` is a fixed value per model kept in the registry, not the time of the request.
-- `context_window` comes from the capability data that the maintainer provides (research M8) and
-  is left out for a model whose window it does not yet give. The example's window is the model's
-  native 262,144 tokens; the provider's card says 256K, and that data settles the exact number the
-  provider enforces.
+- `context_window` comes from the capability data that the maintainer provides (research M8) and,
+  until that data gives it, from the provider's documentation (research O18), a rounded figure
+  stated as its lower bound, or from a live check (research O22); it is left out for a model whose
+  window none of these gives. The example's 262,144 is the limit that the endpoint reported for
+  Qwen3 Coder Next, whose card rounds it to 256K; the limit counts the requested output tokens
+  with the input.
 - `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
 
 ## 9. Logs and records

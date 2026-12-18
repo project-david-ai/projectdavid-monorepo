@@ -14,6 +14,8 @@ from src.api.entities_api.clients.inference_accounting_context import (
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.clients.unified_async_client import (
     AsyncUnifiedInferenceClient,
+    ManagedContextLengthExceeded,
+    ManagedRequestRejected,
 )
 
 URL = "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1"
@@ -33,6 +35,16 @@ FRAME = {
         "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
         "completion_tokens_details": {"reasoning_tokens": 1},
     },
+}
+# The endpoint's refusal of an over-long input, as measured (spec 016, research O22).
+OVER_LONG = {
+    "error": {
+        "message": "This model's maximum context length is 262144 tokens. However, you "
+        "requested 16 output tokens and your prompt contains at least 262129 input tokens.",
+        "type": "invalid_request_error",
+        "param": None,
+        "code": "validation_error",
+    }
 }
 
 
@@ -105,6 +117,9 @@ def test_dev_http_requires_explicit_opt_in(configured, monkeypatch):
         "rejected",
         "reject_unavailable",
         "reject_finalize",
+        "context_length",
+        "context_length_param",
+        "validation_400",
         "unclassified_400",
         "oversized_400",
         "malformed_400",
@@ -114,6 +129,9 @@ def test_dev_http_requires_explicit_opt_in(configured, monkeypatch):
         "gpt_oss_cache_write",
         "gpt_oss_invalid_cache",
         "qwen_cached",
+        "qwen_stop",
+        "stop_unsupported",
+        "stop_invalid",
     ],
 )
 def test_managed_transport_order(configured, monkeypatch, failure):
@@ -123,10 +141,12 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         "gpt_oss_cache_write": "openai.gpt-oss-120b-1:0",
         "gpt_oss_invalid_cache": "openai.gpt-oss-120b-1:0",
         "qwen_cached": "qwen.qwen3-next-80b-a3b",
+        "qwen_stop": "qwen.qwen3-next-80b-a3b",
+        "stop_invalid": "qwen.qwen3-next-80b-a3b",
     }.get(failure, MODEL)
     expected_identity = InferenceIdentity("owner", f"bedrock/{model}")
     version = VERSION if model == MODEL else "aggregate-v1-" + "b" * 64
-    success = failure in (None, "gpt_oss_cached", "gpt_oss20_cached")
+    success = failure in (None, "gpt_oss_cached", "gpt_oss20_cached", "qwen_stop")
     events = []
     frames = []
     claims = []
@@ -203,6 +223,9 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         assert events == ["claim", "admit", "aws"]
         assert json.loads(request.content)["stream_options"] == {"include_usage": True}
         assert json.loads(request.content)["max_completion_tokens"] == 32
+        assert json.loads(request.content).get("stop") == (
+            ["7"] if failure == "qwen_stop" else None
+        )
         if failure == "cancel":
             raise asyncio.CancelledError
         if failure == "provider_error":
@@ -219,6 +242,17 @@ def test_managed_transport_order(configured, monkeypatch, failure):
                     }
                 },
             )
+        if failure == "context_length":
+            return httpx.Response(400, json=OVER_LONG)
+        if failure == "context_length_param":
+            return httpx.Response(
+                400, json={"error": {**OVER_LONG["error"], "param": "messages"}}
+            )
+        if failure == "validation_400":
+            return httpx.Response(
+                400,
+                json={"error": {**OVER_LONG["error"], "message": "private words"}},
+            )
         if failure == "unclassified_400":
             return httpx.Response(400, json={"error": {"type": "unknown"}})
         if failure == "oversized_400":
@@ -231,7 +265,9 @@ def test_managed_transport_order(configured, monkeypatch, failure):
             )
         frame = json.loads(json.dumps(FRAME))
         if model != MODEL:
-            frame["usage"]["prompt_tokens_details"] = {"cached_tokens": 6}
+            frame["usage"]["prompt_tokens_details"] = {
+                "cached_tokens": 0 if failure == "qwen_stop" else 6
+            }
             if failure == "gpt_oss_cache_write":
                 frame["usage"]["prompt_tokens_details"]["cache_write_tokens"] = 1
             if failure == "gpt_oss_invalid_cache":
@@ -267,6 +303,10 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         kwargs = {"max_completion_tokens": True if failure == "cap" else 32}
         if failure == "override":
             kwargs["max_tokens"] = 1000
+        if failure in ("qwen_stop", "stop_unsupported"):
+            kwargs["stop"] = ["7"]
+        if failure == "stop_invalid":
+            kwargs["stop"] = "7"
         try:
             async with inference_accounting_scope(
                 identity, writer=Writer(), sink=lambda *_: None
@@ -295,9 +335,20 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         asyncio.run(run())
         assert frames[-1]["_projectdavid_sse_done"] is True
     else:
-        with pytest.raises((RuntimeError, asyncio.CancelledError)):
+        with pytest.raises((RuntimeError, asyncio.CancelledError)) as raised:
             asyncio.run(run())
         assert not any(frame.get("_projectdavid_sse_done") for frame in frames)
+        kind = {
+            "rejected": ManagedRequestRejected,
+            "reject_unavailable": ManagedRequestRejected,
+            "context_length": ManagedContextLengthExceeded,
+            "context_length_param": RuntimeError,
+            "validation_400": RuntimeError,
+            "unclassified_400": RuntimeError,
+        }.get(failure)
+        if kind is not None:
+            assert type(raised.value) is kind
+            assert str(raised.value) == "Inference provider unavailable."
     if failure in {
         "disabled",
         "byok",
@@ -306,6 +357,8 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         "wrong_key",
         "cap",
         "override",
+        "stop_unsupported",
+        "stop_invalid",
     }:
         assert events == []
     elif failure == "claim":
@@ -320,7 +373,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         "receipt_amount",
     }:
         assert events == ["claim", "admit", "finalize"]
-    elif failure in {"rejected", "reject_unavailable"}:
+    elif failure in {"rejected", "reject_unavailable", "context_length"}:
         assert events == ["claim", "admit", "aws", "finalize", "reject"]
     elif failure in {
         "finalize",
@@ -329,6 +382,8 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         "provider_error",
         "cancel",
         "reject_finalize",
+        "context_length_param",
+        "validation_400",
         "unclassified_400",
         "oversized_400",
         "malformed_400",

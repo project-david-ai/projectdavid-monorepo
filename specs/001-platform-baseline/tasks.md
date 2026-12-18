@@ -210,7 +210,8 @@ training image's import boundary). No gap remains open.
   change, and GAP-37 to GAP-44 (T073 to T082), the findings that its investigation had left for the
   maintainer, in the same pull request after the maintainer asked why they were not fixed with the
   rest; the confirmations and operations that belong to the maintainer are the follow-ups T035 to
-  T044 of [015 tasks](../015-execution-authority/tasks.md) (T038, the instruction files, is done).
+  T044 of [015 tasks](../015-execution-authority/tasks.md) (T038, the instruction files, is done,
+  and the three confirmations T035 to T037 were given on 2026-12-17).
 
 ## Phase 10: Convergence
 
@@ -339,3 +340,60 @@ maintainer (T035 to T044 of [015 tasks](../015-execution-authority/tasks.md); T0
 here leaves ordinary chat with the same number of SQL statements as before (measured on both
 trees); a client's message write pays one read of the Assistant and the first web tool call of a
 Run one read of its owner, and a Run creation pays one statement fewer.
+
+## Phase 17: The OpenAI-compatible route (phase 1 of the coding agent, from a request)
+
+- [X] T083 HIGH [US3] Catalogue the rules of the OpenAI-compatible route in the contexts they belong to: INV-IAM-10 in `identity`, INV-INF-08 to INV-INF-13 in `accounting` and INV-TRN-03 in `training` (new aggregate FineTunedModel), with the proofs in `tests/invariants/test_openai_compat.py` (25 test functions, 38 test cases) and 25 required mutants (M-IAM10-01 to M-IAM10-04, M-INF08-01 to M-INF13-04, M-TRN03-01, M-TRN03-02) [done 2026-12-17: the route is off unless the operator sets `OPENAI_COMPAT_ENABLED=true`; no table, column, status, process or dependency; on 2026-12-18 two more test functions (27, with 39 test cases) and four more mutants (M-INF09-05, M-INF09-06, M-INF11-05, M-INF11-06) prove `stop` for the two Qwen text models and `context_length_exceeded` for an over-long input (016: T013)] (INV-IAM-10, INV-INF-08 to INV-INF-13, INV-TRN-03) [context tasks: 016: T006 to T012, T014, T015; 002: T014; 007: T008]
+- [X] T084 MEDIUM [US1] GAP-45: resolve a fine-tuned model for inference only for its owner [done in `apps/core`, 2026-12-17: the resolver that the Run path, the stateless mode and the route share matched a deployment by the fine-tuned model's id, or by its base model's name, and never read the owner; every lookup now names the owner, and the stateless mode refuses an id that resolves nowhere; M-TRN03-01, M-TRN03-02] (INV-TRN-03) [context tasks: 010: T007]
+- [X] T085 LOW Bring the hand-written baseline documents in line: the counts and the rows of 002, 007 and 010 in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, the context map and FineTunedModel in `data-model.md`, GAP-45 in `gap-report.md`, and the specs of the three contexts (spec, tasks, data model) [done 2026-12-17]
+
+**Checkpoint (2026-12-17, OpenAI-compatible route)**: eight invariants are added to three contexts
+and proved, none encoded as an expected failure; GAP-45 is closed with its regression test and
+672 of 672 mutants are killed (the 25 new ones). No gap of any severity is open. The counts are
+126 invariants, 691 invariant test cases, 1090 without the mutants, 1762 collected, 672 mutants
+and 45 gaps (0 open, 45 closed). Two inputs are left to the maintainer (T013 and T016 of
+[016 tasks](../016-coding-agent/tasks.md): the capability data of the managed models, and a run of
+real clients against a deployment), and research M17 (metering calls to the deployment's own
+models) is new. On 2026-12-18 part of T013 was decided from a live check, adding 2 test functions
+and 4 mutants: the counts are 126 invariants, 692 invariant test cases, 1092 without the mutants,
+1768 collected, 676 mutants (all killed) and 45 gaps.
+
+## Phase 18: Tool history and the computer shell (from the coding agent's pull request)
+
+- [X] T086 MEDIUM [US5] GAP-46 and GAP-47: a prompt that Core writes as text itself carries every tool exchange of a run (each call as an `<fc>` block in its assistant turn, each result in a user turn named after its tool), and two calls written back to back are two calls; catalogue PI-17 in `runs` (spans runs, conversation and accounting) with its proofs in `tests/invariants/test_tool_history.py` (3 test functions, 13 test cases) and 6 required mutants (M-PI17-01 to M-PI17-06) [done in `apps/core`, 2026-12-18: found while the local source of the OpenAI-compatible route was checked ([016 research](../016-coding-agent/research.md), E37); `text_protocol_history` in `clients/renderers/tool_history.py`, applied by `render_prompt`; the engine closes a call's block at its end] (PI-17) [context tasks: 005: T041 to T044; 016: T050]
+- [X] T087 CRITICAL [US4] GAP-48: run the computer shell in the sandbox of generated code: `bash` through the configured runtime (gVisor by default, no network), the allowlisted environment, refusals in fixed words for an elevated shell, a refused configuration and a failed runtime, no `sudo` in the image; catalogue INV-SBX-10 with five proofs in `tests/invariants/test_sandbox.py`, 13 required mutants (M-SBX10-01 to M-SBX10-13) and the shell probes against the three real runtimes [done in `apps/core`, 2026-12-18, at the maintainer's request] (INV-SBX-10) [context tasks: 013: T025]
+- [X] T088 HIGH [US4] GAP-49: give the sandbox container only the settings its service reads and a network that only the API shares (internal, with Docker's isolated gateway mode), no published port, no added capability or device; catalogue INV-SBX-11 with two proofs, extend INV-SBX-09's, 11 required mutants (M-SBX09-12, M-SBX09-13, M-SBX11-01 to M-SBX11-09), and check both compose files on a real engine in the CI job `image` [done in `apps/core` and `packages/platform`, 2026-12-18] (INV-SBX-11, INV-SBX-09) [context tasks: 013: T026]
+- [X] T089 LOW Bring the documents in line: the constitution at v1.6.0 (principle IX extended), the counts and the rows of 005 and 013 in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, the context map in `data-model.md`, GAP-46 to GAP-49 in `gap-report.md`, the documents of 005, 013 and 016, and the rendered contracts [done 2026-12-18]
+
+**Checkpoint (2026-12-18, tool history and the computer shell)**: three invariants are added and
+proved (PI-17 in `runs`, INV-SBX-10 and INV-SBX-11 in `sandbox`), none encoded as an expected
+failure; GAP-46 to GAP-49 are closed with their regression tests and 706 of 706 mutants are killed
+(the 30 new ones). No gap of any severity is open. The counts are 129 invariants, 714 invariant
+test cases, 1123 without the mutants, 1829 collected, 706 mutants and 49 gaps (0 open,
+49 closed). A deployment that keeps a compose file of its own has the rollout of
+[013 migration plan](../013-execution-sandbox/migration-plan.md), section 9, to do (013: T029).
+
+- [X] T090 LOW Constitution v1.7.0: a control that lives in deployment configuration reaches every compose file that the repository ships, with a check that finds them by itself, and a deployment that keeps a compose file of its own gets the change, read-only checks, the rollback and the credentials from the migration plan; INV-SBX-11 gets a proof that searches the tree for compose files and generators (`test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`) and 3 required mutants (M-SBX11-10 to M-SBX11-12); the documents of 001, 013 and 016 and the rendered contracts follow [done 2026-12-18, after the maintainer asked why the rollout steps are not part of the compose files] (INV-SBX-11) [context tasks: 013: T029, T031, T032]
+
+**Checkpoint (2026-12-18, constitution v1.7.0)**: no invariant or gap is added; INV-SBX-11 has one
+more proof and 709 of 709 mutants are killed (the 3 new ones). The counts are 129 invariants, 715
+invariant test cases, 1124 without the mutants, 1833 collected, 709 mutants and 49 gaps (0 open,
+49 closed).
+
+- [X] T091 HIGH [US3] A managed call runs to its end whoever stops reading it (the maintainer's decision of 2026-12-18 for a client that leaves the OpenAI-compatible route and for a stopped Run): catalogue INV-INF-14 in `accounting`, restate INV-INF-09, prove both in `tests/invariants/test_openai_compat.py` and add the mutants M-INF09-07, M-INF14-01 and M-INF14-02 (M-INF09-04 restated); specs 005, 007 and 016 (007: T009; 016: T051, research D38)
+
+**Checkpoint (2026-12-18, a managed call runs to its end)**: one invariant is added and proved
+(INV-INF-14 in `accounting`), none encoded as an expected failure; 712 of 712 mutants are killed
+(the 3 new ones and the restated one). No gap is registered, since the rule was changed by
+decision rather than found broken. The counts are 130 invariants, 718 invariant test cases, 1129
+without the mutants, 1841 collected, 712 mutants and 49 gaps (0 open, 49 closed).
+
+## Phase 19: Erasure and the calls that outlive their request (from the review of the coding agent's pull request)
+
+- [X] T092 MEDIUM [US2] GAP-50: account erasure waits until every inference attempt of the account has ended or is closed with proof, a managed call counts as its owner's activity until it has recorded its end and its request to settle has returned, the end of an attempt admitted before the quarantine is recorded while erasure is pending, and an operator command closes the attempt of a call that died (`daemons/recover_inference_attempts.py`, a dry run unless `--confirmed-inactive`); catalogue PI-18 in `identity` (spans identity and accounting), restate INV-IAM-04, prove them in `tests/invariants/test_inference_accounting.py` and `tests/invariants/test_openai_compat.py` (3 test functions), add the required mutants M-PI18-01 to M-PI18-07, and amend the constitution to v1.8.0 (principle II) [done in `apps/core`, 2026-12-18: raised in the review of the pull request, after `dev` was merged in with its vector inventory controls, which cover vector storage only] (PI-18, INV-IAM-04) [context tasks: 002: T015; 007: T010; 016: T052]
+
+**Checkpoint (2026-12-18, erasure waits for the calls that outlive their request)**: one invariant
+is added and proved (PI-18 in `identity`), none encoded as an expected failure; GAP-50 is closed
+with its regression tests and 719 of 719 mutants are killed (the 7 new ones). No gap of any
+severity is open. The counts are 131 invariants, 721 invariant test cases, 1137 without the
+mutants, 1856 collected, 719 mutants and 50 gaps (0 open, 50 closed).

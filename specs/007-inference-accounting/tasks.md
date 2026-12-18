@@ -8,12 +8,13 @@
 
 **Organization**: Phase 1 records what the baseline delivered for this context (done). The
 context has no registered gap, so there is no Convergence phase; Phase 2 keeps the rules held
-as the code changes.
+as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
+([016](../016-coding-agent/tasks.md), phase 1).
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US3)
+- **[Story]**: the user story in spec.md (US1 to US4)
 
 ## Phase 1: Baseline (done)
 
@@ -33,3 +34,20 @@ as the code changes.
 ## Dependencies and execution order
 
 - Phase 1 is complete; T007 depends on the MySQL concurrency harness of 001 T043.
+- Phase 3 is complete; its rules are proved offline over a scripted provider and billing service,
+  and T016 of [016 tasks](../016-coding-agent/tasks.md) runs real clients against a deployment.
+
+## Phase 3: The OpenAI-compatible route (spec 016, phase 1)
+
+- [X] T008 [US4] Catalogue INV-INF-08 to INV-INF-13 under context `accounting`, prove them in `tests/invariants/test_openai_compat.py` (21 test functions) and add the required mutants M-INF08-01 to M-INF13-04 [done 2026-12-17: `routers/openai_compat_router.py`, `services/openai_compat_service.py`, `services/model_limits.py` and `services/inflight_limit.py`; the managed transport raises `ManagedRequestRejected` for a request the provider refuses, and is otherwise unchanged; on 2026-12-18 it also recognises the endpoint's refusal of an over-long input (`ManagedContextLengthExceeded`, answered `context_length_exceeded` with the hold released) and forwards `stop` only for a model whose registry entry allows it, proved by 2 more test functions and the mutants M-INF09-05, M-INF09-06, M-INF11-05 and M-INF11-06] (016: T007 to T013, T014, T015)
+
+- [X] T009 [US5] A managed call runs to its end whoever stops reading it (decided on 2026-12-18, 016 research D38): catalogue INV-INF-14, run each managed call in a task of its own in `clients/unified_async_client.py` (`_ManagedCall`; the accounting scope releases it instead of closing it), let the route keep a managed completion and its in-flight slot until the call ends (`CompletionProducer`), restate INV-INF-09, prove it in `tests/invariants/test_openai_compat.py` (the route's test rewritten, one new test function with three ways of leaving) and add the mutants M-INF09-07, M-INF14-01 and M-INF14-02 (M-INF09-04 restated) [done 2026-12-18]
+
+**Checkpoint (2026-12-18)**: 17 invariants proved by 38 test functions, 42 of 42 accounting mutants
+killed, no gap.
+
+- [X] T010 [US2] The end of an attempt admitted before its account's quarantine is not new work (the accounting side of GAP-50, owned by identity): `finalize_attempt` and `recover_abandoned_attempt` take `_admit_end`, which refuses only an owner that is gone, instead of the fence for new work; `require_inference_drain` gives erasure the account's unfinished attempts; and the operator command `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an owner's unfinished attempts and recovers one only with `--attempt-id` and `--confirmed-inactive` (unit tests in `apps/core/tests/unit/test_recover_inference_attempts.py`) [done 2026-12-18; PI-18 and its mutants M-PI18-01 to M-PI18-07 are counted in identity] (002: T015; 001: T092)
+
+**Checkpoint (2026-12-18, erasure)**: still 17 invariants proved by 38 test functions and 42 of 42
+accounting mutants killed; PI-18 is listed in this context's contract as a process invariant of
+identity.

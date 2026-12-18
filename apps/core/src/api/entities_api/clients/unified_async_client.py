@@ -14,8 +14,9 @@ from anyio.lowlevel import checkpoint
 from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
+from src.api.entities_api.services.request_activity import request_activity
 
-from .bedrock_models import MODELS, permits_qwen_vl_commissioning
+from .bedrock_models import MODELS, permits_qwen_vl_commissioning, valid_stop
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
@@ -31,33 +32,152 @@ _ACTIVE_CLIENTS: Dict[tuple[str, str], "AsyncUnifiedInferenceClient"] = {}
 _REJECTION_LOG = logging.getLogger("projectdavid.billing_reconciliation")
 
 
-async def _confirmed_validation_rejection(response):
-    """Recognize only the verified Bedrock HTTP validation error contract.
+class ManagedRequestRejected(RuntimeError):
+    """The provider confirmed a managed request invalid: the hold is released, not settled.
 
-    Never log the body or propagate provider-controlled strings. Unrecognized,
-    malformed, oversized and interrupted responses remain ambiguous.
+    It keeps the transport's fixed text, so a caller that only knows RuntimeError is unchanged;
+    a client edge may tell its caller that the request was refused (spec 016).
+    """
+
+
+class ManagedContextLengthExceeded(ManagedRequestRejected):
+    """The provider confirmed that the input and the requested output exceed the
+    model's context window (spec 016, research O22): released like any rejection."""
+
+
+# The verified refusals, by the fixed classification that the rejection log carries.
+_INVALID_VALUE = "bedrock_http_400_invalid_value"
+_CONTEXT_LENGTH = "bedrock_http_400_context_length"
+_REJECTIONS = {
+    _INVALID_VALUE: ManagedRequestRejected,
+    _CONTEXT_LENGTH: ManagedContextLengthExceeded,
+}
+
+
+_END = object()
+# The managed calls still running, held so that a call whose reader left is not collected.
+_UNFINISHED: set = set()
+
+
+class _ManagedCall:
+    """One managed provider call, run in a task of its own (spec 016, decided on 2026-12-18).
+
+    The provider request, the durable accounting and the wallet settlement all run in this
+    task; whoever reads the call only waits for its frames. So a reader that goes away (a Run
+    stopped or cancelled while the model answers, a client that leaves the OpenAI-compatible
+    route, a turn that stops reading) never cuts the call short: it runs to its end, its final
+    usage is recorded and its hold settles, or is released when the provider confirms the
+    request invalid, exactly as if it had been read to the end. A released call keeps no
+    frames; only a shutdown of the process cancels it. Until the task ends its owner counts as
+    active for account erasure, also after the request that started it ended (PI-18).
+    """
+
+    def __init__(self, raw, owner_user_id=None):
+        self._raw = raw
+        self._owner = owner_user_id
+        self._frames: asyncio.Queue = asyncio.Queue()
+        self._released = False
+
+    def start(self):
+        release = (
+            request_activity.retain_account(self._owner)
+            if self._owner is not None
+            else None
+        )
+        try:
+            task = asyncio.get_running_loop().create_task(self._run())
+        except BaseException:
+            if release is not None:
+                release()
+            raise
+        _UNFINISHED.add(task)
+        task.add_done_callback(_UNFINISHED.discard)
+        if release is not None:
+            task.add_done_callback(lambda _: release())
+
+    async def _run(self):
+        try:
+            async for frame in self._raw:
+                if not self._released:
+                    self._frames.put_nowait(frame)
+        except BaseException as exc:
+            if not self._released:
+                self._frames.put_nowait(exc)
+            elif not isinstance(exc, asyncio.CancelledError):
+                # Fixed words only: never a provider or billing message.
+                _REJECTION_LOG.warning(
+                    "MANAGED_CALL_FINISHED_WITHOUT_READER outcome=%s",
+                    type(exc).__name__,
+                )
+            if not isinstance(exc, Exception):
+                raise
+        finally:
+            self._frames.put_nowait(_END)
+
+    async def next(self):
+        """The next frame, or _END; the call's own exception is raised here."""
+        item = await self._frames.get()
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    def release(self):
+        """The reader left: drop the frames still to come and let the call finish."""
+        self._released = True
+        while not self._frames.empty():
+            self._frames.get_nowait()
+
+    async def aclose(self):
+        # The accounting scope closes the streams it tracks when its turn or Run ends; a
+        # managed call is released, never cancelled.
+        self.release()
+
+
+async def unfinished_managed_calls() -> None:
+    """Wait until every managed call whose reader left has finished (tests, shutdown)."""
+    while _UNFINISHED:
+        await asyncio.gather(*tuple(_UNFINISHED), return_exceptions=True)
+
+
+async def _confirmed_validation_rejection(response):
+    """Recognize only the verified Bedrock HTTP validation error contracts.
+
+    Return the refusal's fixed classification, or None. Never log the body or
+    propagate provider-controlled strings: the message is only searched for the
+    context-length phrase. Unrecognized, malformed, oversized and interrupted
+    responses remain ambiguous.
     """
     if response.status_code != 400:
-        return False
+        return None
     raw = bytearray()
     try:
         async for chunk in response.aiter_bytes(chunk_size=4096):
             raw.extend(chunk)
             if len(raw) > 8192:
-                return False
+                return None
         data = json.loads(raw)
     except (httpx.HTTPError, ValueError, UnicodeError):
-        return False
+        return None
     if not isinstance(data, dict) or set(data) != {"error"}:
-        return False
+        return None
     error = data["error"]
-    return (
-        isinstance(error, dict)
-        and error.get("type") == "invalid_request_error"
-        and error.get("code") == "invalid_value"
+    if not isinstance(error, dict) or error.get("type") != "invalid_request_error":
+        return None
+    if (
+        error.get("code") == "invalid_value"
         and isinstance(error.get("param"), str)
         and 1 <= len(error["param"]) <= 64
-    )
+    ):
+        return _INVALID_VALUE
+    # The OpenAI-compatible endpoint's refusal of an over-long input (research O22).
+    if (
+        error.get("code") == "validation_error"
+        and error.get("param") is None
+        and isinstance(error.get("message"), str)
+        and "maximum context length is" in error["message"]
+    ):
+        return _CONTEXT_LENGTH
+    return None
 
 
 class AsyncUnifiedInferenceClient:
@@ -142,6 +262,22 @@ class AsyncUnifiedInferenceClient:
             accounting_scope=scope,
             **kwargs,
         )
+        if is_bedrock_runtime_url(self.base_url):
+            # A managed call holds credit: it runs to its end whoever stops reading it.
+            call = _ManagedCall(
+                raw, scope.identity.owner_user_id if scope is not None else None
+            )
+            if scope is not None:
+                scope.track(call)
+            call.start()
+            try:
+                while (frame := await call.next()) is not _END:
+                    yield frame
+            finally:
+                call.release()
+                if scope is not None:
+                    scope.discard(call)
+            return
         if scope is not None:
             scope.track(raw)
         try:
@@ -209,7 +345,9 @@ class AsyncUnifiedInferenceClient:
                     "reasoning_effort",
                     "tool_choice",
                     "stream_options",
+                    "stop",
                 }
+                or ("stop" in kwargs and not (spec.stop and valid_stop(kwargs["stop"])))
                 or not isinstance(kwargs.get("max_completion_tokens"), int)
                 or isinstance(kwargs.get("max_completion_tokens"), bool)
                 or not 1 <= kwargs["max_completion_tokens"] <= spec.completion_cap
@@ -286,11 +424,16 @@ class AsyncUnifiedInferenceClient:
             async with self.client.stream("POST", url, json=payload) as response:
                 if response.status_code != 200:
                     if managed:
-                        rejected = await _confirmed_validation_rejection(response)
-                        if rejected:
+                        rejection = await _confirmed_validation_rejection(response)
+                        if rejection is not None:
+                            rejected = True
                             _REJECTION_LOG.info(
-                                "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=bedrock_http_400_invalid_value",
+                                "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=%s",
                                 usage_meter.attempt_id,
+                                rejection,
+                            )
+                            raise _REJECTIONS[rejection](
+                                "Inference provider unavailable."
                             )
                         raise RuntimeError("Inference provider unavailable.")
                     error_content = await response.aread()

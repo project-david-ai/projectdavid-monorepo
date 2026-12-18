@@ -370,7 +370,9 @@ def test_claim_rechecks_revocation_but_finalization_preserves_history(db_factory
     assert read(db_factory)["total_tokens"] == 15
 
 
-def test_quarantine_blocks_writes(db_factory, monkeypatch):
+def test_quarantine_blocks_new_work_but_not_the_end_of_admitted_work(
+    db_factory, monkeypatch
+):
     reserve_and_claim(db_factory)
 
     def quarantined(db, owner):
@@ -380,11 +382,31 @@ def test_quarantine_blocks_writes(db_factory, monkeypatch):
     service = ledger.InferenceUsageService()
     with pytest.raises(ledger.UsageConflict), db_factory.begin() as db:
         service.reserve_attempt(db, identity=reservation(attempt_id="attempt_b"))
-    with pytest.raises(ledger.UsageConflict), db_factory.begin() as db:
-        service.finalize_attempt(
+    assert read(db_factory)["transport_status"] == "streaming"
+    # Erasure waits for the end of an attempt claimed before the quarantine.
+    with db_factory.begin() as db:
+        assert service.finalize_attempt(
             db, owner_user_id="user_a", attempt_id="attempt_a", outcome=outcome()
         )
-    assert read(db_factory)["transport_status"] == "streaming"
+    assert read(db_factory)["total_tokens"] == 15
+
+
+def test_the_end_of_an_attempt_needs_an_owner_that_still_exists(db_factory):
+    service = ledger.InferenceUsageService()
+    for close in (
+        lambda db: service.finalize_attempt(
+            db, owner_user_id="user_gone", attempt_id="attempt_a", outcome=outcome()
+        ),
+        lambda db: service.recover_abandoned_attempt(
+            db,
+            owner_user_id="user_gone",
+            attempt_id="attempt_a",
+            confirmed_inactive=True,
+        ),
+    ):
+        # Refused as an unavailable owner before any attempt is looked up.
+        with pytest.raises(ledger.UsageConflict), db_factory.begin() as db:
+            close(db)
 
 
 @pytest.mark.parametrize("claim", [False, True])

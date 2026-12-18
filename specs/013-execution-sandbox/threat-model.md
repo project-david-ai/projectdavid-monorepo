@@ -1,7 +1,7 @@
-# Threat model: Code Interpreter execution
+# Threat model: Code Interpreter execution and the computer shell
 
-Scope: the code that a model writes for a tenant and the sandbox service that runs it
-([spec.md](spec.md)). It states what the platform assumes about that code, which boundaries it
+Scope: the code that a model writes for a tenant, the commands that a model sends to the computer
+shell, the sandbox service that runs both and the container it runs in ([spec.md](spec.md)). It states what the platform assumes about that code, which boundaries it
 relies on, which threats were considered, which control answers each, and what is **not** covered.
 It describes controls, not ways around them: where a runtime lacks a control, the probes in
 `apps/core/tests/sandbox_isolation` demonstrate it in a test environment, and the registered gap
@@ -34,11 +34,14 @@ invariants; where a status was not tested it says so.
 
 1. Client to Core to the sandbox service (WebSocket): authenticated and owner-scoped by the other
    contexts; this context receives an owner id and a run id it did not choose.
-2. **The sandbox service to the generated code**: the boundary this context exists for.
+2. **The sandbox service to the generated code and to the computer shell's commands**: the boundary
+   this context exists for. Both go through the same runtime (INV-SBX-10).
 3. The generated code to the other tenants' workspaces: a directory convention under `none` and
    Firejail (runtimes that run only behind the acknowledgement), a mount boundary under gVisor.
 4. The sandbox container to its host and network: the code reaches it only through whatever the
-   runtime lets through.
+   runtime lets through. The container is the second wall: it joins only a network that the API
+   shares, with no route out and no gateway address of the host's on its bridge, and holds only
+   the settings that the service reads (INV-SBX-11).
 
 ## Threats and controls
 
@@ -69,6 +72,10 @@ provided** cell is a property of a development runtime and no longer a registere
 | T17 | An operator selects a runtime that does not isolate, by mistake or by copying an old file (`DISABLE_FIREJAIL=true`, `SANDBOX_RUNTIME=none`) | refusal unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds its full sentence; the retired switch chooses nothing; `UNSAFE SANDBOX` in the log at start-up and for every execution | closed | closed | n/a | INV-SBX-02, INV-SBX-04; GAP-21 to GAP-23 closed |
 | T18 | The image carries no runtime, or one that nothing checked | the pinned `runsc` release is installed by default and its SHA-512 is checked before it is unpacked; the start-up check refuses executions when it is missing | n/a | n/a | closed | INV-SBX-09, INV-SBX-02 |
 | T19 | The container's or the host's settings stop gVisor, so a new installation refuses every execution (availability; isolation is not weakened, there is no fallback) | the compose files set what was measured to start it (`apparmor:unconfined`, `seccomp:unconfined`); the repository ships the AppArmor profile that lets runsc create user namespaces on a restricting host; the doctor names the setting that applies and `--debug` shows runsc's own error lines; the real-image job runs the start-up check under those settings and expects a refusal without the profile | n/a | n/a | closed | INV-SBX-09, INV-SBX-02; R3 |
+| T20 | The computer shell's commands read the service's credentials, another tenant's files or the host, or reach the network | the shell runs in the configured runtime with the allowlisted environment, the closed specification, the limits and no network; an elevated shell, a refused configuration or a runtime that failed its check refuses the session; the shell and its workspace are disposed of however the session ends | partial (the environment only) | partial (all but other tenants' workspaces) | closed | INV-SBX-10; GAP-48 closed; the shell probes |
+| T21 | A process in the sandbox container itself (an unsafe runtime, or code that escaped a sandbox) reads the deployment's secrets or reaches the database, the cache, the vector store, the file share, the host or the internet | the container gets only the names that the service reads, with one credential; it joins only `sandbox_network`, which the API alone shares, which is internal and whose bridge has no address on the host; it publishes no port and adds no capability or device | closed | closed | closed | INV-SBX-11, INV-SBX-09; GAP-49 closed; the boundary check of the CI job `image` |
+| T22 | The sandbox's user becomes root inside the container | no `sudo`, no sudoers rule; the service and every shell run as `sandboxuser` | closed | closed | closed | INV-SBX-10 |
+| T23 | The controls of T21 never arrive: a compose file added to the repository later, or a deployment that keeps a compose file of its own, still hands the sandbox container the whole configuration file and the stack's network after an upgrade | the suite finds every compose file and generator of the repository by itself and holds each to INV-SBX-11; for a deployment's own file, the migration plan's override file, read-only checks and rollback, and the rule that the boundary is in place there only once those checks pass (constitution v1.7.0) | closed; by hand in a deployment's own file | closed; by hand in a deployment's own file | closed; by hand in a deployment's own file | INV-SBX-11 (M-SBX11-10 to M-SBX11-12); [migration-plan.md](migration-plan.md) section 9; R15 |
 
 ## Not covered, and residual risks
 
@@ -88,13 +95,14 @@ provided** cell is a property of a development runtime and no longer a registere
   else, create user namespaces on a restricting host ([migration-plan.md](migration-plan.md), section
   2.4); the doctor names each of the three settings when gVisor is not ready. SELinux hosts, rootless
   Docker and Docker Desktop were not exercised.
-- **R12 The container around gVisor is wider than gVisor needs.** The sandbox container runs without
-  Docker's AppArmor profile and seccomp filter and with `SYS_ADMIN` and `/dev/fuse`, which the
-  computer shell's Firejail still needs (T019). gVisor needs only the first two (measured). The service
-  and runsc run as an unprivileged user, so the capabilities in the bounding set are not effective for
-  them, but an escape from gVisor lands in a container that has fewer protections than Docker's
-  defaults. INV-SBX-09 pins the settings and forbids anything wider (privileged, host namespaces, the
-  engine socket); trimming them is T019.
+- **R12 The container around gVisor has fewer protections than Docker's defaults.** It runs without
+  Docker's AppArmor profile and seccomp filter, which gVisor needs (measured); `SYS_ADMIN` and
+  `/dev/fuse`, which only the computer shell's old Firejail call used, were dropped on 2026-12-18
+  (T026). The service and runsc run as an unprivileged user, and the container reaches only the API
+  (INV-SBX-11), so an escape from gVisor lands in a container with nothing but the sandbox's own
+  settings and one neighbour. INV-SBX-09 pins the settings and forbids anything wider (privileged,
+  host namespaces, the engine socket, an added capability or device); profiles derived from
+  Docker's defaults in place of the two `unconfined` settings are T024.
 - **R4 A detached process under `none`.** A background process that detaches from the program
   survives the end of an execution under `none` (measured). Firejail holds the execution until its
   idle timeout and then kills the group; gVisor tears everything down. The remedy is to stop using
@@ -110,10 +118,31 @@ provided** cell is a property of a development runtime and no longer a registere
   refuses executions on a host that cannot run it ([migration-plan.md](migration-plan.md)). If such
   an installation served untrusted tenants, the credentials in the service's environment should be
   treated as exposed (T021).
-- **R6 The computer shell** (`shell_session.py`) is a separate way to run commands with its own
-  Firejail wrapper that still reads `DISABLE_FIREJAIL`. It is outside this seam and is listed as
-  follow-up T019. Its network filter was read from configuration only and not tested; it is the
-  subject of a separate note to the maintainer and is not catalogued here.
+- **R6 The computer shell has no network and no elevated mode.** Since 2026-12-18 it runs one
+  `bash` per session through the runtime (INV-SBX-10; GAP-48 closed), and its own Firejail call,
+  its network filter and `sudo` are gone. Commands that download fail until the coding agent's
+  egress allow-list exists (T028), and a viewer outside the stack needs a route through the API or
+  the reverse proxy (T030). Under the unsafe runtimes the shell has what generated code has there
+  (T20).
+- **R13 The sandbox's one credential is an admin key.** The service calls the API's internal sandbox
+  routes with `ADMIN_API_KEY`, and those routes accept an admin key, so a process that escaped
+  gVisor in the container could use it against the API, the one service it reaches. The code in the
+  sandbox never sees it (INV-SBX-01). A credential that the API accepts for those routes alone is
+  T027.
+- **R14 The network boundary depends on the engine.** The isolated gateway mode needs Docker Engine
+  28.0 or later: with `internal: true` alone, a container still reached the host's own services
+  through its bridge's address (measured on Docker Engine 29). The migration plan makes the engine
+  version a prerequisite, and the boundary check shows the boundary on the CI runner's engine and
+  on the measuring machine's; hosts that turn IPv6 on for new networks were not exercised (the mode
+  is set for IPv6 too), nor were other network drivers or orchestrators than Compose.
+- **R15 A control in a compose file does not travel with the image.** A release carries the
+  repository's compose files, not the one that a deployment keeps: such a deployment keeps the stack's
+  network and the whole configuration file in the sandbox container after the upgrade until its owner
+  applies section 9.2 of the migration plan, and a tool that upgrades by image pins only, as the
+  governed Core deployment does, never applies it. Until then T21 stays open there, although the
+  shell itself moves into the runtime with the new image (T20). The checks of section 9.3 tell
+  whether a deployment has the boundary; T031 and T032 would put them into the upgrade and the
+  doctor.
 - **R7 The agent runtime around the sandbox.** Code that runs inside an AgentCore microVM can reach
   the execution role's credentials and, on instances, share a filesystem with other agents
   ([architecture-note.md](architecture-note.md)). The sandbox layer is what keeps model-written
@@ -123,5 +152,6 @@ provided** cell is a property of a development runtime and no longer a registere
 - **R10 Rate and abuse.** How many executions a tenant may start, and what they may cost, is an
   application-level policy outside this context.
 - **Unverified here:** what the production sandbox container runs today and what its host allows
-  (T021); aarch64; SELinux hosts; rootless Docker; Docker Desktop; kernels and Docker versions other
+  (T021), and whether a deployment with a compose file of its own has the boundary of INV-SBX-11
+  (T029); aarch64; SELinux hosts; rootless Docker; Docker Desktop; kernels and Docker versions other
   than the CI runner's.

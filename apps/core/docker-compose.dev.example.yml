@@ -172,6 +172,7 @@ services:
     command: ["./wait-for-it.sh", "db:3306", "--", "uvicorn", "src.api.entities_api.app:app", "--host", "0.0.0.0", "--port", "9000"]
     networks:
       - my_custom_network
+      - sandbox_network
 
   sandbox:
     build:
@@ -179,24 +180,41 @@ services:
       dockerfile: docker/sandbox/Dockerfile
     container_name: sandbox_api
     restart: always
-    cap_add:
-      - SYS_ADMIN
+    # What gVisor, the default runtime, needs from the container and nothing more: no added
+    # capability and no device (measured, specs/013-execution-sandbox; INV-SBX-09).
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined
-    devices:
-      - /dev/fuse
-    ports:
-      - "8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
+    # No published port: only the API reaches the sandbox (INV-SBX-11).
     volumes:
       - /tmp/sandbox_logs:/app/logs
-    env_file:
-      - .env
+    # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
+    # with no value takes it from .env or the shell, and stays unset when neither has it.
+    # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
+    environment:
+      - ADMIN_API_KEY
+      - SANDBOX_API_BASE_URL
+      - SANDBOX_RUNTIME
+      - SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE
+      - SANDBOX_GVISOR_PLATFORM
+      - SANDBOX_GVISOR_RUNSC
+      - SANDBOX_GVISOR_STATE_DIR
+      - SANDBOX_GVISOR_CGROUPS
+      - SANDBOX_GVISOR_RO_PATHS
+      - SANDBOX_GVISOR_PYTHONPATH
+      - SANDBOX_GVISOR_DEBUG_LOG
+      - SANDBOX_LIMIT_WALL_SECONDS
+      - SANDBOX_LIMIT_CPU_SECONDS
+      - SANDBOX_LIMIT_MEMORY_MB
+      - SANDBOX_LIMIT_PROCESSES
+      - SANDBOX_LIMIT_FILE_SIZE_MB
+      - SANDBOX_LIMIT_OPEN_FILES
+      - SANDBOX_LIMIT_TMP_MB
+      - SANDBOX_LIMIT_WORKSPACE_MB
+      - SANDBOX_LIMIT_OUTPUT_MB
+    # A network of its own that only the API shares, with no route out (INV-SBX-11).
     networks:
-      - my_custom_network
+      - sandbox_network
 
   samba:
     image: dperson/samba
@@ -230,3 +248,13 @@ volumes:
 networks:
   my_custom_network:
     driver: bridge
+  # The sandbox's network: only the sandbox and the API join it (INV-SBX-11). internal: true
+  # gives it no route to another network or the internet, and the isolated gateway mode leaves
+  # the bridge without a gateway address on the host, so the host's own services are out of
+  # reach too (Docker Engine 28.0 or later).
+  sandbox_network:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated

@@ -46,6 +46,7 @@ from src.api.entities_api.clients.renderers.mistral import _render_mistral
 from src.api.entities_api.clients.renderers.moonshot import _render_moonshot
 from src.api.entities_api.clients.renderers.phi import _render_phi
 from src.api.entities_api.clients.renderers.qwen import _render_qwen
+from src.api.entities_api.clients.renderers.tool_history import text_protocol_history
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -106,7 +107,11 @@ def render_prompt(
     """
     Resolve and apply the correct chat template for a given model ID.
     Falls back to Qwen format for unknown model families.
+
+    Tool calls and tool results are first written as text turns, because the
+    renderers print only each message's role and text (text_protocol_history).
     """
+    messages = text_protocol_history(messages)
     for substr, renderer in CHAT_TEMPLATE_REGISTRY:
         if substr in model_id:
             return renderer(messages, tools)

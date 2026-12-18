@@ -283,6 +283,82 @@ mutants:
     tests: [test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path]
     rationale: Quarantine revokes keys but never writes the durable receipt.
 
+  - id: M-PI18-01
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        require_inference_drain(db, user_id)\n"
+        replace: ""
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+    rationale: Erasure no longer looks at the account's attempts, so wherever the call does not run it deletes the account and the record of a call still running goes with it.
+
+  - id: M-PI18-02
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "            InferenceUsageAttempt.transport_status.not_in(_TERMINAL),\n"
+        replace: "            InferenceUsageAttempt.transport_status == \"pending\",\n"
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+    rationale: Erasure waits only for attempts that were never claimed, and deletes one whose call is streaming.
+
+  - id: M-PI18-03
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        _validate_outcome(outcome)\n        self._admit_end(db, owner_user_id)\n"
+        replace: "        _validate_outcome(outcome)\n        self._admit(db, owner_user_id)\n"
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+    rationale: A pending erasure refuses the end of a call admitted before it, so the call's usage is never recorded, its hold never settles and the account waits for an end that cannot come.
+
+  - id: M-PI18-04
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "            raise UsageValidationError(\"Recovery requires confirmed worker inactivity\")\n        self._admit_end(db, owner_user_id)\n"
+        replace: "            raise UsageValidationError(\"Recovery requires confirmed worker inactivity\")\n        self._admit(db, owner_user_id)\n"
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+    rationale: Once erasure has started, an operator cannot close the attempt of a call that died with its process, so the account stays pending for ever.
+
+  - id: M-PI18-05
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                raw, scope.identity.owner_user_id if scope is not None else None\n"
+        replace: "                raw, None\n"
+    tests:
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled
+    rationale: A managed call whose caller left no longer counts as its owner's activity, so in its own process erasure deletes the record while the settlement still reads it.
+
+  - id: M-PI18-06
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        if release is not None:\n            task.add_done_callback(lambda _: release())\n"
+        replace: "        if release is not None:\n            release()\n"
+    tests:
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled
+    rationale: The owner's count is given back as soon as the call starts instead of when it ends, so erasure goes on while the call still runs and settles.
+
+  - id: M-PI18-07
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/request_activity.py
+    edits:
+      - find: "        with self._lock:\n            self._counts[user_id] += 1\n        return self._releaser((user_id,))\n"
+        replace: "        return lambda: None\n"
+    tests:
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled
+    rationale: The registry takes detached work without counting it, so erasure never sees a managed call that outlived its request.
+
   - id: M-IAM-28
     invariant: INV-IAM-08
     file: apps/core/src/api/entities_api/services/runs_service.py
@@ -1389,6 +1465,67 @@ mutants:
         replace: "                run_id, state.accumulated, tool_calls_batch\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed.
+
+  - id: M-PI17-01
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "    messages = text_protocol_history(messages)\n"
+        replace: ""
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+    rationale: The templates get the exchange as stored again, so a call turn is empty or null and most families drop the results (GAP-46).
+
+  - id: M-PI17-02
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/renderers/tool_history.py
+    edits:
+      - find: "                parts.append(_call_text(call))\n"
+        replace: "                pass\n"
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+    rationale: The results are written out but the calls are not, so the model reads answers to questions it cannot see that it asked.
+
+  - id: M-PI17-03
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/renderers/tool_history.py
+    edits:
+      - find: "        elif role == \"tool\":\n"
+        replace: "        elif role == \"tool\" and False:\n"
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+    rationale: Tool results keep their tool role, which six of the eight templates do not print (GAP-46).
+
+  - id: M-PI17-04
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/renderers/tool_history.py
+    edits:
+      - find: "            entry = f\"Tool output ({name}):\\n{_text(message.get('content'))}\"\n"
+        replace: "            entry = _text(message.get(\"content\"))\n"
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+    rationale: A result reaches the model as a bare user message that says neither that it is a result nor which tool it came from.
+
+  - id: M-PI17-05
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if current_block == \"fc\":\n                accumulated += \"</fc>\"\n                current_block = None\n\n        elif ctype == \"reasoning\":\n"
+        replace: "            pass\n\n        elif ctype == \"reasoning\":\n"
+    tests: [test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls]
+    rationale: The engine ignores the end of a call again, so two calls with nothing between them share one block and both are lost (GAP-47).
+
+  - id: M-PI17-06
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if state.current_block == \"fc\":\n                state.accumulated += \"</fc>\"\n                state.current_block = None\n\n        elif ctype == \"reasoning\":\n"
+        replace: "            pass\n\n        elif ctype == \"reasoning\":\n"
+    tests: [test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls]
+    rationale: The stream state that the workers parse their calls from merges back-to-back calls into one block (GAP-47).
 
   # ---------------------------------------------------------------- execution ledger
   - id: M-LED-01
@@ -3715,8 +3852,8 @@ mutants:
     invariant: INV-SBX-08
     file: apps/core/src/api/sandbox/services/isolation/legacy.py
     edits:
-      - find: "        argv = firejail_argv(\n            request.workspace, python_command(request.script), request.limits\n        )\n"
-        replace: "        argv = python_command(request.script)\n"
+      - find: "        argv = firejail_argv(\n            request.workspace, program_command(request), request.limits\n        )\n"
+        replace: "        argv = program_command(request)\n"
     tests: [test_sandbox.py::test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list]
     rationale: The Firejail runtime starts the code without Firejail.
 
@@ -3818,6 +3955,249 @@ mutants:
         replace: "  userns,\n  capability,\n}\n"
     tests: [test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs]
     rationale: The profile grants more than the user namespace that runsc needs.
+
+  - id: M-SBX09-12
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    security_opt:\n      - seccomp:unconfined\n"
+        replace: "    cap_add:\n      - SYS_ADMIN\n    security_opt:\n      - seccomp:unconfined\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: The generated compose file grants the sandbox container SYS_ADMIN again, which gVisor does not need and an escape from it could use.
+
+  - id: M-SBX09-13
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - apparmor:unconfined\n    volumes:\n"
+        replace: "      - apparmor:unconfined\n    devices:\n      - /dev/fuse\n    volumes:\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: The compose file that the orchestration tooling starts hands the sandbox container a host device that gVisor does not need.
+
+  - id: M-SBX10-01
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "                    env=shell_environment(os.environ, self.session_dir),\n"
+        replace: "                    env=dict(os.environ),\n"
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment]
+    rationale: The shell inherits the sandbox service's whole environment, its credentials included.
+
+  - id: M-SBX10-02
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "    env = build_child_env(environ)\n"
+        replace: "    env = dict(environ)\n"
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment, test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code]
+    rationale: The shell's environment is the service's own instead of the allowlist of generated code.
+
+  - id: M-SBX10-03
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        if self.elevated:\n            return NOT_ELEVATED\n"
+        replace: ""
+    tests: [test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox]
+    rationale: A session that asks for an elevated shell gets a shell instead of a refusal.
+
+  - id: M-SBX10-04
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        if self.runtime is None or isolation_status().get(\"state\") == \"failed\":\n"
+        replace: "        if self.runtime is None:\n"
+    tests: [test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox]
+    rationale: A runtime that failed its start-up check still starts shells.
+
+  - id: M-SBX10-05
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "            self.runtime = None\n"
+        replace: "            self.runtime = create_runtime(\n                {\n                    \"SANDBOX_RUNTIME\": \"none\",\n                    \"SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE\": \"generated-code-can-reach-the-host-and-other-tenants\",\n                }\n            )\n"
+    tests: [test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox]
+    rationale: A configuration that the sandbox refuses falls back to a shell with no isolation.
+
+  - id: M-SBX10-06
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "                    shell=True,"
+        replace: "                    shell=False,"
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment]
+    rationale: The session asks the runtime for a script instead of the shell, so the runtime's shell rules never apply.
+
+  - id: M-SBX10-07
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "            script_name, guest_command = \"\", list(SHELL_COMMAND)\n"
+        replace: "            script_name, guest_command = \"\", None\n"
+    tests: [test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code]
+    rationale: The gVisor guest of a shell session runs the interpreter on no script instead of the shell.
+
+  - id: M-SBX10-08
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                        asyncio.subprocess.PIPE\n                        if request.shell\n"
+        replace: "                        asyncio.subprocess.DEVNULL\n                        if request.shell\n"
+    tests: [test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code]
+    rationale: runsc gives the sandboxed shell no input, so no command reaches it and the Computer tool is broken in the default runtime.
+
+  - id: M-SBX10-09
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/isolation/legacy.py
+    edits:
+      - find: "    if request.shell:\n        return list(SHELL_COMMAND)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment]
+    rationale: The development runtimes start the interpreter instead of the shell that the session asked for.
+
+  - id: M-SBX10-10
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "            if process.returncode is None:\n                terminate_process(process)\n"
+        replace: "            pass\n"
+    tests: [test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind]
+    rationale: A session that ends leaves its shell, and what the shell started, running.
+
+  - id: M-SBX10-11
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        if not remove_tree(self.session_dir):\n"
+        replace: "        if False:\n"
+    tests: [test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind]
+    rationale: A session that ends leaves its workspace, with whatever the commands wrote, on disk.
+
+  - id: M-SBX10-12
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "RUN useradd -ms /bin/bash sandboxuser\n"
+        replace: "RUN useradd -ms /bin/bash sandboxuser && \\\n    echo 'sandboxuser ALL=(root) NOPASSWD: /bin/bash' > /etc/sudoers.d/sandboxuser\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
+    rationale: The image lets the service user, and every shell it starts, become root in the container.
+
+  - id: M-SBX10-13
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "    firejail \\\n"
+        replace: "    firejail \\\n    sudo \\\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
+    rationale: The image installs sudo again.
+
+  - id: M-SBX11-01
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - sandbox_network\n\n  samba:\n"
+        replace: "      - sandbox_network\n      - my_custom_network\n\n  samba:\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The generated compose file puts the sandbox on the stack's shared network, where it reaches the database, Redis, Qdrant and Samba directly.
+
+  - id: M-SBX11-02
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    driver: bridge\n    internal: true\n"
+        replace: "    driver: bridge\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The sandbox's network gets a route to the host's network and the internet.
+
+  - id: M-SBX11-03
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    environment:\n      - ADMIN_API_KEY\n"
+        replace: "    env_file:\n      - .env\n    environment:\n      - ADMIN_API_KEY\n"
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: The whole .env, every secret of the deployment, reaches the sandbox container again.
+
+  - id: M-SBX11-04
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - SANDBOX_API_BASE_URL\n"
+        replace: "      - SANDBOX_API_BASE_URL\n      - MYSQL_PASSWORD\n"
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: The sandbox container receives the database password, which the sandbox never reads.
+
+  - id: M-SBX11-05
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - SANDBOX_LIMIT_MEMORY_MB\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: An operator's memory limit never reaches the container, so the sandbox silently keeps its default.
+
+  - id: M-SBX11-06
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    driver: bridge\n    internal: true\n"
+        replace: "    driver: bridge\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The compose file that the orchestration tooling starts gives the sandbox's network a route out.
+
+  - id: M-SBX11-07
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - my_custom_network\n\n  qdrant:\n"
+        replace: "      - my_custom_network\n      - sandbox_network\n\n  qdrant:\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The database joins the sandbox's network, so the sandbox reaches it directly.
+
+  - id: M-SBX11-08
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      com.docker.network.bridge.gateway_mode_ipv4: isolated\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The generated compose file gives the sandbox's bridge an address on the host, so the sandbox reaches every host service that listens on all addresses.
+
+  - id: M-SBX11-09
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      com.docker.network.bridge.gateway_mode_ipv6: isolated\n"
+        replace: "      com.docker.network.bridge.gateway_mode_ipv6: nat\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: Where Docker turns IPv6 on for new networks, the sandbox's bridge gets an IPv6 address on the host.
+
+  - id: M-SBX11-10
+    invariant: INV-SBX-11
+    file: apps/core/docker/api/compose.agent-summaries.yml
+    edits:
+      - find: "services:\n  api:\n"
+        replace: "services:\n  sandbox:\n    env_file: .env\n  api:\n"
+    tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
+    rationale: A compose file that no check reads hands the sandbox the whole .env again when it is loaded after the platform's.
+
+  - id: M-SBX11-11
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.gpu.yml
+    edits:
+      - find: "\n  # Override api to point at both real GPU service URLs.\n"
+        replace: "\n  code-runner:\n    image: thanosprime/projectdavid-core-sandbox:1.74\n    env_file: .env\n    networks:\n      - my_custom_network\n\n  # Override api to point at both real GPU service URLs.\n"
+    tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
+    rationale: An overlay starts the sandbox's image under another name, on the stack's network and with the whole .env.
+
+  - id: M-SBX11-12
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.vllm.yml
+    edits:
+      - find: "    depends_on:\n      vllm:\n        condition: service_started\n"
+        replace: "    depends_on:\n      vllm:\n        condition: service_started\n\nnetworks:\n  sandbox_network:\n    internal: false\n"
+    tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
+    rationale: An overlay defines the sandbox's network again, and Compose merges it over the platform's into a network with a way out.
 
   - id: M-PI14-01
     invariant: PI-14
@@ -5911,3 +6291,294 @@ mutants:
         replace: "TERMINAL = frozenset({\"completed\", \"failed\", \"cancelled\"})"
     tests: [test_sdk.py::test_the_run_lifecycle_vocabulary_is_one_language_across_contexts]
     rationale: One context forgets a terminal status, so contexts disagree on when a run is finished.
+
+  # ---------------------------------------------------------------- the OpenAI-compatible route (spec 016, phase 1)
+  - id: M-IAM10-01
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if not api_key_header:\n"
+        replace: "    if not api_key_header and request is not None:\n        api_key_header = (\n            request.headers.get(\"authorization\", \"\").partition(\" \")[2] or None\n        )\n    if not api_key_header:\n"
+    tests: [test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree]
+    rationale: The shared key check takes a bearer on every route, so a key sent the OpenAI way opens the whole API instead of the three new routes.
+
+  - id: M-IAM10-02
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        and not hmac.compare_digest(bearer.encode(\"latin-1\"), header.encode(\"latin-1\"))\n"
+        replace: "        and False\n"
+    tests: [test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree, test_openai_compat.py::test_every_refused_key_gets_the_same_answer]
+    rationale: A request that sends two different keys is answered for the bearer, and the other key is never checked.
+
+  - id: M-IAM10-03
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        raise invalid_api_key() from None\n"
+        replace: "        raise CompatError(\n            401, \"invalid_request_error\", \"invalid_api_key\", str(exc.detail)\n        ) from None\n"
+    tests: [test_openai_compat.py::test_every_refused_key_gets_the_same_answer]
+    rationale: The route passes the key check's own words on, so a caller learns whether a key is unknown, expired or belongs to an account being erased.
+
+  - id: M-IAM10-04
+    invariant: INV-IAM-10
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if receipt_state is not None:\n"
+        replace: "    if False:\n"
+    tests: [test_openai_compat.py::test_every_refused_key_gets_the_same_answer]
+    rationale: The erasure fence is skipped, so a key of an account being erased still reaches a model through the route.
+
+  - id: M-INF08-01
+    invariant: INV-INF-08
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        if not spec.public and not permits_qwen_vl_commissioning(\n"
+        replace: "        if False and not permits_qwen_vl_commissioning(\n"
+    tests: [test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models, test_openai_compat.py::test_unknown_private_and_unlisted_models_get_the_same_answer]
+    rationale: The route lists and serves every managed model of the registry, the private ones included, to every owner.
+
+  - id: M-INF08-02
+    invariant: INV-INF-08
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        if key in _CREDENTIALS:\n            raise unsupported(key)\n"
+        replace: "        if key in _CREDENTIALS:\n            continue\n"
+    tests: [test_openai_compat.py::test_a_provider_credential_in_a_request_is_refused]
+    rationale: A provider credential in the request is dropped without a word, so the caller believes its own key was used.
+
+  - id: M-INF09-01
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                            if not claimed:\n                                yield {\n"
+        replace: "                            if True:\n                                yield {\n"
+    tests: [test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged]
+    rationale: The transport hands over its terminal marker when the provider ends, before the settlement, so the caller is told the completion is done when the wallet may never be charged.
+
+  - id: M-INF09-02
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                or usage_meter.usage_is_final is not True\n"
+        replace: ""
+    tests: [test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done]
+    rationale: Usage that is not the provider's final usage (for example counts on a delta frame) is settled as if it were.
+
+  - id: M-INF09-03
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            if bridge is not None:\n                receipt = await bridge.admit(\n"
+        replace: "            if False:\n                receipt = await bridge.admit(\n"
+    tests: [test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called, test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement]
+    rationale: The managed model is called without the billing service's admission, so an account without credit still spends the provider's tokens.
+
+  - id: M-INF09-04
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        if not self._task.done() and not self._managed:\n            self._task.cancel()"
+        replace: "        if not self._task.done():\n            self._task.cancel()"
+    tests: [test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short]
+    rationale: A caller who leaves cancels the task of a managed completion too, so the owner's slot is given back while the call still runs, and calls that nobody reads escape the in-flight limit.
+
+  - id: M-INF09-05
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        and \"maximum context length is\" in error[\"message\"]\n"
+        replace: ""
+    tests: [test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold]
+    rationale: Any validation error with no parameter is taken for an over-long input, so a refusal whose meaning is unknown releases its hold instead of waiting for reconciliation.
+
+  - id: M-INF09-06
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        return _CONTEXT_LENGTH\n"
+        replace: "        return None\n"
+    tests: [test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold]
+    rationale: The provider's refusal of an over-long input is not recognised, so its hold waits for reconciliation and the caller gets 502, which the official client retries, instead of `context_length_exceeded`.
+
+  - id: M-INF10-01
+    invariant: INV-INF-10
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        chat = parse_request(await _read_body(request))\n"
+        replace: "        raw = await _read_body(request)\n        LOG.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        chat = parse_request(raw)\n"
+    tests: [test_openai_compat.py::test_the_route_runs_nothing_and_stores_or_logs_no_text]
+    rationale: A debugging line logs the request body, so prompts, tool output and secrets in them reach the logs.
+
+  - id: M-INF11-01
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        raise unknown(key)\n    if data.get(\"n\") not in (None, 1):"
+        replace: "        continue\n    if data.get(\"n\") not in (None, 1):"
+    tests: [test_openai_compat.py::test_a_parameter_the_route_cannot_honour_is_refused_by_name]
+    rationale: An unknown parameter is dropped instead of refused, so the caller believes it was applied.
+
+  - id: M-INF11-02
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                    if reason == \"error\":\n"
+        replace: "                    if False:\n"
+    tests: [test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller]
+    rationale: A local server's error frame is passed on as reply text, so the server's own words reach the caller.
+
+  - id: M-INF11-03
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "            headers[\"X-ProjectDavid-Ignored-Params\"] = \",\".join(chat.ignored)\n"
+        replace: "            pass\n"
+    tests: [test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header]
+    rationale: Parameters accepted and not applied are no longer named, so a caller cannot tell that its temperature or seed did nothing.
+
+  - id: M-INF11-04
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if not isinstance(call_id, str) or call_id not in answerable:\n"
+        replace: "            if not isinstance(call_id, str):\n"
+    tests: [test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent]
+    rationale: A tool result that answers no call is accepted, so the provider refuses the request only after the hold was admitted.
+
+  - id: M-INF11-05
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if request.stop and not entry.stop:\n        raise unsupported(\"stop\")\n"
+        replace: "    if False:\n        raise unsupported(\"stop\")\n"
+    tests: [test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it]
+    rationale: The `stop` parameter passes the route's checks for a model that does not honour it, so the caller gets 502 from the transport instead of a refusal that names the parameter.
+
+  - id: M-INF11-06
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        payload[\"stop\"] = list(request.stop)\n"
+        replace: "        pass\n"
+    tests: [test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it]
+    rationale: The `stop` parameter is accepted and never sent, so the caller's stop sequences do nothing and no header says so.
+
+  - id: M-INF12-01
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        if token is None:\n            raise rate_limited()\n"
+        replace: "        if False:\n            raise rate_limited()\n"
+    tests: [test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back]
+    rationale: The owner's limit of completions in flight is counted and never enforced.
+
+  - id: M-INF12-02
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if budget > entry.cap:\n"
+        replace: "    if False:\n"
+    tests: [test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed]
+    rationale: A completion budget above the model's cap is passed on instead of refused by name.
+
+  - id: M-INF12-03
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    if declared is not None and declared.isdigit() and int(declared) > limit:\n"
+        replace: "    if False:\n"
+      - find: "        if len(body) > limit:\n"
+        replace: "        if False:\n"
+    tests: [test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed]
+    rationale: The body size is never checked, so a request of any size is read and sent on.
+
+  - id: M-INF12-04
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if not isinstance(raw, list) or not 1 <= len(raw) <= limit:\n"
+        replace: "    if not isinstance(raw, list) or not raw:\n"
+    tests: [test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed]
+    rationale: The number of messages is not limited.
+
+  - id: M-INF13-01
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    raw = os.getenv(\"OPENAI_COMPAT_SOURCES\", \"managed\")\n"
+        replace: "    raw = os.getenv(\"OPENAI_COMPAT_SOURCES\", \"managed,local\")\n"
+    tests: [test_openai_compat.py::test_the_default_source_serves_no_local_model]
+    rationale: The deployment's own models are served without the operator turning `local` on.
+
+  - id: M-INF13-02
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        .filter(InferenceDeployment.status == StatusEnum.active)\n        .order_by(InferenceDeployment.last_seen.desc())\n        .all()\n    )\n    for deployment, endpoint in rows:\n"
+        replace: "        .order_by(InferenceDeployment.last_seen.desc())\n        .all()\n    )\n    for deployment, endpoint in rows:\n"
+    tests: [test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing]
+    rationale: A deployment that is not active is listed as a model the owner may use.
+
+  - id: M-INF13-03
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "            if entry.source == \"managed\":\n"
+        replace: "            if entry.source != \"nothing\":\n"
+    tests: [test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing]
+    rationale: A call to a local model is sent through the managed transport, toward the managed billing service, instead of to the deployment's own inference.
+
+  - id: M-INF13-04
+    invariant: INV-INF-13
+    file: apps/core/src/api/entities_api/services/model_limits.py
+    edits:
+      - find: "LOCAL_PROVIDERS = frozenset({\"vllm\", \"ollama\"})\n"
+        replace: "LOCAL_PROVIDERS = frozenset({\"vllm\", \"ollama\", \"together-ai\"})\n"
+    tests: [test_openai_compat.py::test_a_providers_model_is_never_a_source_whatever_the_operator_names]
+    rationale: A provider the owner's keys reach becomes a source of the route once the operator names its model in `MODEL_LIMITS`.
+
+  - id: M-INF09-07
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "                source, on_end=release, managed=entry.source == \"managed\"\n"
+        replace: "                source, on_end=release, managed=False\n"
+    tests: [test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short]
+    rationale: The route hands every completion over as a local one, so a client who leaves a managed completion cancels its task and gives its slot back while the call still runs.
+
+  - id: M-INF14-01
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        if is_bedrock_runtime_url(self.base_url):\n            # A managed call holds credit: it runs to its end whoever stops reading it.\n"
+        replace: "        if False:\n            # A managed call holds credit: it runs to its end whoever stops reading it.\n"
+    tests: [test_openai_compat.py::test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles]
+    rationale: A managed call is read in its reader's task again, so a Run stopped while the model answers, a page left or a turn that ends cuts the call short and its hold is never settled.
+
+  - id: M-INF14-02
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                if not self._released:\n                    self._frames.put_nowait(frame)\n"
+        replace: "                if True:\n                    self._frames.put_nowait(frame)\n"
+    tests: [test_openai_compat.py::test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles]
+    rationale: A call its reader left keeps every frame that follows, so the rest of a reply nobody reads stays in memory and reaches a reader that resumes the stream after its turn closed it.
+
+  - id: M-TRN03-01
+    invariant: INV-TRN-03
+    file: apps/core/src/api/entities_api/services/inference_resolver.py
+    edits:
+      - find: "        | (FineTunedModel.user_id == owner_user_id)\n"
+        replace: "        | (FineTunedModel.user_id.isnot(None))\n"
+    tests: [test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path]
+    rationale: The resolver matches a fine-tuned deployment for any owner (GAP-45 reopened), so a Run uses another owner's model whose id it has.
+
+  - id: M-TRN03-02
+    invariant: INV-TRN-03
+    file: apps/core/src/api/entities_api/services/stateless_inference_service.py
+    edits:
+      - find: "        if not resolved and InferenceResolver.requires_registered_route(model):\n"
+        replace: "        if False:\n"
+    tests: [test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path]
+    rationale: The stateless mode sends a fine-tuned model's id that did not resolve for the caller to the configured server, which may serve it anyway.

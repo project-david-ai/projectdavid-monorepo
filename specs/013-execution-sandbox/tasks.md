@@ -1,4 +1,4 @@
-# Tasks: Execution sandbox (Code Interpreter isolation)
+# Tasks: Execution sandbox (Code Interpreter and computer shell isolation)
 
 **Input**: Design documents from `/specs/013-execution-sandbox/`
 
@@ -7,17 +7,19 @@
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
 **Organization**: this context is new: it was not part of the baseline. Phase 1 records what this
-change delivered (done). Phase 2 (Convergence) holds one task per gap of this context; all six are
-closed. Four of them (GAP-21 to GAP-24) were first left open on purpose, because closing them
+change delivered (done). Phase 2 (Convergence) holds one task per gap of this context; all eight
+are closed. Four of them (GAP-21 to GAP-24) were first left open on purpose, because closing them
 changes the default behaviour of the platform and the story forbade that before acceptance; on
 2026-12-14 the maintainer decided that open gaps of that severity made no sense and asked for the
-default to change, so they were closed in the same pull request. The same work is ordered across
+default to change, so they were closed in the same pull request. On 2026-12-18 the maintainer asked
+for the computer shell and the sandbox container to be brought inside the context and fixed in one
+pull request (GAP-48, GAP-49; T025, T026). The same work is ordered across
 contexts in [001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US5)
+- **[Story]**: the user story in spec.md (US1 to US6)
 
 ## Phase 1: Delivered with this change (done)
 
@@ -47,22 +49,49 @@ mutants killed, registry green.
 - [X] T016 [US1] GAP-22 (high): stop the runtimes that share one uid, one `/tmp` and the workspaces of every tenant (`none`, Firejail) from being selectable by default or by a generated configuration [done in `apps/core`, 2026-12-14: they are refused unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds its full sentence, which no generated configuration contains; the sentence cannot be satisfied by `true`, `1` or the retired `DISABLE_FIREJAIL`; M-SBX02-10, M-SBX02-11, M-SBX04-06] (INV-SBX-04, INV-SBX-02) (001: T054)
 - [X] T017 [US1] GAP-23 (high): keep the host's files, processes and the service's environment from generated code [done in `apps/core`, 2026-12-14: the runtimes that show the host are behind the same acknowledgement, say `UNSAFE SANDBOX` in the log at start-up and for every execution, and a refused configuration leaves the handler with no runtime, so the execution is refused in fixed words and nothing is started or left on disk; gVisor hides the host, shown by the probes; M-SBX02-12, M-SBX02-13, M-SBX04-07 to M-SBX04-09] (INV-SBX-04, INV-SBX-02) (001: T054)
 - [X] T018 [US2] GAP-24 (medium): start every runtime with the hardened limits [done in `apps/core`, 2026-12-14: `LEGACY_LIMITS` is gone, every runtime starts from `HARDENED_LIMITS`, an operator can still raise or remove a limit, the limits that `none` and Firejail cannot enforce are named at start-up, and the probes show that the defaults reach Firejail and gVisor; M-SBX05-09, M-SBX05-10] (INV-SBX-05) (001: T054)
+- [X] T025 [US6] GAP-48 (critical): run the computer shell in the sandbox of generated code [done in `apps/core`, 2026-12-18: each session starts `bash` through the configured runtime (`LaunchRequest.shell`; gVisor by default, in the closed sandbox of INV-SBX-03 with no network) with the allowlisted environment of INV-SBX-01 and a workspace of its own; commands reach the shell on its standard input with no terminal; a session is refused in fixed words when it asks for an elevated shell, when the configuration is refused or when the runtime failed its start-up check; the shell and its workspace are disposed of however the session ends; `sudo`, the sudoers rule and the shell's own Firejail call and network rules are gone from the image; M-SBX10-01 to M-SBX10-13, the unit tests `apps/core/tests/unit/test_sandbox_computer_shell.py` and the shell probes `apps/core/tests/sandbox_isolation/test_computer_shell.py` for the three runtimes] (INV-SBX-10) (001: T087)
+- [X] T026 [US6] GAP-49 (high): give the sandbox container only what the sandbox reads and a network that only the API shares [done in `apps/core` and `packages/platform`, 2026-12-18: every compose file that the platform ships puts the sandbox on `sandbox_network` (internal, with the isolated gateway mode, shared only with the API), lists the twenty names that the sandbox reads in place of `env_file: .env` (`ADMIN_API_KEY` the one credential), publishes no port of it and drops `SYS_ADMIN` and `/dev/fuse`; the orchestration tooling no longer writes `DISABLE_FIREJAIL` and reads a name listed without a value as unset; M-SBX09-12, M-SBX09-13, M-SBX11-01 to M-SBX11-09; the CI job `image` runs `apps/core/tests/sandbox_isolation/container_boundary.py` for the development compose file and the one that the platform package starts] (INV-SBX-11, INV-SBX-09) (001: T088)
 
 ### Follow-ups that are not registered gaps
 
-- [ ] T019 The computer shell (`shell_session.py`) wraps its commands in its own Firejail call that still reads `DISABLE_FIREJAIL`; bring it behind the same seam. Until then the generated configuration keeps `DISABLE_FIREJAIL=true` for it, with a comment that says so
+- [X] T019 The computer shell (`shell_session.py`) wraps its commands in its own Firejail call that still reads `DISABLE_FIREJAIL`; bring it behind the same seam [done 2026-12-18 by T025, which registered it as GAP-48; the generated configuration no longer carries `DISABLE_FIREJAIL`]
 - [ ] T020 Measure the KVM-based options (gVisor on the `kvm` platform, Kata Containers, Firecracker) on a host with `/dev/kvm`, for the long-lived tier described in [architecture-note.md](architecture-note.md)
 - [ ] T021 Check what the production sandbox container runs (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`), what its host kernel and user-namespace policy allow (run the doctor there before the upgrade), and, if it ran `none` until now, plan the credential rotation that the exposure calls for
 - [ ] T022 Release ordering, a check at the release: the platform's compose files pin the rolling minor tag of the sandbox image (`1.72`), built before this change (no `runsc`, none of the new code). The release flow moves that pin and publishes the image in one candidate, and publishes the platform package only after every image tag is verified (read in `tools/release/` and `.github/workflows/release.yml`; the dry run `pin_core_images.py --version 1.73.0 --check` moves `:1.72` to `:1.73` in both base compose files); nothing for this change to hand-edit. At the release, confirm that the candidate shows the pin move and that `core-verified` finds the new sandbox image before `publish-python` runs. A deployment with its own compose file moves its own tag (T021)
 - [ ] T023 Run the real-image check (CI job `image`) where the x86_64 Ubuntu 24.04 GitHub-hosted runner does not reach: an `aarch64` runner (the digest is pinned, nothing was run), an SELinux host, rootless Docker, Docker Desktop
-- [ ] T024 Trim the sandbox container: gVisor needs `seccomp:unconfined` and `apparmor:unconfined` and neither `SYS_ADMIN` nor `/dev/fuse` (measured by the `image` job); once T019 separates the computer shell, drop the two, and replace the two `unconfined` settings by profiles derived from Docker's defaults that allow what rootless runsc needs (INV-SBX-09 pins the settings, so the change is one catalogue entry and one test)
+- [ ] T024 Trim the sandbox container: gVisor needs `seccomp:unconfined` and `apparmor:unconfined` and neither `SYS_ADMIN` nor `/dev/fuse` (measured by the `image` job). The first half is done (2026-12-18, T026: the two are dropped). What is left: replace the two `unconfined` settings by profiles derived from Docker's defaults that allow what rootless runsc needs, and drop the capabilities that nothing in the container uses (INV-SBX-09 pins the settings, so the change is one catalogue entry and one test)
+- [ ] T027 Give the sandbox a credential of its own that the API accepts for its internal sandbox routes and nothing else, in place of `ADMIN_API_KEY` (those routes accept an admin key today, so the one credential that the sandbox container holds is wider than it needs; INV-SBX-11 then names the new credential)
+- [ ] T028 Give the computer shell the network of the coding agent's sandbox when the egress allow-list of [016-coding-agent](../016-coding-agent/tasks.md) (phase 2b) exists; until then the shell has no network and commands that download fail
+- [ ] T029 Roll T025 and T026 out to a deployment that runs a compose file of its own: the sandbox on an internal network with the isolated gateway mode that only the API shares (Docker Engine 28.0 or later), the listed names in place of the whole configuration file, no `SYS_ADMIN` and no `/dev/fuse`, and the new sandbox image; run the doctor and the read-only checks there and the boundary check on a staging host of the same kind (never where the stack serves), and rotate the credentials that the sandbox container held if it held the whole configuration file until now (the steps are in [migration-plan.md](migration-plan.md), section 9.2: the change as an override file loaded after the deployment's own, the image first through the deployment's own upgrade path, then the compose change; under constitution v1.7.0 the control is in place for that deployment only once the checks of section 9.3 pass there)
+- [ ] T030 Route the computer shell's viewer (`SHELL_SERVER_EXTERNAL_URL`) through the API or the reverse proxy: the development compose file no longer publishes the sandbox's port, so a browser outside the stack cannot reach the sandbox directly
+- [ ] T031 Make the governed Core deployment (`tools/deploy/core-production.py`) check the sandbox's container boundary in the effective configuration that it already reads (`docker compose config --format json`, held in memory and never printed): the sandbox on a network of its own that is internal, has the isolated gateway mode and only the API shares, no `env_file`, no added capability or device and no port. The deployment changes only image pins and refuses any other change of the configuration, so a control that lives in the compose files never reaches the deployment that it upgrades (constitution v1.7.0, development workflow); with the check, an upgrade reports a missing boundary, and stops on one once the maintainer decides that the boundary is required
+- [ ] T032 Let the doctor (`python -m sandbox.cli.doctor`) report the container boundary from inside the sandbox container, read-only and by names only: the names in the container's environment beyond the listed ones and the image's own, whether the platform's other services resolve there (they should not) and whether the container has a route beyond its own network, so that the checks of [migration-plan.md](migration-plan.md) section 9.3 take one command where the stack serves
 
 **Checkpoint (2026-12-14)**: all ten invariants are enforced; GAP-20 to GAP-25 are closed and none
 is encoded as an expected failure. The remaining work is the follow-ups above.
+
+**Checkpoint (2026-12-18, computer shell and container)**: all twelve invariants (INV-SBX-01 to
+INV-SBX-11, PI-14) are enforced, proved by 73 test functions (139 cases), none an expected failure;
+GAP-48 and GAP-49 are closed, so all eight gaps of the context are; 122 of 122 sandbox mutants are
+killed (the 24 new ones: M-SBX09-12, M-SBX09-13, M-SBX10-01 to M-SBX10-13, M-SBX11-01 to
+M-SBX11-09). T019 is done and the first half of T024. Behaviour that changed: the computer shell has
+no network, an elevated shell is refused, and the development compose file publishes no port of the
+sandbox.
+
+**Checkpoint (2026-12-18, constitution v1.7.0)**: INV-SBX-11 also finds every compose file and every
+generator of one in the repository by itself, so a file added later cannot escape its checks (74 test
+functions, 140 cases); 125 of 125 sandbox mutants are killed (M-SBX11-10 to M-SBX11-12 are new).
+Section 9.2 of the migration plan gives a deployment with a compose file of its own the change as an
+override file, the order, the checks, the rollback and the credentials (T029); T031 and T032 would
+make the check part of the upgrade and of the doctor.
 
 ## Dependencies and execution order
 
 - T013 to T018 are done. T015 to T018 were one decision (what the legacy runtimes become) and were
   made together.
 - T019 to T024 are independent of the gaps. T022 is a check at the release of this change, T021 gates its
-  rollout to a deployment. T024 follows T019.
+  rollout to a deployment. T019 is done by T025; the first half of T024 by T026.
+- T027 to T030 follow T025 and T026. T029 gates their rollout to a deployment with a compose file of
+  its own, as T021 does for the default runtime; T028 waits for the coding agent's egress proxy.
+- T031 and T032 follow T029's first rollout and are independent of each other. T031 changes the
+  governed deployment, so whether a missing boundary stops an upgrade is the maintainer's decision.

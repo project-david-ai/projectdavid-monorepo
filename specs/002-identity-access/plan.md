@@ -15,6 +15,14 @@ kept at the baseline
 `apps/core` and GAP-10 in `apps/core` and `packages/services`. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
+Since then the context gained INV-IAM-10 (the bearer key of the OpenAI-compatible routes,
+2026-12-17) and the process invariant PI-18 (2026-12-18): erasure deletes nothing while an
+inference call admitted before the quarantine has not ended, the end of such a call is recorded
+while erasure is pending, and only proof closes a call that died. PI-18 closes GAP-50 (medium),
+raised in the review of the coding agent's first pull request, once managed calls ran on after
+their caller left. The context now has 12 invariants, proved by 36 test functions and guarded by
+56 required mutants.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -40,24 +48,24 @@ about a minute on 4 cores (measured 2026-12-12: 65 seconds)
 tasks edit `apps/core` with the maintainer's approval; offline; key secrets are generated at run
 time, never committed
 
-**Scale/Scope**: 3 aggregates, 10 invariants (9 aggregate, 1 process), 2 gaps (both closed);
+**Scale/Scope**: 3 aggregates, 12 invariants (10 aggregate, 2 process), 3 gaps (all closed);
 upstream of every other context
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v1.8.0 (principle II extended on 2026-12-18; the other rows unchanged since v1.0.0).*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-IAM-08 enforced: GAP-10 (medium, foreign ids answered 403 in runs, threads, messages, assistants and files) closed 2026-12-12; authentication itself is enforced (INV-IAM-02) |
-| II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05 enforced; the other contexts' fences are PI-01, PI-03 and INV-LED-08 |
+| II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05 enforced; the other contexts' fences are PI-01, PI-03 and INV-LED-08; PI-18 enforced and GAP-50 (medium, erasure could delete the usage record of a call that had not ended) closed 2026-12-18 |
 | III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 45 of 45 mutants killed |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 56 of 56 mutants killed |
 
 The baseline was allowed to fail principles I and III here because it described existing
 behaviour; each failure is a gap with a task in [tasks.md](tasks.md). Principle III passes since

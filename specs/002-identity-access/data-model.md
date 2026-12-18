@@ -53,10 +53,17 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
    [005](../005-run-execution/spec.md)), ledger admission (INV-LED-08, in
    [006](../006-execution-ledger/spec.md)) and accounting (PI-03, in
    [007](../007-inference-accounting/spec.md)) refuse the account.
-3. **Reconcile** (`erase_user`): refuse with 409 while admitted requests are still active, runs
-   are not terminal, ingestion has not drained, or sandboxes, datasets, training jobs or
-   fine-tuned models remain; otherwise delete the account's resources and mark the receipt
-   `complete`. A refused attempt keeps the receipt `pending` for a retry.
+3. **Reconcile** (`erase_user`): refuse with 409 while admitted requests are still active (a
+   managed call that runs on after its caller left counts until it has recorded its end and its
+   request to settle has returned), runs are not terminal, ingestion has not drained, an inference
+   attempt of the account is reserved or streaming in any process (PI-18), or sandboxes, datasets,
+   training jobs or fine-tuned models remain; otherwise delete the account's resources and mark
+   the receipt `complete`. A refused attempt keeps the receipt `pending` for a retry.
+4. **The end of admitted work** goes on while the receipt is pending: an ingestion worker
+   acknowledges its job, and an inference attempt records its terminal observation, or an operator
+   closes it with proof that its call cannot run
+   (`python -m src.api.entities_api.daemons.recover_inference_attempts`, PI-04). Only an owner that
+   is gone refuses it (INV-IAM-04).
 
 ## Relationships to other contexts
 
@@ -69,6 +76,8 @@ erasure's reach.
 ## Locks (reviewed, not tested)
 
 `account_erasure.py` documents the order shared with credential issuance: **user row, erasure
-receipt, then API credentials**. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`,
+receipt, then API credentials**. The wait for inference calls keeps it: `erase_user` locks the
+account's unfinished attempts after the user row and the receipt, and the end of an attempt locks
+the user row before the attempt row. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`,
 so the order is reviewed rather than proved (task T043 in
 [001 tasks](../001-platform-baseline/tasks.md) adds a MySQL concurrency harness).

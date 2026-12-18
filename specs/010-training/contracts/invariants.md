@@ -5,22 +5,22 @@
 
 The non-negotiable rules of the `training` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: TrainingJob.
+Aggregates: TrainingJob, FineTunedModel.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 2 | 0 | 0 | 2 |
-| **all** | 2 | 0 | 0 | 2 |
+| aggregate | 3 | 0 | 0 | 3 |
+| **all** | 3 | 0 | 0 | 3 |
 
-2 test functions prove them, 0 open gaps touch them and 2 mutants are required to be killed.
+3 test functions prove them, 0 open gaps touch them (1 closed) and 4 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_training.py
+python -m pytest test_openai_compat.py test_training.py
 python mutation/run_kill_list.py --context training
 python -m pytest test_registry.py
 ```
@@ -45,9 +45,26 @@ Cancellation never rewrites a finished job and is idempotent.
 - Tests: `test_training.py::test_cancellation_never_rewrites_a_finished_job`
 - Mutants: M-TRN-02
 
+### INV-TRN-03: aggregate FineTunedModel, enforced
+
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either.
+
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`
+- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`
+- Closed gaps: GAP-45 (medium)
+- Mutants: M-TRN03-01, M-TRN03-02
+
 ## Gaps
 
+Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
+
 No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-45 | medium | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone | Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the resolver names the owner, and a deployment that serves a fine-tuned model is used only for that model's owner, whichever identifier matched it; the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server. | `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
 
 ## Required mutants
 
@@ -57,3 +74,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 |---|---|---|---|---|
 | M-TRN-01 | INV-TRN-01 | `apps/core/src/api/training/services/training_service.py` | Any user may read or cancel another user's training job. | `test_a_training_job_is_visible_and_cancellable_only_by_its_owner` |
 | M-TRN-02 | INV-TRN-02 | `apps/core/src/api/training/services/training_service.py` | Cancelling a completed job rewrites it as cancelled. | `test_cancellation_never_rewrites_a_finished_job` |
+| M-TRN03-01 | INV-TRN-03 | `apps/core/src/api/entities_api/services/inference_resolver.py` | The resolver matches a fine-tuned deployment for any owner (GAP-45 reopened), so a Run uses another owner's model whose id it has. | `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
+| M-TRN03-02 | INV-TRN-03 | `apps/core/src/api/entities_api/services/stateless_inference_service.py` | The stateless mode sends a fine-tuned model's id that did not resolve for the caller to the configured server, which may serve it anyway. | `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |

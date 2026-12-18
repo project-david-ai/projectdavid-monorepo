@@ -21,12 +21,19 @@ import subprocess  # nosec B404
 import tempfile
 from typing import Sequence
 
-from .base import Launched, LaunchRequest, SandboxRuntime
+from .base import SHELL_COMMAND, Launched, LaunchRequest, SandboxRuntime
 from .policy import IsolationUnavailable, ResourceLimits, address_space_bytes
 
 
 def python_command(script: str) -> list[str]:
     return ["python3", "-u", script]
+
+
+def program_command(request: LaunchRequest) -> list[str]:
+    """What the runtime starts: the script, or the computer shell."""
+    if request.shell:
+        return list(SHELL_COMMAND)
+    return python_command(request.script)
 
 
 def firejail_options(workspace: str, limits: ResourceLimits) -> list[str]:
@@ -75,6 +82,7 @@ async def _spawn(argv: Sequence[str], request: LaunchRequest):
     # ``asyncio.create_subprocess_exec`` to inspect the environment.
     return await asyncio.create_subprocess_exec(
         *argv,
+        stdin=asyncio.subprocess.PIPE if request.shell else None,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         cwd=request.workspace,
@@ -88,7 +96,7 @@ class NoIsolationRuntime(SandboxRuntime):
     isolating = False
 
     async def launch(self, request: LaunchRequest) -> Launched:
-        process = await _spawn(python_command(request.script), request)
+        process = await _spawn(program_command(request), request)
         return Launched(
             process=process,
             runtime=self.name,
@@ -134,7 +142,7 @@ class FirejailRuntime(SandboxRuntime):
 
     async def launch(self, request: LaunchRequest) -> Launched:
         argv = firejail_argv(
-            request.workspace, python_command(request.script), request.limits
+            request.workspace, program_command(request), request.limits
         )
         process = await _spawn(argv, request)
         return Launched(

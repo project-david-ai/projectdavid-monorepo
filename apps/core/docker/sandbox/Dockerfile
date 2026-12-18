@@ -15,7 +15,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     firejail \
     libmagic1 \
     supervisor \
-    sudo \
     curl \
     wget \
     vim \
@@ -47,8 +46,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-
-COPY docker/sandbox/computer_shell_netfilter.conf /app/computer_shell_netfilter.conf
 
 # --- gVisor (runsc): the runtime that generated code runs in ----------------------------------
 # gVisor is the default runtime of the Code Interpreter (SANDBOX_RUNTIME unset means gvisor), so
@@ -90,10 +87,9 @@ RUN set -eu; \
     fi
 
 # --- Create a restricted sandbox user ---
-RUN useradd -ms /bin/bash sandboxuser && \
-    echo 'sandboxuser ALL=(ALL) NOPASSWD: /usr/bin/firejail /bin/bash, /usr/bin/firejail /usr/bin/apt-get *, /usr/bin/firejail /usr/bin/pip' \
-      > /etc/sudoers.d/sandboxuser && \
-    chmod 440 /etc/sudoers.d/sandboxuser
+# The service runs as this user and has no way to root: the image has no sudo, and the computer
+# shell runs in the same isolation runtime as generated code (gVisor by default, INV-SBX-10).
+RUN useradd -ms /bin/bash sandboxuser
 
 # --- Prepare app directory ---
 RUN mkdir -p /app /var/log/supervisor && \

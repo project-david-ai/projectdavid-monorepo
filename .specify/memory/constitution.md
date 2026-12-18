@@ -1,4 +1,101 @@
 <!--
+Sync Impact Report (1.8.0)
+- Version change: 1.7.0 -> 1.8.0 (MINOR: principle II materially extended; nothing removed or
+  weakened). It takes effect when the pull request that carries it merges, which is the pull
+  request that carries 1.6.0 and 1.7.0.
+- Principle modified: II says, besides what it said, that deletion waits until the work admitted
+  before the quarantine has ended and recorded its evidence (requests in progress, detached
+  workers, and model calls that run on after their caller has gone, in whichever process they
+  run); that recording the end of such work is not new work and stays possible while erasure is
+  pending; and that only proof that the work cannot continue, never its age, may close it in its
+  place.
+  Why: the same pull request lets a managed model call run to its end after its caller leaves, so
+  that its final usage is recorded and its hold settles (spec 016, D38). Erasure counted only the
+  requests in progress and the Runs, and the end of an attempt took the same fence as new work,
+  so a call that outlived its request could lose its usage record to the deletion of the account,
+  and its own end was refused while the erasure was pending. On 2026-12-18 the review of the pull
+  request asked for administrative erasure to be verified in that window, with the accounting
+  evidence preserved, and against the erasure controls that had reached dev since the work began.
+- Invariants: PI-18 is new (process, context `identity`, spanning `identity` and `accounting`),
+  enforced, with three proofs and seven required mutants (M-PI18-01 to M-PI18-07). INV-IAM-04 is
+  restated: the quarantine refuses new work, and the end of work admitted before it is still
+  recorded. GAP-50 (medium, erasure could delete the usage record of a call that had not ended)
+  is registered and closed with the amendment. The catalogue has no open gap (50 closed).
+- Sections unchanged: principles I and III to XI; Domain model and invariant catalogue;
+  Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 002, 007 and 016 and the gap report of 001 name the
+  version; the specs of 002 and 007 carry the rule (002 FR-012, 007 FR-008 and FR-009), with tasks
+  001 T092, 002 T015, 007 T010 and 016 T052, and decision D39 of 016.
+-->
+
+<!--
+Sync Impact Report (1.7.0)
+- Version change: 1.6.0 -> 1.7.0 (MINOR: one rule added to the section "Development workflow and
+  repository boundaries"; no principle changed, nothing removed or weakened). It takes effect when
+  the pull request that carries it merges, which is the pull request that carries 1.6.0.
+- Section modified: Development workflow and repository boundaries gets a third bullet. A control
+  that lives in deployment configuration (the networks a container joins, the configuration it is
+  handed, its capabilities, devices and published ports) is delivered like code: the pull request
+  that adds or tightens one changes every compose file and every generator of one that the
+  repository ships, and the invariant suite holds a check that finds those files by itself. A
+  release does not reach a deployment that runs a compose file of its own, so the feature's
+  migration plan gives such a deployment the exact change, read-only checks, the rollback and the
+  credentials to rotate, and the control is in place there only once those checks pass. Facts
+  about a particular deployment are not recorded in the repository.
+  Why: 1.6.0 moved two controls of principle IX into the compose files (the network the sandbox
+  container joins and the configuration it is handed). A release carries the repository's compose
+  files, but a deployment that keeps a compose file of its own keeps its old arrangement after the
+  upgrade, and the gaps that the control closes stay open there until its operator makes the same
+  change. The suite checked a fixed list of compose files, so a compose file added later would not
+  have been checked either. On 2026-12-18 the maintainer asked why the rollout steps of the
+  migration plan are not part of the compose files, and for the Spec Kit artifacts, the
+  constitution included, to say how such a control reaches every deployment.
+- Invariants: INV-SBX-11 gets a proof that finds every compose file of the repository by itself (a
+  file that defines the sandbox service must be one that the suite checks; any other compose file
+  leaves the sandbox service, its image and its network alone), with three required mutants
+  (M-SBX11-10 to M-SBX11-12). No invariant is added and no gap is registered; the catalogue has no
+  open gap (49 closed).
+- Sections unchanged: Core Principles (I to XI); Domain model and invariant catalogue; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013 and 016 and the gap report of 001 name the version;
+  section 9.2 of the 013 migration plan carries what the rule asks of a migration plan for the
+  sandbox's controls, with tasks T029, T031 and T032 of 013.
+-->
+
+<!--
+Sync Impact Report (1.6.0)
+- Version change: 1.5.0 -> 1.6.0 (MINOR: principle IX extended with two rules; nothing removed or
+  weakened). It takes effect when the pull request that carries it merges.
+- Principle modified: IX says, besides what 1.5.0 said, that the commands that a model sends to a
+  shell (the computer tool) are code of the kind it governs and run in the same sandbox, with no
+  elevated mode; and that the container which holds the sandbox service holds only the
+  configuration that the service reads and shares a network only with the service that calls it,
+  with no way to the platform's other services, the host or the internet. Its first sentence is
+  unchanged (the coding agent's design quotes it and proposes its own amendment for its phase 2).
+  Why: the computer shell still ran outside the runtime seam with the service's environment, and
+  the sandbox container shared the stack's one network and its whole configuration file. The
+  principle already covered "any runtime of the same kind", but nothing made the shell or the
+  container provable, so neither was checked. On 2026-12-18 the maintainer asked for both to be
+  fixed and the Spec Kit artifacts updated in one pull request.
+- Invariants ratified by IX: INV-SBX-01 to INV-SBX-11 and PI-14 (context `sandbox`, renamed
+  "Execution sandbox (Code Interpreter and computer shell isolation)"). INV-SBX-10 (the computer
+  shell) and INV-SBX-11 (the container's settings and network) are new and enforced; INV-SBX-09
+  was tightened (no added capability and no device) and stays enforced.
+- Gaps registered with the amendment: GAP-48 (critical, the computer shell ran outside the
+  sandbox) and GAP-49 (high, the sandbox container shared the stack's network and configuration),
+  both closed with it, with regression tests and required mutants. The same pull request also
+  registers and closes GAP-46 and GAP-47 (medium, context `runs`, PI-17), which need no amendment.
+  The catalogue has no open gap (49 closed).
+- Sections unchanged: Domain model and invariant catalogue; Development workflow and repository
+  boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the Constitution Check already lists
+  IX).
+-->
+
+<!--
 Sync Impact Report (1.5.0)
 - Version change: 1.4.0 -> 1.5.0 (MINOR: principle XI extended with three rules, cross-references
   added to principles I, II, III and V; nothing removed or weakened). It takes effect when the pull
@@ -226,9 +323,14 @@ domain-separated hash), idempotent and complete (every key, protected ones inclu
 revoked). From that commit on, every admission path (authentication, run admission, execution
 ledger, inference accounting, credential issuance) MUST refuse new work for the account, in the
 same transaction and lock order (user, receipt, resource). Quarantine deletes nothing; deletion
-is a later, retryable step. Rationale: erasure must not race with new work, and a failed
-erasure must leave enough state to finish it.
-Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, INV-AUT-21, PI-01, PI-02, PI-03.
+is a later, retryable step, and it MUST wait until the work admitted before the quarantine has
+ended and recorded its evidence: requests in progress, detached workers, and model calls that run
+on after their caller has gone, in whichever process they run. Ending such work is not new work,
+so its end MUST stay recordable while erasure is pending; only proof that the work cannot
+continue, never its age, may close it in its place. Rationale: erasure must not race with new
+work, a failed erasure must leave enough state to finish it, and the evidence of work already
+done (the usage that is billed) must not be lost to the deletion.
+Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, INV-AUT-21, PI-01, PI-02, PI-03, PI-18.
 
 ### III. Aggregates own their invariants
 
@@ -314,8 +416,14 @@ configuration contains, that generated code may reach the host and the other ten
 so in the log when the service starts and for every execution. Rationale: the code acts on the
 operating system directly, so none of the service-layer checks of the other principles applies to
 what it does; the sandbox is the only boundary between it and another tenant, and a boundary that
-an operator has to ask for is one that most deployments do not get.
-Invariants: INV-SBX-01 to 09, PI-14.
+an operator has to ask for is one that most deployments do not get. The commands that a model sends
+to a shell (the computer tool) are code of this kind: they MUST run in the same sandbox, with the
+same allowlisted environment and no network, and there is no elevated shell. The container that
+holds the sandbox service MUST hold only the configuration that the service reads, never the
+platform's whole configuration, and MUST share a network only with the service that calls it, with
+no way to the platform's other services, the host or the internet; it is the second wall, for when
+the first one fails.
+Invariants: INV-SBX-01 to 11, PI-14.
 
 ### X. Agent execution is explicit, bounded and durable
 
@@ -400,6 +508,18 @@ Invariants: INV-AUT-01 to 22.
   request, which a maintainer merges. Releases and publications run only through the promotion and
   release workflows, behind the repository switches and protected environments; an agent never
   starts one and never changes a switch (AGENTS.md).
+- A control that lives in deployment configuration (the networks a container joins, the
+  configuration it is handed, its capabilities, devices and published ports) is delivered like
+  code. The pull request that adds or tightens one MUST change every compose file and every
+  generator of one that the repository ships, and the invariant suite MUST hold a check that finds
+  those files by itself and fails when one of them lacks the control, so that a file added later
+  cannot escape it. A release does not reach a deployment that runs a compose file of its own: the
+  feature's migration plan MUST give such a deployment the exact change, the read-only checks that
+  show the control in place where the stack serves, the rollback, and the credentials to rotate
+  when the old arrangement exposed them. For that deployment the control is in place only once
+  those checks pass there; the catalogue records a gap as closed when the repository's files are
+  fixed and says nothing about files that a deployment keeps. Facts about a particular deployment
+  (its hosts, its settings, what it exposed) are not recorded in this repository.
 - Nothing from the private portal repositories or the private organisation governance
   repository is copied here; a governance rule is paraphrased when it must be stated, never
   quoted.
@@ -417,4 +537,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.5.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-16
+**Version**: 1.8.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18

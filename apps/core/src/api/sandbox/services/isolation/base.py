@@ -10,13 +10,20 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from .policy import ResourceLimits
 
+#: The program a runtime starts for the computer shell: bash without the files that a login or
+#: an interactive shell would read, taking its commands from its standard input.
+SHELL_COMMAND = ("/bin/bash", "--noprofile", "--norc")
+
 
 @dataclass(frozen=True)
 class LaunchRequest:
-    """Everything a runtime needs to start one untrusted Python script.
+    """Everything a runtime needs to start one untrusted program.
 
     ``workspace`` is the only host directory the code may write to and
-    ``script`` is a file inside it. ``env`` is the already filtered
+    ``script`` is a file inside it, the Python program to run. With ``shell``
+    set there is no script: the runtime starts ``SHELL_COMMAND`` instead, with
+    its standard input open for commands (the computer shell), in the same
+    sandbox that a script would get. ``env`` is the already filtered
     environment: a runtime never adds service credentials to it.
     """
 
@@ -24,6 +31,7 @@ class LaunchRequest:
     script: str
     env: Mapping[str, str]
     limits: ResourceLimits
+    shell: bool = False
 
 
 @dataclass
@@ -31,7 +39,8 @@ class Launched:
     """A running execution.
 
     ``process`` follows the ``asyncio.subprocess.Process`` interface: merged
-    stdout and stderr on ``stdout``, ``wait``, ``kill`` and ``returncode``.
+    stdout and stderr on ``stdout``, ``wait``, ``kill`` and ``returncode``, and
+    for a shell its commands on ``stdin``.
     Killing it ends the whole sandbox. ``cleanup`` must run after the process
     is reaped, whatever the outcome, and removes the runtime's own state.
     """
