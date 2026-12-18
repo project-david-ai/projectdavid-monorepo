@@ -27,6 +27,9 @@ from projectdavid_orm.enums import StatusEnum
 from . import execution_ledger as _execution_ledger  # noqa: E402, F401
 from . import provider_keys as _provider_keys  # noqa: E402, F401
 from .base import Base
+from .vector_inventory import tables as _vector_inventory_tables
+
+_vector_inventory_tables(Base.metadata)
 from .inference_usage import InferenceUsageAttempt  # noqa: F401
 
 # --- Association Tables ---

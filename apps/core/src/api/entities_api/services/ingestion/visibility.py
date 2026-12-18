@@ -6,7 +6,7 @@ All destructive paths must share the tenant lock before worker activation.
 
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import inspect, or_, select, text
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import File, VectorStore, VectorStoreFile
@@ -16,7 +16,10 @@ from src.api.entities_api.services.ingestion.lifecycle import (
     Status,
     StoreStatus,
 )
-from src.api.entities_api.services.ingestion.payload_contract import MANAGED_MARKER
+from src.api.entities_api.services.ingestion.payload_contract import (
+    MANAGED_MARKER,
+    RAW_MARKER,
+)
 
 
 def _match(key, value):
@@ -47,13 +50,24 @@ def published_generations(db, store_id, owner_id, now):
     return list(db.execute(statement).tuples())
 
 
-def visibility_filter(generations, caller_filters=None):
+def visibility_filter(generations, caller_filters=None, *, raw_ids=()):
     """Preserve unmarked vectors; expose only exact published native identities.
 
     Nest caller conditions under AND so a caller's should/must_not cannot
     replace the publication boundary. Never fall back to an unfiltered query.
     """
-    alternatives = [{"is_empty": {"key": MANAGED_MARKER}}]
+    alternatives = [
+        {
+            "must": [
+                {"is_empty": {"key": MANAGED_MARKER}},
+                {"is_empty": {"key": RAW_MARKER}},
+            ]
+        }
+    ]
+    if raw_ids:
+        alternatives.append(
+            {"must": [_match(RAW_MARKER, True), {"has_id": list(raw_ids)}]}
+        )
     for association_id, generation, source_id in generations:
         alternatives.append(
             {
@@ -115,9 +129,22 @@ def query_visible_store(
             raise IngestionConflict("Vector store identity changed during encoding.")
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         generations = published_generations(db, store.id, owner_id, now)
+        raw_ids = []
+        if inspect(db.connection()).has_table("pd_raw_bytes"):
+            raw_ids = (
+                db.execute(
+                    text(
+                        "SELECT point_id FROM pd_raw_bytes WHERE payer=:p AND store_id=:s "
+                        "AND collection_name=:c FOR UPDATE"
+                    ),
+                    {"p": owner_id, "s": store.id, "c": store.collection_name},
+                )
+                .scalars()
+                .all()
+            )
         return manager.query_store(
             store_name=store.collection_name,
             query_vector=query_vector,
-            filters=visibility_filter(generations, filters),
+            filters=visibility_filter(generations, filters, raw_ids=raw_ids),
             **query_options,
         )

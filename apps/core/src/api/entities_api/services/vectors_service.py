@@ -176,6 +176,8 @@ class VectorStoreDBService:
         file_path: str,
         status: StatusEnum = StatusEnum.completed,
         meta_data: Optional[dict] = None,
+        *,
+        commit: bool = True,
     ) -> ValidationInterface.VectorStoreFileRead:
         """
         Creates a VectorStoreFile database record and increments the store's file count.
@@ -218,10 +220,12 @@ class VectorStoreDBService:
                     f"Pydantic validation failed for VectorStoreFileRead on file ID {db_file_record.id}: {validation_error}"
                 )
                 raise validation_error
-            self.db.commit()
+            if commit:
+                self.db.commit()
             return validated_model
         except IntegrityError as e:
-            self.db.rollback()
+            if commit:
+                self.db.rollback()
             if "Duplicate entry" in str(e.orig) or "violates unique constraint" in str(
                 e.orig
             ):
@@ -229,7 +233,8 @@ class VectorStoreDBService:
             else:
                 raise VectorStoreDBError(f"DB error creating file record: {e}") from e
         except Exception as e:
-            self.db.rollback()
+            if commit:
+                self.db.rollback()
             if validation_error:
                 raise VectorStoreDBError(
                     f"Validation failed for created file record: {str(validation_error)}"

@@ -1,3 +1,8 @@
+import hashlib
+import json
+import os
+import struct
+import uuid
 from functools import lru_cache
 from typing import List
 
@@ -16,6 +21,7 @@ from src.api.entities_api.services.ingestion.association_reconciliation import (
     detach_association,
     lock_active_store,
 )
+from src.api.entities_api.services.ingestion.inventory import record_raw
 from src.api.entities_api.services.ingestion.lifecycle import (
     IngestionConflict,
     Status,
@@ -572,6 +578,64 @@ def upsert_vectors(
             for md in metadata
         ]
     runtime = get_vector_runtime()
+    if os.environ.get("VECTOR_INVENTORY_SHADOW") == "1":
+        # Raw deletion and recovery must be integrated before enabling this path.
+        batch_id = str(uuid.uuid4())
+        evidence = []
+        for txt, vec, md in zip(data.texts, data.vectors, metadata):
+            payload = txt.encode("utf-8")
+            packed = struct.pack(f"<{len(vec)}f", *vec)
+            digest = hashlib.sha256(
+                json.dumps(
+                    [txt, md, data.vector_name], sort_keys=True, ensure_ascii=True
+                ).encode()
+                + packed
+            ).hexdigest()
+            path = md.get("file_path")
+            if path is not None and not isinstance(path, str):
+                raise HTTPException(status_code=422, detail="Invalid file path.")
+            evidence.append((path, len(payload) + len(packed), digest))
+        try:
+            result = _storage_call(
+                runtime.add_to_store,
+                store.collection_name,
+                data.texts,
+                data.vectors,
+                metadata,
+                vector_name=data.vector_name,
+                metered=True,
+            )
+            if len(result["point_ids"]) != len(evidence):
+                raise RuntimeError("Raw publication count mismatch")
+            for point_id, (path, size, digest) in zip(result["point_ids"], evidence):
+                record_raw(
+                    db,
+                    payer=store.user_id,
+                    store_id=store.id,
+                    collection_name=store.collection_name,
+                    point_id=str(point_id),
+                    batch_id=batch_id,
+                    file_path=path,
+                    nbytes=size,
+                    digest=digest,
+                    kind="publish",
+                )
+            record = None
+            if data.file:
+                record = service.create_vector_store_file(
+                    vector_store_id=vector_store_id,
+                    **data.file.model_dump(exclude={"status"}),
+                    status=data.file.status or ValidationInterface.StatusEnum.completed,
+                    commit=False,
+                )
+            db.commit()
+        except Exception:
+            db.rollback()
+            # Never delete on ambiguous commit. Unpublished marked points stay hidden.
+            raise
+        return VectorUpsertResult(
+            status="success", points_inserted=len(evidence), file=record
+        )
     result = _storage_call(
         runtime.add_to_store,
         store.collection_name,

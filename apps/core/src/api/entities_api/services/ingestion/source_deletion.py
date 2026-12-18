@@ -27,6 +27,13 @@ class SourceDeletionError(RuntimeError):
 
 
 def mark_association_deleted(store, row, now):
+    from sqlalchemy.orm import object_session
+
+    from .inventory import detach_association_inventory, inventory_available
+
+    db = object_session(row)
+    if db is not None and inventory_available(db):
+        detach_association_inventory(db, store, row)
     if row.status != Status.deleted:
         store.file_count = max(store.file_count - 1, 0)
         store.updated_at = now
