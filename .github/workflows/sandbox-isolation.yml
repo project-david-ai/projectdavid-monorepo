@@ -10,7 +10,10 @@ name: Sandbox isolation
 #           and are probed as negative controls);
 #   image   the sandbox image that the compose file builds, started with the privileges that the
 #           compose file grants and the configuration that the platform generates, runs gVisor:
-#           the start-up check is ready and the probes pass inside the container.
+#           the start-up check is ready and the probes pass inside the container. The container
+#           holds only the settings that the sandbox reads and reaches only its own network,
+#           which only the API shares (INV-SBX-11), under the dev compose file and under the one
+#           that the platform package starts.
 #
 # Isolation is REQUIRED here: a runner that cannot run a runtime fails the job instead of skipping
 # its tests (SANDBOX_ISOLATION_REQUIRED), so this check cannot pass by doing nothing. It is a
@@ -31,6 +34,8 @@ on:
       - apps/core/docker-compose.dev.example.yml
       - apps/core/.env.example
       - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/.env.example
       - .github/workflows/sandbox-isolation.yml
   push:
     branches: [dev]
@@ -41,6 +46,8 @@ on:
       - apps/core/docker-compose.dev.example.yml
       - apps/core/.env.example
       - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/.env.example
       - .github/workflows/sandbox-isolation.yml
   workflow_dispatch:
 
@@ -141,12 +148,13 @@ jobs:
         run: python -m pytest tests/sandbox_isolation --confcutdir=tests/sandbox_isolation -ra
 
   # The image that the platform ships, started the way the platform's compose file starts it: its
-  # privileges (cap_add, security_opt, devices), its non-root service user and the configuration
-  # that a new installation gets (the .env example). gVisor is the default runtime, so this is
-  # the check that the default works where it will run, not only on a runner with gVisor
-  # installed beside the tests. Docker on the runner applies its AppArmor profile (the runner's
-  # Ubuntu restricts unprivileged user namespaces by default), which is the part a stand-in cannot
-  # show. The first step reports what the host and the container allow; the later steps decide.
+  # privileges (security_opt, and no added capability or device), its non-root service user, its
+  # network and the configuration that a new installation gets (the .env example). gVisor is the
+  # default runtime, so this is the check that the default works where it will run, not only on a
+  # runner with gVisor installed beside the tests. Docker on the runner applies its AppArmor
+  # profile (the runner's Ubuntu restricts unprivileged user namespaces by default), which is the
+  # part a stand-in cannot show. The last step reports what the host and the container allow; the
+  # steps before it decide.
   image:
     name: sandbox image under the compose file (gvisor by default)
     runs-on: ubuntu-24.04
@@ -154,23 +162,57 @@ jobs:
     env:
       COMPOSE_FILE: docker-compose.dev.example.yml
       COMPOSE_PROJECT_NAME: sbxci
+      # The compose file that the platform package starts, and its configuration (from apps/core).
+      PLATFORM_COMPOSE: ../../packages/platform/projectdavid_platform/docker-compose.yml
+      PLATFORM_ENV: ../../packages/platform/projectdavid_platform/.env
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      # The configuration a new installation gets: the example the platform copies to .env. The
-      # compose file hands the whole file to the sandbox container (env_file).
+      # The image's Python, for the boundary checks (standard library only) and for fetching the
+      # probes' pytest outside the container.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      # The configuration a new installation gets: the example that each compose file's directory
+      # holds, copied to .env. The compose files hand the sandbox container only the names that
+      # they list for it from that file (INV-SBX-11).
       - name: Generate the configuration
         working-directory: apps/core
         run: |
           cp .env.example .env
-          grep -E '^(SANDBOX_RUNTIME|DISABLE_FIREJAIL|SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE)=' .env
+          cp "${PLATFORM_ENV}.example" "$PLATFORM_ENV"
+          grep -E '^(SANDBOX_RUNTIME|SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE)=' .env
 
       # No build argument: the default image must be the one that has gVisor in it.
       - name: Build the sandbox image the way the compose file does
         working-directory: apps/core
         run: docker compose build sandbox
+
+      # INV-SBX-11 on a real engine, for the dev compose file and for the one that the platform
+      # package starts (with the image built above). Canary values stand in for every credential
+      # in the configuration file: only the one that the sandbox needs may arrive, and it must.
+      - name: The sandbox container gets only the settings that the sandbox reads
+        working-directory: apps/core
+        run: |
+          python tests/sandbox_isolation/container_boundary.py environment
+          python tests/sandbox_isolation/container_boundary.py environment \
+            --file "$PLATFORM_COMPOSE" --env-file "$PLATFORM_ENV" \
+            --sandbox-image "${COMPOSE_PROJECT_NAME}-sandbox" --project-name sbxci-platform
+
+      # From the sandbox container only its own network answers: not the stack's services by name
+      # or address, not a port that they publish on the host, not a service of the host itself
+      # (its bridge has no address on the host), not the internet and not an outside name. The
+      # same targets answer from the stack's own network (the controls).
+      - name: The sandbox container reaches only its own network
+        working-directory: apps/core
+        run: |
+          python tests/sandbox_isolation/container_boundary.py network
+          python tests/sandbox_isolation/container_boundary.py network \
+            --file "$PLATFORM_COMPOSE" --env-file "$PLATFORM_ENV" \
+            --sandbox-image "${COMPOSE_PROJECT_NAME}-sandbox" --project-name sbxci-platform
 
       # The host prerequisite of the gates below: the runner is Ubuntu 24.04, which lets only programs
       # that have an AppArmor profile create a usable user namespace
@@ -214,17 +256,26 @@ jobs:
           assert state == {"state": "failed", "reason": "invalid configuration"}, state
           '
 
+      # pytest for the probes below, fetched here: the container's network has no way out
+      # (INV-SBX-11), so it installs from this directory and never from an index.
+      - name: Fetch pytest for the probes inside the container
+        run: >-
+          python -m pip download --disable-pip-version-check --only-binary=:all:
+          --dest "$RUNNER_TEMP/probe-wheels" pytest==8.4.2
+
       # The probes, inside the container: hostile programs against the gVisor sandbox that the
-      # service itself starts. pytest is installed at run time as root; the probes run as the
-      # service user.
+      # service itself starts. pytest is installed as root from the fetched wheels; the probes,
+      # the computer shell's among them, run as the service user.
       - name: Run the gVisor probes inside the container
         working-directory: apps/core
         run: |
           docker compose run --rm --no-deps -T \
             --volume "$PWD/tests:/app/tests:ro" \
+            --volume "$RUNNER_TEMP/probe-wheels:/probe-wheels:ro" \
             --entrypoint sh sandbox -c '
             set -eu
-            pip install --quiet --disable-pip-version-check pytest==8.4.2
+            pip install --quiet --disable-pip-version-check --no-index \
+              --find-links /probe-wheels pytest==8.4.2
             mkdir -p /srv/probe && chown sandboxuser /srv/probe
             cd /app
             exec runuser -u sandboxuser -- env \
@@ -262,7 +313,7 @@ jobs:
         run: |
           image="${COMPOSE_PROJECT_NAME}-sandbox"
           docker run --rm --entrypoint runsc "$image" --version | head -n 1
-          envelope=(--cap-add SYS_ADMIN --security-opt seccomp:unconfined --security-opt apparmor=unconfined --device /dev/fuse)
+          envelope=(--security-opt seccomp:unconfined --security-opt apparmor=unconfined)
           report() {
             title="$1"
             shift
@@ -273,12 +324,11 @@ jobs:
             echo "::endgroup::"
           }
           variants() {
-            report "before: the compose file's settings with Docker's default AppArmor profile" --cap-add SYS_ADMIN --security-opt seccomp:unconfined --device /dev/fuse
             report "the compose file's settings" "${envelope[@]}"
-            report "no SYS_ADMIN and no /dev/fuse" --security-opt seccomp:unconfined --security-opt apparmor=unconfined
-            report "SYS_ADMIN and Docker's default seccomp filter" --cap-add SYS_ADMIN --security-opt apparmor=unconfined
-            report "apparmor=unconfined alone" --security-opt apparmor=unconfined
-            report "systempaths=unconfined instead of apparmor=unconfined" --cap-add SYS_ADMIN --security-opt seccomp:unconfined --security-opt systempaths=unconfined --device /dev/fuse
+            report "the compose file's settings with Docker's default AppArmor profile" --security-opt seccomp:unconfined
+            report "apparmor=unconfined alone (Docker's default seccomp filter)" --security-opt apparmor=unconfined
+            report "earlier settings: SYS_ADMIN and /dev/fuse added" "${envelope[@]}" --cap-add SYS_ADMIN --device /dev/fuse
+            report "systempaths=unconfined instead of apparmor=unconfined" --security-opt seccomp:unconfined --security-opt systempaths=unconfined
             report "privileged" --privileged
           }
           sudo apparmor_parser -r -W /etc/apparmor.d/sandbox-runsc

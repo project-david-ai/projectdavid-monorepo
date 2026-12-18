@@ -462,6 +462,11 @@ checkout unchanged, and no commit or push is ever made.
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
+- A client sends its tool exchange (an assistant message with tool calls, then `tool` messages) to a
+  model of the `local` source: Core writes the prompt as text itself, so each call reaches the model
+  as an `<fc>` block in its assistant turn and each result as a user turn named after its tool, for
+  every model family; the call turn is never sent as `null` (research E37; PI-17 in
+  [005](../005-run-execution/spec.md)).
 - An Assistant with the coding tool is run with a chat-only route (today the direct DeepSeek Flash
   route, research E32): the request that drives the Run is refused with a fixed text, so it never
   runs as plain chat (INV-COD-01).

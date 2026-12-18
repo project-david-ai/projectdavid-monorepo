@@ -1,15 +1,15 @@
 # Quickstart: the execution sandbox
 
-How to prove it, check a host, switch it on and measure it. Setup for the invariant suite is in
-[001 quickstart](../001-platform-baseline/quickstart.md).
+How to prove it, check a host and a compose file, switch it on and measure it. Setup for the
+invariant suite is in [001 quickstart](../001-platform-baseline/quickstart.md).
 
 ## 1. The proofs that run everywhere (seconds)
 
 ```bash
 cd tests/invariants
-python -m pytest test_sandbox.py                       # 130 passed, none expected to fail
+python -m pytest test_sandbox.py                       # 139 passed, none expected to fail
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context sandbox     # 98 mutants, about 60 s
+python mutation/run_kill_list.py --context sandbox     # 122 mutants, about 65 s
 ```
 
 Run the kill list as an unprivileged user, as CI does: one mutant (M-SBX07-02) removes the step that
@@ -23,6 +23,11 @@ No real credential is involved: the tests use canary values only.
 export SANDBOX_ISOLATION_BASE=/srv/sandbox-isolation
 SANDBOX_ISOLATION_REQUIRED=1 python -m pytest apps/core/tests/sandbox_isolation -q
 ```
+
+The suite includes the computer shell's probes (`test_computer_shell.py`): the same questions asked
+of a shell that each runtime starts. Run it as an ordinary user with a clean environment, for example
+`env -i PATH=/usr/bin:/bin HOME=... python -m pytest ...`: Firejail refused both the `nobody` user and
+an environment of 256 variables or more in these runs.
 
 Without `SANDBOX_ISOLATION_REQUIRED=1` a runtime that is not installed skips its probes. The `none`
 runtime is the negative control: it must leak, which proves that the probes can see a leak (its
@@ -56,6 +61,27 @@ sudo apparmor_parser -r -W /etc/apparmor.d/sandbox-runsc
 docker exec --user sandboxuser sandbox_api python -m sandbox.cli.doctor --debug
 ```
 
+## 3a. Check the container's boundary (CI or a test machine)
+
+The compose files give the sandbox container only the settings that the sandbox reads and a network
+that only the API shares (INV-SBX-11). The boundary check shows that a real Docker engine (28.0 or
+later) does what they say, as the CI job `image` runs it:
+
+```bash
+cd apps/core
+cp .env.example .env                       # the configuration a new installation gets
+export COMPOSE_FILE=docker-compose.dev.example.yml COMPOSE_PROJECT_NAME=sbxci
+docker compose build sandbox
+python tests/sandbox_isolation/container_boundary.py environment   # canaries: only ADMIN_API_KEY arrives
+python tests/sandbox_isolation/container_boundary.py network       # nothing answers but its own network
+```
+
+`--file`, `--env-file`, `--sandbox-image` and `--project-name` check another compose file, such as
+the one the platform package starts. The check starts containers, a listener on the host and a
+stand-in API of its own, and takes its compose project down at the end, so it refuses to start when
+that project already has containers. Never run it on a host where the stack serves: the read-only
+checks for such a host are in [migration-plan.md](migration-plan.md), section 9.3.
+
 ## 4. Run it, and go back
 
 gVisor is the default: there is nothing to switch on. The sandbox image installs the pinned release
@@ -80,8 +106,9 @@ SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE=generated-code-can-reach-the-host-and-other
 
 An unknown value, an unacknowledged unsafe runtime, a malformed limit or a runtime that cannot
 start makes the service refuse every execution in fixed words instead of running unsandboxed, and
-`python -m sandbox.cli.doctor` says why. `DISABLE_FIREJAIL=true` no longer selects anything for
-the Code Interpreter. What a deployer checks before the upgrade, and how to go back, is in
+`python -m sandbox.cli.doctor` says why. `DISABLE_FIREJAIL=true` no longer selects anything, for
+the Code Interpreter or for the computer shell, which runs in the same runtime and is refused in the
+same way. What a deployer checks before the upgrade, and how to go back, is in
 [migration-plan.md](migration-plan.md).
 
 ## 5. Measure it
@@ -100,6 +127,9 @@ that produced it. Compare with [benchmarks.md](benchmarks.md) and redo the arith
 |---|---|
 | The seam, the runtimes, the limits | `apps/core/src/api/sandbox/services/isolation/` |
 | The handler | `apps/core/src/api/sandbox/services/code_execution_service.py` |
+| The computer shell | `apps/core/src/api/sandbox/services/shell_session.py` |
+| The compose files that start the sandbox | `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml` and its packaged copy, the generator `apps/core/src/api/entities_api/cli/generate_docker_compose.py` |
+| The container's boundary check | `apps/core/tests/sandbox_isolation/container_boundary.py` |
 | Invariant proofs | `tests/invariants/test_sandbox.py` |
 | Real-runtime probes | `apps/core/tests/sandbox_isolation/` |
 | Unit tests | `apps/core/tests/unit/test_sandbox_*.py` |

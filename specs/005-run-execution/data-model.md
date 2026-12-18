@@ -62,6 +62,13 @@ What the code enforces:
   same run, so it counts against `max_turns`) and fails the run with `EMPTY_REPLY` when that turn
   is empty too; a turn that gave something earns the next empty one its own second try. A research
   role is judged by the research branch of the engine instead (PI-13; GAP-19 closed 2026-12-13).
+- A run's tool exchanges (the call turns of the assistant and the `tool` messages with their
+  results) reach the model however its prompt is written. Where Core writes it as text itself (the
+  vLLM worker, and the local source of the OpenAI-compatible route in
+  [016](../016-coding-agent/spec.md)), `text_protocol_history` rewrites each call as the `<fc>`
+  block of Core's tool protocol in its assistant turn and each run of results as one user turn
+  named after its tool, before any family template runs; while a model writes its calls, the end
+  of each call closes its block (PI-17; GAP-46 and GAP-47 closed 2026-12-18).
 - One non-terminal run per thread (INV-RUN-01), at admission and when a finished run resumes;
   the terminal statuses are `completed`, `failed`,
   `cancelled` and `expired`. `cancelling` exists in the vocabulary without special handling in

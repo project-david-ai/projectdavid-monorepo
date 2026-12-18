@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 108 | 0 | 0 | 108 |
-| process | 15 | 0 | 0 | 15 |
+| aggregate | 110 | 0 | 0 | 110 |
+| process | 16 | 0 | 0 | 16 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 126 | 0 | 0 | 126 |
+| **all** | 129 | 0 | 0 | 129 |
 
-374 test functions prove them, 45 gaps are registered (0 open, 45 closed) and 676 mutants are required to be killed.
+384 test functions prove them, 49 gaps are registered (0 open, 49 closed) and 706 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -332,6 +332,15 @@ A model turn that ends with no reply and no tool call completes no run and leave
 - Tests: `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`
 - Closed gaps: GAP-19 (medium)
 - Mutants: M-PI13-01, M-PI13-02, M-PI13-03, M-PI13-04, M-PI13-05, M-PI13-06, M-PI13-07, M-PI13-08, M-PI13-09, M-PI13-10, M-PI13-11, M-PI13-12, M-PI13-13, M-PI13-14, M-PI13-15, M-PI13-16, M-PI13-17, M-PI13-18, M-PI13-19, M-PI13-20, M-PI13-21
+
+### PI-17: process across runs, conversation, accounting, enforced
+
+A prompt that Core writes as text itself (the vLLM worker of the Run path and the local source of the OpenAI-compatible route) carries every tool exchange in a form that every model family's template prints: each call in its assistant turn, as the `<fc>` block that Core's system prompt asks a model to write, never as an empty turn or `null`, and each result in a user turn that names the tool it came from, never left to a template that knows no `tool` role. While a model writes its calls, the end of each call closes its block, so two calls written back to back are two calls and neither is lost.
+
+- Code: `apps/core/src/api/entities_api/clients/renderers/tool_history.py::text_protocol_history`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state`
+- Tests: `test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model`, `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls`
+- Closed gaps: GAP-46 (medium), GAP-47 (medium)
+- Mutants: M-PI17-01, M-PI17-02, M-PI17-03, M-PI17-04, M-PI17-05, M-PI17-06
 
 ## Execution ledger (`ledger`)
 
@@ -742,7 +751,7 @@ The SDK run monitor recognises every status the server publishes, including acti
 - Closed gaps: GAP-09 (high)
 - Mutants: M-PI11-01, M-PI11-02, M-PI11-03, M-PI11-04, M-PI11-05, M-PI11-06, M-PI11-07, M-PI11-08, M-PI11-09, M-PI11-10
 
-## Execution sandbox (Code Interpreter isolation) (`sandbox`)
+## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
 Spec: [`013-execution-sandbox`](../../../specs/013-execution-sandbox/spec.md).
 
@@ -819,12 +828,30 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
-The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
+The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (no added capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
 
-- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`
 - Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
-- Closed gaps: GAP-21 (critical)
-- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09, M-SBX09-10, M-SBX09-11
+- Closed gaps: GAP-21 (critical), GAP-49 (high)
+- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09, M-SBX09-10, M-SBX09-11, M-SBX09-12, M-SBX09-13
+
+### INV-SBX-10: aggregate ExecutionSandbox, enforced
+
+The computer shell is untrusted code of the same kind as generated code and runs in the same sandbox. Each session starts its shell through the runtime that the configuration chooses for the Code Interpreter (gVisor by default: its own kernel, no network, a read-only root and the session's workspace as the only writable host path), with the allowlisted environment of generated code and the workspace as its home. A session that asks for an elevated shell, whose configuration the sandbox refuses or whose runtime failed the start-up check is refused in fixed words and nothing is started: there is no fallback to a shell outside the sandbox, and the sandbox image gives its user no way to root. Whichever way a session ends, the shell and everything it started are killed, the runtime is cleaned up and the workspace is removed.
+
+- Code: `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/shell_session.py::shell_environment`, `apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`, `apps/core/src/api/sandbox/services/isolation/legacy.py::program_command`, `apps/core/docker/sandbox/Dockerfile`
+- Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`
+- Closed gaps: GAP-48 (critical)
+- Mutants: M-SBX10-01, M-SBX10-02, M-SBX10-03, M-SBX10-04, M-SBX10-05, M-SBX10-06, M-SBX10-07, M-SBX10-08, M-SBX10-09, M-SBX10-10, M-SBX10-11, M-SBX10-12, M-SBX10-13
+
+### INV-SBX-11: aggregate IsolationPolicy, enforced
+
+The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No overlay of the platform adds a service to that network.
+
+- Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
+- Tests: `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
+- Closed gaps: GAP-49 (high)
+- Mutants: M-SBX11-01, M-SBX11-02, M-SBX11-03, M-SBX11-04, M-SBX11-05, M-SBX11-06, M-SBX11-07, M-SBX11-08, M-SBX11-09
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -1217,3 +1244,7 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-43 | low | INV-AUT-06 | Two methods attached and detached vector stores with no ownership check | Closed 2026-12-16: the two methods are removed. A proof reads the sources and fails if a method with such a name returns, or if any module other than the Assistant service writes an Assistant's vector stores. | `test_execution_authority_boundaries.py::test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check` |
 | GAP-44 | medium | INV-AUT-21 | The training API skipped the erasure fence and the kind of key | Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency calls them after it has validated the key, and the proofs compare the copies, drive the training dependency itself and fail if the application imports the main API or takes anything but the key model from the ORM (the first version of the fix imported the ORM's model of the receipts, and the build of the training image showed that the release of the ORM that the image resolves does not have it). | `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack` |
 | GAP-45 | medium | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone | Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the resolver names the owner, and a deployment that serves a fine-tuned model is used only for that model's owner, whichever identifier matched it; the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server. | `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
+| GAP-46 | medium | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results | Closed 2026-12-18 (spec 016, phase 1, found while the local source was checked): the shared template entry point rewrites every exchange first (`text_protocol_history`), so the Run path's vLLM worker, the Sovereign Forge deployments and the route's local source all send each call and each result, for every family. | `test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model` |
+| GAP-47 | medium | PI-17 | Two tool calls written back to back were lost | Closed 2026-12-18 (spec 016, phase 1): `_handle_chunk_accumulation` and `_update_stream_state` close the block on the normaliser's call report, so each call gets a block of its own whatever the size of the deltas. | `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls` |
+| GAP-48 | critical | INV-SBX-10 | The computer shell ran outside the sandbox with the service's environment | Closed 2026-12-18: each session starts bash through the configured runtime (gVisor by default: its own kernel, no network, a read-only root, the session's workspace as the only writable host path) with the allowlisted environment; an elevated session, a configuration the sandbox refuses and a runtime that failed its start-up check are refused in fixed words with nothing started; the image has no sudo, no sudoers rule and no network filter for the shell. The shell has no network until the allow-listed egress of spec 016. | `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root` |
+| GAP-49 | high | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole .env | Closed 2026-12-18: every compose file that the platform ships (the platform compose and its packaged copy, the generated one and the dev example) puts the sandbox on `sandbox_network` (internal, shared only with the API), publishes no port of it, lists the variables that the sandbox reads in place of the .env file (the admin key is the only credential among them) and gives the container no added capability and no device. The network also has Docker's isolated gateway mode (Docker Engine 28.0 or later): on a real engine an internal network alone still let a container reach the host's own services through its bridge's address, and with the mode the bridge has none. The CI job `image` checks both compose files on a real engine (`apps/core/tests/sandbox_isolation/container_boundary.py`). | `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`, `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |

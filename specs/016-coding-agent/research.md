@@ -186,6 +186,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n 'error.get("code") == "invalid_value"' -- $C/clients/unified_async_client.py`;
   `git grep -n 'maximum context length is' -- $C/clients/unified_async_client.py`;
   `git grep -n -A 5 'except ManagedContextLengthExceeded:' -- $C/services/openai_compat_service.py`.
+- **E37** (found on 2026-12-18, while the `local` source was checked, on `dev` at `361f83b` and on
+  the phase 1 branch) A prompt that Core writes as text itself, through the vLLM worker that the
+  Run path and the `local` source use, lost a run's tool exchanges: the family templates print a
+  message's role and text, so a call turn showed as an empty assistant turn (a client's, from the
+  route, as `null`), and six of the eight templates print no `tool` message, so the model never saw
+  a result. The engine also collected two calls written back to back into one block that the parser
+  cannot read, so neither ran. Both were fixed in the phase 1 pull request (spec 005, PI-17; GAP-46
+  and GAP-47): `text_protocol_history` writes each exchange in Core's text protocol before any
+  template runs, and the engine closes a call's block at its end.
+  `git grep -n 'text_protocol_history' -- $C/clients/vllm_raw_stream.py`;
+  `git grep -n 'def text_protocol_history' -- $C/clients/renderers/tool_history.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -514,7 +525,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example (phase 2a); the egress proxy service, its network and the CA files (phase 2b) |
 | sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI and its ACP mode later |
-| sandbox (013) | the isolation seam, gVisor, limits, admission | a session launch kind, environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b) |
+| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
 

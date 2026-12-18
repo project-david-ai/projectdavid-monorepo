@@ -1,4 +1,4 @@
-"""Execution sandbox context, INV-SBX-01 to INV-SBX-09 and PI-14: untrusted code runs in a
+"""Execution sandbox context, INV-SBX-01 to INV-SBX-11 and PI-14: untrusted code runs in a
 disposable sandbox with the least privilege that lets it work.
 
 The Code Interpreter runs Python that a model wrote, for a tenant who may never have read it. The
@@ -6,7 +6,9 @@ code acts on the operating system directly, so none of the service-layer checks 
 contexts apply to what it does: only the sandbox keeps it from another tenant's files, from the
 service's credentials and from the host. The sandbox service chooses an isolation runtime (``none``,
 ``firejail`` or ``gvisor``, see ``sandbox/services/isolation``), starts one disposable sandbox for
-each execution and disposes of it whichever way the execution ends.
+each execution and disposes of it whichever way the execution ends. The Computer tool's shell is
+untrusted code of the same kind and runs in the same runtime (INV-SBX-10), and the container the
+service runs in reaches only the API and holds only what the service reads (INV-SBX-11).
 
 What this suite proves is what can be proved offline and fast, in every CI run:
 
@@ -49,12 +51,13 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from sandbox.services import account_drain, core_artifacts, run_workspaces
+from sandbox.services import account_drain, core_artifacts, run_workspaces, shell_session
 from sandbox.services import code_execution_service as execution
 from sandbox.services.isolation import (
     DEFAULT_RUNTIME,
     HARDENED_LIMITS,
     RUNTIME_NAMES,
+    SHELL_COMMAND,
     UNSAFE_ACKNOWLEDGEMENT,
     UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
     UNSAFE_RUNTIMES,
@@ -79,7 +82,8 @@ from sandbox.services.isolation import (
     startup_check,
     watchdog,
 )
-from sandbox.services.isolation.policy import STOPPED_WORDS
+from sandbox.services.isolation.policy import LIMIT_VARIABLES, STOPPED_WORDS
+from sandbox.services.room_manager import RoomManager
 from sandbox.services.isolation.workspace import tree_usage
 
 pytestmark = pytest.mark.skipif(
@@ -1028,16 +1032,18 @@ class GVisorRig:
         settings = gvisor.GVisorSettings(state_dir=str(tmp_path / "gvisor-state"))
         self.runtime = gvisor.GVisorRuntime(limits or HARDENED_LIMITS, settings)
 
-    def launch(self, workspace_name="execution-1"):
+    def launch(self, workspace_name="execution-1", *, shell=False, env=None):
         workspace = self.tmp_path / "tenants" / workspace_name
         workspace.mkdir(parents=True)
         script = workspace / "script.py"
-        script.write_text("print(1)\n")
+        if not shell:
+            script.write_text("print(1)\n")
         request = LaunchRequest(
             workspace=str(workspace),
-            script=str(script),
-            env={"PATH": str(self.prefix / "bin")},
+            script="" if shell else str(script),
+            env=env if env is not None else {"PATH": str(self.prefix / "bin")},
             limits=self.runtime.limits,
+            shell=shell,
         )
         launched = asyncio.run(self.runtime.launch(request))
         argv, kwargs = self.calls[-1]
@@ -2042,6 +2048,8 @@ def test_the_configuration_the_platform_generates_selects_an_isolating_runtime(
             continue
         if UNSAFE_ACKNOWLEDGEMENT_VARIABLE in settings:
             weak.append(f"{relative} carries the acknowledgement of an unsafe runtime")
+        if "DISABLE_FIREJAIL" in settings:  # retired: it chooses nothing any more
+            weak.append(f"{relative} still writes the retired DISABLE_FIREJAIL")
         try:
             runtime = create_runtime(settings)
         except IsolationConfigError as error:
@@ -2097,11 +2105,13 @@ def test_the_sandbox_image_installs_the_runtime_that_the_default_selects(code_ro
 COMPOSE_SOURCES = {
     "apps/core/docker-compose.dev.example.yml": "yaml",
     "packages/platform/docker-compose.yml": "yaml",
+    # The copy inside the platform package is the one the orchestration tooling starts.
+    "packages/platform/projectdavid_platform/docker-compose.yml": "yaml",
     "apps/core/src/api/entities_api/cli/generate_docker_compose.py": "python",
 }
 
 
-def sandbox_service(path: Path, kind: str) -> dict:
+def compose_document(path: Path, kind: str) -> dict:
     text = path.read_text(encoding="utf-8")
     if kind == "python":
         for node in ast.walk(ast.parse(text)):
@@ -2114,18 +2124,36 @@ def sandbox_service(path: Path, kind: str) -> dict:
                 break
         else:
             pytest.fail(f"no compose_yaml in {path}")
-    return yaml.safe_load(text)["services"]["sandbox"]
+    return yaml.safe_load(text)
+
+
+def sandbox_service(path: Path, kind: str) -> dict:
+    return compose_document(path, kind)["services"]["sandbox"]
+
+
+def compose_files(code_root: Path) -> dict[str, dict]:
+    """Every compose file that the platform ships and this copy of the code holds, parsed."""
+    found = {
+        relative: compose_document(code_root / relative, kind)
+        for relative, kind in COMPOSE_SOURCES.items()
+        if (code_root / relative).is_file()
+    }
+    if not found:
+        pytest.fail("no compose file was found")
+    return found
 
 
 #: What the sandbox container is given, and what the real-image job of the workflow
 #: ``sandbox-isolation`` runs the image with. gVisor runs rootless inside it, as the service
 #: user, which needs user namespaces and mounts: Docker's default seccomp filter refuses the
 #: first and its default AppArmor profile (``deny mount``) the second, measured on a runner
-#: (the job prints the failing runsc stage for each setting that was tried).
+#: (the job prints the failing runsc stage for each setting that was tried). It needs no added
+#: capability and no device, measured too: SYS_ADMIN and /dev/fuse served only the computer
+#: shell's own Firejail call, which the shell no longer makes (INV-SBX-10).
 SANDBOX_PRIVILEGES = {
-    "cap_add": {"SYS_ADMIN"},
+    "cap_add": set(),
     "security_opt": {"seccomp:unconfined", "apparmor:unconfined"},
-    "devices": {"/dev/fuse"},
+    "devices": set(),
 }
 
 
@@ -2179,6 +2207,394 @@ def test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs
     # It allows what runsc needs and nothing else: no capability, file or network rule.
     inside = [line for line in lines[lines.index(headers[0]) + 1 :] if line != "}"]
     assert inside == ["userns,"]
+
+
+# =================================================================================================
+# INV-SBX-10  The computer shell runs in the sandbox, like generated code
+# =================================================================================================
+
+SHELL_UNAVAILABLE = "Computer shell unavailable. Contact the operator."
+SHELL_NOT_ELEVATED = "Elevated computer shells are not available."
+ROOM = "thread_1"
+
+
+class ShellSpy(legacy.NoIsolationRuntime):
+    """The development runtime, a real bash with no isolation, recording what a session asks.
+
+    Its launch is the real one of ``legacy`` (``program_command`` and ``_spawn``). A test hands it
+    to the session in place of the configured runtime: the shell is real and nothing isolates it,
+    because what is under test is what the session asks of a runtime.
+    """
+
+    name = "shell-spy"
+    isolating = True
+    tenant_isolated = True
+    host_isolated = True
+
+    def __init__(self, reaper, limits=None):
+        super().__init__(limits or HARDENED_LIMITS)
+        self.reaper = reaper
+        self.requests: list[LaunchRequest] = []
+        self.processes: list = []
+        self.cleaned = 0
+
+    async def launch(self, request):
+        self.requests.append(request)
+        launched = await super().launch(request)
+        self.processes.append(launched.process)
+        self.reaper.leaders.append(launched.process.pid)
+
+        async def cleanup():
+            self.cleaned += 1
+
+        launched.cleanup = cleanup
+        return launched
+
+
+class ShellSocket:
+    """The Computer tool's websocket: sends the session its actions, records what the room hears."""
+
+    def __init__(self):
+        self.client_state = SimpleNamespace(name="CONNECTED")
+        self.inbox: asyncio.Queue = asyncio.Queue()
+        self.frames: list[dict] = []
+        self.closes = 0
+
+    async def receive_text(self):
+        return await self.inbox.get()
+
+    async def send_json(self, frame):
+        self.frames.append(frame)
+
+    async def close(self):
+        self.closes += 1
+
+    @property
+    def output(self) -> str:
+        return "".join(
+            frame["content"] for frame in self.frames if frame["type"] == "shell_output"
+        )
+
+    def completions(self) -> int:
+        return sum(1 for frame in self.frames if frame["type"] == "command_complete")
+
+    async def run(self, command: str, seconds: float = 15.0) -> None:
+        """Send one command and wait until the session says that it is complete."""
+        before = self.completions()
+        await self.inbox.put(json.dumps({"action": "shell_command", "command": command}))
+        deadline = time.monotonic() + seconds
+        while self.completions() <= before:
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{command!r} never completed: {self.frames[-4:]}")
+            await asyncio.sleep(0.01)
+
+    async def leave(self) -> None:
+        await self.inbox.put(json.dumps({"action": "disconnect"}))
+
+
+@pytest.fixture
+def shell_room(monkeypatch, tmp_path, reaper):
+    """What a computer shell session runs among: its sessions directory and the service's
+    environment (canary credentials in it), with uploads recorded instead of sent."""
+    base = tmp_path / "sessions"
+    monkeypatch.setattr(shell_session, "SESSIONS_BASE_DIR", str(base))
+    for name, value in CANARIES.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("SANDBOX_RUNTIME", raising=False)
+    monkeypatch.delenv(UNSAFE_ACKNOWLEDGEMENT_VARIABLE, raising=False)
+    uploads: list[tuple[str, str]] = []
+
+    async def upload(owner, filename, path, **kwargs):
+        uploads.append((owner, filename))
+        return {"id": f"file_{len(uploads)}", "url": f"/files/{len(uploads)}"}
+
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    return SimpleNamespace(base=base, uploads=uploads, reaper=reaper)
+
+
+def open_shell(room, *, runtime=None, elevated=False):
+    socket = ShellSocket()
+    session = shell_session.PersistentShellSession(
+        socket, ROOM, RoomManager(), elevated, owner_id=OWNER, runtime=runtime
+    )
+    return session, socket
+
+
+@pytest.mark.invariant("INV-SBX-10")
+def test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment(
+    shell_room,
+):
+    # With nothing configured, a session gets the runtime of generated code: gVisor.
+    session, _ = open_shell(shell_room)
+    assert session.runtime is not None and session.runtime.name == DEFAULT_RUNTIME
+    remove_tree(session.session_dir)
+
+    spy = ShellSpy(shell_room.reaper)
+    session, socket = open_shell(shell_room, runtime=spy)
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run("env")
+        await socket.leave()
+        await asyncio.wait_for(started, 15)
+
+    asyncio.run(scenario())
+    [request] = spy.requests
+    assert request.shell is True and request.script == ""
+    assert request.limits == spy.limits
+    # The session's own workspace, under its owner's directory, is the shell's home.
+    owner_dir = shell_room.base / hashlib.sha256(OWNER.encode()).hexdigest()
+    assert Path(request.workspace).parent == owner_dir
+    assert request.workspace == session.session_dir
+    # The environment of generated code and nothing else of the service's.
+    assert dict(request.env) == {
+        **build_child_env(os.environ),
+        "HOME": session.session_dir,
+    }
+    assert {n for n in request.env if not n.startswith("LC_")} <= ALLOWED_CHILD_NAMES
+    assert f"HOME={session.session_dir}" in socket.output, "the shell ran with it"
+    for name, value in CANARIES.items():
+        assert name not in socket.output and value not in socket.output
+
+
+@pytest.mark.invariant("INV-SBX-10")
+def test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code(
+    tmp_path, monkeypatch
+):
+    for name, value in CANARIES.items():
+        monkeypatch.setenv(name, value)
+    rig = GVisorRig(tmp_path, monkeypatch)
+    workspace = tmp_path / "tenants" / "session-1"
+    env = shell_session.shell_environment(os.environ, str(workspace))
+    run = rig.launch("session-1", shell=True, env=env)
+    process = run.spec["process"]
+    # bash and nothing else, started the way a script is: its errors on its output.
+    assert process["args"] == ["/bin/sh", "-c", 'exec "$@" 2>&1', "sh", *SHELL_COMMAND]
+    # The sandbox a script gets: a read-only root, no privilege, a network namespace of its own
+    # with nothing in it, and the session's workspace as the only writable host path.
+    assert run.spec["root"]["readonly"] is True
+    assert process["noNewPrivileges"] is True
+    assert not any(process["capabilities"].values())
+    assert {"type": "network"} in run.spec["linux"]["namespaces"]
+    assert "--network=none" in run.argv
+    writable = [
+        m for m in run.spec["mounts"] if m["type"] == "bind" and "rw" in m["options"]
+    ]
+    assert [(m["destination"], m["source"]) for m in writable] == [
+        ("/workspace", str(run.workspace))
+    ]
+    # Its commands reach it on its standard input; nothing of the service's environment does.
+    assert run.kwargs["stdin"] == asyncio.subprocess.PIPE
+    text = json.dumps(run.spec)
+    for name, value in CANARIES.items():
+        assert name not in text and value not in text
+    asyncio.run(run.launched.cleanup())
+
+
+@pytest.mark.invariant("INV-SBX-10")
+@pytest.mark.parametrize(
+    "case", ["elevated", "refused-configuration", "runtime-failed-its-check"]
+)
+def test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox(
+    case, shell_room, monkeypatch, tmp_path
+):
+    spy = ShellSpy(shell_room.reaper)
+    runtime, elevated, words = spy, False, SHELL_UNAVAILABLE
+    if case == "elevated":
+        elevated, words = True, SHELL_NOT_ELEVATED
+    elif case == "refused-configuration":
+        # The session builds its runtime from a configuration the sandbox refuses: an unsafe
+        # runtime without the acknowledgement.
+        monkeypatch.setenv("SANDBOX_RUNTIME", "none")
+        runtime = None
+    else:
+        # The start-up check found the runtime unusable: gVisor with no runsc.
+        state = startup_check(
+            {
+                "SANDBOX_GVISOR_RUNSC": str(tmp_path / "no-such-runsc"),
+                "SANDBOX_GVISOR_STATE_DIR": str(tmp_path / "state"),
+            }
+        )
+        assert state["state"] == "failed"
+    session, socket = open_shell(shell_room, runtime=runtime, elevated=elevated)
+    workspace = Path(session.session_dir)
+
+    asyncio.run(asyncio.wait_for(session.start(), 5))
+    # Fixed words, then the end of the command, so the tool never waits; nothing started.
+    assert socket.frames == [
+        {"type": "shell_error", "thread_id": ROOM, "content": words},
+        {"type": "command_complete", "thread_id": ROOM},
+    ]
+    assert spy.requests == []
+    assert not workspace.exists()
+    assert socket.closes == 1
+
+
+@pytest.mark.invariant("INV-SBX-10")
+def test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind(shell_room):
+    spy = ShellSpy(shell_room.reaper)
+    session, socket = open_shell(shell_room, runtime=spy)
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run("sleep 300 & echo child=$!")
+        await socket.run("echo report > report.txt")
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    [shell] = spy.processes
+    child = int(re.search(r"child=(\d+)", socket.output).group(1))
+    shell_room.reaper.children.append(child)
+    # The shell and what it started are killed, the runtime is cleaned up once, the files are
+    # handed over as the owner's and the workspace is removed.
+    assert gone(shell.pid) and gone(child)
+    assert spy.cleaned == 1
+    assert shell_room.uploads == [(OWNER, "report.txt")]
+    assert not Path(session.session_dir).exists()
+    assert socket.closes == 1
+
+
+@pytest.mark.invariant("INV-SBX-10")
+def test_the_sandbox_image_gives_its_user_no_way_to_root(code_root):
+    docker = code_root / "apps/core/docker/sandbox"
+    text = "\n".join(
+        line
+        for line in (docker / "Dockerfile").read_text("utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    )
+    packages = re.search(
+        r"apt-get install -y --no-install-recommends \\\n(.*?)&& apt-get clean",
+        text,
+        flags=re.S,
+    )
+    assert packages, "the package list of the image moved"
+    assert "sudo" not in packages.group(1).split()
+    assert "sudoers" not in text and "NOPASSWD" not in text
+    # The service, and so every shell it starts, runs as the unprivileged user.
+    assert "user=sandboxuser" in (docker / "supervisord.conf").read_text("utf-8")
+
+
+# =================================================================================================
+# INV-SBX-11  The sandbox container reaches only the API and holds only what the sandbox reads
+# =================================================================================================
+
+SANDBOX_SOURCE = "apps/core/src/api/sandbox"
+#: Read by the service, and set by the image, not by a deployment.
+SET_BY_THE_IMAGE = frozenset({"PATH"})
+#: Read only to tell an operator that it no longer chooses anything (INV-SBX-02).
+RETIRED = frozenset({"DISABLE_FIREJAIL"})
+#: The one credential among them: the service calls the API's internal sandbox routes with it.
+SANDBOX_CREDENTIALS = frozenset({"ADMIN_API_KEY"})
+SANDBOX_NETWORK = "sandbox_network"
+#: Docker gives an internal network's bridge an address on the host, and through it a container on
+#: the network reaches every host service that listens on all addresses. This mode gives the bridge
+#: no address (Docker Engine 28.0 or later).
+ISOLATED_GATEWAY = {
+    "com.docker.network.bridge.gateway_mode_ipv4": "isolated",
+    "com.docker.network.bridge.gateway_mode_ipv6": "isolated",
+}
+
+
+def names_the_sandbox_reads(code_root: Path) -> set[str]:
+    """Every environment variable that the sandbox service reads, found in its source."""
+    names = set(LIMIT_VARIABLES)  # read in a loop over the table of limits
+    for path in sorted((code_root / SANDBOX_SOURCE).rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        constants = {
+            target.id: node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+            for target in node.targets
+            if isinstance(target, ast.Name)
+        }
+        for node in ast.walk(tree):
+            argument = None
+            if isinstance(node, ast.Call) and node.args:
+                func = node.func
+                if isinstance(func, ast.Attribute):
+                    called, owner = func.attr, ast.unparse(func.value)
+                else:
+                    called, owner = getattr(func, "id", ""), ""
+                if called == "getenv" or (
+                    called == "get" and owner.split(".")[-1] == "environ"
+                ):
+                    argument = node.args[0]
+            elif (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.ctx, ast.Load)
+                and ast.unparse(node.value).split(".")[-1] == "environ"
+            ):
+                argument = node.slice
+            if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+                names.add(argument.value)
+            elif isinstance(argument, ast.Name) and argument.id in constants:
+                names.add(constants[argument.id])
+    return names
+
+
+@pytest.mark.invariant("INV-SBX-11")
+def test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads(code_root):
+    expected = names_the_sandbox_reads(code_root) - SET_BY_THE_IMAGE - RETIRED
+    # The search finds what the service is known to read.
+    assert {
+        "ADMIN_API_KEY",
+        "SANDBOX_API_BASE_URL",
+        "SANDBOX_RUNTIME",
+        UNSAFE_ACKNOWLEDGEMENT_VARIABLE,
+        "SANDBOX_GVISOR_RUNSC",
+        "SANDBOX_LIMIT_MEMORY_MB",
+    } <= expected
+    for relative, document in compose_files(code_root).items():
+        service = document["services"]["sandbox"]
+        assert "env_file" not in service, f"{relative}: the whole .env reaches the sandbox"
+        environment = service.get("environment")
+        assert isinstance(environment, list), f"{relative}: list the names, without values"
+        assert not [item for item in environment if "=" in str(item)], relative
+        assert len(environment) == len(set(environment)), relative
+        assert set(environment) == expected, f"{relative}: {sorted(set(environment) ^ expected)}"
+    credentials = {
+        name
+        for name in expected
+        if re.search(r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|DATABASE", name)
+    }
+    assert credentials == SANDBOX_CREDENTIALS
+
+
+@pytest.mark.invariant("INV-SBX-11")
+def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code_root):
+    for relative, document in compose_files(code_root).items():
+        services = document["services"]
+        sandbox = services["sandbox"]
+        assert list(sandbox.get("networks") or []) == [SANDBOX_NETWORK], relative
+        for key in ("network_mode", "ports", "expose", "extra_hosts"):
+            assert key not in sandbox, f"{relative}: {key}"
+        network = (document.get("networks") or {}).get(SANDBOX_NETWORK) or {}
+        assert network.get("driver") == "bridge", relative
+        assert network.get("internal") is True, f"{relative}: the network has a way out"
+        options = network.get("driver_opts") or {}
+        assert {key: options.get(key) for key in ISOLATED_GATEWAY} == ISOLATED_GATEWAY, (
+            f"{relative}: the network's bridge has an address on the host"
+        )
+        assert "external" not in network and "name" not in network, relative
+        members = {
+            name
+            for name, service in services.items()
+            if SANDBOX_NETWORK in ((service or {}).get("networks") or [])
+        }
+        assert members == {"api", "sandbox"}, f"{relative}: {sorted(members)}"
+    # The overlays that the platform adds on top start nothing on that network.
+    platform = code_root / "packages/platform/projectdavid_platform"
+    for overlay in sorted(platform.glob("docker-compose.*.yml")):
+        services = (yaml.safe_load(overlay.read_text("utf-8")) or {}).get("services") or {}
+        assert "sandbox" not in services, overlay.name
+        assert not [
+            name
+            for name, service in services.items()
+            if SANDBOX_NETWORK in ((service or {}).get("networks") or [])
+        ], overlay.name
 
 
 # =================================================================================================

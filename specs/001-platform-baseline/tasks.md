@@ -357,3 +357,18 @@ real clients against a deployment), and research M17 (metering calls to the depl
 models) is new. On 2026-12-18 part of T013 was decided from a live check, adding 2 test functions
 and 4 mutants: the counts are 126 invariants, 692 invariant test cases, 1092 without the mutants,
 1768 collected, 676 mutants (all killed) and 45 gaps.
+
+## Phase 18: Tool history and the computer shell (from the coding agent's pull request)
+
+- [X] T086 MEDIUM [US5] GAP-46 and GAP-47: a prompt that Core writes as text itself carries every tool exchange of a run (each call as an `<fc>` block in its assistant turn, each result in a user turn named after its tool), and two calls written back to back are two calls; catalogue PI-17 in `runs` (spans runs, conversation and accounting) with its proofs in `tests/invariants/test_tool_history.py` (3 test functions, 13 test cases) and 6 required mutants (M-PI17-01 to M-PI17-06) [done in `apps/core`, 2026-12-18: found while the local source of the OpenAI-compatible route was checked ([016 research](../016-coding-agent/research.md), E37); `text_protocol_history` in `clients/renderers/tool_history.py`, applied by `render_prompt`; the engine closes a call's block at its end] (PI-17) [context tasks: 005: T041 to T044; 016: T050]
+- [X] T087 CRITICAL [US4] GAP-48: run the computer shell in the sandbox of generated code: `bash` through the configured runtime (gVisor by default, no network), the allowlisted environment, refusals in fixed words for an elevated shell, a refused configuration and a failed runtime, no `sudo` in the image; catalogue INV-SBX-10 with five proofs in `tests/invariants/test_sandbox.py`, 13 required mutants (M-SBX10-01 to M-SBX10-13) and the shell probes against the three real runtimes [done in `apps/core`, 2026-12-18, at the maintainer's request] (INV-SBX-10) [context tasks: 013: T025]
+- [X] T088 HIGH [US4] GAP-49: give the sandbox container only the settings its service reads and a network that only the API shares (internal, with Docker's isolated gateway mode), no published port, no added capability or device; catalogue INV-SBX-11 with two proofs, extend INV-SBX-09's, 11 required mutants (M-SBX09-12, M-SBX09-13, M-SBX11-01 to M-SBX11-09), and check both compose files on a real engine in the CI job `image` [done in `apps/core` and `packages/platform`, 2026-12-18] (INV-SBX-11, INV-SBX-09) [context tasks: 013: T026]
+- [X] T089 LOW Bring the documents in line: the constitution at v1.6.0 (principle IX extended), the counts and the rows of 005 and 013 in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, the context map in `data-model.md`, GAP-46 to GAP-49 in `gap-report.md`, the documents of 005, 013 and 016, and the rendered contracts [done 2026-12-18]
+
+**Checkpoint (2026-12-18, tool history and the computer shell)**: three invariants are added and
+proved (PI-17 in `runs`, INV-SBX-10 and INV-SBX-11 in `sandbox`), none encoded as an expected
+failure; GAP-46 to GAP-49 are closed with their regression tests and 706 of 706 mutants are killed
+(the 30 new ones). No gap of any severity is open. The counts are 129 invariants, 714 invariant
+test cases, 1123 without the mutants, 1829 collected, 706 mutants and 49 gaps (0 open,
+49 closed). A deployment that keeps a compose file of its own has the rollout of
+[013 migration plan](../013-execution-sandbox/migration-plan.md), section 9, to do (013: T029).

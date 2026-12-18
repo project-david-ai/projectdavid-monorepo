@@ -19,7 +19,7 @@ the id given as "001: Tnnn".
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US5)
+- **[Story]**: the user story in spec.md (US1 to US6)
 
 ## Phase 1: Baseline (done)
 
@@ -67,6 +67,10 @@ concurrency harness of 001 T043 and is not buildable offline.
   agent's message showed that no invariant said when a model turn finishes a run. T037 is the fix
   (GAP-19, 001: T050), T038 and T039 are its proofs and mutants (PI-13) and T040 brings the counts
   in line.
+- Phase 9 came from another feature: checking the local source of the OpenAI-compatible route
+  ([016](../016-coding-agent/tasks.md)) showed that the prompts Core writes as text itself lost the
+  tool exchanges of a run. T041 and T042 are the fixes (GAP-46, GAP-47; 001: T086), T043 their
+  proofs and mutants (PI-17) and T044 brings the counts in line.
 - The GAP-10 fix ([002 tasks](../002-identity-access/tasks.md), T008, done 2026-12-12) moved
   this context's 403 assertions for strangers in `test_runs.py` to 404.
 
@@ -177,3 +181,15 @@ test functions and 21 required mutants. The Llama, Hermes, GPT-OSS, Ollama and v
 save only the visible reply, and the legacy NVIDIA and ServiceNow workers keep their behaviour (a
 turn with nothing in it still completes the run there); extending the three guards to them is the
 same change and was not asked for. T009 (the MySQL admission race) stays open on purpose.
+
+## Phase 9: Convergence (a fault that another feature found)
+
+- [X] T041 MEDIUM [US6]: GAP-46: write every tool exchange as text before any family template runs: each call as the `<fc>` block of Core's tool protocol in its assistant turn and each run of results as one user turn named after its tool (`text_protocol_history` in `clients/renderers/tool_history.py`, applied by `render_prompt` in `clients/vllm_raw_stream.py`), per US6 and FR-011 [done in `apps/core`, 2026-12-18: the Run path's vLLM worker, the Sovereign Forge deployments and the route's local source send each call and each result for every family; `tests/unit/test_vllm_tool_history.py`, 14 tests] (001: T086)
+- [X] T042 MEDIUM [US6]: GAP-47: close a call's block when the stream normaliser reports the call, in both accumulations of the engine (`_handle_chunk_accumulation`, `_update_stream_state`), so that two calls written back to back are two calls, per US6 and FR-011 [done in `apps/core`, 2026-12-18] (001: T086)
+- [X] T043 MEDIUM: catalogue PI-17 (process invariant; spans runs, conversation and accounting) and GAP-46 and GAP-47 (closed) in `tests/invariants/invariants.yaml`, prove them in the new `tests/invariants/test_tool_history.py` (every family over a run's exchange, a client's exchange on the route's local source, two calls back to back) and require mutants M-PI17-01 to M-PI17-06 in `mutation/kill_list.yaml`, per FR-011 and PI-17 [done 2026-12-18: 3 test functions, 13 cases; the 6 mutants are killed]
+- [X] T044 LOW: bring the counts (spec.md, plan.md, this file, the 001 documents, the contracts) in line with T041 to T043 [done 2026-12-18: this context has 11 invariants, 31 test functions and 76 required mutants]
+
+**Checkpoint (2026-12-18, tool history)**: T041 to T044 done. Every prompt that Core writes as text
+itself carries each tool call and each result of the run, for every model family, and two calls
+written back to back are two calls. PI-17 is enforced and GAP-46 and GAP-47 are closed with 3 test
+functions and 6 required mutants. T009 (the MySQL admission race) stays open on purpose.

@@ -70,7 +70,7 @@ contexts:
     aggregates: [RunMonitor]
     spec: specs/012-client-sdk
   sandbox:
-    name: Execution sandbox (Code Interpreter isolation)
+    name: Execution sandbox (Code Interpreter and computer shell isolation)
     aggregates: [ExecutionSandbox, SandboxWorkspace, IsolationPolicy]
     spec: specs/013-execution-sandbox
   harness:
@@ -498,6 +498,24 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
       - apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY
+  - id: PI-17
+    kind: process
+    context: runs
+    spans: [runs, conversation, accounting]
+    rule: >-
+      A prompt that Core writes as text itself (the vLLM worker of the Run path and the local
+      source of the OpenAI-compatible route) carries every tool exchange in a form that every
+      model family's template prints: each call in its assistant turn, as the `<fc>` block that
+      Core's system prompt asks a model to write, never as an empty turn or `null`, and each
+      result in a user turn that names the tool it came from, never left to a template that knows
+      no `tool` role. While a model writes its calls, the end of each call closes its block, so
+      two calls written back to back are two calls and neither is lost.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/renderers/tool_history.py::text_protocol_history
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate
@@ -1171,8 +1189,8 @@ invariants:
       installs the pinned, digest-checked gVisor release by default; and every compose file gives
       the sandbox container the privileges that were measured to run it (no AppArmor profile of
       Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user
-      namespace) and nothing wider (not privileged, no host namespaces, no container-engine
-      socket). The repository ships the AppArmor profile that lets runsc create a user namespace on
+      namespace) and nothing wider (no added capability, no device, not privileged, no host
+      namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on
       a host that restricts them, for the binary that the image installs and for nothing else.
     status: enforced
     code:
@@ -1186,6 +1204,48 @@ invariants:
       - apps/core/docker/sandbox/apparmor/sandbox-runsc
       - apps/core/docker-compose.dev.example.yml
       - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+  - id: INV-SBX-10
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      The computer shell is untrusted code of the same kind as generated code and runs in the same
+      sandbox. Each session starts its shell through the runtime that the configuration chooses
+      for the Code Interpreter (gVisor by default: its own kernel, no network, a read-only root and
+      the session's workspace as the only writable host path), with the allowlisted environment
+      of generated code and the workspace as its home. A session that asks for an elevated shell,
+      whose configuration the sandbox refuses or whose runtime failed the start-up check is
+      refused in fixed words and nothing is started: there is no fallback to a shell outside the
+      sandbox, and the sandbox image gives its user no way to root. Whichever way a session ends,
+      the shell and everything it started are killed, the runtime is cleaned up and the workspace
+      is removed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/src/api/sandbox/services/shell_session.py::shell_environment
+      - apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec
+      - apps/core/src/api/sandbox/services/isolation/legacy.py::program_command
+      - apps/core/docker/sandbox/Dockerfile
+  - id: INV-SBX-11
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      The sandbox container reaches only the API and holds only what the sandbox service reads.
+      Every compose file that the platform ships puts the sandbox on a network of its own that
+      only the API shares, that has no route out (internal) and whose bridge has no address on
+      the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the
+      whole .env, exactly the variables that the sandbox's source reads, of which the API's admin
+      key is the only credential. No overlay of the platform adds a service to that network.
+    status: enforced
+    code:
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
   - id: PI-14
     kind: process
     context: sandbox
@@ -3147,3 +3207,120 @@ gaps:
       resolves nowhere instead of sending it to the configured server.
     regression_tests:
       - test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path
+  - id: GAP-46
+    severity: medium
+    status: closed
+    title: A prompt that Core rendered itself hid tool calls and dropped tool results
+    invariants: [PI-17]
+    observed:
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt
+      - apps/core/src/api/entities_api/clients/renderers/deepseek.py::_render_deepseek
+    impact: >-
+      The family templates print a message's role and text. A call turn has no text of its own,
+      so the model saw an empty assistant turn (or `null`, for a client's call turn on the
+      route's local source), and six of the eight templates print no `tool` message, so in those
+      families the model never saw a result. A model served by vLLM through Core could not tell
+      what it had called or what came back, and called again or answered without the result.
+    remediation: >-
+      Write the exchange as text before any template runs: each call as the `<fc>` block of
+      Core's tool protocol in its turn, and each result in a user turn named after its tool.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18 (spec 016, phase 1, found while the local source was checked): the shared
+      template entry point rewrites every exchange first (`text_protocol_history`), so the Run
+      path's vLLM worker, the Sovereign Forge deployments and the route's local source all send
+      each call and each result, for every family.
+    regression_tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+  - id: GAP-47
+    severity: medium
+    status: closed
+    title: Two tool calls written back to back were lost
+    invariants: [PI-17]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
+    impact: >-
+      The stream normaliser reports the text of each call and, at its closing tag, the call
+      itself. The engine ignored the second report and collected the text of every call into one
+      block until the stream ended, so a model that wrote two calls with nothing between them
+      produced one block holding two objects, which the parser cannot read: neither call ran.
+      Workers that parse calls from text (vLLM, Hermes, Ollama, Llama and the default worker)
+      were affected; the workers that take structured calls were not.
+    remediation: >-
+      Close a call's block when the normaliser reports the call, in both accumulations of the
+      engine.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18 (spec 016, phase 1): `_handle_chunk_accumulation` and
+      `_update_stream_state` close the block on the normaliser's call report, so each call gets a
+      block of its own whatever the size of the deltas.
+    regression_tests:
+      - test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls
+  - id: GAP-48
+    severity: critical
+    status: closed
+    title: The computer shell ran outside the sandbox with the service's environment
+    invariants: [INV-SBX-10]
+    observed:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/docker/sandbox/Dockerfile
+    impact: >-
+      The computer shell did not use the runtime seam of the Code Interpreter. It started bash
+      under a Firejail call of its own, or with no isolation at all when the retired
+      DISABLE_FIREJAIL switch was set, which every generated configuration did; it inherited the
+      sandbox service's whole environment, credentials included; an elevated session ran bash
+      through sudo, which the image allowed; and the shell's network filter left the internet
+      open. Commands that a model chose could read the service's credentials and the files of
+      other sessions, and reach whatever the container's network reached.
+    remediation: >-
+      Start the shell through the runtime of generated code with the allowlisted environment,
+      refuse elevated sessions and remove sudo from the image.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18: each session starts bash through the configured runtime (gVisor by
+      default: its own kernel, no network, a read-only root, the session's workspace as the only
+      writable host path) with the allowlisted environment; an elevated session, a configuration
+      the sandbox refuses and a runtime that failed its start-up check are refused in fixed words
+      with nothing started; the image has no sudo, no sudoers rule and no network filter for the
+      shell. The shell has no network until the allow-listed egress of spec 016.
+    regression_tests:
+      - test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment
+      - test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code
+      - test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox
+      - test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root
+  - id: GAP-49
+    severity: high
+    status: closed
+    title: The sandbox container shared the stack's network and the whole .env
+    invariants: [INV-SBX-11, INV-SBX-09]
+    observed:
+      - packages/platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    impact: >-
+      Every compose file put the sandbox container on the one bridge network of the stack, with
+      the database, Redis, Qdrant, Samba and the other services, and handed it the whole .env file,
+      which holds the database passwords, the signing secrets and the provider keys. A process
+      running in the container itself (an unsafe runtime, the computer shell before GAP-48 was
+      closed, or code that escaped a sandbox) could read every secret of the deployment and reach
+      every internal service directly. The container was also granted SYS_ADMIN and /dev/fuse,
+      which only the computer shell's Firejail call used.
+    remediation: >-
+      Give the sandbox a network that only the API shares and that has no route out, hand it only
+      the variables it reads, and drop what gVisor does not need.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18: every compose file that the platform ships (the platform compose and its
+      packaged copy, the generated one and the dev example) puts the sandbox on `sandbox_network`
+      (internal, shared only with the API), publishes no port of it, lists the variables that the
+      sandbox reads in place of the .env file (the admin key is the only credential among them)
+      and gives the container no added capability and no device. The network also has Docker's
+      isolated gateway mode (Docker Engine 28.0 or later): on a real engine an internal network
+      alone still let a container reach the host's own services through its bridge's address,
+      and with the mode the bridge has none. The CI job `image` checks both compose files on a
+      real engine (`apps/core/tests/sandbox_isolation/container_boundary.py`).
+    regression_tests:
+      - test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads
+      - test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out
+      - test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured

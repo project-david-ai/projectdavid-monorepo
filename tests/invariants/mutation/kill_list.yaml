@@ -1390,6 +1390,67 @@ mutants:
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed.
 
+  - id: M-PI17-01
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "    messages = text_protocol_history(messages)\n"
+        replace: ""
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+    rationale: The templates get the exchange as stored again, so a call turn is empty or null and most families drop the results (GAP-46).
+
+  - id: M-PI17-02
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/renderers/tool_history.py
+    edits:
+      - find: "                parts.append(_call_text(call))\n"
+        replace: "                pass\n"
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+    rationale: The results are written out but the calls are not, so the model reads answers to questions it cannot see that it asked.
+
+  - id: M-PI17-03
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/renderers/tool_history.py
+    edits:
+      - find: "        elif role == \"tool\":\n"
+        replace: "        elif role == \"tool\" and False:\n"
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+    rationale: Tool results keep their tool role, which six of the eight templates do not print (GAP-46).
+
+  - id: M-PI17-04
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/renderers/tool_history.py
+    edits:
+      - find: "            entry = f\"Tool output ({name}):\\n{_text(message.get('content'))}\"\n"
+        replace: "            entry = _text(message.get(\"content\"))\n"
+    tests:
+      - test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path
+      - test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model
+    rationale: A result reaches the model as a bare user message that says neither that it is a result nor which tool it came from.
+
+  - id: M-PI17-05
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if current_block == \"fc\":\n                accumulated += \"</fc>\"\n                current_block = None\n\n        elif ctype == \"reasoning\":\n"
+        replace: "            pass\n\n        elif ctype == \"reasoning\":\n"
+    tests: [test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls]
+    rationale: The engine ignores the end of a call again, so two calls with nothing between them share one block and both are lost (GAP-47).
+
+  - id: M-PI17-06
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if state.current_block == \"fc\":\n                state.accumulated += \"</fc>\"\n                state.current_block = None\n\n        elif ctype == \"reasoning\":\n"
+        replace: "            pass\n\n        elif ctype == \"reasoning\":\n"
+    tests: [test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls]
+    rationale: The stream state that the workers parse their calls from merges back-to-back calls into one block (GAP-47).
+
   # ---------------------------------------------------------------- execution ledger
   - id: M-LED-01
     invariant: INV-LED-01
@@ -3715,8 +3776,8 @@ mutants:
     invariant: INV-SBX-08
     file: apps/core/src/api/sandbox/services/isolation/legacy.py
     edits:
-      - find: "        argv = firejail_argv(\n            request.workspace, python_command(request.script), request.limits\n        )\n"
-        replace: "        argv = python_command(request.script)\n"
+      - find: "        argv = firejail_argv(\n            request.workspace, program_command(request), request.limits\n        )\n"
+        replace: "        argv = program_command(request)\n"
     tests: [test_sandbox.py::test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list]
     rationale: The Firejail runtime starts the code without Firejail.
 
@@ -3818,6 +3879,222 @@ mutants:
         replace: "  userns,\n  capability,\n}\n"
     tests: [test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs]
     rationale: The profile grants more than the user namespace that runsc needs.
+
+  - id: M-SBX09-12
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    security_opt:\n      - seccomp:unconfined\n"
+        replace: "    cap_add:\n      - SYS_ADMIN\n    security_opt:\n      - seccomp:unconfined\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: The generated compose file grants the sandbox container SYS_ADMIN again, which gVisor does not need and an escape from it could use.
+
+  - id: M-SBX09-13
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - apparmor:unconfined\n    volumes:\n"
+        replace: "      - apparmor:unconfined\n    devices:\n      - /dev/fuse\n    volumes:\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: The compose file that the orchestration tooling starts hands the sandbox container a host device that gVisor does not need.
+
+  - id: M-SBX10-01
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "                    env=shell_environment(os.environ, self.session_dir),\n"
+        replace: "                    env=dict(os.environ),\n"
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment]
+    rationale: The shell inherits the sandbox service's whole environment, its credentials included.
+
+  - id: M-SBX10-02
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "    env = build_child_env(environ)\n"
+        replace: "    env = dict(environ)\n"
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment, test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code]
+    rationale: The shell's environment is the service's own instead of the allowlist of generated code.
+
+  - id: M-SBX10-03
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        if self.elevated:\n            return NOT_ELEVATED\n"
+        replace: ""
+    tests: [test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox]
+    rationale: A session that asks for an elevated shell gets a shell instead of a refusal.
+
+  - id: M-SBX10-04
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        if self.runtime is None or isolation_status().get(\"state\") == \"failed\":\n"
+        replace: "        if self.runtime is None:\n"
+    tests: [test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox]
+    rationale: A runtime that failed its start-up check still starts shells.
+
+  - id: M-SBX10-05
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "            self.runtime = None\n"
+        replace: "            self.runtime = create_runtime(\n                {\n                    \"SANDBOX_RUNTIME\": \"none\",\n                    \"SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE\": \"generated-code-can-reach-the-host-and-other-tenants\",\n                }\n            )\n"
+    tests: [test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox]
+    rationale: A configuration that the sandbox refuses falls back to a shell with no isolation.
+
+  - id: M-SBX10-06
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "                    shell=True,"
+        replace: "                    shell=False,"
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment]
+    rationale: The session asks the runtime for a script instead of the shell, so the runtime's shell rules never apply.
+
+  - id: M-SBX10-07
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "            script_name, guest_command = \"\", list(SHELL_COMMAND)\n"
+        replace: "            script_name, guest_command = \"\", None\n"
+    tests: [test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code]
+    rationale: The gVisor guest of a shell session runs the interpreter on no script instead of the shell.
+
+  - id: M-SBX10-08
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                        asyncio.subprocess.PIPE\n                        if request.shell\n"
+        replace: "                        asyncio.subprocess.DEVNULL\n                        if request.shell\n"
+    tests: [test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code]
+    rationale: runsc gives the sandboxed shell no input, so no command reaches it and the Computer tool is broken in the default runtime.
+
+  - id: M-SBX10-09
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/isolation/legacy.py
+    edits:
+      - find: "    if request.shell:\n        return list(SHELL_COMMAND)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment]
+    rationale: The development runtimes start the interpreter instead of the shell that the session asked for.
+
+  - id: M-SBX10-10
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "            if process.returncode is None:\n                terminate_process(process)\n"
+        replace: "            pass\n"
+    tests: [test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind]
+    rationale: A session that ends leaves its shell, and what the shell started, running.
+
+  - id: M-SBX10-11
+    invariant: INV-SBX-10
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        if not remove_tree(self.session_dir):\n"
+        replace: "        if False:\n"
+    tests: [test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind]
+    rationale: A session that ends leaves its workspace, with whatever the commands wrote, on disk.
+
+  - id: M-SBX10-12
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "RUN useradd -ms /bin/bash sandboxuser\n"
+        replace: "RUN useradd -ms /bin/bash sandboxuser && \\\n    echo 'sandboxuser ALL=(root) NOPASSWD: /bin/bash' > /etc/sudoers.d/sandboxuser\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
+    rationale: The image lets the service user, and every shell it starts, become root in the container.
+
+  - id: M-SBX10-13
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "    firejail \\\n"
+        replace: "    firejail \\\n    sudo \\\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
+    rationale: The image installs sudo again.
+
+  - id: M-SBX11-01
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - sandbox_network\n\n  samba:\n"
+        replace: "      - sandbox_network\n      - my_custom_network\n\n  samba:\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The generated compose file puts the sandbox on the stack's shared network, where it reaches the database, Redis, Qdrant and Samba directly.
+
+  - id: M-SBX11-02
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    driver: bridge\n    internal: true\n"
+        replace: "    driver: bridge\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The sandbox's network gets a route to the host's network and the internet.
+
+  - id: M-SBX11-03
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    environment:\n      - ADMIN_API_KEY\n"
+        replace: "    env_file:\n      - .env\n    environment:\n      - ADMIN_API_KEY\n"
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: The whole .env, every secret of the deployment, reaches the sandbox container again.
+
+  - id: M-SBX11-04
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - SANDBOX_API_BASE_URL\n"
+        replace: "      - SANDBOX_API_BASE_URL\n      - MYSQL_PASSWORD\n"
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: The sandbox container receives the database password, which the sandbox never reads.
+
+  - id: M-SBX11-05
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - SANDBOX_LIMIT_MEMORY_MB\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: An operator's memory limit never reaches the container, so the sandbox silently keeps its default.
+
+  - id: M-SBX11-06
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    driver: bridge\n    internal: true\n"
+        replace: "    driver: bridge\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The compose file that the orchestration tooling starts gives the sandbox's network a route out.
+
+  - id: M-SBX11-07
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - my_custom_network\n\n  qdrant:\n"
+        replace: "      - my_custom_network\n      - sandbox_network\n\n  qdrant:\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The database joins the sandbox's network, so the sandbox reaches it directly.
+
+  - id: M-SBX11-08
+    invariant: INV-SBX-11
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      com.docker.network.bridge.gateway_mode_ipv4: isolated\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: The generated compose file gives the sandbox's bridge an address on the host, so the sandbox reaches every host service that listens on all addresses.
+
+  - id: M-SBX11-09
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      com.docker.network.bridge.gateway_mode_ipv6: isolated\n"
+        replace: "      com.docker.network.bridge.gateway_mode_ipv6: nat\n"
+    tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
+    rationale: Where Docker turns IPv6 on for new networks, the sandbox's bridge gets an IPv6 address on the host.
 
   - id: M-PI14-01
     invariant: PI-14

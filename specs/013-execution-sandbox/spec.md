@@ -1,4 +1,4 @@
-# Feature Specification: Execution sandbox (Code Interpreter isolation)
+# Feature Specification: Execution sandbox (Code Interpreter and computer shell isolation)
 
 **Feature Branch**: `013-execution-sandbox`
 
@@ -6,9 +6,11 @@
 
 **Status**: Implemented. gVisor is the default runtime and the sandbox image ships it; the runtimes
 that do not separate tenants (`none`, `firejail`) run generated code only behind an explicit
-acknowledgement meant for local development; every runtime starts from the hardened limits. All six
-gaps of this context are closed (GAP-20 to GAP-25). The deployer's upgrade steps and the rollback are
-in [migration-plan.md](migration-plan.md).
+acknowledgement meant for local development; every runtime starts from the hardened limits. The
+computer shell runs in the same runtime as generated code, and the sandbox container holds only the
+settings that the sandbox reads and shares a network with the API alone. All eight gaps of this
+context are closed (GAP-20 to GAP-25, GAP-48 and GAP-49). The deployer's upgrade steps and the
+rollback are in [migration-plan.md](migration-plan.md).
 
 **Input**: The draft story "Code Interpreter: hardened multi-tenant execution sandbox", proposed
 by the project's maintainer (gVisor preferred, Kata Containers and Firecracker as alternatives),
@@ -18,17 +20,22 @@ context is the layer that keeps model-written code, which runs inside either, aw
 tenants, the host and the platform's credentials. See [architecture-note.md](architecture-note.md).
 The first version of this work kept the default and left four gaps open by decision; the
 maintainer then decided that the optimal hardened sandbox is the default and that no gap stays
-open, which is what this specification describes.
+open, which is what this specification describes. On 2026-12-18 the maintainer extended the
+context to the computer shell, which still ran outside the runtime with the service's
+environment, and to the sandbox container, which shared the stack's network and its whole
+configuration file (GAP-48, GAP-49).
 
 The Code Interpreter runs Python that a model wrote for a tenant, who may never have read it. The
 code acts on the operating system directly, so none of the service-layer checks of the other
 contexts applies to what it does; only the sandbox stands between it and another tenant. This
-context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/` and the
-isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`. Its rules are the
-invariants `INV-SBX-01` to `INV-SBX-09` and the process invariant `PI-14` in
+context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
+isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
+the same service starts, and the container that the compose files start the service in. Its rules
+are the invariants `INV-SBX-01` to `INV-SBX-11` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
-(offline, in every CI run) and by the probes against the real runtimes in
-`apps/core/tests/sandbox_isolation` (CI workflow `sandbox-isolation`). Where the code does not
+(offline, in every CI run), by the probes against the real runtimes in
+`apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
+(CI workflow `sandbox-isolation`). Where the code does not
 keep a rule the rule still stands, and the shortfall is a registered gap; none is open.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -136,8 +143,8 @@ sandbox.cli.doctor` on a candidate host.
 5. **Given** a limit that the selected runtime cannot enforce itself, **When** the service starts,
    **Then** the startup log names it (INV-SBX-05).
 6. **Given** the retired `DISABLE_FIREJAIL=true` in an existing configuration, **When** the service
-   starts, **Then** the log says that the setting no longer selects a runtime for generated code,
-   and gVisor is used (INV-SBX-02).
+   starts, **Then** the log says that the setting no longer chooses anything, for generated code or
+   for the computer shell, and gVisor is used (INV-SBX-02).
 
 ---
 
@@ -183,6 +190,50 @@ and [architecture-note.md](architecture-note.md); no code runs.
 2. **Given** the upgrade guide, **When** a deployer needs to go back, **Then** the rollback is
    written down, and what was measured is kept apart from what is inferred.
 
+---
+
+### User Story 6 - The computer shell is as contained as generated code, and the sandbox container reaches only the API (Priority: P1)
+
+A tenant's agent drives a shell through the computer tool. The commands come from a model and act
+on the operating system directly, as generated code does, so the shell gets the same sandbox: it
+sees none of the platform's credentials, no other tenant and nothing of the host, and it has no
+network. The container that the sandbox service runs in holds only the settings that the service
+reads, and the only other service it can reach is the API.
+
+**Why this priority**: a shell with the service's environment and the stack's network reaches the
+database, the cache, the vector store and the file share with credentials in hand; that is the
+cross-tenant failure of User Story 1 by another door.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_sandbox.py -k "computer_shell
+or gvisor_shell or no_way_to_root or settings_that_the_sandbox_reads or no_way_out or privileges"`;
+for a real runtime, `cd apps/core && python -m pytest tests/sandbox_isolation/test_computer_shell.py`
+with `runsc` installed; for a real Docker engine, `python
+tests/sandbox_isolation/container_boundary.py environment` and `... network` in `apps/core`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a computer shell session, **When** it starts, **Then** `bash` runs in the configured
+   runtime (gVisor by default), in the closed sandbox of FR-003 with a workspace of its own, with
+   the allowlisted environment of FR-001 and no network (INV-SBX-10; GAP-48 closed).
+2. **Given** a request for an elevated shell, a refused configuration or a runtime that failed its
+   start-up check, **When** a session starts, **Then** it is refused in fixed words and no shell
+   starts, under any runtime (INV-SBX-10).
+3. **Given** a session that ends (the shell exits, the client leaves, the idle timer fires or the
+   output cap is reached), **When** it is cleaned up, **Then** the shell and everything it started
+   are gone and its workspace is removed (INV-SBX-10).
+4. **Given** the sandbox image, **When** its user runs a command, **Then** it has no way to root:
+   no `sudo`, no sudoers rule, and the service runs as the unprivileged user (INV-SBX-10).
+5. **Given** a compose file that the platform ships, **When** it starts the sandbox, **Then** the
+   container gets only the names that the sandbox service reads, `ADMIN_API_KEY` being the one
+   credential among them, never the whole configuration file; it joins only a network that the API
+   alone shares, which is internal and whose bridge has no address on the host; it publishes no
+   port and adds no capability or device (INV-SBX-11, INV-SBX-09; GAP-49 closed).
+6. **Given** a real Docker engine, **When** the boundary check runs with canary values for every
+   credential of the configuration file, **Then** only the sandbox's credential arrives, and from
+   the sandbox container nothing answers but its own network: not the stack's services, not a port
+   they publish, not a service of the host and not the internet, while the same targets answer
+   from the stack's own network (INV-SBX-11; CI job `image`).
+
 ### Edge Cases
 
 - A background process that detaches from the program and outlives it survives the end of an
@@ -190,10 +241,20 @@ and [architecture-note.md](architecture-note.md); no code runs.
   group; under gVisor nothing survives, because the sandbox is torn down. PI-14 promises the kill
   for a process that still runs. This is a measured limitation of `none`
   ([threat-model.md](threat-model.md)), not a gap, and `none` runs only behind the acknowledgement.
-- The computer shell (`shell_session.py`) has its own Firejail wrapper and still reads
-  `DISABLE_FIREJAIL`; it is outside this seam and a different surface (a follow-up, listed in the
-  threat model). The generated configuration therefore still carries `DISABLE_FIREJAIL=true`, with
-  a comment that says it is for the computer shell only; the Code Interpreter ignores it.
+- The computer shell (`shell_session.py`) runs through the same seam as generated code
+  (INV-SBX-10), so `DISABLE_FIREJAIL` chooses nothing anywhere and the generated configuration no
+  longer carries it. The shell has no network: commands that download (`pip install`, `curl`) fail
+  in it until the egress allow-list of [016-coding-agent](../016-coding-agent/spec.md) exists.
+  Elevated shells are refused; nothing in the image can become root.
+- The commands of a shell reach `bash` on its standard input, one at a time, with no terminal. A
+  command that reads its input gets end of file, a syntax error ends the command and not the
+  shell, and the directory and the variables carry over to the next command.
+- The isolated gateway mode of the sandbox's network needs Docker Engine 28.0 or later. The CI
+  boundary check shows it on the runner's engine; a deployer on an older engine upgrades Docker
+  first ([migration-plan.md](migration-plan.md)).
+- The development compose file used to publish the sandbox's port so that a browser could watch
+  the computer shell directly (`SHELL_SERVER_EXTERNAL_URL`). The sandbox publishes no port now; a
+  viewer outside the stack needs a route through the API or the reverse proxy (follow-up T030).
 - Memory is polled every half second: a spike shorter than that is not seen. The address-space limit
   inside the sandbox bounds such a spike, and an operator with a delegated cgroup can add a hard
   limit (`SANDBOX_GVISOR_CGROUPS=true`).
@@ -255,14 +316,23 @@ and [architecture-note.md](architecture-note.md); no code runs.
   when it is not ready, and `--debug` MUST show the runtime's own error lines. Proved by INV-SBX-02
   and INV-SBX-09 (the refusal and the generated configuration), the unit tests of the doctor, and
   written in [migration-plan.md](migration-plan.md).
+- **FR-012** (computer shell): The computer shell MUST run in the runtime that runs generated code,
+  with the same allowlisted environment, closed sandbox, network policy and disposal; an elevated
+  shell, a refused configuration or a runtime that failed its check MUST refuse the session, and the
+  image MUST give its user no way to root. Invariant: INV-SBX-10 (GAP-48 closed).
+- **FR-013** (container boundary): Every compose file that starts the sandbox MUST give its
+  container only the settings that the sandbox service reads, never a whole configuration file, and
+  a network that only the API shares, with no route out and no address of the host's on its
+  bridge; the container MUST publish no port. Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
 
 ### Key Entities *(include if feature involves data)*
 
-- **ExecutionSandbox** (aggregate): one disposable sandbox for one execution, started by an
-  isolation runtime, ended by the handler.
+- **ExecutionSandbox** (aggregate): one disposable sandbox for one execution or one computer shell
+  session, started by an isolation runtime, ended by the handler or the session.
 - **SandboxWorkspace** (aggregate): the one host directory an execution may write, per hashed owner
   and per run, disposed of by the handler, the sweepers and the drain.
-- **IsolationPolicy** (aggregate): the runtime that is selected and the limits that apply to it.
+- **IsolationPolicy** (aggregate): the runtime that is selected, the limits that apply to it, and
+  the boundary of the sandbox container (the settings it holds and the network it joins).
 
 Full model: [data-model.md](data-model.md).
 
@@ -270,14 +340,14 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All ten invariants of the context (`INV-SBX-01` to `INV-SBX-09`, `PI-14`) are proved by
-  at least one test (66 test functions, 130 cases, none an expected failure); checked by
+- **SC-001**: All twelve invariants of the context (`INV-SBX-01` to `INV-SBX-11`, `PI-14`) are
+  proved by at least one test (73 test functions, 139 cases, none an expected failure); checked by
   `test_registry.py`.
-- **SC-002**: All 98 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 122 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox`.
-- **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium) and
-  GAP-25 (medium) are closed with regression tests and required mutants; no gap of the context is
-  open and none is encoded as a strict expected failure.
+- **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
+  GAP-25 (medium), GAP-48 (critical) and GAP-49 (high) are closed with regression tests and required
+  mutants; no gap of the context is open and none is encoded as a strict expected failure.
 - **SC-004**: The 28 programs of the compatibility set give the same result under the hardened
   runtime as without it (measured here, [benchmarks.md](benchmarks.md)).
 - **SC-005**: The probes against the real runtimes (`apps/core/tests/sandbox_isolation`) agree
@@ -290,7 +360,10 @@ Full model: [data-model.md](data-model.md).
   not unsafe, the gVisor probes to pass inside the container, and the start-up check to fail and say
   so when the profile is taken away (no fallback). It also prints which container and host settings
   gVisor starts under, with runsc's own error lines for those it does not (measured on a
-  GitHub-hosted Ubuntu 24.04 runner, see [migration-plan.md](migration-plan.md)).
+  GitHub-hosted Ubuntu 24.04 runner, see [migration-plan.md](migration-plan.md)). Before those
+  steps it runs the container boundary check for the development compose file and for the one that
+  the platform package starts: only the sandbox's credential arrives, and only the sandbox's own
+  network answers.
 
 ## Assumptions
 
@@ -303,6 +376,9 @@ Full model: [data-model.md](data-model.md).
   `DISABLE_FIREJAIL=true`, which selected `none`; if production uses it, generated code ran there
   with the privileges of the service, and the upgrade changes that behaviour (gVisor, or a refusal
   where the host cannot run it).
+- The sandbox service's internal routes on the API accept an admin key, so `ADMIN_API_KEY` is the
+  one credential the sandbox container holds. A credential that allows only those routes is a
+  follow-up (T027); until then the boundary limits what holds the key and what it can reach.
 - The AWS facts in [architecture-note.md](architecture-note.md) were read from the AWS
   documentation on 2026-12-14; nothing was run on AWS.
 - Other bounded contexts reach this one through the sandbox service's WebSocket protocol:

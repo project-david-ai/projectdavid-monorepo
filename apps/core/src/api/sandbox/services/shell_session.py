@@ -1,178 +1,113 @@
 # src/api/sandbox/services/shell_session.py
+"""The computer shell: one shell per room, run by the isolation runtime of generated code.
+
+A model's shell commands reach this service through Core, one WebSocket per tool call. The
+session starts one shell for the call, through the same runtime seam as the Code Interpreter
+(``sandbox.services.isolation``): gVisor by default, where the shell has its own kernel, no
+network, none of the service's credentials and no view of the host or of another tenant's
+files (INV-SBX-10). Whatever the runtime, the shell inherits only the allowlisted environment,
+never the service's own. A runtime that the start-up check found unusable, or a configuration
+it refused, refuses the session in fixed words, and so does a request for an elevated shell:
+there is no fallback to a shell outside the sandbox.
+
+There is no terminal. Each command is written to the shell's standard input as an ``eval`` of
+its text, with nothing to read on its own standard input, followed by a sentinel that marks its
+end; the output of the shell and of everything it starts is read from its standard output. A
+syntax error in one command therefore ends that command and not the shell, and a command that
+reads its input gets an end of file instead of the next command. The shell's working directory
+and variables last for the session.
+
+Files that the commands leave in the session's workspace are uploaded as the owner's when the
+assistant asks for them, when the session has been idle too long and when it ends; then the
+workspace is removed.
+"""
+
 import asyncio
+import base64
+import codecs
+import json
 import logging
 import mimetypes
 import os
-import pty
-import shutil
-import subprocess  # nosec B404
-import termios
 import uuid
-from typing import Optional
+from typing import Mapping, Optional
 
-from dotenv import load_dotenv
 from fastapi import WebSocket, WebSocketDisconnect
 from sandbox.services.account_drain import activity
 from sandbox.services.core_artifacts import create_workspace, upload_artifact
+from sandbox.services.isolation import (
+    IsolationConfigError,
+    LaunchRequest,
+    LimitExceeded,
+    ResourceWatchdog,
+    SandboxRuntime,
+    build_child_env,
+    create_runtime,
+    is_unsafe,
+    limit_words,
+    remove_tree,
+)
+from sandbox.services.isolation import status as isolation_status
+from sandbox.services.isolation import terminate_process
 from sandbox.services.room_manager import RoomManager
-
-load_dotenv()
 
 logger = logging.getLogger("shell_session")
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 
-# How long (seconds) a session may sit completely idle before auto-cleanup.
+# How long (seconds) a session may sit completely idle before auto-cleanup. A command that
+# is still running when it expires is stopped with the session.
 IDLE_TIMEOUT_SECONDS = 300  # 5 minutes
 
-# Base directory for per-thread session working dirs.
-# Each session gets its own subdirectory: /app/sessions/{owner_hash}/{session_id}
-# This is also the firejail --private root so file writes land here by default.
+# Base directory for per-session workspaces: /app/sessions/{owner_hash}/{execution dir}.
 SESSIONS_BASE_DIR = "/app/sessions"
 
 # Files larger than this are skipped during harvest to avoid flooding the
 # file server with accidental bulk data.
 MAX_HARVEST_FILE_SIZE_MB = 50
 
-# Netfilter rules file applied by firejail.
-# Blocks all RFC-1918 outbound (Docker-internal) while allowing the public
-# internet.  See docker/sandbox/computer_shell_netfilter.conf.
-NETFILTER_CONF = "/app/computer_shell_netfilter.conf"
+READ_CHUNK_BYTES = 4096
 
-# Set DISABLE_FIREJAIL=true in .env to skip sandboxing in local development.
-_DISABLE_FIREJAIL = os.getenv("DISABLE_FIREJAIL", "false").lower() == "true"
-
-# Set COMPUTER_SHELL_ALLOW_NET=true to bypass even the netfilter rules.
-# Only needed for debugging — in normal operation the netfilter handles
-# the internet-yes / internal-Docker-no distinction automatically.
-_ALLOW_NET_UNRESTRICTED = (
-    os.getenv("COMPUTER_SHELL_ALLOW_NET", "false").lower() == "true"
-)
+# What a client reads when it gets no shell or loses it. Fixed words: never the text of a
+# failure, a path or a configuration value.
+UNAVAILABLE = "Computer shell unavailable. Contact the operator."
+NOT_ELEVATED = "Elevated computer shells are not available."
+ENDED = "The shell ended."
 
 
-# ── Firejail helpers ───────────────────────────────────────────────────────────
+def shell_environment(environ: Mapping[str, str], workspace: str) -> dict[str, str]:
+    """What the shell inherits: the allowlist of generated code, at home in its workspace.
 
-
-def _build_shell_cmd(session_dir: str, elevated: bool) -> list[str]:
+    gVisor gives its guest an environment of its own on top of this one; the two runtimes for
+    local development start the shell with exactly this.
     """
-    Returns the argv list used to spawn the PTY shell.
+    env = build_child_env(environ)
+    env["HOME"] = workspace
+    return env
 
-    Security model
-    ──────────────
-    * --private=<session_dir>
-        Sets the process HOME to session_dir and bind-mounts it, so relative
-        file writes land there by default.  System paths (/bin, /usr, etc.) are
-        still readable — full filesystem isolation via --overlay is a future
-        hardening step.
 
-    * --caps.drop=all + --seccomp + --nogroups
-        Strips the most dangerous privilege-escalation vectors.
+def command_line(command: str, sentinel: str) -> str:
+    """One line of shell input that runs ``command`` and then prints ``sentinel``.
 
-    * Network isolation  (the interesting bit)
-        --net=eth0          Creates a new network namespace bridged to the
-                            container's primary interface.  The shell process
-                            gets its own namespace — other sessions and the
-                            sandbox FastAPI process are unaffected.
-
-        --netfilter=<path>  Applies iptables rules inside that namespace.
-                            The rules (see computer_shell_netfilter.conf):
-                              - ALLOW  loopback
-                              - ALLOW  outbound DNS (udp/tcp 53)
-                              - DROP   outbound to 10.0.0.0/8      (Docker bridge)
-                              - DROP   outbound to 172.16.0.0/12   (Docker bridge)
-                              - DROP   outbound to 192.168.0.0/16  (host-mode)
-                              - ALLOW  everything else (public internet)
-
-        Result: pip, curl, wget, public APIs all work.  Internal Docker
-        services (mysql, redis, qdrant, api container) are unreachable.
-
-        COMPUTER_SHELL_ALLOW_NET=true drops the --netfilter arg entirely,
-        giving the shell unrestricted egress.  Only for debugging.
-
-    * SYS_ADMIN capability
-        --net=eth0 requires firejail to create a network namespace, which
-        needs SYS_ADMIN.  The sandbox service already has cap_add: SYS_ADMIN
-        in docker-compose, so no compose changes are needed.
-
-    * Elevated sessions
-        sudo /bin/bash is still supported; firejail wraps the sudo call so
-        the elevated shell is still jailed to the session directory.
+    The text travels as base64, so no quote, newline or here-document in it can end the line
+    early or run before ``eval`` parses it; ``eval`` keeps a syntax error inside the command, and
+    the command reads an empty input instead of the shell's next line.
     """
-    if _DISABLE_FIREJAIL:
-        logger.warning(
-            "DISABLE_FIREJAIL=true — computer shell running WITHOUT sandbox. "
-            "Do not use in production."
-        )
-        return ["sudo", "/bin/bash"] if elevated else ["/bin/bash"]
-
-    firejail_args = [
-        "firejail",
-        f"--private={session_dir}",
-        "--noprofile",
-        "--nogroups",
-        "--nosound",
-        "--notv",
-        "--seccomp",
-        "--caps.drop=all",
-        # New network namespace bridged to the container's primary interface.
-        # Required for --netfilter to apply rules in an isolated namespace
-        # rather than affecting the whole container.
-        "--net=eth0",
-    ]
-
-    if not _ALLOW_NET_UNRESTRICTED:
-        # Apply RFC-1918 block rules — allows internet, blocks Docker-internal.
-        firejail_args.append(f"--netfilter={NETFILTER_CONF}")
-    else:
-        logger.warning(
-            "COMPUTER_SHELL_ALLOW_NET=true — netfilter bypassed for room. "
-            "Internal Docker services are reachable from this shell."
-        )
-
-    inner_cmd = ["sudo", "/bin/bash"] if elevated else ["/bin/bash"]
-    return firejail_args + inner_cmd
+    payload = base64.b64encode(command.encode("utf-8")).decode("ascii")
+    return f"eval \"$(printf '%s' '{payload}' | base64 -d)\" </dev/null; " f"echo '{sentinel}'\n"
 
 
 # ── Main session class ─────────────────────────────────────────────────────────
 
 
 class PersistentShellSession:
-    """
-    One PTY-backed shell session per room (thread_id).
+    """One shell per room (thread_id), started in the sandbox runtime for one connection.
 
-    What's new in this version
-    ──────────────────────────
-    1. Firejail sandboxing — each session is wrapped with capability drops,
-       seccomp filtering, and per-process network namespace isolation.
-
-    2. Network model — outbound internet allowed (pip, curl, wget, APIs).
-       Docker-internal RFC-1918 ranges blocked via iptables netfilter rules
-       applied inside a per-process network namespace.  COMPUTER_SHELL_ALLOW_NET
-       and DISABLE_FIREJAIL env vars provide escape hatches for development.
-
-    3. Per-thread working directory — /app/sessions/{owner_hash}/{session_id} is created at
-       session start, passed to firejail as --private, and used as cwd.
-       Files generated during the session accumulate there and are harvested
-       on session end, mirroring the code_interpreter pattern exactly.
-
-    4. File harvest & upload — on session end (idle timeout OR explicit
-       disconnect) any files found in the session directory are uploaded to
-       the ProjectDavid file server and broadcast to the room as computer_file
-       events so the frontend can render download links.  The directory is
-       then wiped.
-
-    5. Explicit harvest_files action — the assistant can request a mid-session
-       harvest via {"action": "harvest_files"} without terminating the shell.
-       Useful after a long-running pipeline completes but the session should
-       remain alive.
-
-    Plus all improvements from the previous version:
-    6. UUID sentinel per command — immune to output collision and split-read
-       boundary issues.
-    7. Non-blocking process reap via asyncio.to_thread.
-    8. Idle timeout — auto-destructs after IDLE_TIMEOUT_SECONDS of inactivity.
-    9. Session registry — registers with RoomManager so reconnects never spawn
-       duplicate PTY processes.
+    The session registers with the RoomManager, so a second connection to the room tears the
+    first shell down instead of running two. It ends when the client disconnects, when the shell
+    exits, when a limit stops it or when it has been idle for IDLE_TIMEOUT_SECONDS; whichever way
+    it ends, the shell and everything it started are killed, the runtime's own state is cleaned
+    up and the workspace is removed after a final harvest.
     """
 
     def __init__(
@@ -183,6 +118,7 @@ class PersistentShellSession:
         elevated: bool = False,
         *,
         owner_id: str,
+        runtime: SandboxRuntime | None = None,
     ):
         self.websocket = websocket
         self.room = room
@@ -190,77 +126,120 @@ class PersistentShellSession:
         self.elevated = elevated
         self.owner_id = owner_id
 
-        self.process: Optional[subprocess.Popen] = None
-        self.master_fd: Optional[int] = None
+        self.process = None
+        self.launched = None
         self.alive = True
+        self.violation: Optional[LimitExceeded] = None
 
-        # Per-execution working / output directory
+        # Per-session working / output directory
         self.session_dir = create_workspace(SESSIONS_BASE_DIR, owner_id)
+
+        # The runtime decides how the shell is confined, as for generated code. A
+        # configuration the sandbox refuses leaves no runtime, and the session is refused.
+        try:
+            self.runtime = runtime if runtime is not None else create_runtime()
+        except IsolationConfigError as error:
+            logger.error("Sandbox runtime configuration is invalid: %s", error)
+            self.runtime = None
 
         # Per-command sentinel state
         self._current_sentinel: Optional[str] = None
         self._read_buffer = ""
+        self._skip_newline = False
+        self._command_bytes = 0
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
-        # Idle timeout handle
         self._idle_timer: Optional[asyncio.TimerHandle] = None
+        self._reader: Optional[asyncio.Task] = None
+        self._watchdog: Optional[ResourceWatchdog] = None
+        self._cleaned = False
 
     # ── Lifecycle ──────────────────────────────────────────────────────────────
+
+    def _refusal(self) -> Optional[str]:
+        """Why this session gets no shell, in fixed words, or None."""
+        if self.elevated:
+            return NOT_ELEVATED
+        if self.runtime is None or isolation_status().get("state") == "failed":
+            return UNAVAILABLE
+        return None
+
+    async def _tell(self, words: str) -> None:
+        """End the client's current command with ``words``, so it never waits forever.
+
+        The two messages are queued behind any output that is still on its way to the room,
+        so the client reads that output first.
+        """
+        sent = [
+            activity.create_task(self.room_manager.broadcast(self.room, message))
+            for message in (
+                {"type": "shell_error", "thread_id": self.room, "content": words},
+                {"type": "command_complete", "thread_id": self.room},
+            )
+        ]
+        await asyncio.gather(*sent, return_exceptions=True)
 
     async def start(self) -> None:
         await self.room_manager.connect(self.room, self.websocket)
         await self.room_manager.register_session(self.room, self)
 
-        self._reset_idle_timer()
-
-        # Create the per-session working directory.
-        os.makedirs(self.session_dir, exist_ok=True)
-        logger.info("Session directory created: %s", self.session_dir)
-
-        self.master_fd, slave_fd = pty.openpty()
-
-        # Disable PTY echo so the sentinel wrapper never appears in output.
         try:
-            attrs = termios.tcgetattr(slave_fd)
-            attrs[3] = attrs[3] & ~termios.ECHO
-            termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
-        except Exception as exc:
-            logger.warning("Could not disable PTY echo: %s", exc)
+            refusal = self._refusal()
+            if refusal is not None:
+                logger.warning("Computer shell refused for room %s.", self.room)
+                await self._tell(refusal)
+                return
 
-        shell_cmd = _build_shell_cmd(self.session_dir, self.elevated)
-        logger.info("Spawning shell for room %s: %s", self.room, shell_cmd)
+            if is_unsafe(self.runtime):
+                logger.warning(
+                    "UNSAFE SANDBOX: the computer shell is running in the %s runtime, "
+                    "which does not separate tenants or hide the host.",
+                    self.runtime.name,
+                )
 
-        try:
-            self.process = subprocess.Popen(
-                shell_cmd,
-                stdin=slave_fd,
-                stdout=slave_fd,
-                stderr=slave_fd,
-                preexec_fn=os.setsid,
-                shell=False,
-                close_fds=True,
-                # shell=False is intentionally secure; PTY handles I/O directly
-                cwd=self.session_dir,  # nosec B603
+            self._reset_idle_timer()
+            self.launched = await self.runtime.launch(
+                LaunchRequest(
+                    workspace=self.session_dir,
+                    script="",
+                    env=shell_environment(os.environ, self.session_dir),
+                    limits=self.runtime.limits,
+                    shell=True,  # nosec B604 (a LaunchRequest field)
+                )
             )
-            os.close(slave_fd)
-
-            loop = asyncio.get_running_loop()
-            loop.add_reader(self.master_fd, self._on_pty_readable)
+            self.process = self.launched.process
+            logger.info(
+                "Shell started for room %s in the %s runtime.",
+                self.room,
+                self.launched.runtime,
+            )
+            if self.launched.accounting_pid is not None:
+                self._watchdog = ResourceWatchdog(
+                    pid=self.launched.accounting_pid,
+                    memory_bytes=self.runtime.limits.memory_bytes,
+                    workspace=self.session_dir,
+                    workspace_bytes=self.runtime.limits.workspace_bytes,
+                    on_violation=self._stop,
+                )
+                self._watchdog.start()
+            self._reader = asyncio.create_task(self._read_output())
 
             await self._message_loop()
 
         except WebSocketDisconnect:
             logger.info("Client disconnected from room %s", self.room)
         except Exception as exc:
-            logger.error(
-                "Unexpected error in shell session for room %s: %s", self.room, exc
-            )
+            logger.error("Unexpected error in shell session for room %s: %s", self.room, exc)
+            try:
+                await self._tell(UNAVAILABLE)
+            except Exception:
+                pass
         finally:
             await self.cleanup()
 
     async def _message_loop(self) -> None:
         while self.alive:
             raw = await self.websocket.receive_text()
-            import json
 
             try:
                 message = json.loads(raw)
@@ -277,11 +256,8 @@ class PersistentShellSession:
                 await self.websocket.send_json({"type": "pong"})
 
             elif action == "harvest_files":
-
                 # Explicit mid-session harvest requested by the assistant.
-
-                # Does NOT terminate the session — shell stays alive.
-
+                # Does NOT terminate the session — the shell stays alive.
                 self._reset_idle_timer()
 
                 await self._harvest_and_upload_files(
@@ -289,8 +265,7 @@ class PersistentShellSession:
                     wipe_after=True,
                 )
 
-                # FIX: Broadcast command_complete so the SDK knows the harvest is done!
-
+                # Broadcast command_complete so the SDK knows the harvest is done.
                 activity.create_task(
                     self.room_manager.broadcast(
                         self.room,
@@ -309,120 +284,149 @@ class PersistentShellSession:
                     {"type": "error", "content": f"Unknown action: {action}"}
                 )
 
-    # ── PTY reader ─────────────────────────────────────────────────────────────
+    # ── Output reader ──────────────────────────────────────────────────────────
 
-    def _on_pty_readable(self) -> None:
+    async def _read_output(self) -> None:
+        """Read the shell's output until it ends, then end a command that was running.
+
+        Once a limit has stopped the shell, the rest of what is in the pipe is read and dropped,
+        so the pipe reaches its end and nothing of the shell is left open.
         """
-        Called by the event loop whenever the PTY master fd has data.
-        Buffers reads and scans for the current sentinel token.
-        """
+        stdout = self.process.stdout
         try:
-            if not self.master_fd:
-                return
-
-            raw = os.read(self.master_fd, 4096)
-            if not raw:
-                self.alive = False
-                return
-
-            chunk = raw.decode("utf-8", errors="replace")
-            self._read_buffer += chunk
-
-            # ── Sentinel detection ────────────────────────────────────────────
-            sentinel = self._current_sentinel
-            completion_detected = False
-
-            if sentinel and sentinel in self._read_buffer:
-                completion_detected = True
-                self._read_buffer = self._read_buffer.replace(sentinel, "")
-                self._read_buffer = self._read_buffer.replace("\n\r\n", "\n")
-                self._current_sentinel = None
-
-            # Hold back enough chars that a split sentinel can be detected
-            # on the next read.
-            if sentinel:
-                safe_len = max(0, len(self._read_buffer) - len(sentinel))
-                to_send, self._read_buffer = (
-                    self._read_buffer[:safe_len],
-                    self._read_buffer[safe_len:],
-                )
-            else:
-                to_send, self._read_buffer = self._read_buffer, ""
-
-            if to_send:
-                activity.create_task(
-                    self.room_manager.broadcast(
-                        self.room,
-                        {
-                            "type": "shell_output",
-                            "thread_id": self.room,
-                            "content": to_send,
-                        },
-                    )
-                )
-
-            if completion_detected:
-                if self._read_buffer:
-                    activity.create_task(
-                        self.room_manager.broadcast(
-                            self.room,
-                            {
-                                "type": "shell_output",
-                                "thread_id": self.room,
-                                "content": self._read_buffer,
-                            },
-                        )
-                    )
-                    self._read_buffer = ""
-
-                logger.info("Command completion detected in room %s", self.room)
-                activity.create_task(
-                    self.room_manager.broadcast(
-                        self.room,
-                        {
-                            "type": "command_complete",
-                            "thread_id": self.room,
-                        },
-                    )
-                )
-
-        except OSError:
+            while True:
+                data = await stdout.read(READ_CHUNK_BYTES)
+                if not data:
+                    break
+                if self.violation is not None:
+                    continue
+                self._command_bytes += len(data)
+                cap = self.runtime.limits.output_bytes
+                if (
+                    self._current_sentinel is not None
+                    and cap is not None
+                    and self._command_bytes > cap
+                ):
+                    self._stop(LimitExceeded("output_bytes", cap))
+                    continue
+                self._on_output(self._decoder.decode(data))
+        except (OSError, ValueError):
+            pass
+        finally:
             self.alive = False
+            if self._current_sentinel is not None:
+                self._current_sentinel = None
+                self._read_buffer = ""
+                if self.violation is not None:
+                    words = limit_words(self.violation.limit, self.violation.value)
+                else:
+                    words = ENDED
+                try:
+                    await self._tell(words)
+                except Exception:
+                    pass
 
-    # ── Command dispatch ───────────────────────────────────────────────────────
+    def _stop(self, violation: LimitExceeded) -> None:
+        """A limit stopped the shell: kill it with everything it started."""
+        if self.violation is None:
+            self.violation = violation
+            logger.warning("Computer shell stopped by limit: %s", violation.limit)
+        if self.process is not None and self.process.returncode is None:
+            terminate_process(self.process)
 
-    async def send_command(self, cmd: str) -> None:
-        """
-        Injects a command into the PTY with a unique UUID sentinel so we know
-        exactly when it finishes, then manually echoes the clean command to
-        the room so the UI looks natural.
-        """
-        if not (self.master_fd and self.alive):
-            return
+    def _on_output(self, chunk: str) -> None:
+        """Forward output to the room and end the command when its sentinel arrives."""
+        if self._skip_newline and chunk:
+            self._skip_newline = False
+            if chunk.startswith("\n"):
+                chunk = chunk[1:]
+        self._read_buffer += chunk
 
-        sentinel = f"###CMD_DONE_{uuid.uuid4().hex}###"
-        self._current_sentinel = sentinel
+        sentinel = self._current_sentinel
+        completion_detected = False
 
-        try:
-            # Visual echo: show the clean command in the terminal
+        if sentinel and sentinel in self._read_buffer:
+            completion_detected = True
+            before, _, after = self._read_buffer.partition(sentinel)
+            # The newline that ends the sentinel's own line is not the command's output; when
+            # it has not been read yet, it is the first thing the next read brings.
+            if after.startswith("\n"):
+                after = after[1:]
+            elif not after:
+                self._skip_newline = True
+            self._read_buffer = before + after
+            self._current_sentinel = None
+
+        # Hold back enough chars that a split sentinel can be detected on the next read.
+        if sentinel and not completion_detected:
+            safe_len = max(0, len(self._read_buffer) - len(sentinel))
+            to_send, self._read_buffer = (
+                self._read_buffer[:safe_len],
+                self._read_buffer[safe_len:],
+            )
+        else:
+            to_send, self._read_buffer = self._read_buffer, ""
+
+        if to_send:
             activity.create_task(
                 self.room_manager.broadcast(
                     self.room,
                     {
                         "type": "shell_output",
                         "thread_id": self.room,
-                        "content": f"{cmd}\r\n",
+                        "content": to_send,
                     },
                 )
             )
 
-            # Actual execution: command + sentinel echo
-            wrapped = f"{cmd}; echo '{sentinel}'\n"
-            os.write(self.master_fd, wrapped.encode())
+        if completion_detected:
+            logger.info("Command completion detected in room %s", self.room)
+            activity.create_task(
+                self.room_manager.broadcast(
+                    self.room,
+                    {
+                        "type": "command_complete",
+                        "thread_id": self.room,
+                    },
+                )
+            )
 
-        except OSError as exc:
-            logger.error("Failed to write to PTY in room %s: %s", self.room, exc)
+    # ── Command dispatch ───────────────────────────────────────────────────────
+
+    async def send_command(self, cmd: str) -> None:
+        """
+        Writes one command to the shell with a unique sentinel, so we know exactly when it
+        finishes, then echoes the clean command to the room so the UI looks natural.
+        """
+        if not (self.process is not None and self.alive):
+            await self._tell(ENDED)
+            return
+
+        sentinel = f"###CMD_DONE_{uuid.uuid4().hex}###"
+        self._current_sentinel = sentinel
+        self._command_bytes = 0
+
+        # Visual echo: show the clean command in the terminal
+        activity.create_task(
+            self.room_manager.broadcast(
+                self.room,
+                {
+                    "type": "shell_output",
+                    "thread_id": self.room,
+                    "content": f"{cmd}\r\n",
+                },
+            )
+        )
+
+        try:
+            self.process.stdin.write(command_line(cmd, sentinel).encode("utf-8"))
+            await self.process.stdin.drain()
+        except (OSError, RuntimeError, AttributeError) as exc:
+            logger.error("Failed to write to the shell in room %s: %s", self.room, exc)
             self.alive = False
+            if self._current_sentinel is not None:
+                self._current_sentinel = None
+                await self._tell(ENDED)
 
     # ── File harvest ───────────────────────────────────────────────────────────
 
@@ -436,8 +440,8 @@ class PersistentShellSession:
         ProjectDavid file server, and broadcasts a computer_file event per file
         so the frontend can render a download link.
 
-        Mirrors the code_interpreter _upload_generated_files pattern exactly,
-        adapted for the persistent shell context.
+        Mirrors the code_interpreter _upload_generated_files pattern, adapted for
+        the persistent shell context.
 
         Parameters
         ──────────
@@ -455,6 +459,7 @@ class PersistentShellSession:
 
         candidates: list[tuple[str, str]] = []
         seen_paths = set()
+        noise = self.runtime.workspace_noise if self.runtime is not None else ()
 
         for target_dir in directories_to_check:
             if not os.path.isdir(target_dir):
@@ -469,6 +474,8 @@ class PersistentShellSession:
                     continue
                 seen_paths.add(abs_path)
 
+                if fname in noise:
+                    continue
                 if os.path.islink(fpath) or not os.path.isfile(fpath):
                     continue
 
@@ -501,8 +508,7 @@ class PersistentShellSession:
                     "filename": fname,
                     "id": result["id"],
                     "url": result["url"],
-                    "mime_type": mimetypes.guess_type(fname)[0]
-                    or "application/octet-stream",
+                    "mime_type": mimetypes.guess_type(fname)[0] or "application/octet-stream",
                 }
             except Exception:
                 logger.warning("Sandbox artifact upload failed: %s", fname)
@@ -577,8 +583,8 @@ class PersistentShellSession:
 
     async def cleanup(self, skip_harvest: bool = False) -> None:
         """
-        Tears down the PTY process, removes the session directory, and
-        disconnects the WebSocket.
+        Kills the shell with everything it started, cleans up the runtime's own state,
+        removes the session directory and disconnects the WebSocket. Runs once.
 
         Parameters
         ──────────
@@ -587,8 +593,9 @@ class PersistentShellSession:
             All other callers leave this False so a final harvest runs
             automatically on explicit disconnect.
         """
-        if not self.alive and not self.master_fd and not self.process:
+        if self._cleaned:
             return  # already cleaned up
+        self._cleaned = True
 
         self.alive = False
 
@@ -596,45 +603,48 @@ class PersistentShellSession:
             self._idle_timer.cancel()
             self._idle_timer = None
 
+        # Stop the shell before its files are harvested, so nothing writes while they are.
+        process, self.process = self.process, None
+        if process is not None:
+            if process.returncode is None:
+                terminate_process(process)
+            # The shell's input pipe is the one end the shell never closes itself.
+            if getattr(process, "stdin", None) is not None:
+                process.stdin.close()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=10)
+            except (asyncio.TimeoutError, OSError):
+                logger.warning("Shell process did not exit in room %s.", self.room)
+
+        if self._watchdog is not None:
+            await self._watchdog.stop()
+            self._watchdog = None
+
+        reader, self._reader = self._reader, None
+        if reader is not None and reader is not asyncio.current_task():
+            try:
+                await asyncio.wait_for(reader, timeout=10)
+            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                reader.cancel()
+
+        launched, self.launched = self.launched, None
+        if launched is not None and launched.cleanup is not None:
+            try:
+                await launched.cleanup()
+            except Exception:
+                logger.warning("Sandbox runtime cleanup failed for room %s.", self.room)
+
         # Final harvest on explicit disconnect.
         # _idle_cleanup passes skip_harvest=True so this is never a double-upload.
         if not skip_harvest:
-            await self._harvest_and_upload_files(context="session_end", wipe_after=True)
-
-        # Remove the session directory entirely.
-        if os.path.isdir(self.session_dir):
             try:
-                shutil.rmtree(self.session_dir)
-                logger.info("Session directory removed: %s", self.session_dir)
-            except Exception as exc:
-                logger.warning(
-                    "Could not remove session directory %s: %s",
-                    self.session_dir,
-                    exc,
-                )
-
-        loop = asyncio.get_running_loop()
-
-        if self.master_fd is not None:
-            try:
-                loop.remove_reader(self.master_fd)
-                os.close(self.master_fd)
+                await self._harvest_and_upload_files(context="session_end", wipe_after=True)
             except Exception:
-                pass
-            self.master_fd = None
+                logger.warning("Final harvest failed for room %s.", self.room)
 
-        if self.process is not None:
-            proc = self.process
-            self.process = None
-            try:
-                proc.terminate()
-                # Non-blocking wait — never stalls the event loop
-                await asyncio.to_thread(proc.wait, timeout=5)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
+        # Remove the session directory entirely, whatever the commands left in it.
+        if not remove_tree(self.session_dir):
+            logger.warning("Session directory removal incomplete: %s", self.session_dir)
 
         try:
             await self.room_manager.unregister_session(self.room, self)

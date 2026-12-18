@@ -1,4 +1,34 @@
 <!--
+Sync Impact Report (1.6.0)
+- Version change: 1.5.0 -> 1.6.0 (MINOR: principle IX extended with two rules; nothing removed or
+  weakened). It takes effect when the pull request that carries it merges.
+- Principle modified: IX says, besides what 1.5.0 said, that the commands that a model sends to a
+  shell (the computer tool) are code of the kind it governs and run in the same sandbox, with no
+  elevated mode; and that the container which holds the sandbox service holds only the
+  configuration that the service reads and shares a network only with the service that calls it,
+  with no way to the platform's other services, the host or the internet. Its first sentence is
+  unchanged (the coding agent's design quotes it and proposes its own amendment for its phase 2).
+  Why: the computer shell still ran outside the runtime seam with the service's environment, and
+  the sandbox container shared the stack's one network and its whole configuration file. The
+  principle already covered "any runtime of the same kind", but nothing made the shell or the
+  container provable, so neither was checked. On 2026-12-18 the maintainer asked for both to be
+  fixed and the Spec Kit artifacts updated in one pull request.
+- Invariants ratified by IX: INV-SBX-01 to INV-SBX-11 and PI-14 (context `sandbox`, renamed
+  "Execution sandbox (Code Interpreter and computer shell isolation)"). INV-SBX-10 (the computer
+  shell) and INV-SBX-11 (the container's settings and network) are new and enforced; INV-SBX-09
+  was tightened (no added capability and no device) and stays enforced.
+- Gaps registered with the amendment: GAP-48 (critical, the computer shell ran outside the
+  sandbox) and GAP-49 (high, the sandbox container shared the stack's network and configuration),
+  both closed with it, with regression tests and required mutants. The same pull request also
+  registers and closes GAP-46 and GAP-47 (medium, context `runs`, PI-17), which need no amendment.
+  The catalogue has no open gap (49 closed).
+- Sections unchanged: Domain model and invariant catalogue; Development workflow and repository
+  boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the Constitution Check already lists
+  IX).
+-->
+
+<!--
 Sync Impact Report (1.5.0)
 - Version change: 1.4.0 -> 1.5.0 (MINOR: principle XI extended with three rules, cross-references
   added to principles I, II, III and V; nothing removed or weakened). It takes effect when the pull
@@ -314,8 +344,14 @@ configuration contains, that generated code may reach the host and the other ten
 so in the log when the service starts and for every execution. Rationale: the code acts on the
 operating system directly, so none of the service-layer checks of the other principles applies to
 what it does; the sandbox is the only boundary between it and another tenant, and a boundary that
-an operator has to ask for is one that most deployments do not get.
-Invariants: INV-SBX-01 to 09, PI-14.
+an operator has to ask for is one that most deployments do not get. The commands that a model sends
+to a shell (the computer tool) are code of this kind: they MUST run in the same sandbox, with the
+same allowlisted environment and no network, and there is no elevated shell. The container that
+holds the sandbox service MUST hold only the configuration that the service reads, never the
+platform's whole configuration, and MUST share a network only with the service that calls it, with
+no way to the platform's other services, the host or the internet; it is the second wall, for when
+the first one fails.
+Invariants: INV-SBX-01 to 11, PI-14.
 
 ### X. Agent execution is explicit, bounded and durable
 
@@ -417,4 +453,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.5.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-16
+**Version**: 1.6.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18

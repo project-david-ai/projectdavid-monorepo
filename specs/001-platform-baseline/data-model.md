@@ -22,7 +22,7 @@ published request and response language), `apps/core` (the services that enforce
 | Training | TrainingJob; FineTunedModel | `apps/core/src/api/training/services/training_service.py`, `services/inference_resolver.py` (the owner check on inference) | Customer of identity; supplier of inference (its fine-tuned models, to their owner only) | [010](../010-training/spec.md) |
 | Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
 | Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
-| Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py` | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
+| Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
@@ -74,7 +74,8 @@ several contexts at once.
   (INV-RUN-05). Status writes go through `_apply_status_transition`, which moves timestamps with
   the status (INV-RUN-04). A model turn of the DeepSeek, Qwen or default worker that ends with
   no reply and no tool call completes no run: the engine asks once more and then fails the run
-  (PI-13).
+  (PI-13). A prompt that Core writes as text itself carries every tool call and result of the run,
+  and two calls written back to back stay two calls (PI-17).
 
 ### Execution ledger
 
@@ -127,8 +128,12 @@ several contexts at once.
   INV-SBX-05).
 - Default state: gVisor, selected when `SANDBOX_RUNTIME` is unset; `none` and Firejail, which do
   not separate tenants or hide the host, are refused unless the operator states the
-  acknowledgement; `DISABLE_FIREJAIL` chooses nothing for the Code Interpreter. Control
-  inventory, threat model and the six closed gaps are in [013](../013-execution-sandbox/spec.md).
+  acknowledgement; `DISABLE_FIREJAIL` chooses nothing. The computer shell starts through the same
+  runtime, with the same environment and no network, and there is no elevated shell
+  (INV-SBX-10). The sandbox container holds only the settings that its service reads and shares a
+  network only with the API, which has no route out and no address on the host (INV-SBX-11).
+  Control inventory, threat model and the eight closed gaps are in
+  [013](../013-execution-sandbox/spec.md).
 
 ### Agent harness
 
@@ -195,6 +200,7 @@ several contexts at once.
 | PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
 | PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 to GAP-25 closed) |
 | PI-15 | Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery program) its status, its open Actions, its outcome event, its actor and its attempt change in one transaction; a Run is never terminal while its attempt is running or an Action of it is open, and an attempt is never ended while its Run is not | runs, ledger | enforced (GAP-29 closed) |
+| PI-17 | A prompt that Core writes as text itself carries each tool call in its assistant turn, as the `<fc>` block of Core's protocol, and each result in a user turn named after its tool, for every model family; the end of each call closes its block | runs, conversation, accounting | enforced (GAP-46 and GAP-47 closed) |
 
 ## Lock order (reviewed, not tested)
 

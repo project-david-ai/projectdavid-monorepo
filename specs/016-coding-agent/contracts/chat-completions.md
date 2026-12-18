@@ -115,7 +115,10 @@ For a model of the `local` source, steps 1 to 3, 6 and 9 are the same. Step 4 op
 scope with the owner and the model, with no provider key; step 5 calls the deployment's own
 inference through the worker that the Run path uses for that model (an active deployment from the
 registry, or the deployment's configured server), never through the managed transport and never an
-address the caller names. A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
+address the caller names. That worker writes the prompt as text itself: the client's tool calls and
+results reach the model in Core's text protocol, each call as an `<fc>` block in its assistant turn
+and each result in a user turn named after its tool, for every model family (PI-17, research E37).
+A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
 admission, settlement or rejection, so 402 never applies and `[DONE]` or the body is sent when the
 reply ends. The call is accounted as the Run path accounts a call to the deployment's own inference
 (INV-INF-13). As built, that records no usage attempt: the accounting scope covers Hyperbolic,

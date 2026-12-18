@@ -18,8 +18,9 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
 follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-07` and the process invariants
-`PI-01`, `PI-12` and `PI-13` in [contracts/invariants.md](contracts/invariants.md), proved by
-tests in `tests/invariants/test_runs.py` and, for PI-13, `tests/invariants/test_run_completion.py`.
+`PI-01`, `PI-12`, `PI-13` and `PI-17` in [contracts/invariants.md](contracts/invariants.md), proved
+by tests in `tests/invariants/test_runs.py`, for PI-13 `tests/invariants/test_run_completion.py` and
+for PI-17 `tests/invariants/test_tool_history.py`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -189,6 +190,32 @@ prompt, and the ledger and the billing count a finished run.
 5. **Given** a research role, **Then** the research branch of the engine judges its output and
    the worker does not flag it (PI-13).
 
+### User Story 6 - A model sees every tool call and result of its run (Priority: P2)
+
+Most workers hand the provider a list of messages and the provider's own template prints the tool
+calls and results. The vLLM worker, and the local source of the OpenAI-compatible route
+([016](../016-coding-agent/spec.md)), write the prompt as text themselves, through one template per
+model family. Every tool exchange of the run must reach the model in that text: each call in its
+assistant turn, as the `<fc>` block that Core's system prompt asks a model to write, and each result
+in a user turn that names its tool. A model that writes two calls back to back makes two calls.
+
+**Why this priority**: a model that cannot see what it called, or what came back, calls again or
+answers without the result; the run spends turns and gives a wrong answer with no error to show.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_tool_history.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a run whose history holds a tool call and its result, **When** the vLLM worker writes
+   the prompt for any of the model families it serves, **Then** the call is in its assistant turn as
+   an `<fc>` block, never an empty turn, and the result is in a user turn that names its tool, never
+   dropped by a template that knows no `tool` role (PI-17; GAP-46 closed 2026-12-18).
+2. **Given** a client's tool exchange on the route's local source, **Then** the model sees the call,
+   never `null`, and its result (PI-17).
+3. **Given** a model that writes two calls with nothing between them, **When** the engine reads the
+   stream, **Then** each call gets a block of its own and both run (PI-17; GAP-47 closed
+   2026-12-18).
+
 ### Edge Cases
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
@@ -261,6 +288,10 @@ prompt, and the ledger and the billing count a finished run.
   turn that gave something MUST earn the next empty one its own second try. A reply is text that
   a reader can read: reasoning, a plan and white space are not one. The output of a research
   role is judged by the research branch of the engine. Invariant: PI-13.
+- **FR-011** (every tool exchange reaches the model): A prompt that Core writes as text itself
+  MUST carry each tool call in its assistant turn, as Core's `<fc>` block, and each result in a
+  user turn that names its tool, for every model family; while a model writes its calls, the end
+  of each call MUST close its block. Invariant: PI-17.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -274,15 +305,18 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 10 invariants of this context (7 aggregate, 3 process) are proved by at least
-  one test (28 test functions); checked by `test_registry.py`.
-- **SC-002**: All 70 required run mutants are killed; checked by
+- **SC-001**: All 11 invariants of this context (7 aggregate, 4 process) are proved by at least
+  one test (31 test functions); checked by `test_registry.py`.
+- **SC-002**: All 76 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
   turn with no reply and no tool call completed the run) was found while the rule PI-13 was
   written and closed with it on 2026-12-13, so it has no expected failure: its regression tests
-  and 21 required mutants guard it.
+  and 21 required mutants guard it. GAP-46 and GAP-47 (medium: a prompt that Core wrote itself hid
+  tool calls and dropped tool results, and two calls written back to back were lost) were found
+  while the local source of [016](../016-coding-agent/spec.md) was checked, and closed with PI-17 on
+  2026-12-18; their regression tests and 6 required mutants guard them.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
@@ -293,8 +327,9 @@ Full model: [data-model.md](data-model.md).
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, the maintainer has had the gaps closed here (GAP-13 on 2026-12-12).
 - The run worker, inference providers and tool execution are infrastructure; this spec covers
-  the run aggregate's rules and the purge, and of model output only whether a turn gave anything
-  at all (PI-13), not what it said.
+  the run aggregate's rules and the purge, of model output only whether a turn gave anything at
+  all (PI-13), not what it said, and of the prompt only that every tool exchange reaches the model
+  when Core writes the prompt as text itself (PI-17).
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,
   PI-06, PI-07, PI-11, PI-14, PI-15) are specified by their owners and listed in the contract.
 - The code that a model wrote through the code interpreter tool runs in the execution sandbox

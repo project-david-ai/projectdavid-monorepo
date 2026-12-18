@@ -144,6 +144,13 @@ The invariants line of VI gains `INV-COD-15`; that of IX gains `INV-COD-14`, `IN
 accepted on 2026-12-17); the Sync Impact Report, the catalogue, the tests and the kill list change
 in the same pull request.
 
+Since version 1.6.0 (2026-12-18) principle IX also says that the commands a model sends to the
+computer tool's shell run in the same sandbox with no network, and that the sandbox's container
+holds only what its service reads and shares a network only with its caller. Both steps leave the
+first and second sentences quoted above as they were, so the quotes still hold. If the computer
+shell is to share a coding session's network (013 T028), step 2 also changes its "no network" in
+the same way, and is MAJOR for the same reason.
+
 ## Phases and pull requests
 
 Each phase is one pull request into `dev` (phase 2 is two), with every check green, never merged by
