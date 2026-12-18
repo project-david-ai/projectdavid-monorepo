@@ -33,7 +33,12 @@ a product that was not run here is marked "documentation".
    shell was registered as GAP-48 and the container's configuration and network as GAP-49, both
    closed in the same change (D14, D15). The shell probes ran against the three real runtimes, and
    the container's network against a real Docker engine, where `internal: true` alone turned out
-   not to be enough (D15). The context now has 122 required mutants.
+   not to be enough (D15).
+9. **Follow the control to the deployments** (2026-12-18, the maintainer asked why the rollout
+   steps are not part of the compose files): a release does not bring a compose change to a
+   deployment that keeps a compose file of its own, so the migration plan gives that deployment the
+   change as an override file, and the suite finds every compose file of the repository by itself
+   (D16; constitution v1.7.0). The context now has 125 required mutants.
 
 ## Decisions
 
@@ -273,6 +278,38 @@ a product that was not run here is marked "documentation".
   [migration-plan.md](migration-plan.md) section 8; not needed to close the gap).
 - **Cost**: a deployment needs Docker Engine 28.0 or later; the development compose file no longer
   publishes the sandbox's port (T030); the one credential is still the platform's admin key (T027).
+
+### D16. A deployment's own compose file gets the control by hand, checked where it lands
+
+- **Decision**: the suite checks every compose file and every generator of one that the repository
+  ships, found by a search of the tree and not from a list (INV-SBX-11). For a deployment that keeps
+  a compose file of its own, section 9.2 of [migration-plan.md](migration-plan.md) gives the change
+  as an override file (`!reset`, `!override`), the order, the checks, the rollback and the
+  credentials; the control is in place there only once the checks of section 9.3 pass (constitution
+  v1.7.0, development workflow). T031 would make the governed Core deployment check the boundary on
+  every upgrade, and T032 the doctor.
+- **Rationale**: a release carries the repository's compose files, and a deployment that keeps its
+  own keeps its old arrangement after the upgrade. A tool that changes only image pins cannot bring
+  a change of networks or settings, by design: it refuses any other change of the effective
+  configuration, which is what makes an unattended upgrade safe. And the suite read a fixed list of
+  compose files, so a file added later would have escaped its checks too.
+- **Measured**: with Docker Compose 5.7.1 the override file gives the sandbox exactly what the
+  shipped compose files give it, whatever form the earlier file used for the keys it resets
+  (migration plan, section 9.6). The search finds the thirteen compose files and the one generator
+  of the repository; three required mutants (an overlay that no check read handing the sandbox the
+  whole `.env`, an overlay running the sandbox's image under another name, an overlay defining its
+  network again; M-SBX11-10 to M-SBX11-12) are killed by it and by no other test.
+- **Alternatives**: editing the deployment's compose file in place (it works, and section 9.2 lists
+  what changes, but the edit sits among the pins that an upgrade tool rewrites and is harder to
+  review or take back than one file); a third compose file (rejected: a tool that names its files,
+  as the governed deployment does, would not read it, and its next upgrade would recreate the
+  sandbox without the boundary); letting the upgrade tool apply changes of structure (rejected for
+  now: it would give an unattended upgrade the power to change networks and credentials, which its
+  refusal of any other change exists to prevent); the deployment running the release's own compose
+  file with an override of its own for what differs (the end state, in which a control arrives with
+  the release; the decision of whoever owns the deployment).
+- **Cost**: until T031 or that end state, each such control needs one hand step in every deployment
+  that keeps a compose file of its own.
 
 ## Open questions
 

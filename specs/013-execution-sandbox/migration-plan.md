@@ -334,9 +334,11 @@ networks:
 ```
 
 - **Docker Engine 28.0 or later.** The isolated gateway mode arrived in 28.0 and needs an internal
-  network. An older engine was not tried: expect it to ignore the option, which would leave the host's
-  own services reachable from the sandbox through the bridge's address. Check the bridge (section
-  9.3) rather than trust the version.
+  network. Read in the engine's source and release notes, not run: Engine 27 knows the option but not
+  the mode and refuses to create the network (`unknown gateway mode`), so nothing starts; Engine 26
+  and older do not know the option and ignore it, so the bridge keeps its address on the host and the
+  host's own services stay reachable from the sandbox. Check the bridge (section 9.3) rather than
+  trust the version.
 - **The API's address.** The sandbox calls the API at `SANDBOX_API_BASE_URL` (by default
   `http://fastapi_cosmic_catalyst:9000`, the API's container name in these compose files). The name
   must resolve on `sandbox_network`, so it names the API's container or service, never an address of
@@ -348,11 +350,79 @@ The order: build or pull the image; change the compose file; `docker compose up 
 recreates the two containers (the API restarts once, to join the new network); run the doctor
 (section 2.5); then the checks of section 9.3.
 
+**As an override file.** A deployment does not have to edit the compose file that it keeps. Compose
+merges the files it is given in order, and reads `docker-compose.override.yml` after
+`docker-compose.yml` by default; its tags `!reset` (drop what an earlier file set) and `!override`
+(replace it instead of merging) state the change without the earlier file's text (`!override` needs
+Docker Compose 2.24.4 or later):
+
+```yaml
+services:
+  api:
+    networks:
+      - sandbox_network            # added to the networks it already has
+  sandbox:
+    env_file: !reset []
+    environment: !override
+      # The environment list of the sandbox service in packages/platform/docker-compose.yml,
+      # names only, as it is.
+      - ADMIN_API_KEY
+      - SANDBOX_API_BASE_URL
+      # ... and the rest of that list
+    networks: !override
+      - sandbox_network
+    cap_add: !reset []
+    devices: !reset []
+    ports: !reset []
+    depends_on: !reset []
+
+networks:
+  sandbox_network:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+```
+
+Where the override file already has an entry for the API, `networks` goes into that entry: a mapping
+holds a key once. A name listed without a value takes its value from the project's `.env` file, so
+the container gets the listed names and nothing else of that file (measured, section 9.6). Mind that
+`docker compose config` prints every value it resolves, credentials included: where the stack serves,
+validate with `docker compose config --quiet` and read the merged result as names (section 9.3).
+
+**A deployment upgraded by image pins only.** A tool that upgrades a deployment by changing its image
+pins and nothing else never brings this change. The governed Core deployment of this repository
+(`tools/deploy/core-production.py`) is such a tool: it refuses any other change of the effective
+configuration, so the change is made once, by hand, by the person who owns the deployment, and later
+upgrades keep it because they change only the pins (T031 would make such an upgrade check the
+boundary). The order there:
+
+1. The new sandbox image through that tool, as for any release. From then on the shell runs in the
+   runtime (INV-SBX-10), while the container still holds what it held.
+2. The compose change, then `docker compose up -d --no-deps api sandbox` with the project name and
+   files that the tool uses; the API restarts once.
+3. The doctor (section 2.5) and the checks of section 9.3.
+4. The credentials of section 9.4.
+
+The change can also come before the new image: an image from before this change, given the new
+settings, runs the code interpreter as before, but its computer shell cannot start, because it asks
+Firejail for a network namespace and the new settings drop the capability that Firejail needs for one
+(inferred from that image's code, not run). That closes the container's exposure before a release
+carries the new image, at the cost of the computer shell until then; it is the decision of the person
+who owns the deployment.
+
 ### 9.3 Checks
 
 Where the stack serves, use only checks that read, and print names, never values:
 
 ```
+# Before the containers change: the merged configuration, as names (never print the output of
+# `docker compose config` itself, which holds every resolved value).
+docker compose config --format json | python3 -c 'import json, sys
+s = json.load(sys.stdin)["services"]
+print(sorted(s["sandbox"].get("environment") or {}), sorted(s["sandbox"]["networks"]), sorted(s["api"]["networks"]))
+print({k: s["sandbox"].get(k) for k in ("env_file", "cap_add", "devices", "ports", "depends_on")})'
 # The names the container holds: the listed ones and those the image sets.
 docker inspect sandbox_api --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort
 # The networks it joins: sandbox_network alone.
@@ -384,9 +454,13 @@ check (T029).
 
 ### 9.5 Rollback
 
-The image and the compose file go back together; mixing an old one with a new one was not tried.
-Going back brings back the exposure of section 9.4, so, as in section 5, it is a decision of the
-person who owns the deployment. There is no switch that gives the shell a network: that is T028.
+Going back means restoring the compose file, or the override file, from its copy and running
+`docker compose up -d --no-deps api sandbox` again. The new image can stay: with the old settings it
+is what the first step of the order in section 9.2 runs (the shell stays in the runtime, and the
+container holds again what it held). An old image with the new settings cannot start its computer
+shell (section 9.2). Going back brings back the exposure of section 9.4, so, as in section 5, it is a
+decision of the person who owns the deployment. There is no switch that gives the shell a network:
+that is T028.
 
 ### 9.6 Measured and inferred
 
@@ -398,5 +472,8 @@ person who owns the deployment. There is no switch that gives the shell a networ
 | On a kernel with IPv6 on, the bridge has no IPv4 address but keeps the link-local IPv6 address that the kernel gives every interface | **Measured** by the CI job `image` (Ubuntu 24.04 runner), 2026-12-18 |
 | Nothing answers from the sandbox through that link-local address: Docker 26.0.2 and later turn IPv6 off on a container's interface in a network without IPv6 (its fix for CVE-2024-32473) | **Inferred** from Docker's advisory; the boundary check probes the address from the sandbox in the CI job `image` |
 | The boundary check holds for the development compose file and for the platform's, and fails on four seeded regressions (a whole env file, a credential's name added to the list, the gateway mode taken away, the stack's shared network) | **Measured** on the same engine with a stand-in image; with the real image by the CI job `image` |
+| The override file of section 9.2 gives the sandbox what the shipped compose files give it: no `env_file`, the listed names with their values from `.env` and nothing else of it, `sandbox_network` alone, no added capability, device, port or dependency; the API on both networks. `!reset` works whether the earlier file set the key or not, and on its string, list and mapping forms | **Measured** with Docker Compose 5.7.1 (`docker compose config` on stand-in projects with canary values) |
+| Engine 27 refuses the isolated gateway mode and Engine 26 and older ignore it | **Inferred** from the engine's source and release notes, not run |
+| The new image runs with the old container settings (the shell in the runtime); an image from before this change runs the code interpreter with the new settings but cannot start its shell | **Inferred** from the code of both images, not run |
 | Docker Engine before 28.0, rootless Docker, Docker Desktop, a network with IPv6 turned on (`enable_ipv6`) | **Not run** |
 | What a deployment with a compose file of its own runs | **Not verified** (T029 needs its operator) |

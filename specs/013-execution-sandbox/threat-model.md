@@ -75,6 +75,7 @@ provided** cell is a property of a development runtime and no longer a registere
 | T20 | The computer shell's commands read the service's credentials, another tenant's files or the host, or reach the network | the shell runs in the configured runtime with the allowlisted environment, the closed specification, the limits and no network; an elevated shell, a refused configuration or a runtime that failed its check refuses the session; the shell and its workspace are disposed of however the session ends | partial (the environment only) | partial (all but other tenants' workspaces) | closed | INV-SBX-10; GAP-48 closed; the shell probes |
 | T21 | A process in the sandbox container itself (an unsafe runtime, or code that escaped a sandbox) reads the deployment's secrets or reaches the database, the cache, the vector store, the file share, the host or the internet | the container gets only the names that the service reads, with one credential; it joins only `sandbox_network`, which the API alone shares, which is internal and whose bridge has no address on the host; it publishes no port and adds no capability or device | closed | closed | closed | INV-SBX-11, INV-SBX-09; GAP-49 closed; the boundary check of the CI job `image` |
 | T22 | The sandbox's user becomes root inside the container | no `sudo`, no sudoers rule; the service and every shell run as `sandboxuser` | closed | closed | closed | INV-SBX-10 |
+| T23 | The controls of T21 never arrive: a compose file added to the repository later, or a deployment that keeps a compose file of its own, still hands the sandbox container the whole configuration file and the stack's network after an upgrade | the suite finds every compose file and generator of the repository by itself and holds each to INV-SBX-11; for a deployment's own file, the migration plan's override file, read-only checks and rollback, and the rule that the boundary is in place there only once those checks pass (constitution v1.7.0) | closed; by hand in a deployment's own file | closed; by hand in a deployment's own file | closed; by hand in a deployment's own file | INV-SBX-11 (M-SBX11-10 to M-SBX11-12); [migration-plan.md](migration-plan.md) section 9; R15 |
 
 ## Not covered, and residual risks
 
@@ -134,6 +135,14 @@ provided** cell is a property of a development runtime and no longer a registere
   version a prerequisite, and the boundary check shows the boundary on the CI runner's engine and
   on the measuring machine's; hosts that turn IPv6 on for new networks were not exercised (the mode
   is set for IPv6 too), nor were other network drivers or orchestrators than Compose.
+- **R15 A control in a compose file does not travel with the image.** A release carries the
+  repository's compose files, not the one that a deployment keeps: such a deployment keeps the stack's
+  network and the whole configuration file in the sandbox container after the upgrade until its owner
+  applies section 9.2 of the migration plan, and a tool that upgrades by image pins only, as the
+  governed Core deployment does, never applies it. Until then T21 stays open there, although the
+  shell itself moves into the runtime with the new image (T20). The checks of section 9.3 tell
+  whether a deployment has the boundary; T031 and T032 would put them into the upgrade and the
+  doctor.
 - **R7 The agent runtime around the sandbox.** Code that runs inside an AgentCore microVM can reach
   the execution role's credentials and, on instances, share a filesystem with other agents
   ([architecture-note.md](architecture-note.md)). The sandbox layer is what keeps model-written

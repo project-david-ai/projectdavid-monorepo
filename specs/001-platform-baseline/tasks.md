@@ -372,3 +372,10 @@ failure; GAP-46 to GAP-49 are closed with their regression tests and 706 of 706 
 test cases, 1123 without the mutants, 1829 collected, 706 mutants and 49 gaps (0 open,
 49 closed). A deployment that keeps a compose file of its own has the rollout of
 [013 migration plan](../013-execution-sandbox/migration-plan.md), section 9, to do (013: T029).
+
+- [X] T090 LOW Constitution v1.7.0: a control that lives in deployment configuration reaches every compose file that the repository ships, with a check that finds them by itself, and a deployment that keeps a compose file of its own gets the change, read-only checks, the rollback and the credentials from the migration plan; INV-SBX-11 gets a proof that searches the tree for compose files and generators (`test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`) and 3 required mutants (M-SBX11-10 to M-SBX11-12); the documents of 001, 013 and 016 and the rendered contracts follow [done 2026-12-18, after the maintainer asked why the rollout steps are not part of the compose files] (INV-SBX-11) [context tasks: 013: T029, T031, T032]
+
+**Checkpoint (2026-12-18, constitution v1.7.0)**: no invariant or gap is added; INV-SBX-11 has one
+more proof and 709 of 709 mutants are killed (the 3 new ones). The counts are 129 invariants, 715
+invariant test cases, 1124 without the mutants, 1833 collected, 709 mutants and 49 gaps (0 open,
+49 closed).

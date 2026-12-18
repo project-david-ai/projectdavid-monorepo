@@ -1,4 +1,39 @@
 <!--
+Sync Impact Report (1.7.0)
+- Version change: 1.6.0 -> 1.7.0 (MINOR: one rule added to the section "Development workflow and
+  repository boundaries"; no principle changed, nothing removed or weakened). It takes effect when
+  the pull request that carries it merges, which is the pull request that carries 1.6.0.
+- Section modified: Development workflow and repository boundaries gets a third bullet. A control
+  that lives in deployment configuration (the networks a container joins, the configuration it is
+  handed, its capabilities, devices and published ports) is delivered like code: the pull request
+  that adds or tightens one changes every compose file and every generator of one that the
+  repository ships, and the invariant suite holds a check that finds those files by itself. A
+  release does not reach a deployment that runs a compose file of its own, so the feature's
+  migration plan gives such a deployment the exact change, read-only checks, the rollback and the
+  credentials to rotate, and the control is in place there only once those checks pass. Facts
+  about a particular deployment are not recorded in the repository.
+  Why: 1.6.0 moved two controls of principle IX into the compose files (the network the sandbox
+  container joins and the configuration it is handed). A release carries the repository's compose
+  files, but a deployment that keeps a compose file of its own keeps its old arrangement after the
+  upgrade, and the gaps that the control closes stay open there until its operator makes the same
+  change. The suite checked a fixed list of compose files, so a compose file added later would not
+  have been checked either. On 2026-12-18 the maintainer asked why the rollout steps of the
+  migration plan are not part of the compose files, and for the Spec Kit artifacts, the
+  constitution included, to say how such a control reaches every deployment.
+- Invariants: INV-SBX-11 gets a proof that finds every compose file of the repository by itself (a
+  file that defines the sandbox service must be one that the suite checks; any other compose file
+  leaves the sandbox service, its image and its network alone), with three required mutants
+  (M-SBX11-10 to M-SBX11-12). No invariant is added and no gap is registered; the catalogue has no
+  open gap (49 closed).
+- Sections unchanged: Core Principles (I to XI); Domain model and invariant catalogue; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013 and 016 and the gap report of 001 name the version;
+  section 9.2 of the 013 migration plan carries what the rule asks of a migration plan for the
+  sandbox's controls, with tasks T029, T031 and T032 of 013.
+-->
+
+<!--
 Sync Impact Report (1.6.0)
 - Version change: 1.5.0 -> 1.6.0 (MINOR: principle IX extended with two rules; nothing removed or
   weakened). It takes effect when the pull request that carries it merges.
@@ -436,6 +471,18 @@ Invariants: INV-AUT-01 to 22.
   request, which a maintainer merges. Releases and publications run only through the promotion and
   release workflows, behind the repository switches and protected environments; an agent never
   starts one and never changes a switch (AGENTS.md).
+- A control that lives in deployment configuration (the networks a container joins, the
+  configuration it is handed, its capabilities, devices and published ports) is delivered like
+  code. The pull request that adds or tightens one MUST change every compose file and every
+  generator of one that the repository ships, and the invariant suite MUST hold a check that finds
+  those files by itself and fails when one of them lacks the control, so that a file added later
+  cannot escape it. A release does not reach a deployment that runs a compose file of its own: the
+  feature's migration plan MUST give such a deployment the exact change, the read-only checks that
+  show the control in place where the stack serves, the rollback, and the credentials to rotate
+  when the old arrangement exposed them. For that deployment the control is in place only once
+  those checks pass there; the catalogue records a gap as closed when the repository's files are
+  fixed and says nothing about files that a deployment keeps. Facts about a particular deployment
+  (its hosts, its settings, what it exposed) are not recorded in this repository.
 - Nothing from the private portal repositories or the private organisation governance
   repository is copied here; a governance rule is paraphrased when it must be stated, never
   quoted.
@@ -453,4 +500,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.6.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18
+**Version**: 1.7.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18

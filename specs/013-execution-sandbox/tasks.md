@@ -62,8 +62,10 @@ mutants killed, registry green.
 - [ ] T024 Trim the sandbox container: gVisor needs `seccomp:unconfined` and `apparmor:unconfined` and neither `SYS_ADMIN` nor `/dev/fuse` (measured by the `image` job). The first half is done (2026-12-18, T026: the two are dropped). What is left: replace the two `unconfined` settings by profiles derived from Docker's defaults that allow what rootless runsc needs, and drop the capabilities that nothing in the container uses (INV-SBX-09 pins the settings, so the change is one catalogue entry and one test)
 - [ ] T027 Give the sandbox a credential of its own that the API accepts for its internal sandbox routes and nothing else, in place of `ADMIN_API_KEY` (those routes accept an admin key today, so the one credential that the sandbox container holds is wider than it needs; INV-SBX-11 then names the new credential)
 - [ ] T028 Give the computer shell the network of the coding agent's sandbox when the egress allow-list of [016-coding-agent](../016-coding-agent/tasks.md) (phase 2b) exists; until then the shell has no network and commands that download fail
-- [ ] T029 Roll T025 and T026 out to a deployment that runs a compose file of its own: the sandbox on an internal network with the isolated gateway mode that only the API shares (Docker Engine 28.0 or later), the listed names in place of the whole configuration file, no `SYS_ADMIN` and no `/dev/fuse`, and the new sandbox image; run the doctor and the read-only checks there and the boundary check on a staging host of the same kind (never where the stack serves), and rotate the credentials that the sandbox container held if it held the whole configuration file until now (the steps are in [migration-plan.md](migration-plan.md))
+- [ ] T029 Roll T025 and T026 out to a deployment that runs a compose file of its own: the sandbox on an internal network with the isolated gateway mode that only the API shares (Docker Engine 28.0 or later), the listed names in place of the whole configuration file, no `SYS_ADMIN` and no `/dev/fuse`, and the new sandbox image; run the doctor and the read-only checks there and the boundary check on a staging host of the same kind (never where the stack serves), and rotate the credentials that the sandbox container held if it held the whole configuration file until now (the steps are in [migration-plan.md](migration-plan.md), section 9.2: the change as an override file loaded after the deployment's own, the image first through the deployment's own upgrade path, then the compose change; under constitution v1.7.0 the control is in place for that deployment only once the checks of section 9.3 pass there)
 - [ ] T030 Route the computer shell's viewer (`SHELL_SERVER_EXTERNAL_URL`) through the API or the reverse proxy: the development compose file no longer publishes the sandbox's port, so a browser outside the stack cannot reach the sandbox directly
+- [ ] T031 Make the governed Core deployment (`tools/deploy/core-production.py`) check the sandbox's container boundary in the effective configuration that it already reads (`docker compose config --format json`, held in memory and never printed): the sandbox on a network of its own that is internal, has the isolated gateway mode and only the API shares, no `env_file`, no added capability or device and no port. The deployment changes only image pins and refuses any other change of the configuration, so a control that lives in the compose files never reaches the deployment that it upgrades (constitution v1.7.0, development workflow); with the check, an upgrade reports a missing boundary, and stops on one once the maintainer decides that the boundary is required
+- [ ] T032 Let the doctor (`python -m sandbox.cli.doctor`) report the container boundary from inside the sandbox container, read-only and by names only: the names in the container's environment beyond the listed ones and the image's own, whether the platform's other services resolve there (they should not) and whether the container has a route beyond its own network, so that the checks of [migration-plan.md](migration-plan.md) section 9.3 take one command where the stack serves
 
 **Checkpoint (2026-12-14)**: all ten invariants are enforced; GAP-20 to GAP-25 are closed and none
 is encoded as an expected failure. The remaining work is the follow-ups above.
@@ -76,6 +78,13 @@ M-SBX11-09). T019 is done and the first half of T024. Behaviour that changed: th
 no network, an elevated shell is refused, and the development compose file publishes no port of the
 sandbox.
 
+**Checkpoint (2026-12-18, constitution v1.7.0)**: INV-SBX-11 also finds every compose file and every
+generator of one in the repository by itself, so a file added later cannot escape its checks (74 test
+functions, 140 cases); 125 of 125 sandbox mutants are killed (M-SBX11-10 to M-SBX11-12 are new).
+Section 9.2 of the migration plan gives a deployment with a compose file of its own the change as an
+override file, the order, the checks, the rollback and the credentials (T029); T031 and T032 would
+make the check part of the upgrade and of the doctor.
+
 ## Dependencies and execution order
 
 - T013 to T018 are done. T015 to T018 were one decision (what the legacy runtimes become) and were
@@ -84,3 +93,5 @@ sandbox.
   rollout to a deployment. T019 is done by T025; the first half of T024 by T026.
 - T027 to T030 follow T025 and T026. T029 gates their rollout to a deployment with a compose file of
   its own, as T021 does for the default runtime; T028 waits for the coding agent's egress proxy.
+- T031 and T032 follow T029's first rollout and are independent of each other. T031 changes the
+  governed deployment, so whether a missing boundary stops an upgrade is the maintainer's decision.

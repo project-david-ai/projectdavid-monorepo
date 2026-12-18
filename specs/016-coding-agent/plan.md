@@ -151,6 +151,14 @@ first and second sentences quoted above as they were, so the quotes still hold. 
 shell is to share a coding session's network (013 T028), step 2 also changes its "no network" in
 the same way, and is MAJOR for the same reason.
 
+Since version 1.7.0 (2026-12-18) the development workflow says that a control which lives in
+deployment configuration reaches every compose file that the repository ships, with a check that
+finds them by itself, and that the migration plan gives a deployment with a compose file of its own
+the exact change, read-only checks, the rollback and the credentials to rotate. Phase 2b's egress
+proxy and the coding sandbox's network are such controls: their pull request changes every shipped
+compose file, extends the search of INV-SBX-11 (or a rule of its own) to them, and carries those
+steps for a deployment with its own compose file.
+
 ## Phases and pull requests
 
 Each phase is one pull request into `dev` (phase 2 is two), with every check green, never merged by

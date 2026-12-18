@@ -101,7 +101,11 @@ runtime of generated code with no network and no elevated mode (INV-SBX-10, GAP-
 T087), and the sandbox container holds only what its service reads and shares a network only with
 the API (INV-SBX-11, GAP-49, high, T088). Principle IX says both since v1.6.0 of the constitution;
 what a deployment with a compose file of its own must do is in the
-[013 migration plan](../013-execution-sandbox/migration-plan.md), section 9.
+[013 migration plan](../013-execution-sandbox/migration-plan.md), section 9. Since v1.7.0 the
+development workflow also says that a control living in deployment configuration reaches every
+compose file of the repository, found by a search rather than a list (INV-SBX-11 searches the tree,
+T090), and that a deployment with a compose file of its own has it only once the checks of that
+section pass there.
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/015-execution-authority`, that narrows this baseline to one context with its own plan and
@@ -137,7 +141,9 @@ the 1031 of the final tree, and 878 seconds for the kill list of 647 mutants; on
 seconds as root and 177 seconds as an unprivileged user for the 1090 tests and 696 seconds as root
 for the 672 mutants; on 2026-12-18, as an unprivileged user, 166 seconds for the 1092 tests and 653
 seconds for the 676 mutants, and after the computer shell and tool history work of the same day
-173 seconds for the 1123 tests and 812 seconds for the 706 mutants (M-SBX07-02 survives as root, as
+173 seconds for the 1123 tests and 812 seconds for the 706 mutants, and after constitution v1.7.0
+216 seconds for the 1124 tests and 79 seconds for the 125 mutants of the sandbox context, the only
+context it touched (M-SBX07-02 survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
 539 on 2026-12-15 and 7 minutes 22 seconds for 436 on 2026-12-14), about 18 minutes for the whole
 suite; both vary with the load of the machine, the 5 minutes that the baseline fitted into ended
@@ -150,12 +156,12 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 15 contexts, 129 invariants, 714 invariant test cases (1829 with the registry, harness and kill-list cases), 706 mutants, 49 gaps (0 open, 49 closed)
+**Scale/Scope**: 15 contexts, 129 invariants, 715 invariant test cases (1833 with the registry, harness and kill-list cases), 709 mutants, 49 gaps (0 open, 49 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.6.0.*
+v1.7.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -166,7 +172,7 @@ v1.6.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05) |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 706 of 706 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 709 of 709 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)) |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
@@ -184,6 +190,8 @@ four gaps were registered and closed in the change that added the principle. Pri
 2026-12-16 with the execution authority context, passes the same way: its six gaps were registered
 and closed in the change that added it. Principle IX was extended on 2026-12-18 (v1.6.0) and
 passes the same way: GAP-48 and GAP-49 were registered and closed in the change that extended it.
+Version 1.7.0 (the same day) changes no principle: it adds a rule to the development workflow for
+controls that live in deployment configuration, which the sandbox's compose files meet (T090).
 
 ## Project Structure
 
@@ -228,7 +236,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 706 required mutants
+    ├── kill_list.yaml           # 709 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

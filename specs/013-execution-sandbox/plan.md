@@ -13,7 +13,7 @@ that separates tenants and hides the host, hardened by default; `firejail`, the 
 repaired so that it can start; and `none`. The last two do not separate tenants or hide the host, so
 generated code runs in them only behind an explicit, loudly named acknowledgement meant for local
 development. Make the rules of the sandbox executable: 12 invariants (11 on the three aggregates, 1
-process), proved by 73 test functions and guarded by 122 required mutants, with every gap of the
+process), proved by 74 test functions and guarded by 125 required mutants, with every gap of the
 context closed (GAP-20 to GAP-25, GAP-48, GAP-49). The computer shell runs through the same seam
 (INV-SBX-10), and the container of the sandbox service holds only the settings that the service
 reads and shares a network with the API alone (INV-SBX-11); both were added on 2026-12-18 at the
@@ -54,8 +54,8 @@ the sandbox service container
 **Project Type**: service inside a web application
 
 **Performance Goals**: a trivial execution under gVisor in under 0.1 s (measured 0.071 s p50 on the
-benchmark machine); the context's 139 invariant cases in a few seconds and its 122 mutants in
-about a minute (63 s as an unprivileged user, four cores).
+benchmark machine); the context's 140 invariant cases in a few seconds and its 125 mutants in
+about a minute (79 s as an unprivileged user, four cores).
 
 **Constraints**: preserve the WebSocket protocol and the file infrastructure; no dedicated compute
 per tenant; no permanent VM per customer; a runtime that cannot start refuses executions and never
@@ -69,7 +69,8 @@ shell)
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.2.0, which this work amends (see the Sync Impact Report in that file); rechecked against
-v1.6.0, which the computer shell and container work of 2026-12-18 amends.*
+v1.6.0, which the computer shell and container work of 2026-12-18 amends, and against v1.7.0,
+which adds a rule to the development workflow for controls that live in deployment configuration.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -80,12 +81,19 @@ v1.6.0, which the computer shell and container work of 2026-12-18 amends.*
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 122 of 122 mutants killed |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 125 of 125 mutants killed |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11 and PI-14; GAP-20 to GAP-25, GAP-48 and GAP-49 closed |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
 elevated shell, and the sandbox's container holds only what the service reads and shares a network
 only with the API.
+
+Version 1.7.0 adds a rule to the development workflow, and this work meets it: a control that lives
+in deployment configuration reaches every compose file that the repository ships, with a check that
+finds those files by itself (INV-SBX-11 searches the tree since then, M-SBX11-10 to M-SBX11-12), and
+a deployment that keeps a compose file of its own gets the exact change, read-only checks, the
+rollback and the credentials to rotate from the migration plan (sections 9.2 to 9.5); the control is
+in place there only once those checks pass.
 
 Principle IX is new with this work and was widened when the gaps were closed (constitution
 v1.2.0): the default runtime is the isolating one, a runtime that does not isolate runs generated

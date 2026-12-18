@@ -12,15 +12,16 @@ and closed; the same day GAP-37 to GAP-44, the findings that its investigation h
 maintainer, registered and closed in the same pull request), 2026-12-17 (the first phase of the
 coding agent: GAP-45 registered and closed with INV-TRN-03), 2026-12-18 (the coding agent's local
 source: GAP-46 and GAP-47 registered and closed with PI-17; the computer shell and the sandbox
-container: GAP-48 and GAP-49 registered and closed with INV-SBX-10 and INV-SBX-11) |
-**Constitution**: v1.6.0 |
+container: GAP-48 and GAP-49 registered and closed with INV-SBX-10 and INV-SBX-11; constitution
+v1.7.0, no gap registered) |
+**Constitution**: v1.7.0 |
 **Catalogue**: `tests/invariants/invariants.yaml` (129 invariants, 49 gaps: 0 open, 49 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 706 of 706 required mutants of those guards are killed by the suite. The
+enforced in code, and 709 of 709 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1685,14 +1686,16 @@ first left alone, were corrected on the maintainer's decision (M10).
 
 ## What was verified and what was not
 
-- **Verified offline**: 714 invariant test cases against the real production code (129 invariants,
-  15 contexts), 706 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4 cores (173
-  seconds as an unprivileged user for the 1123 after the computer shell and tool history work of
-  2026-12-18, 166 seconds for the 1092 earlier that day; 166 seconds as root and 177 seconds as
+- **Verified offline**: 715 invariant test cases against the real production code (129 invariants,
+  15 contexts), 709 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4 cores (216
+  seconds as an unprivileged user for the 1124 after constitution v1.7.0 on 2026-12-18, 173 seconds
+  for the 1123 after the computer shell and tool history work earlier that day, 166 seconds for the
+  1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 15 minutes (812 seconds for the 706 mutants
+  seconds for 931 on 2026-12-15) and the kill list 11 to 15 minutes (79 seconds for the 125 mutants
+  of the sandbox context, the only one that constitution v1.7.0 touched; 812 seconds for the 706 mutants
   after the computer shell and tool history work of 2026-12-18 and 653 seconds for the 676 mutants
   earlier that day, as an unprivileged user, all killed; 696 seconds for the 672 mutants on 2026-12-17,
   as root, where M-SBX07-02 survives and is killed as an unprivileged user; as an unprivileged user,

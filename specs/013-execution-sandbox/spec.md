@@ -323,7 +323,12 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 - **FR-013** (container boundary): Every compose file that starts the sandbox MUST give its
   container only the settings that the sandbox service reads, never a whole configuration file, and
   a network that only the API shares, with no route out and no gateway address of the host's on
-  its bridge; the container MUST publish no port. Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
+  its bridge; the container MUST publish no port. The suite MUST find every compose file and every
+  generator of one in the repository by itself, and a file that its checks do not read MUST NOT
+  define the sandbox service or its network, run its image or put another service than the API on
+  that network. A deployment that keeps a compose file of its own MUST be given the change, read-only
+  checks, the rollback and the credentials to rotate by the migration plan (constitution v1.7.0).
+  Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -341,9 +346,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All twelve invariants of the context (`INV-SBX-01` to `INV-SBX-11`, `PI-14`) are
-  proved by at least one test (73 test functions, 139 cases, none an expected failure); checked by
+  proved by at least one test (74 test functions, 140 cases, none an expected failure); checked by
   `test_registry.py`.
-- **SC-002**: All 122 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 125 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox`.
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
   GAP-25 (medium), GAP-48 (critical) and GAP-49 (high) are closed with regression tests and required

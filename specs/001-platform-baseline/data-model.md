@@ -27,6 +27,12 @@ published request and response language), `apps/core` (the services that enforce
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
+The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) is proposed and not
+catalogued yet, so it has no row: its rules (INV-COD-01 to INV-COD-18) enter the catalogue, and the
+context this map, in phase 2a of its plan (016: T017). Its phase 1 added rules to existing contexts
+only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-13, the OpenAI-compatible route in
+the row of inference accounting) and training (INV-TRN-03, the owner check in the row of training).
+
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
 validation language used by Core, the services package and the SDK. That kernel is why a
 vocabulary split (GAP-09, closed on 2026-12-12) or a second import spelling (GAP-15, closed on 2026-12-12) can break
