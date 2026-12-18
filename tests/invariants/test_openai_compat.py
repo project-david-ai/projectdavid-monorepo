@@ -865,6 +865,104 @@ def test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles(world, l
     assert attempt.run_id == run.id
 
 
+# --------------------------------------------------------------------------- PI-18
+ACTIVE = (409, "Account deletion is pending active request reconciliation.")
+UNFINISHED = (409, "Account deletion is pending inference accounting reconciliation.")
+
+
+def _erased(world, owner_id):
+    from projectdavid_orm import User
+    from src.api.entities_api.services.erasure_state import erasure_state
+
+    world.db.expire_all()
+    return (
+        erasure_state(world.db, owner_id),
+        world.db.get(User, owner_id) is None,
+        len(_attempts(world, owner_id)),
+    )
+
+
+@pytest.mark.invariant("PI-18")
+def test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence(
+    world, erase, monkeypatch
+):
+    """The client leaves the route while the provider still answers, and an administrator
+    erases the account. Its request is over, but the call still counts in this process, and
+    its unfinished attempt holds the erasure in any other. The call records its end while the
+    erasure is pending and settles; only then does a retry delete the account."""
+    from src.api.entities_api.clients.unified_async_client import (
+        unfinished_managed_calls,
+    )
+    from src.api.entities_api.services.request_activity import (
+        RequestActivityRegistry,
+    )
+
+    owner_id = world.owner.id
+
+    async def scenario():
+        gate = _held_reply(world, after=2)
+        streamed = await _leave_the_route(world)
+        assert b"Hello" in streamed and b"[DONE]" not in streamed
+        assert erase(owner_id) == ACTIVE
+        with monkeypatch.context() as elsewhere:
+            # As another process sees it: no activity of this account at all.
+            elsewhere.setattr(erase.module, "request_activity", RequestActivityRegistry())
+            assert erase(owner_id) == UNFINISHED
+        assert [a.transport_status for a in _attempts(world)] == ["streaming"]
+        assert world.billing.count("settle") == 0
+        gate.set()
+        await unfinished_managed_calls()
+
+    asyncio.run(scenario())
+    # The call recorded its end during the pending erasure, with its usage, and settled.
+    (attempt,) = _attempts(world)
+    assert attempt.transport_status == "completed" and attempt.usage_is_final is True
+    assert (attempt.input_tokens, attempt.output_tokens) == (7, 3)
+    assert _spent(world) == (1, 1, 1, 0, 1)
+    assert _erased(world, owner_id) == ("pending", False, 1)
+    erase.storage._erase_physical_files.assert_not_called()
+    assert erase(owner_id) == (204, None)
+    assert _erased(world, owner_id) == ("complete", True, 0)
+
+
+@pytest.mark.invariant("PI-18")
+def test_erasure_waits_until_a_finished_managed_call_has_settled(world, erase):
+    """A managed call has recorded its end, and its settlement is still being acknowledged:
+    the attempt is terminal, yet the account stays active until the call's task is over, so
+    its record is not deleted while the settlement reads it."""
+    from src.api.entities_api.clients.unified_async_client import (
+        unfinished_managed_calls,
+    )
+
+    owner_id = world.owner.id
+    acknowledge = world.billing.post
+
+    async def scenario():
+        gate = asyncio.Event()
+
+        async def slow(action, body):
+            if action == "settle":
+                await gate.wait()
+            return await acknowledge(action, body)
+
+        world.billing.post = slow
+        await _leave_the_route(world)
+        for _ in range(500):
+            if [a.transport_status for a in _attempts(world)] == ["completed"]:
+                break
+            await asyncio.sleep(0.01)
+        assert [a.transport_status for a in _attempts(world)] == ["completed"]
+        assert world.billing.count("settle") == 0  # asked, not yet acknowledged
+        assert erase(owner_id) == ACTIVE
+        gate.set()
+        await unfinished_managed_calls()
+
+    asyncio.run(scenario())
+    assert _spent(world) == (1, 1, 1, 0, 1)
+    assert erase(owner_id) == (204, None)
+    assert _erased(world, owner_id) == ("complete", True, 0)
+
+
 # --------------------------------------------------------------------------- INV-INF-10
 @pytest.mark.invariant("INV-INF-10")
 def test_the_route_runs_nothing_and_stores_or_logs_no_text(world, caplog):

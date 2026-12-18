@@ -93,3 +93,11 @@ erasure lock order (INV-IAM-04, PI-02) stays reviewed, not proved, until the MyS
 
 **Checkpoint (2026-12-17)**: 11 invariants proved by 33 test functions, 49 of 49 identity mutants
 killed, no gap open.
+
+## Phase 5: Erasure and the calls that outlive their request (from the review of spec 016, phase 1)
+
+- [X] T015 [US2] GAP-50 (medium): erasure deletes nothing while an inference call admitted before the quarantine has not ended; catalogue PI-18 (context `identity`, spans identity and accounting), restate INV-IAM-04 (the end of admitted work is not new work), prove them in `tests/invariants/test_inference_accounting.py` (1 test function) and `tests/invariants/test_openai_compat.py` (2), and add the required mutants M-PI18-01 to M-PI18-07 [done in `apps/core`, 2026-12-18: `require_inference_drain` in `services/inference_usage_service.py`, called by `erase_user` under the user's row lock; `_admit_end` for the terminal observation and the recovery; `RequestActivityRegistry.retain_account`, held by `_ManagedCall` until its task ends; the operator command `daemons/recover_inference_attempts.py`] (001: T092; 007: T010; 016: T052)
+
+**Checkpoint (2026-12-18)**: 12 invariants proved by 36 test functions, 56 of 56 identity mutants
+killed, GAP-50 closed, no gap open. That the drain and a late end exclude each other under MySQL's
+row locks stays reviewed, not proved, until the harness of 001 T043 exists.

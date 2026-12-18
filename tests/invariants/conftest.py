@@ -280,3 +280,50 @@ class Factory:
 @pytest.fixture
 def make(db):
     return Factory(db)
+
+
+class _EmptyCache:
+    """Redis as account erasure uses it, holding nothing."""
+
+    def scan_iter(self, match, count):
+        return iter(())
+
+    def delete(self, *keys):
+        return 0
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def erase(monkeypatch):
+    """Core's administrative account erasure with its outside edges stubbed: the cache is
+    empty, the sandbox service acknowledges the drain and physical storage holds nothing.
+
+    ``erase(user_id)`` returns ``(204, None)`` once erasure completed, otherwise the status
+    and the fixed text of its refusal; ``erase.storage`` is the storage double.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from fastapi import HTTPException
+    from src.api.entities_api.services import account_erasure
+
+    monkeypatch.setattr(
+        account_erasure,
+        "Redis",
+        SimpleNamespace(from_url=lambda *args, **kwargs: _EmptyCache()),
+    )
+    monkeypatch.setattr(account_erasure, "require_sandbox_drain", lambda user_id: None)
+    storage = Mock()
+
+    def run(user_id):
+        try:
+            account_erasure.erase_user(storage, user_id)
+        except HTTPException as refused:
+            return refused.status_code, refused.detail
+        return 204, None
+
+    run.storage = storage
+    run.module = account_erasure
+    return run

@@ -14,15 +14,16 @@ coding agent: GAP-45 registered and closed with INV-TRN-03), 2026-12-18 (the cod
 source: GAP-46 and GAP-47 registered and closed with PI-17; the computer shell and the sandbox
 container: GAP-48 and GAP-49 registered and closed with INV-SBX-10 and INV-SBX-11; constitution
 v1.7.0, no gap registered; a managed call runs to its end when its reader leaves: INV-INF-14,
-no gap registered) |
-**Constitution**: v1.7.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (130 invariants, 49 gaps: 0 open, 49 closed)
+no gap registered; erasure waits for such a call, raised in the review of that pull request:
+GAP-50 registered and closed with PI-18, constitution v1.8.0) |
+**Constitution**: v1.8.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (131 invariants, 50 gaps: 0 open, 50 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 712 of 712 required mutants of those guards are killed by the suite. The
+enforced in code, and 719 of 719 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -46,15 +47,17 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   writes (GAP-32), a database connection URL with a literal password in the source of a public
   repository (GAP-37), and a sandbox container that held the platform's whole configuration and
   shared the stack's network with every other service (GAP-49).
-- **23 medium** and **10 low**, all closed (GAP-46 and GAP-47 on 2026-12-18, GAP-45 on 2026-12-17,
+- **24 medium** and **10 low**, all closed (GAP-46, GAP-47 and GAP-50 on 2026-12-18, GAP-45 on
+  2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
   GAP-38 to GAP-44 on 2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
   GAP-25 and GAP-26 on 2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain, a run that completed although its model had said nothing, a default token
-  cap that a thinking model spent before its first word, and prompts that hid a run's tool calls
-  and results from the model. The dropped
+  cap that a thinking model spent before its first word, prompts that hid a run's tool calls
+  and results from the model, and an erasure that could delete the usage record of a call that had
+  not ended. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -107,9 +110,12 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   platform's whole configuration and shared the stack's network (GAP-49, high). What a deployment
   with a compose file of its own must do is in
   [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md),
-  section 9.
+  section 9. The review of that pull request asked, the same day, whether account erasure saw a
+  managed call that runs on after its request has ended: it did not, so erasure could delete the
+  usage record of a call that had not ended, and the call's own end was refused while the erasure
+  was pending (GAP-50, medium, identity context).
 
-All 49 gaps are registered and all 49 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 50 gaps are registered and all 50 are closed. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -118,7 +124,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 49 closed ones keep their entries
+catalogue is updated. The 50 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -1544,6 +1550,50 @@ first left alone, were corrected on the maintainer's decision (M10).
   sandbox's calls need (013 T027); a deployment that keeps a compose file of its own makes the change
   itself and rotates what its container held (013 T029, migration plan section 9).
 
+## Erasure gap (closed on 2026-12-18)
+
+### GAP-50: erasure could delete the usage record of a call that had not ended (closed)
+
+- **Where it was**: `services/account_erasure.py` (`erase_user`), `services/inference_usage_service.py`
+  (`finalize_attempt`, `recover_abandoned_attempt`) and `clients/unified_async_client.py`
+  (`_ManagedCall`). Raised in the review of the pull request that lets a managed call run to its end
+  after its reader leaves (INV-INF-14, [016 research](../016-coding-agent/research.md), D38), which
+  asked for administrative erasure to be checked in that window, with the accounting evidence kept,
+  against the erasure controls that had reached `dev` since the work began.
+- **Impact**: erasure waited for the account's requests in progress, its Runs, its ingestion and its
+  sandboxes, but not for its inference attempts. A managed call runs on in a task of its own after
+  its request ends, and its Run, when it has one, is already cancelled; any call can also run in a
+  process other than the one that erases. Erasure then deleted the account, and the user deletion
+  took the call's attempt with it. The call's own end was refused as well, because the terminal
+  observation took the same fence as new work, so even while the erasure was pending the attempt
+  stayed `streaming`: the provider's usage of the call was never recorded, and a billing service had
+  nothing to settle the call's hold from. The accounting of the vector inventory that reached `dev`
+  meanwhile (`assert_erasure_accounted`) covers vector storage only, so it did not see this either.
+- **Resolution**: erasure refuses with 409, keeping the receipt pending and deleting nothing, while an
+  attempt of the account is reserved or streaming (`require_inference_drain`, read under the user's
+  row lock, so it holds whichever process runs the call); a managed call counts as its owner's
+  activity in the request activity registry until its task ends, that is until its end is recorded
+  and its request to settle has returned (`RequestActivityRegistry.retain_account`); the terminal
+  observation and the recovery with proof take a fence of their own that refuses only an owner that
+  is gone (`_admit_end`), since the end of admitted work is not new work; and the operator command
+  `python -m src.api.entities_api.daemons.recover_inference_attempts --owner-id ID` lists an
+  account's unfinished attempts and, with `--attempt-id ID --confirmed-inactive`, closes one whose
+  call cannot run any more (PI-04: `incomplete`, no counts). Age never closes an attempt. A retry of
+  the erasure then completes, and the account's attempts go with it. PI-18 states the rule, and
+  principle II says it since constitution v1.8.0.
+- **Regression tests**: `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`
+  (the service, with two attempts of the owner and one of another tenant),
+  `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence` and
+  `test_erasure_waits_until_a_finished_managed_call_has_settled` (the route, with the provider and
+  the settlement held back).
+- **Guard**: M-PI18-01 to M-PI18-07.
+- **What it does not do**: Core serves the record of an attempt only to a key of its owner, and the
+  quarantine revokes every key, so a billing service that holds credit for an account settles or
+  releases it before it asks Core to erase the account; an erasure started in Core alone leaves the
+  service's holds to its own reconciliation. That the drain and a late end exclude each other under
+  MySQL's row locks (both take the user row first) is reviewed, not proved (T043). A call whose
+  process dies leaves its attempt `streaming` until an operator closes it.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1687,16 +1737,19 @@ first left alone, were corrected on the maintainer's decision (M10).
 
 ## What was verified and what was not
 
-- **Verified offline**: 718 invariant test cases against the real production code (130 invariants,
-  15 contexts), 712 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4 cores (209
-  seconds as an unprivileged user for the 1129 after INV-INF-14 on 2026-12-18, 216 seconds for the
+- **Verified offline**: 721 invariant test cases against the real production code (131 invariants,
+  15 contexts), 719 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (252
+  seconds as an unprivileged user for the 1137 after PI-18 on 2026-12-18, 209 seconds for the 1129
+  after INV-INF-14 the same day, 216 seconds for the
   1124 after constitution v1.7.0 the same day, 173 seconds
   for the 1123 after the computer shell and tool history work earlier that day, 166 seconds for the
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 15 minutes (79 seconds for the 125 mutants
+  seconds for 931 on 2026-12-15) and the kill list 11 to 18 minutes (1040 seconds for the 719
+  mutants after PI-18, all killed, as an unprivileged user while Core's unit tests and the private
+  portal's suites shared the machine; 79 seconds for the 125 mutants
   of the sandbox context, the only one that constitution v1.7.0 touched; 812 seconds for the 706 mutants
   after the computer shell and tool history work of 2026-12-18 and 653 seconds for the 676 mutants
   earlier that day, as an unprivileged user, all killed; 696 seconds for the 672 mutants on 2026-12-17,

@@ -126,6 +126,9 @@ invariants:
     rule: >-
       A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown
       user is not found (404), and every mutation path takes this fence in its own transaction.
+      The end of work admitted before the quarantine is not new work: an ingestion worker's
+      acknowledgement and an inference attempt's terminal observation or proven recovery are
+      still recorded while erasure is pending, and erasure waits for them (PI-18).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user
@@ -221,6 +224,26 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
       - apps/core/src/api/entities_api/dependencies.py::get_api_key
+  - id: PI-18
+    kind: process
+    context: identity
+    spans: [identity, accounting]
+    rule: >-
+      Account erasure deletes nothing while an inference call admitted before its quarantine
+      has not ended. An attempt of the account that is reserved or streaming keeps the receipt
+      pending (409), in any process; a managed call that runs on after its caller left keeps
+      its owner active in its own process until it has recorded its end and its request to
+      settle has returned. Such an attempt may record its terminal observation while erasure is
+      pending, or be closed by an operator with proof that its call cannot run (PI-04); a
+      retry then completes and the records go with the account. Other tenants' attempts
+      neither block nor go.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::require_inference_drain
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::InferenceUsageService
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall
+      - apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry
   # ------------------------------------------------------------------ conversation
   - id: INV-CNV-01
     kind: aggregate
@@ -3344,3 +3367,42 @@ gaps:
       - test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads
       - test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out
       - test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured
+  - id: GAP-50
+    severity: medium
+    status: closed
+    title: Erasure could delete the usage record of a call that had not ended
+    invariants: [PI-18]
+    observed:
+      - apps/core/src/api/entities_api/services/account_erasure.py
+      - apps/core/src/api/entities_api/services/inference_usage_service.py
+      - apps/core/src/api/entities_api/clients/unified_async_client.py
+    impact: >-
+      Account erasure waited for the account's HTTP requests and Runs but not for its inference
+      attempts. A managed call runs on in a task of its own after its caller leaves (INV-INF-14),
+      and its Run, when it has one, is already cancelled; any call can also outlive the
+      quarantine in a process other than the one that erases. Erasure then deleted the account,
+      and the user deletion took the call's attempt with it. The call's own end was refused
+      too: the terminal observation took the same fence as new work, so even while the erasure
+      was pending the attempt stayed streaming. The provider's usage of the call was never
+      recorded, and nothing was left for a wallet to settle the call's hold from.
+    remediation: >-
+      Make erasure wait until every attempt of the account has ended, keep a managed call's
+      owner active until the call is over, let the end of an admitted attempt be recorded while
+      erasure is pending, and give operators a way to close the attempt of a call that died.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-18, raised in the review of the pull request that let managed calls run on
+      without their reader. Erasure refuses with 409, keeping the receipt pending and deleting
+      nothing, while an attempt of the account is reserved or streaming
+      (`require_inference_drain`, under the user's row lock, so it holds across processes); a
+      managed call keeps its owner counted in the request activity registry until its task ends,
+      that is until its end is recorded and its request to settle has returned
+      (`RequestActivityRegistry.retain_account`); the terminal observation and the recovery
+      with proof take a fence of their own that only a missing owner refuses
+      (`_admit_end`); and the operator command
+      `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an account's
+      unfinished attempts and closes one only with `--confirmed-inactive`.
+    regression_tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled

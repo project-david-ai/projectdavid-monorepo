@@ -283,6 +283,82 @@ mutants:
     tests: [test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path]
     rationale: Quarantine revokes keys but never writes the durable receipt.
 
+  - id: M-PI18-01
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        require_inference_drain(db, user_id)\n"
+        replace: ""
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+    rationale: Erasure no longer looks at the account's attempts, so wherever the call does not run it deletes the account and the record of a call still running goes with it.
+
+  - id: M-PI18-02
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "            InferenceUsageAttempt.transport_status.not_in(_TERMINAL),\n"
+        replace: "            InferenceUsageAttempt.transport_status == \"pending\",\n"
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+    rationale: Erasure waits only for attempts that were never claimed, and deletes one whose call is streaming.
+
+  - id: M-PI18-03
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        _validate_outcome(outcome)\n        self._admit_end(db, owner_user_id)\n"
+        replace: "        _validate_outcome(outcome)\n        self._admit(db, owner_user_id)\n"
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+    rationale: A pending erasure refuses the end of a call admitted before it, so the call's usage is never recorded, its hold never settles and the account waits for an end that cannot come.
+
+  - id: M-PI18-04
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "            raise UsageValidationError(\"Recovery requires confirmed worker inactivity\")\n        self._admit_end(db, owner_user_id)\n"
+        replace: "            raise UsageValidationError(\"Recovery requires confirmed worker inactivity\")\n        self._admit(db, owner_user_id)\n"
+    tests:
+      - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
+    rationale: Once erasure has started, an operator cannot close the attempt of a call that died with its process, so the account stays pending for ever.
+
+  - id: M-PI18-05
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                raw, scope.identity.owner_user_id if scope is not None else None\n"
+        replace: "                raw, None\n"
+    tests:
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled
+    rationale: A managed call whose caller left no longer counts as its owner's activity, so in its own process erasure deletes the record while the settlement still reads it.
+
+  - id: M-PI18-06
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        if release is not None:\n            task.add_done_callback(lambda _: release())\n"
+        replace: "        if release is not None:\n            release()\n"
+    tests:
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled
+    rationale: The owner's count is given back as soon as the call starts instead of when it ends, so erasure goes on while the call still runs and settles.
+
+  - id: M-PI18-07
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/request_activity.py
+    edits:
+      - find: "        with self._lock:\n            self._counts[user_id] += 1\n        return self._releaser((user_id,))\n"
+        replace: "        return lambda: None\n"
+    tests:
+      - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
+      - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled
+    rationale: The registry takes detached work without counting it, so erasure never sees a managed call that outlived its request.
+
   - id: M-IAM-28
     invariant: INV-IAM-08
     file: apps/core/src/api/entities_api/services/runs_service.py

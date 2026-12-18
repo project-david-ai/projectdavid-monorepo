@@ -12,16 +12,16 @@ Aggregates: User, ApiKey, AccountErasure.
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
 | aggregate | 10 | 0 | 0 | 10 |
-| process | 1 | 0 | 0 | 1 |
-| **all** | 11 | 0 | 0 | 11 |
+| process | 2 | 0 | 0 | 2 |
+| **all** | 12 | 0 | 0 | 12 |
 
-33 test functions prove them, 0 open gaps touch them (2 closed) and 49 mutants are required to be killed.
+36 test functions prove them, 0 open gaps touch them (3 closed) and 56 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_assistants.py test_conversation.py test_execution_authority_boundaries.py test_iam.py test_knowledge.py test_openai_compat.py test_runs.py
+python -m pytest test_assistants.py test_conversation.py test_execution_authority_boundaries.py test_iam.py test_inference_accounting.py test_knowledge.py test_openai_compat.py test_runs.py
 python mutation/run_kill_list.py --context identity
 python -m pytest test_registry.py
 ```
@@ -56,10 +56,10 @@ Protected (service) keys are never created, listed, revealed or revoked through 
 
 ### INV-IAM-04: aggregate User, enforced
 
-A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction.
+A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
 
 - Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`
-- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`
+- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`
 - Mutants: M-IAM-11, M-IAM-12
 
 ### INV-IAM-05: aggregate AccountErasure, enforced
@@ -120,6 +120,15 @@ Account erasure starts with a durable quarantine: one idempotent transaction wri
 - Tests: `test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path`
 - Mutants: M-PI02-01, M-PI02-02
 
+### PI-18: process across identity, accounting, enforced
+
+Account erasure deletes nothing while an inference call admitted before its quarantine has not ended. An attempt of the account that is reserved or streaming keeps the receipt pending (409), in any process; a managed call that runs on after its caller left keeps its owner active in its own process until it has recorded its end and its request to settle has returned. Such an attempt may record its terminal observation while erasure is pending, or be closed by an operator with proof that its call cannot run (PI-04); a retry then completes and the records go with the account. Other tenants' attempts neither block nor go.
+
+- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::require_inference_drain`, `apps/core/src/api/entities_api/services/inference_usage_service.py::InferenceUsageService`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall`, `apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry`
+- Tests: `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled`
+- Closed gaps: GAP-50 (medium)
+- Mutants: M-PI18-01, M-PI18-02, M-PI18-03, M-PI18-04, M-PI18-05, M-PI18-06, M-PI18-07
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -145,6 +154,7 @@ No open gap: the code upholds every invariant of this context.
 |---|---|---|---|---|---|
 | GAP-05 | medium | INV-IAM-09 | PUT /v1/users/{id} answers 200 but persists nothing | Closed 2026-12-12: Core's UserUpdate has the six profile columns (full name, given name, family name, picture url, email and email verified) with the width of each column, and refuses any other field with 422 instead of dropping it, so the update is stored or refused. The address and its verification identify the account to the sign-in flows, which link a provider identity to the account that holds its verified email, so a non-administrator who changes either answers 403 (repeating the stored value is not a change). The service writes only profile columns, answers 409 when another account holds a new address (the look-up and the unique constraint both) and leaves a new address unverified unless the same update says otherwise. | `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified` |
 | GAP-10 | medium | INV-IAM-08 | Cross-tenant ids answer 403, which confirms they exist | Closed 2026-12-12: a run, thread, message, assistant or file that is not the caller's answers exactly as a missing one does, in the same status and the same words, on every read, change and use of it: the services, the Core routes, run admission (thread and assistant), the inference route, MCP attachments and both signed-link signers. Only someone who can already see the resource, a participant of a thread or a user an assistant is shared with, is told 403 when it is not theirs to change. Two neighbouring leaks closed with it: the inference route authenticates before it looks the run up, and the assistant sharing calls check the assistant before the target user, so neither tells a stranger whether an id exists. | `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one` |
+| GAP-50 | medium | PI-18 | Erasure could delete the usage record of a call that had not ended | Closed 2026-12-18, raised in the review of the pull request that let managed calls run on without their reader. Erasure refuses with 409, keeping the receipt pending and deleting nothing, while an attempt of the account is reserved or streaming (`require_inference_drain`, under the user's row lock, so it holds across processes); a managed call keeps its owner counted in the request activity registry until its task ends, that is until its end is recorded and its request to settle has returned (`RequestActivityRegistry.retain_account`); the terminal observation and the recovery with proof take a fence of their own that only a missing owner refuses (`_admit_end`); and the operator command `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an account's unfinished attempts and closes one only with `--confirmed-inactive`. | `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled` |
 
 ## Required mutants
 
@@ -181,6 +191,13 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM-27 | INV-IAM-09 | `apps/core/src/api/entities_api/serializers.py` | An email address longer than its column is accepted and then cut or refused by the database. | `test_a_value_longer_than_its_column_is_refused_not_cut` |
 | M-PI02-01 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Quarantine revokes ordinary keys but leaves protected service keys active. | `test_erasure_first_quarantines_the_account_and_fences_every_admission_path` |
 | M-PI02-02 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Quarantine revokes keys but never writes the durable receipt. | `test_erasure_first_quarantines_the_account_and_fences_every_admission_path` |
+| M-PI18-01 | PI-18 | `apps/core/src/api/entities_api/services/account_erasure.py` | Erasure no longer looks at the account's attempts, so wherever the call does not run it deletes the account and the record of a call still running goes with it. | `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence` |
+| M-PI18-02 | PI-18 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | Erasure waits only for attempts that were never claimed, and deletes one whose call is streaming. | `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence` |
+| M-PI18-03 | PI-18 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | A pending erasure refuses the end of a call admitted before it, so the call's usage is never recorded, its hold never settles and the account waits for an end that cannot come. | `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence` |
+| M-PI18-04 | PI-18 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | Once erasure has started, an operator cannot close the attempt of a call that died with its process, so the account stays pending for ever. | `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof` |
+| M-PI18-05 | PI-18 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A managed call whose caller left no longer counts as its owner's activity, so in its own process erasure deletes the record while the settlement still reads it. | `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_erasure_waits_until_a_finished_managed_call_has_settled` |
+| M-PI18-06 | PI-18 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The owner's count is given back as soon as the call starts instead of when it ends, so erasure goes on while the call still runs and settles. | `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_erasure_waits_until_a_finished_managed_call_has_settled` |
+| M-PI18-07 | PI-18 | `apps/core/src/api/entities_api/services/request_activity.py` | The registry takes detached work without counting it, so erasure never sees a managed call that outlived its request. | `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_erasure_waits_until_a_finished_managed_call_has_settled` |
 | M-IAM-28 | INV-IAM-08 | `apps/core/src/api/entities_api/services/runs_service.py` | A run that belongs to someone else is refused with 403, which confirms that it exists. | `test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_only_the_owner_reads_patches_or_cancels_a_run` |
 | M-IAM-29 | INV-IAM-08 | `apps/core/src/api/entities_api/services/threads_service.py` | A stranger who tries to change or run on a thread is refused with 403, which confirms that it exists. | `test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_run_admission_requires_thread_ownership_and_assistant_access` |
 | M-IAM-30 | INV-IAM-08 | `apps/core/src/api/entities_api/services/threads_service.py` | A participant who may read a thread is told it does not exist when they try to change it. | `test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_run_admission_requires_thread_ownership_and_assistant_access` |

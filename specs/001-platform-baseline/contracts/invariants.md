@@ -14,11 +14,11 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
 | aggregate | 111 | 0 | 0 | 111 |
-| process | 16 | 0 | 0 | 16 |
+| process | 17 | 0 | 0 | 17 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 130 | 0 | 0 | 130 |
+| **all** | 131 | 0 | 0 | 131 |
 
-386 test functions prove them, 49 gaps are registered (0 open, 49 closed) and 712 mutants are required to be killed.
+389 test functions prove them, 50 gaps are registered (0 open, 50 closed) and 719 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -52,10 +52,10 @@ Protected (service) keys are never created, listed, revealed or revoked through 
 
 ### INV-IAM-04: aggregate User, enforced
 
-A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction.
+A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
 
 - Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`
-- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`
+- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`
 - Mutants: M-IAM-11, M-IAM-12
 
 ### INV-IAM-05: aggregate AccountErasure, enforced
@@ -115,6 +115,15 @@ Account erasure starts with a durable quarantine: one idempotent transaction wri
 - Code: `apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
 - Tests: `test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path`
 - Mutants: M-PI02-01, M-PI02-02
+
+### PI-18: process across identity, accounting, enforced
+
+Account erasure deletes nothing while an inference call admitted before its quarantine has not ended. An attempt of the account that is reserved or streaming keeps the receipt pending (409), in any process; a managed call that runs on after its caller left keeps its owner active in its own process until it has recorded its end and its request to settle has returned. Such an attempt may record its terminal observation while erasure is pending, or be closed by an operator with proof that its call cannot run (PI-04); a retry then completes and the records go with the account. Other tenants' attempts neither block nor go.
+
+- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::require_inference_drain`, `apps/core/src/api/entities_api/services/inference_usage_service.py::InferenceUsageService`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall`, `apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry`
+- Tests: `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled`
+- Closed gaps: GAP-50 (medium)
+- Mutants: M-PI18-01, M-PI18-02, M-PI18-03, M-PI18-04, M-PI18-05, M-PI18-06, M-PI18-07
 
 ## Conversation (`conversation`)
 
@@ -1256,3 +1265,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-47 | medium | PI-17 | Two tool calls written back to back were lost | Closed 2026-12-18 (spec 016, phase 1): `_handle_chunk_accumulation` and `_update_stream_state` close the block on the normaliser's call report, so each call gets a block of its own whatever the size of the deltas. | `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls` |
 | GAP-48 | critical | INV-SBX-10 | The computer shell ran outside the sandbox with the service's environment | Closed 2026-12-18: each session starts bash through the configured runtime (gVisor by default: its own kernel, no network, a read-only root, the session's workspace as the only writable host path) with the allowlisted environment; an elevated session, a configuration the sandbox refuses and a runtime that failed its start-up check are refused in fixed words with nothing started; the image has no sudo, no sudoers rule and no network filter for the shell. The shell has no network until the allow-listed egress of spec 016. | `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root` |
 | GAP-49 | high | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole .env | Closed 2026-12-18: every compose file that the platform ships (the platform compose and its packaged copy, the generated one and the dev example) puts the sandbox on `sandbox_network` (internal, shared only with the API), publishes no port of it, lists the variables that the sandbox reads in place of the .env file (the admin key is the only credential among them) and gives the container no added capability and no device. The network also has Docker's isolated gateway mode (Docker Engine 28.0 or later): on a real engine an internal network alone still let a container reach the host's own services through its bridge's address, and with the mode the bridge has none. The CI job `image` checks both compose files on a real engine (`apps/core/tests/sandbox_isolation/container_boundary.py`). | `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`, `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
+| GAP-50 | medium | PI-18 | Erasure could delete the usage record of a call that had not ended | Closed 2026-12-18, raised in the review of the pull request that let managed calls run on without their reader. Erasure refuses with 409, keeping the receipt pending and deleting nothing, while an attempt of the account is reserved or streaming (`require_inference_drain`, under the user's row lock, so it holds across processes); a managed call keeps its owner counted in the request activity registry until its task ends, that is until its end is recorded and its request to settle has returned (`RequestActivityRegistry.retain_account`); the terminal observation and the recovery with proof take a fence of their own that only a missing owner refuses (`_admit_end`); and the operator command `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an account's unfinished attempts and closes one only with `--confirmed-inactive`. | `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled` |

@@ -174,6 +174,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 |---|---|---|---|---|
 | PI-02 | [Identity and access](../../../specs/002-identity-access/spec.md) | identity, runs, ledger, accounting | enforced | none |
 | PI-17 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation, accounting | enforced | none |
+| PI-18 | [Identity and access](../../../specs/002-identity-access/spec.md) | identity, accounting | enforced | none |
 
 ## Gaps
 

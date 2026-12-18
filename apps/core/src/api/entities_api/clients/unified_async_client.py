@@ -14,6 +14,7 @@ from anyio.lowlevel import checkpoint
 from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
+from src.api.entities_api.services.request_activity import request_activity
 
 from .bedrock_models import MODELS, permits_qwen_vl_commissioning, valid_stop
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
@@ -67,18 +68,32 @@ class _ManagedCall:
     route, a turn that stops reading) never cuts the call short: it runs to its end, its final
     usage is recorded and its hold settles, or is released when the provider confirms the
     request invalid, exactly as if it had been read to the end. A released call keeps no
-    frames; only a shutdown of the process cancels it.
+    frames; only a shutdown of the process cancels it. Until the task ends its owner counts as
+    active for account erasure, also after the request that started it ended (PI-18).
     """
 
-    def __init__(self, raw):
+    def __init__(self, raw, owner_user_id=None):
         self._raw = raw
+        self._owner = owner_user_id
         self._frames: asyncio.Queue = asyncio.Queue()
         self._released = False
 
     def start(self):
-        task = asyncio.get_running_loop().create_task(self._run())
+        release = (
+            request_activity.retain_account(self._owner)
+            if self._owner is not None
+            else None
+        )
+        try:
+            task = asyncio.get_running_loop().create_task(self._run())
+        except BaseException:
+            if release is not None:
+                release()
+            raise
         _UNFINISHED.add(task)
         task.add_done_callback(_UNFINISHED.discard)
+        if release is not None:
+            task.add_done_callback(lambda _: release())
 
     async def _run(self):
         try:
@@ -249,7 +264,9 @@ class AsyncUnifiedInferenceClient:
         )
         if is_bedrock_runtime_url(self.base_url):
             # A managed call holds credit: it runs to its end whoever stops reading it.
-            call = _ManagedCall(raw)
+            call = _ManagedCall(
+                raw, scope.identity.owner_user_id if scope is not None else None
+            )
             if scope is not None:
                 scope.track(call)
             call.start()

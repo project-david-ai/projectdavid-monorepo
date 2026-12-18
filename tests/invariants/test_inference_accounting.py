@@ -345,3 +345,66 @@ def test_recovery_needs_proof_of_inactivity_and_never_invents_usage(db, make, us
     done = usage.get_attempt(db, owner_user_id=owner.id, attempt_id="attempt_done")
     assert done.transport_status == "completed" and done.total_tokens == 42
     db.flush()
+
+
+UNFINISHED = (409, "Account deletion is pending inference accounting reconciliation.")
+
+
+@pytest.mark.invariant("PI-18", "INV-IAM-04")
+def test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof(
+    db, make, usage, erase
+):
+    """Two calls were admitted before the quarantine: one still runs (in another process),
+    the other died with its process. Erasure keeps the account pending until the first records
+    its end, which the pending erasure admits, and the second is closed with proof that its
+    call cannot run; only then is the account deleted, its records with it."""
+    from projectdavid_orm import User
+    from src.api.entities_api.services.erasure_state import erasure_state
+
+    owner, bystander = make.user(), make.user()
+    for attempt_id in ("attempt_running", "attempt_dead"):
+        usage.reserve_attempt(db, identity=_reservation(owner, attempt_id))
+        usage.claim_attempt(db, owner_user_id=owner.id, attempt_id=attempt_id)
+    usage.reserve_attempt(db, identity=_reservation(bystander, "attempt_other"))
+    usage.claim_attempt(db, owner_user_id=bystander.id, attempt_id="attempt_other")
+    db.commit()
+    owner_id = owner.id
+
+    assert erase(owner_id) == UNFINISHED
+    assert erasure_state(db, owner_id) == "pending"
+    erase.storage._erase_physical_files.assert_not_called()
+
+    # The pending erasure refuses new work, not the end of work admitted before it.
+    with pytest.raises(UsageConflict):
+        usage.reserve_attempt(db, identity=_reservation(owner, "attempt_new"))
+    db.rollback()
+    assert usage.finalize_attempt(
+        db, owner_user_id=owner_id, attempt_id="attempt_running", outcome=MEASURED
+    )
+    db.commit()
+    assert erase(owner_id) == UNFINISHED  # the dead call's attempt is still open
+
+    # Age is no proof; proof that the call cannot run closes it, with no counts made up.
+    with pytest.raises(UsageValidationError):
+        usage.recover_abandoned_attempt(
+            db, owner_user_id=owner_id, attempt_id="attempt_dead", confirmed_inactive=False
+        )
+    db.rollback()
+    assert usage.recover_abandoned_attempt(
+        db, owner_user_id=owner_id, attempt_id="attempt_dead", confirmed_inactive=True
+    )
+    db.commit()
+    dead = usage.get_attempt(db, owner_user_id=owner_id, attempt_id="attempt_dead")
+    assert dead.transport_status == "incomplete" and dead.total_tokens is None
+    db.commit()
+
+    assert erase(owner_id) == (204, None)
+    db.expire_all()
+    assert erasure_state(db, owner_id) == "complete"
+    assert db.get(User, owner_id) is None
+    assert db.query(InferenceUsageAttempt).filter_by(owner_user_id=owner_id).count() == 0
+    # Another tenant's unfinished attempt neither blocked the erasure nor went with it.
+    other = usage.get_attempt(
+        db, owner_user_id=bystander.id, attempt_id="attempt_other"
+    )
+    assert other.transport_status == "streaming"
