@@ -2,27 +2,35 @@
 
 Rules for coding agents (and people in a hurry) working in this repository. Each package keeps its
 own `AGENTS.md` or `CLAUDE.md` (for example `apps/core/AGENTS.md`); those apply inside their
-directory and are not repeated here.
+directory and are not repeated here. They summarise the organisation's governance, which is kept
+in a private repository and stays authoritative.
 
 ## Status
 
-This is the **parallel build** of the Project David monorepo. The six legacy repositories are
-still the source of truth and still release. See [MIGRATION.md](MIGRATION.md).
+This repository is the source of truth for the Project David packages and for Core since the
+cutover: it releases and publishes them, and the six legacy repositories are archived. See
+[MIGRATION.md](MIGRATION.md) for how it was built and [RELEASING.md](RELEASING.md) for how it
+ships.
 
-## Rules until the cutover
+## Rules
 
-- Do not edit anything under `packages/` or `apps/`. Those directories mirror the legacy
-  repositories and a catch-up import merges their new commits here; an edit would conflict and would
-  make `tools/migration/verify_import.py` report drift. Fix the legacy repository instead.
-- Never push to, open pull requests against, or change the settings of a legacy repository.
-- Never publish. `RELEASES_ENABLED` and `PUBLISH_ENABLED` stay unset, no workflow may write to a
-  registry without both switches and a protected `environment:` (`tools/ci/check_publish_guards.py`
-  fails the build otherwise), and secrets never go into a workflow file.
-- Work on `dev`. `main` is frozen until the cutover: do not commit, merge, fast-forward or push to it.
+- Change `packages/` and `apps/` like any other code, in a pull request into `dev`. The legacy
+  repositories are archived: do not unarchive them, push to them, open pull requests against them
+  or change their settings.
+- Never start a release or a publication yourself, and never change the switches
+  (`PROMOTIONS_ENABLED`, `RELEASES_ENABLED`, `PUBLISH_ENABLED`, `AUTONOMOUS_RELEASES_ENABLED`) or the
+  protected environments. Releases and publications run only through `promote.yml` and
+  `release.yml`, and a person merges the pull requests that start them. No workflow may write to a
+  registry or to the repository without the switches and a protected `environment:`
+  (`tools/ci/check_publish_guards.py` fails the build otherwise), and secrets never go into a
+  workflow file.
+- Work on `dev`. Do not commit, merge, fast-forward or push to `main`: it follows `dev` only
+  through the promotion pull request, which a maintainer merges.
 - Never squash or rebase imported history. Pull requests that carry imported commits are merged
   with a merge commit. Do not rewrite `main` or `dev`.
 - Keep the public and private boundary: nothing from the private portal repositories or the private
-  organisation governance repository is copied here.
+  organisation governance repository is copied here. Paraphrase a governance rule if it must be
+  stated, and never quote it.
 - Only `main` and `dev` are long-lived. Do not push probe, baseline, scratch or feature branches; a
   pull request gets a short-lived head branch that is deleted when it merges.
 

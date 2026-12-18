@@ -40,6 +40,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter isolation) | INV-SBX-01 to INV-SBX-09, PI-14 | none (GAP-20 to GAP-25 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30 closed) |
+| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35 and GAP-37 to GAP-44 closed; GAP-36 closed under INV-ARC-03) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
@@ -58,8 +59,8 @@ any of it, and nothing the tenant sends can make the server act as someone else.
 one breach outweighs every feature.
 
 **Independent Test**: `pytest test_iam.py test_conversation.py test_assistants.py test_runs.py
-test_knowledge.py test_tooling.py test_training.py -m "not mutation"` with two users, asserting
-every cross-tenant call is refused like a missing id.
+test_knowledge.py test_tooling.py test_training.py test_execution_authority.py -m "not mutation"`
+with two users, asserting every cross-tenant call is refused like a missing id.
 
 **Acceptance Scenarios**:
 
@@ -71,6 +72,12 @@ every cross-tenant call is refused like a missing id.
    cannot tell that it exists.
 4. **Given** a soft-deleted file, **When** anyone requests its metadata, content or a new link,
    **Then** the file is not served.
+5. **Given** a client that writes a key that the engine keeps for itself into a run's metadata,
+   **When** it creates or changes the run, **Then** the write is refused and nothing changes, and
+   the user a worker acts as is the run's owner whatever the metadata says; **Given** every route
+   that names a resource, **When** a second tenant names the first tenant's id, **Then** the answer
+   equals the answer for an id that does not exist (context
+   [015](../015-execution-authority/spec.md)).
 
 ---
 
@@ -127,7 +134,7 @@ DNS answer says.
 **Why this priority**: server-side request forgery reaches cloud metadata and internal services
 of every tenant.
 
-**Independent Test**: `pytest test_tooling.py test_sandbox.py`.
+**Independent Test**: `pytest test_tooling.py test_sandbox.py test_execution_authority.py`.
 
 **Acceptance Scenarios**:
 
@@ -139,6 +146,12 @@ of every tenant.
    disposable sandbox of its own with an allow-listed environment (never the service's
    credentials), no network under an isolating runtime, and its workspace and processes are gone
    when it ends (context [013](../013-execution-sandbox/spec.md)).
+4. **Given** a tool that a model names, **When** its Assistant did not declare it, **Then** the
+   call gets a refusal in fixed words and creates no Action and runs nothing, whatever the tool
+   (a platform tool, a function of the client or an MCP tool) and whatever the execution mode;
+   **Given** a model served by the vLLM or Ollama worker, **When** the run's metadata or the
+   request names an endpoint, **Then** the request still goes where the platform's registry or
+   configuration says (context [015](../015-execution-authority/spec.md)).
 
 ---
 
@@ -255,6 +268,19 @@ The platform CLI validates an offline license signed by Project David.
   Run ends in an explicit status with a reason, its Actions and attempt end with it, a cancel is
   final, and nothing that a lost worker left open is run again. Ordinary chat is unchanged.
   Invariants: INV-HRN-01 to INV-HRN-10, PI-15. Constitution principle X.
+- **FR-019** (execution authority): The platform decides what an execution may do, and neither a
+  model's output nor a field that a client can write is an authority. A tool that a model names
+  runs only if the Assistant declared it, by one decision and one registry that cover every name
+  the dispatcher routes and the functions of the client and of MCP; the keys that the engine keeps
+  in a Run's metadata cannot be written by a client, and the user that a worker acts as is the
+  Run's owner; the destination of a model call is the registry's or the operator's and never a
+  field of the request; every route authenticates or is on a closed list, and a foreign id
+  answers like a missing one on every route; a key can be made to read and nothing else, in the
+  main API and in the training application; a message names only an Assistant its writer may use;
+  a tenant cannot give a function the name of an orchestration tool or move the counter of its
+  own turn budget; the web cache is kept per tenant; no source file carries a credential; a signer
+  has no default secret and a tool failure says nothing about its cause. The decision is the same
+  in every execution mode. Invariants: INV-AUT-01 to INV-AUT-22. Constitution principle XI.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -270,8 +296,9 @@ The platform CLI validates an offline license signed by Project David.
 - **McpServerRegistration**, the **OutboundOrigin** value object and the pinned **McpConnection**
   (tooling).
 - **TrainingJob** (training), **License** (distribution), **RunMonitor** (SDK).
-- **ExecutionSandbox, SandboxWorkspace** (execution sandbox) and **AgentSession, ExecutionLease,
-  AgentCheckpoint** (agent harness): rules over rows that exist, no table of their own.
+- **ExecutionSandbox, SandboxWorkspace** (execution sandbox), **AgentSession, ExecutionLease,
+  AgentCheckpoint** (agent harness) and **ToolAuthority, RunBookkeeping, ExecutionBoundary**
+  (execution authority): rules over rows that exist, no table of their own.
 
 Full model: [data-model.md](data-model.md).
 
@@ -279,12 +306,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (96) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (118) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (539) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (647) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (30) is either open, and then encoded as a strict expected
-  failure (none today), or closed (30), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (44) is either open, and then encoded as a strict expected
+  failure (none today), or closed (44), and then guarded by its regression tests and at least one
   required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -293,10 +320,16 @@ Full model: [data-model.md](data-model.md).
   then closed the same day when the maintainer decided that gVisor becomes the default (its
   migration plan says what a deployer does): no gap of any severity is open. The agent harness
   context registered on 2026-12-15 added two high gaps (GAP-27, GAP-28) and two medium ones
-  (GAP-29, GAP-30), closed in the same change: still no gap of any severity is open.
-- **SC-005**: The suite runs offline on a 4-core machine: the tests in under 2 minutes and the
-  whole suite, kill list included, in under 15 minutes (the baseline's 5 minutes ended with the
-  mutants that the fixes added).
+  (GAP-29, GAP-30), closed in the same change: still no gap of any severity is open. The
+  execution authority context registered on 2026-12-16 added one critical gap (GAP-33), one high
+  gap (GAP-32), one medium gap (GAP-31) and three low ones (GAP-34, GAP-35, GAP-36), closed in the
+  same change; the same pull request then closed the findings that the investigation had left for
+  the maintainer, one high gap (GAP-37, a credential in a public source tree), one medium (GAP-44)
+  and six low ones (GAP-38 to GAP-43): again no gap of any severity is open.
+- **SC-005**: The suite runs offline on a 4-core machine: the tests in about 2 to 3 minutes and
+  the whole suite, kill list included, in under 20 minutes (the baseline's 5 minutes ended with the
+  mutants that the fixes added, and the 15 minutes that followed ended with the extension of the
+  execution authority change).
 
 ## Assumptions
 
@@ -311,8 +344,10 @@ Full model: [data-model.md](data-model.md).
   followed the same day, by the convergence of 011, this spec, 006, 002 and 005. Later gaps
   did not come from a convergence pass: GAP-19 (an empty model turn, 2026-12-13) and GAP-26 (the
   playground assistant's token cap, 2026-12-14) from a run that was read, GAP-20 to GAP-25
-  (2026-12-14) from the sandbox story and GAP-27 to GAP-30 (2026-12-15) from the agent harness
-  request.
+  (2026-12-14) from the sandbox story, GAP-27 to GAP-30 (2026-12-15) from the agent harness
+  request, GAP-31 to GAP-36 (2026-12-16) from the investigation of who decides what an
+  execution may do ([015 research](../015-execution-authority/research.md)) and GAP-37 to GAP-44
+  (2026-12-16) from the findings that investigation had left for the maintainer.
 - Owner-scoped 404 for foreign ids is the intended contract: the services package's own
   docstring promises non-disclosure and the training context already behaves that way.
 - Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process

@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.models.models import Assistant, Run, Thread
+from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.run_metadata_policy import (
+    reject_engine_owned_fields,
+    reject_engine_owned_metadata,
+)
 from src.api.entities_api.services.threads_service import ThreadService
 
 validator = ValidationInterface()
@@ -167,31 +172,10 @@ class RunService:
         could otherwise spin up runs against someone else's assistant and consume
         their context, tools, and quota.
 
-        Back-fill window: if owner_id is still NULL, falls back to checking the
-        many-to-many users relationship — identical logic to AssistantService.
+        The rule is shared with every other write that names an Assistant
+        (services/assistant_access.py), so there is one copy of it.
         """
-        if assistant.deleted_at is not None:
-            raise HTTPException(status_code=404, detail="Assistant not found")
-
-        # Protected Playground assistants are strictly owner-only and require
-        # that the caller authenticated with their protected service key.
-        # Ordinary keys, shared users and legacy associations cannot bypass it.
-        if assistant.is_protected:
-            if not is_protected_key or assistant.owner_id != user_id:
-                raise HTTPException(status_code=404, detail="Assistant not found")
-            return
-
-        if assistant.owner_id is not None:
-            is_owner = assistant.owner_id == user_id
-        else:
-            is_owner = any(u.id == user_id for u in assistant.users)
-
-        is_shared = any(u.id == user_id for u in assistant.users)
-
-        if not is_owner and not is_shared:
-            # Neither owner nor shared user: the answer for an id that does not exist,
-            # so a run request never confirms that another tenant's assistant exists.
-            raise HTTPException(status_code=404, detail="Assistant not found")
+        assert_assistant_access(assistant, user_id, is_protected_key=is_protected_key)
 
     # ──────────────────────────────────────────────────────────────────
     # CRUD
@@ -245,7 +229,13 @@ class RunService:
         *,
         user_id: str,
         is_protected_key: bool = False,
+        trusted_metadata: bool = False,
     ) -> validator.Run:
+        # A client may not write the keys the engine keeps its own bookkeeping in. Only the
+        # engine, creating a delegated child Run, writes them (INV-AUT-03).
+        if not trusted_metadata:
+            reject_engine_owned_metadata(getattr(run_data, "meta_data", None))
+
         with SessionLocal() as db:
             # Serialize admission against account quarantine in this transaction.
             # Canonical lock order: User -> erasure receipt -> Thread.
@@ -632,6 +622,13 @@ class RunService:
 
         safe = {k: v for k, v in kwargs.items() if k in MUTABLE_RUN_FIELDS}
 
+        # A user-facing write (it carries the caller) may not name an engine-owned key, nor a
+        # column the engine counts a limit against; the engine's own writes carry no caller
+        # (INV-AUT-03, INV-AUT-14).
+        if user_id is not None:
+            reject_engine_owned_metadata(safe.get("meta_data"))
+            reject_engine_owned_fields(safe)
+
         if not safe:
             self.logger.warning(
                 "update_run_fields called for %s with no valid fields: %s",
@@ -785,6 +782,9 @@ class RunService:
         *,
         user_id: Optional[str] = None,
     ) -> validator.Run:
+        if user_id is not None:
+            reject_engine_owned_metadata(new_metadata)
+
         with SessionLocal() as db:
             run = self._get_run_or_404(run_id, db)
 

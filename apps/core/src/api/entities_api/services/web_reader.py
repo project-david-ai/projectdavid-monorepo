@@ -1,5 +1,6 @@
 # src/api/entities_api/services/web_reader.py
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -161,6 +162,18 @@ class UniversalWebReader:
             "checking your browser",
             "turn on js",
         ]
+
+    def for_tenant(self, tenant: str) -> "UniversalWebReader":
+        """
+        The same reader, with the cache of one tenant only (INV-AUT-16).
+
+        What the reader loaded for one tenant is not what another tenant scrolls or
+        searches. The copy shares the converter and the settings; only its cache view
+        differs, so every method below keeps its signature.
+        """
+        view = copy.copy(self)
+        view.cache = self.cache.for_tenant(tenant)
+        return view
 
     async def read(self, url: str, force_refresh: bool = False) -> str:
         """

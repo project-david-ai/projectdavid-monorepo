@@ -229,22 +229,16 @@ class OllamaDefaultBaseWorker(
             )
 
             # ── Capture run user ID and metadata ─────────────────────────
-            request_meta = kwargs.get("meta_data", {})
-            custom_ollama_url = request_meta.get("ollama_base_url")
-
+            # The endpoint is the operator's (OLLAMA_BASE_URL); it is never read from the
+            # request or from the Run's metadata, which the caller writes (INV-AUT-05).
             try:
                 run = await self._native_exec.retrieve_run(run_id)
                 self._run_user_id = run.user_id
 
                 meta = run.meta_data or {}
 
-                if not custom_ollama_url:
-                    custom_ollama_url = meta.get("ollama_base_url")
-
                 if self._batfish_owner_user_id is None:
-                    self._batfish_owner_user_id = (
-                        meta.get("batfish_owner_user_id") or run.user_id
-                    )
+                    self._batfish_owner_user_id = run.user_id
 
                 if self._scratch_pad_thread is None and meta.get("scratch_pad_thread"):
                     self._scratch_pad_thread = meta["scratch_pad_thread"]
@@ -321,7 +315,6 @@ class OllamaDefaultBaseWorker(
                     ),
                     **({"top_p": _top_p} if _top_p is not None else {}),
                     think=kwargs.get("think", False),
-                    base_url=custom_ollama_url,
                 ),
                 run_id,
             ):

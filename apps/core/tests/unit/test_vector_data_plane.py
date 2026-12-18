@@ -317,8 +317,8 @@ def test_file_delete_storage_before_metadata_and_missing_idempotent(boundary):
     b = boundary
     events = []
     b.runtime.delete_file_from_store.side_effect = lambda *a: events.append("vectors")
-    b.service.delete_vector_store_file_by_path.side_effect = lambda *a: events.append(
-        "metadata"
+    b.service.delete_vector_store_file_by_path.side_effect = (
+        lambda *a, **kw: events.append("metadata")
     )
     r.delete_file("store", "p", b.db, b.auth)
     assert events == ["vectors", "metadata"]
@@ -463,9 +463,9 @@ def test_file_db_decrements_count_once_and_not_on_repeat():
     db = Mock()
     store = SimpleNamespace(file_count=2, updated_at=0)
     db.get.return_value = store
-    db.query.return_value.filter.return_value.first.side_effect = [
-        SimpleNamespace(id="file"),
-        None,
+    db.query.return_value.filter.return_value.order_by.return_value.with_for_update.return_value.populate_existing.return_value.all.side_effect = [
+        [SimpleNamespace(id="file", vector_store_id="store", file_path="p")],
+        [],
     ]
     service = VectorStoreDBService(db)
     service.delete_vector_store_file_by_path("store", "p")

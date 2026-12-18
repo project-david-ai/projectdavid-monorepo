@@ -238,6 +238,8 @@ class NativeExecutionService:
 
         self.scratchpad_svc = ScratchpadService(cache=ScratchpadCache(redis=redis))
         self.web_reader = UniversalWebReader(cache_service=WebSessionCache(redis=redis))
+        # Run id -> owner, read once from the Run row (the owner of a Run never changes).
+        self._run_owners: Dict[str, str] = {}
 
     async def assert_assistant_access(
         self,
@@ -557,7 +559,9 @@ class NativeExecutionService:
         )
 
         def _create():
-            return self.run_svc.create_run(req, user_id=user_id)
+            return self.run_svc.create_run(
+                req, user_id=user_id, trusted_metadata=trusted_metadata
+            )
 
         return await run_tracked_sync(_create)
 
@@ -1270,25 +1274,55 @@ class NativeExecutionService:
     # Web Reader — native wrappers (no SDK, no HTTP round-trip)
     # ------------------------------------------------------------------
 
-    async def read_url(self, url: str, force_refresh: bool = False) -> str:
+    async def _web_reader_for(self, run_id: str) -> UniversalWebReader:
+        """
+        The web reader with the cache of the Run's owner (INV-AUT-16).
+
+        The tenant is read from the Run row, never from a tool argument, so what one
+        tenant's Runs loaded is not what another tenant's Runs scroll or search. This is
+        the only place that reaches ``self.web_reader``: the wrappers below go through it.
+        """
+        owner = self._run_owners.get(run_id)
+        if owner is None:
+
+            def _read_owner() -> Optional[str]:
+                with SessionLocal() as db:
+                    return db.execute(
+                        select(Run.user_id).where(Run.id == run_id)
+                    ).scalar_one_or_none()
+
+            owner = await run_tracked_sync(_read_owner)
+            if not owner:
+                raise RuntimeError(f"Run {run_id} has no owning user.")
+            self._run_owners[run_id] = owner
+        return self.web_reader.for_tenant(owner)
+
+    async def read_url(
+        self, url: str, force_refresh: bool = False, *, run_id: str
+    ) -> str:
         LOG.info(f"NativeExec ▸ read_url: {url} (force_refresh={force_refresh})")
-        return await self.web_reader.read(url, force_refresh=force_refresh)
+        reader = await self._web_reader_for(run_id)
+        return await reader.read(url, force_refresh=force_refresh)
 
-    async def get_web_favicon(self, url: str) -> Optional[str]:
+    async def get_web_favicon(self, url: str, *, run_id: str) -> Optional[str]:
         """Return cached web presentation metadata without network retrieval."""
-        return await self.web_reader.get_favicon(url)
+        reader = await self._web_reader_for(run_id)
+        return await reader.get_favicon(url)
 
-    async def scroll_url(self, url: str, page: int) -> str:
+    async def scroll_url(self, url: str, page: int, *, run_id: str) -> str:
         LOG.info(f"NativeExec ▸ scroll_url: {url} page={page}")
-        return await self.web_reader.scroll(url, page)
+        reader = await self._web_reader_for(run_id)
+        return await reader.scroll(url, page)
 
-    async def search_url(self, url: str, query: str) -> str:
+    async def search_url(self, url: str, query: str, *, run_id: str) -> str:
         LOG.info(f"NativeExec ▸ search_url: '{query}' in {url}")
-        return await self.web_reader.search(url, query)
+        reader = await self._web_reader_for(run_id)
+        return await reader.search(url, query)
 
-    async def serp_search(self, query: str) -> str:
+    async def serp_search(self, query: str, *, run_id: str) -> str:
         LOG.info(f"NativeExec ▸ serp_search: '{query}'")
-        return await self.web_reader.perform_serp_search(query)
+        reader = await self._web_reader_for(run_id)
+        return await reader.perform_serp_search(query)
 
     async def reserve_execution_actor(
         self,

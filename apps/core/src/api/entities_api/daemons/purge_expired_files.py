@@ -50,6 +50,12 @@ load_dotenv()
 # database.py already handles the running_in_docker() URL resolution so
 # 'db' vs 'localhost:3307' is sorted for us automatically.
 from src.api.entities_api.db.database import SessionLocal, wait_for_databases
+from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.ingestion.inventory import (
+    clock_us,
+    flush_due_expiries,
+    lifecycle_available,
+)
 from src.api.entities_api.services.ingestion.source_deletion import delete_source
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
@@ -109,9 +115,44 @@ def delete_physical_file(path: Path) -> bool:
 # ─── Core logic ───────────────────────────────────────────────────────────────
 
 
+def account_expiries(session, now):
+    """Commit the logical expiry independently of physical source cleanup."""
+    if DRY_RUN or not lifecycle_available(session):
+        return set()
+    unresolved = set()
+    owners = (
+        session.execute(
+            text(
+                "SELECT DISTINCT n.payer FROM pd_native_bytes n "
+                "JOIN files f ON f.id=n.source_id AND f.user_id=n.payer "
+                "WHERE f.expires_at IS NOT NULL AND f.expires_at <= :now ORDER BY n.payer"
+            ),
+            {"now": now},
+        )
+        .scalars()
+        .all()
+    )
+    session.rollback()
+    for owner in owners:
+        try:
+            require_mutable_user(session, owner)
+            flush_due_expiries(session, owner, clock_us(session))
+            session.commit()
+        except Exception as exc:
+            session.rollback()
+            unresolved.add(owner)
+            log.error(
+                "Expiry accounting unresolved for owner %s | %s",
+                owner,
+                type(exc).__name__,
+            )
+    return unresolved
+
+
 def purge_expired(session) -> tuple[int, int]:
     """Recheck expiry and training protection under the tenant lock."""
     now = datetime.utcnow()
+    unresolved = account_expiries(session, now)
     candidates = session.execute(
         text(
             """
@@ -139,6 +180,8 @@ def purge_expired(session) -> tuple[int, int]:
 
     attempted = deleted = 0
     for file_id, owner_id in candidates:
+        if owner_id in unresolved:
+            continue
         try:
             result = delete_source(
                 session,

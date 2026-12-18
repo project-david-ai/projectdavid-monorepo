@@ -8,7 +8,8 @@ from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm import File
 
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.models.models import Message, Run, Thread
+from src.api.entities_api.models.models import Assistant, Message, Run, Thread
+from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.web_media_selection import (
@@ -577,6 +578,22 @@ class MessageService:
     # ──────────────────────────────────────────────────────────────────────────
 
     @staticmethod
+    def _assert_may_name_assistant(
+        db: Any, assistant_id: Optional[str], user_id: str, is_protected_key: bool
+    ) -> None:
+        """The Assistant that a message names must be one the caller may use.
+
+        A message over HTTP is written into the caller's own thread, but the Assistant it names
+        is another resource, so it is held to the rule of a Run's Assistant
+        (services/assistant_access.py) and an id that is not the caller's to use answers like an
+        id that does not exist (INV-AUT-15, INV-IAM-08).
+        """
+        assistant = db.get(Assistant, assistant_id) if assistant_id else None
+        if assistant is None:
+            raise HTTPException(status_code=404, detail="Assistant not found")
+        assert_assistant_access(assistant, user_id, is_protected_key=is_protected_key)
+
+    @staticmethod
     def _reject_reserved_metadata(message: validator.MessageCreate) -> None:
         if "web_media" in (message.meta_data or {}):
             raise HTTPException(status_code=422, detail="Reserved web_media metadata")
@@ -589,12 +606,17 @@ class MessageService:
         self,
         message: validator.MessageCreate,
         user_id: str,
+        *,
+        is_protected_key: bool = False,
     ) -> validator.MessageRead:
         logging_utility.info(
             f"Creating message for thread_id={message.thread_id}, role={message.role}."
         )
         with SessionLocal() as db:
             self._assert_thread_owner(db, message.thread_id, user_id)
+            self._assert_may_name_assistant(
+                db, message.assistant_id, user_id, is_protected_key
+            )
             self._reject_reserved_metadata(message)
             self._assert_attachment_owners(
                 db,
@@ -726,6 +748,7 @@ class MessageService:
         is_last_chunk: bool = False,
         *,
         user_id: Optional[str] = None,
+        is_protected_key: bool = False,
         web_media_run_id: Optional[str] = None,
         run_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
@@ -739,6 +762,9 @@ class MessageService:
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_thread_owner(db, thread_id, user_id)
+                self._assert_may_name_assistant(
+                    db, assistant_id, user_id, is_protected_key
+                )
                 # Over HTTP the author is the authenticated caller, whatever the body
                 # names; only the run engine (no user_id) records an assistant as sender.
                 sender_id = user_id
@@ -840,9 +866,14 @@ class MessageService:
         self,
         message: validator.MessageCreate,
         user_id: str,
+        *,
+        is_protected_key: bool = False,
     ) -> validator.MessageRead:
         with SessionLocal() as db:
             self._assert_thread_owner(db, message.thread_id, user_id)
+            self._assert_may_name_assistant(
+                db, message.assistant_id, user_id, is_protected_key
+            )
             self._reject_reserved_metadata(message)
             db_message = Message(
                 id=UtilsInterface.IdentifierService.generate_message_id(),

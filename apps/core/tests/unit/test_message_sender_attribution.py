@@ -31,6 +31,12 @@ def stored(monkeypatch):
         "_assert_attachment_owners",
         staticmethod(lambda db, attachments, user_id: None),
     )
+    # Which Assistant a message may name is proved on its own (INV-AUT-15).
+    monkeypatch.setattr(
+        MessageService,
+        "_assert_may_name_assistant",
+        staticmethod(lambda db, assistant_id, user_id, is_protected_key: None),
+    )
     monkeypatch.setattr(
         validator.MessageRead,
         "model_validate",

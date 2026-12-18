@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Optional
 
 import redis.asyncio as aioredis
-from fastapi import Depends, HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from src.api.entities_api.cache.web_cache import WebSessionCache
 # --- DB & MODEL IMPORTS ---
 from src.api.entities_api.db.database import SessionLocal, get_db
 from src.api.entities_api.models.models import ApiKey, User
+from src.api.entities_api.services.api_key_policy import enforce_key_kind
 from src.api.entities_api.services.erasure_state import erasure_state
 from src.api.entities_api.services.request_activity import track_authenticated_request
 
@@ -63,6 +64,7 @@ async def get_redis() -> Redis:
 async def get_api_key(
     api_key_header: Optional[str] = Security(_api_key_scheme),
     db: Session = Depends(get_db),
+    request: Request = None,
 ) -> ApiKey:
     if not api_key_header:
         raise HTTPException(
@@ -120,6 +122,11 @@ async def get_api_key(
             detail="Invalid or inactive API Key.",
             headers={"WWW-Authenticate": "APIKey"},
         )
+
+    # A read-only key may only read (INV-AUT-11). The kind is the stored prefix of the key, and
+    # a handler that authenticates for itself passes no request, so it has no method and a
+    # read-only key is refused there.
+    enforce_key_kind(key.prefix, getattr(request, "method", None))
 
     return key
 
@@ -205,12 +212,16 @@ async def get_scratchpad_cache(
 # -----------------------------------------------------------------------------
 async def get_web_reader(
     cache: WebSessionCache = Depends(get_web_cache),
+    auth_key: ApiKey = Depends(get_api_key),
 ) -> UniversalWebReader:
     """
     Injects the UniversalWebReader service.
     Automatically handles the Redis connection via WebSessionCache.
+
+    The reader sees the cache of the key's owner only: a page that one tenant
+    loaded is not a page another tenant can scroll or search (INV-AUT-16).
     """
-    return UniversalWebReader(cache_service=cache)
+    return UniversalWebReader(cache_service=cache.for_tenant(auth_key.user_id))
 
 
 async def get_scratchpad_service(

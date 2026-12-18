@@ -664,10 +664,14 @@ class AssistantService:
                 )
 
             if "vector_stores" in data:
+                # Only stores the caller owns can be attached. Another tenant's store id
+                # answers like an id that does not exist: it is not attached and its
+                # metadata is not read back (INV-AUT-06).
                 db_asst.vector_stores = (
                     db.query(VectorStore)
                     .filter(
-                        VectorStore.id.in_(self._extract_ids(data["vector_stores"]))
+                        VectorStore.id.in_(self._extract_ids(data["vector_stores"])),
+                        VectorStore.user_id == user_id,
                     )
                     .all()
                 )

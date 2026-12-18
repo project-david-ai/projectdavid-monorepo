@@ -1,10 +1,12 @@
 """One claimed ingestion operation. Not an active worker or public endpoint."""
 
+import hashlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .embeddings import BATCH_SIZE
+from .embeddings import BATCH_SIZE, VECTOR_SIZE
 from .processor import iter_chunks, source_suffix
 
 
@@ -70,6 +72,9 @@ def execute_claim(
         raise ValueError("Embedding identity mismatch.")
     suffix = source_suffix(claim.filename)
     count = 0
+    shadow = os.environ.get("VECTOR_INVENTORY_SHADOW") == "1"
+    logical_bytes = 0
+    fingerprint = hashlib.sha256()
     drain.local_clean = False
     workspace = TemporaryDirectory(prefix="pd-ingest-")
     try:
@@ -81,13 +86,19 @@ def execute_claim(
         batch = []
 
         def flush():
-            nonlocal count
+            nonlocal count, logical_bytes
             lifecycle.heartbeat(claim)
             vectors = runtime.encode([chunk.text for chunk in batch])
             with lifecycle.fence(claim):
                 drain.remote_uncertain = True
                 writer.write(claim, count, batch, vectors)
                 drain.remote_uncertain = False
+            if shadow:
+                for chunk in batch:
+                    encoded = chunk.text.encode("utf-8")
+                    logical_bytes += len(encoded) + VECTOR_SIZE * 4
+                    fingerprint.update(len(encoded).to_bytes(8, "big"))
+                    fingerprint.update(encoded)
             count += len(batch)
             batch.clear()
 
@@ -101,5 +112,13 @@ def execute_claim(
         workspace.cleanup()
         drain.local_clean = True
     # Delete local source bytes before publishing completion.
-    lifecycle.complete(claim, count, writer.count)
+    if shadow:
+        lifecycle.complete(
+            claim,
+            count,
+            writer.count,
+            evidence=(logical_bytes, fingerprint.hexdigest()),
+        )
+    else:
+        lifecycle.complete(claim, count, writer.count)
     return count

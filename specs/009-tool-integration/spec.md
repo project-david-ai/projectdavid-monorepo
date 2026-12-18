@@ -175,3 +175,17 @@ Full model: [data-model.md](data-model.md).
   platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
   ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent
   again, to an MCP server or anywhere else (INV-HRN-09).
+- The registry of routed tools, the platform gate and the consumer and MCP gate are specified and
+  proved in [015](../015-execution-authority/spec.md) (INV-AUT-01, INV-AUT-02, INV-AUT-09). The
+  gate compares all twelve names that the dispatcher routes (it compared seven until GAP-31
+  closed), and a function that the model names and its Assistant did not declare gets a refusal in
+  fixed words and creates no Action. The outbound policy and the MCP registration of this context
+  are consumed unchanged. The destination of a model call, the other outbound path that a tenant
+  could influence, is the platform's choice (INV-AUT-05, GAP-33), so SC-004 holds for it too.
+  The web reader's cache keys carry the tenant (the engine takes it from the owner of the Run, the
+  HTTP tools from the owner of the key), so two tenants no longer share a cached page
+  (INV-AUT-16, GAP-40). A user that an Assistant is shared with can use its MCP tools and never
+  reads the credential behind them: the executor acts as the owner of the registration
+  (INV-AUT-17). A call of `delegate_engineer_task`, whose feature was backed out, is answered in
+  fixed words (INV-AUT-22, GAP-42), and a tenant cannot give a function the name of a scratchpad
+  or delegation tool (INV-AUT-13, GAP-41).

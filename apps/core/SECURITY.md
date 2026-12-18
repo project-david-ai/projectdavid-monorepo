@@ -49,15 +49,23 @@ The Ray dashboard (port 8265) and Ray client server (port 10001) are not exposed
 
 ### API Key Authentication
 
-Every API endpoint requires a valid API key passed in the request. Keys are validated via a FastAPI dependency (`get_api_key`) injected at the router level — there is no unauthenticated surface on the core API. The validated key object is passed directly into every route handler, making the authenticated user identity available throughout the request lifecycle.
+Every API endpoint except the eight listed below requires a valid API key passed in the request. Keys are validated via a FastAPI dependency (`get_api_key`) injected at the router level. The validated key object is passed directly into every route handler, making the authenticated user identity available throughout the request lifecycle.
 
-API keys are stored hashed in the database. The plain key is returned exactly once at creation time and is never stored or logged. Keys can be scoped, named, and revoked independently.
+The routes that carry no API-key dependency are a closed list, and the invariant suite fails when the application gains a route that authenticates nothing and is not on it with a reason (INV-AUT-08): the root greeting (`GET /`), the health probe (`GET /v1/health`), the API description and its documentation pages (`GET /openapi.json`, `GET /mydocs`, `GET /altredoc`, `GET /docs/oauth2-redirect`), the signed file download (`GET /v1/files/download`, where the link's signature is the credential and its lifetime is bounded) and the completions route (`POST /v1/completions`, which authenticates inside its handler before it looks anything up).
+
+API keys are stored hashed in the database. The plain key is returned exactly once at creation time and is never stored or logged. Keys can be named, given an expiry and revoked independently. An ordinary key carries no scope: it acts with all the rights of its owner, an administrator's included when the owner holds admin status (read from the database on every request); a protected service key (`is_protected`) additionally reaches the Playground's own assistants. A key made with `read_only=true` (`POST /v1/users/{user_id}/apikeys?read_only=true`) is a different kind, for a dashboard, a report or a job: its prefix is `ro_`, issued by the server and covered by the key's hash, so a holder cannot turn it into another kind. It may use GET, HEAD and OPTIONS and is refused with `403 This API key is read-only.` for every other method, on every route and in the training application; a route that authenticates for itself and has no method to offer (the completions route) refuses it too. A key issued before this kind existed is an ordinary key. Finer scopes (one Assistant, a list of tools) are not implemented.
 
 **Admin vs user scoping** — a subset of endpoints (user provisioning, admin operations, model registry management) require the authenticated key's owner to hold admin status. This is checked via `_is_admin()` against the database on each request — there is no ambient admin session. Regular user keys are rejected with HTTP 403 on admin-scoped routes.
 
 **Self-service vs cross-user access** — API key management endpoints enforce that the authenticated key belongs to the requested user, or that the key owner is an admin. A user cannot read, create, or revoke API keys belonging to another user.
 
 **Key rotation** — keys can be revoked individually by prefix without affecting other keys for the same user. Revoked keys are soft-deleted (`is_active=False`) and rejected on all subsequent requests.
+
+**Sharing an Assistant** — a user that an Assistant is shared with may use it. Its MCP tools then run as the owner of the registration, with that registration's own credential; the sharee never reads a token, a header or a credential reference, and the Assistant's vector stores answer only to their owner (INV-AUT-17). A message names only an Assistant that its writer owns or that was shared with them (INV-AUT-15).
+
+**The standalone sandbox token** — `POST /v1/tools/sandbox/authorize` signs a token that lives sixty seconds, for the owner of the key, carrying the subject, the issue and expiry times and the token's type and nothing else. Core's admission admits it for running code in the owner's own sandbox and for nothing else: no computer session, no room, no viewer role. A read-only key cannot ask for one (INV-AUT-12).
+
+**Credentials in source** — no file of the applications or the packages may carry a password inside a connection URL, and a scan in the invariant suite fails the build on one (INV-AUT-18).
 
 ### WebSocket Authentication
 

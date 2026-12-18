@@ -34,6 +34,13 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.83.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.83.0...common-v0.83.1) (2026-12-18)
+
+
+### Documentation
+
+* say how the repository works since the cutover in the instruction files and the constitution ([b888178](https://github.com/project-david-ai/projectdavid-monorepo/commit/b888178728ee6a5b0f7407fbe95a38dc5ad39492))
+
 ## [0.83.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.82.0...common-v0.83.0) (2026-12-14)
 
 

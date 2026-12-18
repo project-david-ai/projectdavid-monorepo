@@ -209,3 +209,10 @@ Full model: [data-model.md](data-model.md).
   no plausible client breaks. It is one constant, `MAX_SIGNED_URL_LIFETIME_SECONDS`, in Core's
   files router and another in the services file service; a tighter bound changes both, and
   `test_a_signed_link_has_a_bounded_lifetime` pins 86,400 for both signers until it is updated.
+- The vector stores that file search reads are the ones in the Assistant's configuration; the model
+  supplies the query text and nothing else, and the owner is checked at search time (INV-KNW-03,
+  INV-KNW-04). In [015](../015-execution-authority/spec.md), an Assistant update that names a
+  vector store reaches only a store that the caller owns, and the Assistant service is the only
+  code that writes the link (two unguarded methods of the vector store service that did so by id
+  alone were removed) (INV-AUT-06, GAP-34, GAP-43), and file search no longer puts the text of a
+  failing store's exception into its output (GAP-36, INV-ARC-03).

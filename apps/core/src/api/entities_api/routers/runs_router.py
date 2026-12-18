@@ -123,14 +123,15 @@ def update_run_fields(
     """
     Targeted mid-run lifecycle field update.
 
-    Accepts any subset of the MUTABLE_RUN_FIELDS whitelist:
-        started_at, last_error, incomplete_details, current_turn, meta_data
+    Accepts any subset of the fields a caller may write:
+        started_at, last_error, incomplete_details, meta_data
 
     ``usage``, ``completed_at`` and ``failed_at`` answer 422: usage is read-only and
-    only a status transition writes a terminal timestamp. All other keys in the
-    payload are silently ignored by the service layer.
-    No admin privileges required — the orchestrator calls this internally
-    on behalf of the run owner.
+    only a status transition writes a terminal timestamp. ``current_turn`` answers 422
+    too: the engine counts its turn budget against it, so only the engine writes it
+    (INV-AUT-14), and a reserved key in ``meta_data`` answers 422 (INV-AUT-03). All
+    other keys in the payload are silently ignored by the service layer.
+    No admin privileges required: the Run's owner may call it.
     """
     logging_utility.info(
         "[%s] PATCH fields for run %s: %s",

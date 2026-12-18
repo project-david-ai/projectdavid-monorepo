@@ -11,7 +11,6 @@ import json
 import os
 import time
 
-from config_orc_fc import config
 from dotenv import load_dotenv
 from projectdavid import (
     ContentEvent,
@@ -156,7 +155,6 @@ content_started = False
 try:
     for event in stream.stream_events(
         model=MODEL_ID,
-        meta_data={"vllm_base_url": VLLM_BASE_URL},
     ):
         now = time.perf_counter()
         delta = now - last_tick

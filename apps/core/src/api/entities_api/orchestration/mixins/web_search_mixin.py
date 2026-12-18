@@ -766,6 +766,7 @@ class WebSearchMixin:
                 raw_content = await self._native_exec.read_url(
                     url=target_url,
                     force_refresh=arguments_dict.get("force_refresh", False),
+                    run_id=run_id,
                 )
 
                 if not self._is_tool_response_usable(raw_content):
@@ -835,6 +836,7 @@ class WebSearchMixin:
                 raw_content = await self._native_exec.scroll_url(
                     url=target_url,
                     page=page_num,
+                    run_id=run_id,
                 )
 
                 if not self._is_tool_response_usable(raw_content):
@@ -866,6 +868,7 @@ class WebSearchMixin:
                 raw_content = await self._native_exec.search_url(
                     url=target_url,
                     query=query_val,
+                    run_id=run_id,
                 )
 
                 if not self._is_tool_response_usable(raw_content):
@@ -998,7 +1001,9 @@ class WebSearchMixin:
                 favicon = None
                 if status_url is not None and isinstance(page_url, str):
                     try:
-                        favicon = await self._native_exec.get_web_favicon(page_url)
+                        favicon = await self._native_exec.get_web_favicon(
+                            page_url, run_id=run_id
+                        )
                     except Exception:
                         # Presentation metadata must never fail a tool action.
                         favicon = None
