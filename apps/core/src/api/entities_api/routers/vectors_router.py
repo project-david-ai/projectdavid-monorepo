@@ -22,6 +22,7 @@ from src.api.entities_api.services.ingestion.association_reconciliation import (
     lock_active_store,
 )
 from src.api.entities_api.services.ingestion.inventory import (
+    detach_raw_inventory,
     raw_receipt,
     raw_request_identity,
     record_raw,
@@ -459,22 +460,56 @@ def delete_file(
 ):
     service = VectorStoreDBService(db)
     store = _require_store_access(vector_store_id, db, auth_key, service)
-    # The path endpoint addresses unmanaged vectors only. A managed document
-    # must be detached by its association ID, never by a payload path.
+    # Managed attachments must be detached by association ID. Metered raw
+    # points become invisible when their SQL rows and events commit.
     locked_store = _lock_store_for_write(db, store, vector_store_id)
-    _storage_call(
-        get_vector_runtime().delete_file_from_store,
-        locked_store.collection_name,
-        file_path,
-    )
+    collection = locked_store.collection_name
     try:
-        service.delete_vector_store_file_by_path(vector_store_id, file_path)
-    except VectorStoreFileNotFoundError:
-        return
+        raw_ids = _storage_call(
+            detach_raw_inventory, db, locked_store, file_path=file_path
+        )
+        # An unmarked legacy point has no SQL visibility fence. Preserve its
+        # existing confirmed-removal contract. This never deletes raw markers.
+        try:
+            runtime = _storage_call(get_vector_runtime)
+            _storage_call(runtime.delete_file_from_store, collection, file_path)
+        except HTTPException:
+            # A remote outage must not keep confirmed metered inventory live.
+            # Legacy visibility is uncertain: keep the file locators, report
+            # failure to the caller, and let a later retry finish legacy work.
+            if raw_ids:
+                db.commit()
+            raise
+        try:
+            service.delete_vector_store_file_by_path(
+                locked_store.id, file_path, commit=False
+            )
+        except VectorStoreFileNotFoundError:
+            pass
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except VectorStoreDBError as exc:
+        db.rollback()
         raise HTTPException(
             status_code=500, detail="File metadata deletion failed."
         ) from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503, detail="File deletion could not be confirmed."
+        ) from exc
+
+    # No remote deletion of a metered point before confirmed SQL commit.
+    # Retain immutable detach events for later reclamation. A new publication
+    # cannot reuse these point IDs. Never issue a delayed path-wide delete.
+    if raw_ids:
+        try:
+            for i in range(0, len(raw_ids), 256):
+                runtime.delete_points(collection, raw_ids[i : i + 256])
+        except Exception:
+            log.warning("Raw vector physical cleanup pending for committed deletion.")
 
 
 @router.delete(
@@ -628,7 +663,7 @@ def upsert_vectors(
         ]
     runtime = get_vector_runtime()
     if shadow:
-        # Raw deletion and recovery must be integrated before enabling this path.
+        # Reconciliation and funding must be integrated before enabling billing.
         batch_id = batch_id or str(uuid.uuid4())
         evidence = []
         for txt, vec, md in zip(data.texts, data.vectors, metadata):

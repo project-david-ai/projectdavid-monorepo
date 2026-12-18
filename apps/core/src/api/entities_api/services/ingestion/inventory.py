@@ -5,7 +5,7 @@ Never commits or opens a separate transaction. Not activated by this module.
 import hashlib
 import json
 
-from sqlalchemy import inspect, text
+from sqlalchemy import column, inspect, select, table, text
 
 
 class InventoryConflict(RuntimeError):
@@ -397,3 +397,52 @@ def record_raw(
         ),
     )
     return True
+
+
+def detach_raw_inventory(db, store, *, file_path=None):
+    """Detach exact raw identities under the caller's tenant/store fence.
+
+    A None path is reserved for permanent whole-store deletion. Maintenance
+    must work even when shadow publication is disabled. Compare path strings
+    exactly in Python because MySQL text collations can be case insensitive.
+    Return immutable point IDs for cleanup only after confirmed commit.
+    """
+    present = inventory_available(db)
+    raw_present = inspect(db.connection()).has_table("pd_raw_bytes")
+    require(present == raw_present, "partial raw inventory schema")
+    if not raw_present:
+        return []
+    raw = table(
+        "pd_raw_bytes",
+        *[
+            column(name)
+            for name in (
+                "point_id",
+                "payer",
+                "store_id",
+                "collection_name",
+                "batch_id",
+                "file_path",
+                "nbytes",
+                "digest",
+            )
+        ],
+    )
+    stmt = select(raw).where(raw.c.store_id == store.id)
+    if file_path is not None:
+        stmt = stmt.where(raw.c.file_path == file_path)
+    rows = db.execute(stmt.order_by(raw.c.point_id).with_for_update()).mappings().all()
+    detached = []
+    for row in rows:
+        require(
+            (row.payer, row.store_id, row.collection_name)
+            == (store.user_id, store.id, store.collection_name),
+            "raw store identity mismatch",
+        )
+        if file_path is not None and row.file_path != file_path:
+            continue
+        require(
+            record_raw(db, kind="detach", **row), "raw detach receipt already exists"
+        )
+        detached.append(row.point_id)
+    return detached
