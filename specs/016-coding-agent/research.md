@@ -52,7 +52,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   context window: Ergo 1.0 131,072; GPT-OSS 120B and 20B 16,000; Kimi K3 and K3.1 2,048; Qwen3
   Next 80B 8,192; Qwen3 Coder Next 16,384 (London region); the private vision model 2,048.
   `git grep -n -A 2 'BedrockModel(' -- $C/clients/bedrock_models.py`;
-  `git grep -c context_window -- $C/clients/bedrock_models.py` (no match).
+  `git grep -c context_window -- $C/clients/bedrock_models.py` (no match on `cb63f42`; phase 1
+  added the field, and the windows that it holds since 2026-12-18 are those of O18).
 - **E8** The managed Qwen worker asks for 2,048 completion tokens when the Assistant's maximum is
   unset.
   `git grep -n 'min(2048' -- $C/orchestration/workers/bedrock/bedrock_qwen.py`.
@@ -175,6 +176,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   therefore wrong in its first half; phase 1 keeps the second (the route accounts such a call as the
   Run path does) and M17 asks whether both should be metered.
   `git grep -n '_SUPPORTED = frozenset' -- $C/clients/inference_accounting_context.py`.
+- **E36** (found on 2026-12-18, on `dev` at `361f83b` and on the phase 1 branch) The managed
+  transport recognises one refusal from the provider only: a 400 whose error is
+  `invalid_request_error` with the code `invalid_value` and a parameter name. The route answers
+  that refusal 400 `provider_rejected` and any other failure of the provider 502 `upstream_error`.
+  `git grep -n 'error.get("code") == "invalid_value"' -- $C/clients/unified_async_client.py`;
+  `git grep -n -A 5 'except ManagedRequestRejected:' -- $C/services/openai_compat_service.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -219,8 +226,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **O9** GPT-OSS 120B on Bedrock: a 128K-token context window and 16K output tokens
   ([AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html)).
   Core caps it at 16,000 (E7).
-- **O10** No public model card for Ergo 1.0 was found; its window has to come from the provider
-  (M8).
+- **O10** No public model card for Ergo 1.0 was found on 2026-12-17; its window has to come from
+  the provider (M8). The provider's card and its guide for coding tools were found on 2026-12-18
+  (O18).
 - **O11** The SWE-bench harness, MIT ([SWE-bench/SWE-bench](https://github.com/SWE-bench/SWE-bench)),
   grades predictions in Docker with
   `python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified --predictions_path <file> --max_workers <n> --run_id <id>`;
@@ -264,6 +272,47 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **O17** Cursor and Windsurf, both built from VS Code, install extensions from the Open VSX
   registry, not from Microsoft's Marketplace ([Cursor: extensions](https://cursor.com/help/customization/extensions.md),
   [Windsurf: plugins](https://docs.windsurf.com/windsurf/recommended-plugins)).
+- **O18** (read 2026-12-18) The context window and the output limit of each managed model in the
+  provider's documentation. Ergo 1.0: a 1M-token window and 128K output tokens
+  ([model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html));
+  the provider's guide for coding tools sets the exact window, 1,048,568, for OpenCode
+  (`limit.context`), Codex (`model_context_window`) and Claude Code
+  (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)
+  ([coding tools](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0-coding-tools.html)).
+  GPT-OSS 120B and 20B: 128,000 and 16K output (O9;
+  [OpenAI models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-openai.html),
+  [20B card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-20b.html)).
+  Kimi K3 and K3.1: 1M, with no output limit given
+  ([K3](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html),
+  [K3.1](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3-1-highspeed.html)).
+  Qwen3 Next 80B A3B: 256K and 8K
+  ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-next-80b-a3b.html)).
+  Qwen3 Coder Next: 256K and 16K (O8). Qwen3 VL 235B A22B, the private vision model: 256K and 8K
+  ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-vl-235b-a22b.html)).
+  The registry states each window as written, and a rounded one as its lower bound (256K as
+  256,000, 1M as 1,000,000): a window stated too small makes a client condense a little early,
+  while one stated too large lets it send an input that the provider refuses.
+- **O19** (read 2026-12-18) `stop` is documented for GPT-OSS only: the provider's page for the
+  OpenAI models says that a Chat Completions request carries the fields of OpenAI's Create chat
+  completion, and maps `stop` to Converse's `stopSequences` (O18, OpenAI models). The page for
+  the Chat Completions API lists no parameters and refers to OpenAI's documentation
+  ([Chat Completions](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html)).
+  Nothing found says whether Ergo 1.0, Kimi or the Qwen models honour it.
+- **O20** (read 2026-12-18) An input longer than the window: the provider documents the error
+  only for InvokeModel, a `ValidationException` saying that the input is too long for the
+  requested model
+  ([knowledge center](https://repost.aws/knowledge-center/bedrock-validation-exception-errors)).
+  Nothing found says what its OpenAI-compatible endpoint, which the managed transport calls,
+  answers. Until that is known, the route cannot answer `context_length_exceeded`
+  (contracts/chat-completions.md, section 7): such an input gets `provider_rejected` if the
+  refusal has the one shape that the transport recognises, and otherwise 502 `upstream_error`,
+  which the official OpenAI client retries (E36, O12).
+- **O21** (read 2026-12-18) Reasoning on the managed models. Ergo 1.0 reasons at a fixed effort:
+  the values `low` to `max` are accepted and change nothing, `none` is refused with 400, and an
+  output limit under 8,192 tokens can end in an empty answer with finish `length`, because the
+  reasoning uses the limit first (O18, coding tools). Kimi K3 and K3.1 take the efforts `none` to
+  `max`, `max` by default, and their Chat Completions answers carry no reasoning (O18, Kimi
+  cards), so the route has no `reasoning_content` to return for them (M9).
 
 ## 4. Decisions
 
@@ -497,7 +546,13 @@ M17 was added while phase 1 was built.
   Bedrock's endpoint honours `stop`, so that the route can accept it. Decided on 2026-12-17: the
   maintainer provides the authoritative capability data of each managed model, and the registry
   takes its windows, caps and `stop` support from it (T006, T013); until a value arrives, the route
-  leaves it out or refuses the parameter, as written.
+  leaves it out or refuses the parameter, as written. On 2026-12-18 the registry took each window
+  from the provider's documentation instead of leaving it out (O18); the maintainer's data
+  replaces any value that it contradicts. That data is still needed for whether Ergo 1.0, Kimi
+  and the Qwen models honour `stop` (O19), for the error that an over-long input gets from the
+  OpenAI-compatible endpoint (O20), for the exact windows behind the rounded 256K and 1M, and for
+  whether the completion caps should change for coding agents (Kimi's 2,048 is too small for
+  file creation).
 - **M9** Whether the route forwards reasoning text as `reasoning_content` (proposed: yes; the caller
   pays for those tokens).
 - **M10** The evaluation's size, cost ceiling and acceptance margin. Accepted on 2026-12-17 as

@@ -152,7 +152,8 @@ Run with `context_exhausted`).
   messages as text, tools, tool choice, completion budget, stream, include usage, reasoning effort,
   and the names of the parameters accepted and not applied.
 - **ManagedModelCard** (in `accounting`): an entry of the managed registry: family, completion cap,
-  context window (when verified), public, vision, tools and reasoning-effort support.
+  context window (from the maintainer's data, or the provider's documentation until it gives one),
+  public, vision, tools and reasoning-effort support.
 - **ModelLimits** (in `accounting`): the context window and the completion cap of a model outside the
   managed registry: the window from its deployment's record (`max_model_len`) when it has one, else
   from the operator's map (`MODEL_LIMITS`); the cap from that map, else 4,096. The route lists and

@@ -500,9 +500,10 @@ Phase 1 (the route):
   cap) and a per-owner number of completions in flight MUST be checked before the attempt is
   claimed. Proposed invariant: INV-INF-12.
 - **FR-009** (catalogue): The managed model registry MUST state each model's context window from the
-  capability data that the maintainer provides, and the model list MUST show the window and the
-  completion cap; a model whose window that data does not yet give is listed without it
-  (research.md, M8).
+  capability data that the maintainer provides or, until that data gives it, from the provider's
+  published documentation, a rounded figure as its lower bound; the model list MUST show the window
+  and the completion cap, and a model whose window neither gives is listed without it
+  (research.md, M8 and O18).
 
 Phase 2 (coding tools):
 
@@ -698,9 +699,9 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 
 - The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`; Qwen3 Coder
   Next is the default coding model (a 256K-token window and 16K output on its provider's model card,
-  to be settled by the maintainer's model data, M8; Core caps its completions at 16,384), with
-  GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's 2,048-token completion cap is too small for file
-  creation.
+  stated as 256,000 tokens until the maintainer's model data settles the exact figure, M8 and O18;
+  Core caps its completions at 16,384), with GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's
+  2,048-token completion cap is too small for file creation.
 - Spec 015 (execution authority) is in review at the time of writing. Where it lands first, the
   coding tools join its single registry of routed tools and its read-only keys are refused by
   completions; where it does not, the coding tools join the platform tool gate that exists

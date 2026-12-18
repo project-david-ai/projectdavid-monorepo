@@ -18,8 +18,10 @@ class BedrockModel:
     public: bool = True
     runtime_region: str | None = None
     vision: bool = False
-    # What the OpenAI-compatible route shows and checks (spec 016). The context window is
-    # left out until the maintainer's capability data gives it (research M8).
+    # What the OpenAI-compatible route shows (spec 016). The context window is the figure that
+    # the provider's documentation gives for the model (research O18); a rounded figure is
+    # stated as its lower bound (256K as 256,000, 1M as 1,000,000). The maintainer's capability
+    # data replaces any value that it contradicts (research M8).
     context_window: int | None = None
     created: int = LISTED_SINCE
     tools: bool = True
@@ -41,6 +43,7 @@ MODELS = MappingProxyType(
             r"ergo-v[12]-[0-9a-f]{64}",
             _ERGO_USAGE,
             reasoning_effort="medium",
+            context_window=1_048_568,
         ),
         "us.amazon.ergo-1.0": BedrockModel(
             "ergo",
@@ -49,6 +52,7 @@ MODELS = MappingProxyType(
             _ERGO_USAGE,
             False,
             reasoning_effort="medium",
+            context_window=1_048_568,
         ),
         "openai.gpt-oss-120b-1:0": BedrockModel(
             "gpt_oss",
@@ -56,6 +60,7 @@ MODELS = MappingProxyType(
             r"aggregate-v1-[0-9a-f]{64}",
             _TOTALS,
             reasoning_effort="medium",
+            context_window=128_000,
         ),
         "openai.gpt-oss-20b-1:0": BedrockModel(
             "gpt_oss",
@@ -63,6 +68,7 @@ MODELS = MappingProxyType(
             r"aggregate-v1-[0-9a-f]{64}",
             _TOTALS,
             reasoning_effort="medium",
+            context_window=128_000,
         ),
         "global.moonshotai.kimi-k3.1": BedrockModel(
             "kimi",
@@ -70,6 +76,7 @@ MODELS = MappingProxyType(
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             reasoning_effort="low",
+            context_window=1_000_000,
         ),
         "global.moonshotai.kimi-k3": BedrockModel(
             "kimi",
@@ -77,10 +84,15 @@ MODELS = MappingProxyType(
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             reasoning_effort="low",
+            context_window=1_000_000,
         ),
         # Verified native SSE and aggregate usage; commissioned managed model.
         "qwen.qwen3-next-80b-a3b": BedrockModel(
-            "qwen", 8192, r"aggregate-v1-[0-9a-f]{64}", _TOTALS
+            "qwen",
+            8192,
+            r"aggregate-v1-[0-9a-f]{64}",
+            _TOTALS,
+            context_window=256_000,
         ),
         # London standard inference; commissioned managed model.
         "qwen.qwen3-coder-next": BedrockModel(
@@ -89,6 +101,7 @@ MODELS = MappingProxyType(
             r"aggregate-v1-[0-9a-f]{64}",
             _TOTALS,
             runtime_region="eu-west-2",
+            context_window=256_000,
         ),
         # Private candidate until storage, context and wallet acceptance.
         "qwen.qwen3-vl-235b-a22b": BedrockModel(
@@ -99,6 +112,7 @@ MODELS = MappingProxyType(
             public=False,
             runtime_region="eu-west-1",
             vision=True,
+            context_window=256_000,
         ),
     }
 )
