@@ -250,8 +250,8 @@ networks:
     driver: bridge
   # The sandbox's network: only the sandbox and the API join it (INV-SBX-11). internal: true
   # gives it no route to another network or the internet, and the isolated gateway mode leaves
-  # the bridge without an address on the host, so the host's own services are out of reach too
-  # (Docker Engine 28.0 or later).
+  # the bridge without a gateway address on the host, so the host's own services are out of
+  # reach too (Docker Engine 28.0 or later).
   sandbox_network:
     driver: bridge
     internal: true

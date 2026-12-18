@@ -94,7 +94,10 @@ def command_line(command: str, sentinel: str) -> str:
     the command reads an empty input instead of the shell's next line.
     """
     payload = base64.b64encode(command.encode("utf-8")).decode("ascii")
-    return f"eval \"$(printf '%s' '{payload}' | base64 -d)\" </dev/null; " f"echo '{sentinel}'\n"
+    return (
+        f"eval \"$(printf '%s' '{payload}' | base64 -d)\" </dev/null; "
+        f"echo '{sentinel}'\n"
+    )
 
 
 # ── Main session class ─────────────────────────────────────────────────────────
@@ -204,7 +207,8 @@ class PersistentShellSession:
                     script="",
                     env=shell_environment(os.environ, self.session_dir),
                     limits=self.runtime.limits,
-                    shell=True,  # nosec B604 (a LaunchRequest field)
+                    # A field of the request, not a subprocess argument (bandit B604).
+                    shell=True,  # nosec B604
                 )
             )
             self.process = self.launched.process
@@ -229,7 +233,9 @@ class PersistentShellSession:
         except WebSocketDisconnect:
             logger.info("Client disconnected from room %s", self.room)
         except Exception as exc:
-            logger.error("Unexpected error in shell session for room %s: %s", self.room, exc)
+            logger.error(
+                "Unexpected error in shell session for room %s: %s", self.room, exc
+            )
             try:
                 await self._tell(UNAVAILABLE)
             except Exception:
@@ -508,7 +514,8 @@ class PersistentShellSession:
                     "filename": fname,
                     "id": result["id"],
                     "url": result["url"],
-                    "mime_type": mimetypes.guess_type(fname)[0] or "application/octet-stream",
+                    "mime_type": mimetypes.guess_type(fname)[0]
+                    or "application/octet-stream",
                 }
             except Exception:
                 logger.warning("Sandbox artifact upload failed: %s", fname)
@@ -638,7 +645,9 @@ class PersistentShellSession:
         # _idle_cleanup passes skip_harvest=True so this is never a double-upload.
         if not skip_harvest:
             try:
-                await self._harvest_and_upload_files(context="session_end", wipe_after=True)
+                await self._harvest_and_upload_files(
+                    context="session_end", wipe_after=True
+                )
             except Exception:
                 logger.warning("Final harvest failed for room %s.", self.room)
 

@@ -226,8 +226,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 5. **Given** a compose file that the platform ships, **When** it starts the sandbox, **Then** the
    container gets only the names that the sandbox service reads, `ADMIN_API_KEY` being the one
    credential among them, never the whole configuration file; it joins only a network that the API
-   alone shares, which is internal and whose bridge has no address on the host; it publishes no
-   port and adds no capability or device (INV-SBX-11, INV-SBX-09; GAP-49 closed).
+   alone shares, which is internal and whose bridge has no gateway address on the host; it
+   publishes no port and adds no capability or device (INV-SBX-11, INV-SBX-09; GAP-49 closed).
 6. **Given** a real Docker engine, **When** the boundary check runs with canary values for every
    credential of the configuration file, **Then** only the sandbox's credential arrives, and from
    the sandbox container nothing answers but its own network: not the stack's services, not a port
@@ -322,8 +322,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   image MUST give its user no way to root. Invariant: INV-SBX-10 (GAP-48 closed).
 - **FR-013** (container boundary): Every compose file that starts the sandbox MUST give its
   container only the settings that the sandbox service reads, never a whole configuration file, and
-  a network that only the API shares, with no route out and no address of the host's on its
-  bridge; the container MUST publish no port. Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
+  a network that only the API shares, with no route out and no gateway address of the host's on
+  its bridge; the container MUST publish no port. Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
 
 ### Key Entities *(include if feature involves data)*
 

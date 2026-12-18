@@ -131,7 +131,8 @@ several contexts at once.
   acknowledgement; `DISABLE_FIREJAIL` chooses nothing. The computer shell starts through the same
   runtime, with the same environment and no network, and there is no elevated shell
   (INV-SBX-10). The sandbox container holds only the settings that its service reads and shares a
-  network only with the API, which has no route out and no address on the host (INV-SBX-11).
+  network only with the API, which has no route out and no gateway address on the host
+  (INV-SBX-11).
   Control inventory, threat model and the eight closed gaps are in
   [013](../013-execution-sandbox/spec.md).
 

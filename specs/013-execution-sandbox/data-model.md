@@ -84,7 +84,7 @@ INV-SBX-09):
 
 | Part | Rule |
 |---|---|
-| network | `sandbox_network` only: a bridge network that only the API also joins, `internal: true` (no route to another network or the internet) and the isolated gateway mode (its bridge has no address on the host, so no service of the host answers either; Docker Engine 28.0 or later); no published port |
+| network | `sandbox_network` only: a bridge network that only the API also joins, `internal: true` (no route to another network or the internet) and the isolated gateway mode (its bridge has no gateway address on the host, so no service of the host answers either; Docker Engine 28.0 or later); no published port |
 | settings | the twenty names that the service reads, listed without values (`ADMIN_API_KEY`, `SANDBOX_API_BASE_URL`, `SANDBOX_RUNTIME`, `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`, seven `SANDBOX_GVISOR_*` and nine `SANDBOX_LIMIT_*`), each taken from the configuration file or left unset; never the whole file. `ADMIN_API_KEY` is the one credential: the service calls the API's internal sandbox routes with it (a narrower credential is T027) |
 | privileges | `seccomp:unconfined` and `apparmor:unconfined`, which gVisor needs, and nothing wider: no added capability, no device, not privileged, no host namespace, no engine socket |
 | image | the service and every shell run as the unprivileged `sandboxuser`; no `sudo` and no sudoers rule (INV-SBX-10) |

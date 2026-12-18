@@ -283,7 +283,7 @@ service reads and reaches only the API (INV-SBX-11).
 | The shell ran in the sandbox container, in Firejail unless `DISABLE_FIREJAIL=true` (which the generated configuration set), with the service's environment and the container's network | The shell runs in the runtime of generated code, gVisor by default: a workspace of its own, the allowlisted environment, no network and the hardened limits; when the session ends, the shell and everything it started are removed (INV-SBX-10) |
 | An elevated shell on request (`sudo` in the image) | Refused in fixed words; the image has no `sudo` and no sudoers rule |
 | The compose files handed the sandbox container the whole `.env` (`env_file`) | The twenty names that the sandbox service reads, listed without values; `ADMIN_API_KEY` is the one credential among them |
-| The sandbox container shared `my_custom_network` with the database, the cache, the vector store, the file share and the other services | It joins only `sandbox_network`, which the API alone shares: internal (no route to another network or to the internet), and its bridge has no address on the host (the isolated gateway mode) |
+| The sandbox container shared `my_custom_network` with the database, the cache, the vector store, the file share and the other services | It joins only `sandbox_network`, which the API alone shares: internal (no route to another network or to the internet), and its bridge has no gateway address on the host (the isolated gateway mode) |
 | The development compose file published the sandbox's port 8000 on the host | No port: the API is the only way in |
 | `cap_add: SYS_ADMIN`, `devices: /dev/fuse` and a start after the database | None of them |
 
@@ -359,7 +359,8 @@ docker inspect sandbox_api --format '{{range .Config.Env}}{{println .}}{{end}}' 
 docker inspect sandbox_api --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
 # Internal, with the isolated gateway mode.
 docker network inspect <project>_sandbox_network --format '{{.Internal}} {{json .Options}}'
-# The bridge has no IPv4 address on the host: no "inet" line.
+# The bridge has no IPv4 address on the host: no "inet" line (an "inet6 fe80::" line, the
+# link-local address that a kernel with IPv6 on gives every interface, can remain).
 ip -4 addr show dev "br-$(docker network inspect <project>_sandbox_network --format '{{.Id}}' | cut -c1-12)"
 ```
 
@@ -394,6 +395,8 @@ person who owns the deployment. There is no switch that gives the shell a networ
 | The real-runtime suite (`apps/core/tests/sandbox_isolation`, now with the shell probes): in gVisor the shell has no network, none of the service's settings, no view of the host or of another workspace and no way to root; the expected failures document what Firejail and `none` do not hide | **Measured** on one Firecracker guest with all three runtimes (70 passed, 17 expected failures). The CI job `real runtimes` runs the same suite on every change |
 | `internal: true` alone: no route to another network, to a published port or to the internet, and no outside name resolves; but a service of the host that listens on every address answers through the bridge's gateway address | **Measured**, Docker Engine 29.9.3 on one Firecracker guest (IPv6 off in its kernel) |
 | With the isolated gateway mode the bridge has no address on the host, and that service does not answer | **Measured**, the same engine |
+| On a kernel with IPv6 on, the bridge has no IPv4 address but keeps the link-local IPv6 address that the kernel gives every interface | **Measured** by the CI job `image` (Ubuntu 24.04 runner), 2026-12-18 |
+| Nothing answers from the sandbox through that link-local address: Docker 26.0.2 and later turn IPv6 off on a container's interface in a network without IPv6 (its fix for CVE-2024-32473) | **Inferred** from Docker's advisory; the boundary check probes the address from the sandbox in the CI job `image` |
 | The boundary check holds for the development compose file and for the platform's, and fails on four seeded regressions (a whole env file, a credential's name added to the list, the gateway mode taken away, the stack's shared network) | **Measured** on the same engine with a stand-in image; with the real image by the CI job `image` |
-| Docker Engine before 28.0, rootless Docker, Docker Desktop, a bridge with IPv6 | **Not run** |
+| Docker Engine before 28.0, rootless Docker, Docker Desktop, a network with IPv6 turned on (`enable_ipv6`) | **Not run** |
 | What a deployment with a compose file of its own runs | **Not verified** (T029 needs its operator) |

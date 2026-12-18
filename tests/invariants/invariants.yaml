@@ -1236,8 +1236,8 @@ invariants:
     rule: >-
       The sandbox container reaches only the API and holds only what the sandbox service reads.
       Every compose file that the platform ships puts the sandbox on a network of its own that
-      only the API shares, that has no route out (internal) and whose bridge has no address on
-      the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the
+      only the API shares, that has no route out (internal) and whose bridge has no gateway
+      address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the
       whole .env, exactly the variables that the sandbox's source reads, of which the API's admin
       key is the only credential. No overlay of the platform adds a service to that network.
     status: enforced

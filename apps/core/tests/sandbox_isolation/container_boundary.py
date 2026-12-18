@@ -18,9 +18,10 @@ network
     From the sandbox container nothing answers but its own network: not the stack's
     other services by name or by address, not a port that they publish on the host,
     not a service of the host itself, not the internet and not an outside name. The
-    bridge of its network has no address on the host. Each target answers, or
-    resolves, from where it should (the controls), so a refusal shows the boundary
-    and not a broken setup.
+    bridge of its network has no IPv4 address on the host, and no IPv6 address but
+    the link-local one that a kernel with IPv6 on gives every interface, through which
+    nothing answers either. Each target answers, or resolves, from where it should
+    (the controls), so a refusal shows the boundary and not a broken setup.
 
 Only Python's standard library and the docker CLI are needed. The containers it starts
 are removed again, and the compose project it uses is taken down at the end, so it
@@ -33,6 +34,7 @@ from __future__ import annotations
 import argparse
 import errno
 import fcntl
+import ipaddress
 import json
 import os
 import re
@@ -71,12 +73,22 @@ import sandbox.services.code_execution_service
 print("ENVIRONMENT:" + json.dumps(dict(os.environ)))
 """
 
-# Runs in a container: tries each target and name, and prints what happened.
+# Runs in a container: tries each target and name, and prints what happened, with the
+# container's own IPv6 addresses (None when IPv6 is off in the kernel). A host that ends
+# in "%*" is tried on each of the container's interfaces, as a link-local address needs.
 PROBE = """
-import json, socket, sys, time
+import json, os, socket, sys, time
 targets, names = json.loads(sys.argv[1])
-result = {"connect": {}, "resolve": {}}
+result = {"connect": {}, "resolve": {}, "ipv6": None}
+if os.path.exists("/proc/net/if_inet6"):
+    with open("/proc/net/if_inet6") as rows:
+        result["ipv6"] = [row.split()[0] + "%" + row.split()[-1] for row in rows]
+interfaces = sorted(set(os.listdir("/sys/class/net")) - {"lo"})
+expanded = []
 for host, port, attempts in targets:
+    scopes = interfaces if host.endswith("%*") else [""]
+    expanded += [[host.rstrip("*") + scope, port, attempts] for scope in scopes]
+for host, port, attempts in expanded:
     for attempt in range(attempts):
         try:
             with socket.create_connection((host, port), timeout=3):
@@ -232,12 +244,14 @@ def ipv4_address(interface: str) -> str | None:
     return socket.inet_ntoa(packed[20:24])
 
 
-def ipv6_addresses(interface: str) -> list[str]:
+def ipv6_addresses(interface: str) -> list[ipaddress.IPv6Address]:
     path = Path("/proc/net/if_inet6")
     if not path.exists():  # IPv6 is off in this kernel
         return []
     rows = [line.split() for line in path.read_text().splitlines()]
-    return [row[0] for row in rows if row[-1] == interface]
+    return [
+        ipaddress.IPv6Address(int(row[0], 16)) for row in rows if row[-1] == interface
+    ]
 
 
 def bridge_of(network: dict) -> str:
@@ -254,7 +268,12 @@ def primary_address() -> str:
 
 def host_service() -> tuple[socket.socket, int]:
     """A service of the host itself that listens on every address, as sshd would."""
-    server = socket.create_server(("0.0.0.0", 0))
+    if socket.has_dualstack_ipv6():  # IPv4 and IPv6, link-local addresses included
+        server = socket.create_server(
+            ("::", 0), family=socket.AF_INET6, dualstack_ipv6=True
+        )
+    else:  # IPv6 is off in this kernel
+        server = socket.create_server(("0.0.0.0", 0))
 
     def serve() -> None:
         while True:
@@ -315,15 +334,26 @@ def check_network(stack: Stack) -> list[str]:
             if not any(answers(*target) or time.sleep(1) for _ in range(30)):
                 problems.append(f"control: {target} does not answer on the host")
 
-        # The sandbox network's bridge has no address on the host; the stack's has one.
+        # The sandbox network's bridge has no IPv4 address on the host (the stack's has
+        # one) and no IPv6 address but the link-local one that a kernel with IPv6 on
+        # gives every interface. The host service answers there on the host (a control);
+        # from the sandbox it must not (below).
         bridge, stack_bridge = bridge_of(sandbox_network), bridge_of(stack_network)
         socket.if_nametoindex(bridge)  # it exists
-        addresses = [ipv4_address(bridge), *ipv6_addresses(bridge)]
-        print(f"bridge {bridge} of {SANDBOX_NETWORK}: addresses {addresses}")
-        if any(addresses):
+        ipv4, ipv6 = ipv4_address(bridge), ipv6_addresses(bridge)
+        link_local = [str(address) for address in ipv6 if address.is_link_local]
+        shown = [str(address) for address in ipv6]
+        print(f"bridge {bridge} of {SANDBOX_NETWORK}: IPv4 {ipv4}, IPv6 {shown}")
+        if ipv4:
+            problems.append(f"the bridge of {SANDBOX_NETWORK} has an IPv4 address")
+        if len(link_local) != len(ipv6):
             problems.append(
-                f"the bridge of {SANDBOX_NETWORK} has an address on the host"
+                f"the bridge of {SANDBOX_NETWORK} has an IPv6 address beyond link-local"
             )
+        for address in link_local:
+            target = (f"{address}%{bridge}", host_port)
+            if not any(answers(*target) or time.sleep(1) for _ in range(30)):
+                problems.append(f"control: {target} does not answer on the host")
         if ipv4_address(stack_bridge) != stack_gateway:
             problems.append(f"control: the bridge {stack_bridge} shows no address")
 
@@ -344,8 +374,11 @@ def check_network(stack: Stack) -> list[str]:
         own_gateway = (sandbox_network["IPAM"]["Config"] or [{}])[0].get("Gateway")
         if own_gateway:
             refused += [(own_gateway, published_port), (own_gateway, host_port)]
+        # The bridge's link-local addresses, on each of the container's interfaces.
+        on_link = [(a, p) for a in link_local for p in (published_port, host_port)]
         unresolved = [NEIGHBOUR, "db", OUTSIDE_NAME]
         targets = [[stand_in, 9000, 30]] + [[h, p, 1] for h, p in refused]
+        targets += [[f"{a}%*", p, 1] for a, p in on_link]
         output = stack.in_sandbox(PROBE, json.dumps([targets, unresolved]))
         seen = marked(output, "PROBE:")
         print("from the sandbox container: " + json.dumps(seen, indent=1))
@@ -356,6 +389,19 @@ def check_network(stack: Stack) -> list[str]:
         for h, p in refused:
             if seen["connect"][f"{h}:{p}"] == "answered":
                 problems.append(f"the sandbox container reaches {h}:{p}")
+        for a, p in on_link:
+            tried = {
+                target: outcome
+                for target, outcome in seen["connect"].items()
+                if target.startswith(f"{a}%") and target.endswith(f":{p}")
+            }
+            if not tried:
+                problems.append(f"control: the sandbox container did not try {a}:{p}")
+            for target, outcome in tried.items():
+                if outcome == "answered":
+                    problems.append(f"the sandbox container reaches {target}")
+                elif outcome.startswith("gaierror"):  # a literal address, never a name
+                    problems.append(f"control: the probe could not form {target}")
         for name in unresolved:
             if seen["resolve"][name] is not None:
                 problems.append(f"the sandbox container resolves {name}")

@@ -204,8 +204,9 @@ jobs:
 
       # From the sandbox container only its own network answers: not the stack's services by name
       # or address, not a port that they publish on the host, not a service of the host itself
-      # (its bridge has no address on the host), not the internet and not an outside name. The
-      # same targets answer from the stack's own network (the controls).
+      # (its bridge has no IPv4 address on the host, and nothing answers through the IPv6
+      # link-local one that the runner's kernel gives it), not the internet and not an outside
+      # name. The same targets answer from the stack's own network (the controls).
       - name: The sandbox container reaches only its own network
         working-directory: apps/core
         run: |

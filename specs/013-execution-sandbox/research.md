@@ -260,7 +260,11 @@ a product that was not run here is marked "documentation".
   published ports, the internet and outside names, but a service of the host that listened on every
   address answered through the bridge's gateway address. With the isolated gateway mode the bridge
   has no address on the host and that service no longer answers. The mode arrived in Docker Engine
-  28.0 and is accepted only on an internal network (documentation).
+  28.0 and is accepted only on an internal network (documentation). That guest's kernel has IPv6
+  off; on the CI runner, whose kernel has it on, the bridge has no IPv4 address but keeps the
+  link-local IPv6 address that the kernel gives every interface. Docker 26.0.2 and later turn IPv6
+  off on a container's interface in a network without IPv6 (its fix for CVE-2024-32473), so the
+  sandbox should have no way to that address; the boundary check probes it from the sandbox.
 - **Alternatives**: `internal: true` alone (measured above: the host stays reachable); a firewall
   rule on the host (rejected: outside the compose file, so each deployment would add it by hand and
   nothing could check it offline); `network_mode: none` with a socket shared with the API (rejected

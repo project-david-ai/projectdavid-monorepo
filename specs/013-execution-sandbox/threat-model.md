@@ -40,8 +40,8 @@ invariants; where a status was not tested it says so.
    Firejail (runtimes that run only behind the acknowledgement), a mount boundary under gVisor.
 4. The sandbox container to its host and network: the code reaches it only through whatever the
    runtime lets through. The container is the second wall: it joins only a network that the API
-   shares, with no route out and no address of the host's on its bridge, and holds only the
-   settings that the service reads (INV-SBX-11).
+   shares, with no route out and no gateway address of the host's on its bridge, and holds only
+   the settings that the service reads (INV-SBX-11).
 
 ## Threats and controls
 

@@ -2489,7 +2489,7 @@ SANDBOX_CREDENTIALS = frozenset({"ADMIN_API_KEY"})
 SANDBOX_NETWORK = "sandbox_network"
 #: Docker gives an internal network's bridge an address on the host, and through it a container on
 #: the network reaches every host service that listens on all addresses. This mode gives the bridge
-#: no address (Docker Engine 28.0 or later).
+#: no gateway address (Docker Engine 28.0 or later).
 ISOLATED_GATEWAY = {
     "com.docker.network.bridge.gateway_mode_ipv4": "isolated",
     "com.docker.network.bridge.gateway_mode_ipv6": "isolated",
