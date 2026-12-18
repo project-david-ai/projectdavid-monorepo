@@ -72,6 +72,9 @@ revision = load("revision", "migrations/versions/9c71e4b8d205_vector_inventory.p
 receipts_revision = load(
     "receipts_revision", "migrations/versions/b6f3ac421d90_raw_publication_receipts.py"
 )
+lifecycle_revision = load(
+    "lifecycle_revision", "migrations/versions/d7e4a1c92f60_inventory_lifecycle.py"
+)
 URL = "/vector-stores/store/"
 FILE = dict(file_id="raw-file", file_name="raw.txt", file_path="files/raw.txt")
 RAW = dict(texts=["café"], vectors=[[1.0, 0.0]], metadata=[{}])
@@ -148,7 +151,7 @@ def engine(tmp_path_factory):
 def migrate(c):
     ctx = MigrationContext.configure(c, opts={"compare_type": True})
     md = sa.MetaData()
-    native, events, raw = vector_inventory.tables(md)
+    native, events, raw = vector_inventory.tables(md, lifecycle=False)
     with Operations.context(ctx), patch.object(
         revision.context, "is_offline_mode", return_value=False
     ):
@@ -212,6 +215,22 @@ def migrate(c):
         receipts_revision.upgrade()
         vector_inventory.raw_receipts(md)
         assert not compare_metadata(ctx, md)
+        # Do not silently reinterpret inventory published before the lifecycle revision.
+        c.execute(native.insert(), dict(item, nbytes=1))
+        assert lifecycle_revision.down_revision == receipts_revision.revision
+        with pytest.raises(RuntimeError, match="requires lifecycle reconciliation"):
+            lifecycle_revision.upgrade()
+        c.execute(native.delete())
+        lifecycle_revision.upgrade()
+        latest = sa.MetaData()
+        vector_inventory.tables(latest)
+        vector_inventory.raw_receipts(latest)
+        vector_inventory.lifecycle_pauses(latest)
+        assert not compare_metadata(ctx, latest)
+        lifecycle_revision.downgrade()
+        assert not compare_metadata(ctx, md)
+        lifecycle_revision.upgrade()
+        assert not compare_metadata(ctx, latest)
 
 
 @pytest.fixture(scope="session")
@@ -228,6 +247,7 @@ def test_inventory_and_receipt_revisions(schema):
         assert inventory.inventory_available(db)
         assert sa.inspect(db.connection()).has_table("pd_raw_bytes")
         assert sa.inspect(db.connection()).has_table("pd_raw_receipts")
+        assert inventory.lifecycle_available(db)
 
 
 def state(sessions):
@@ -331,6 +351,7 @@ def api(schema, monkeypatch):
             manager.client.close()
             with schema.begin() as db:
                 for table in (
+                    "pd_inventory_pauses",
                     "pd_raw_receipts",
                     "pd_native_events",
                     "pd_raw_bytes",
@@ -511,6 +532,9 @@ def test_H_mixed_inventory(api):
     )
     with api.sessions.begin() as db:
         lock_active_store(db, "owner", "store")
+        db.add(File(id="source", user_id="owner", filename="source.txt",
+                    bytes=9, purpose="assistants"))
+        db.flush()
         assert inventory.record(db, claim, "publish", (4105, "a" * 64))
     body = dict(texts=["猫", "🚀"], vectors=[[1.0, 0.0], [0.0, 1.0]], metadata=[{}, {}])
     response = api.upload(body)
