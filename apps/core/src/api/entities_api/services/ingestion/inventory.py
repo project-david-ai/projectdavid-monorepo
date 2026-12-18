@@ -106,13 +106,13 @@ def _forget_pause(db, kind, key):
     return True
 
 
-def record(db, claim, kind, evidence=None):
+def record(db, claim, kind, evidence=None, *, stamp=None):
     """Same caller transaction and owner lock as native publication or detach."""
 
     def sql(query, params):
         return db.execute(text(query), params)
 
-    stamp = clock_us(db)
+    stamp = clock_us(db) if stamp is None else stamp
     flush_due_expiries(db, claim.user_id, stamp)
     require(kind in ("publish", "detach"), "unknown operation")
     key = dict(
@@ -186,6 +186,23 @@ def record(db, claim, kind, evidence=None):
         require(
             row and tuple(row[:4]) == (key["p"], key["s"], key["f"], key["g"]),
             "wrong generation on detach",
+        )
+        pub = dict(
+            p=key["p"], s=key["s"], a=key["a"], f=key["f"], g=key["g"], k="publish"
+        )
+        published = sql(
+            "SELECT digest,from_bytes,to_bytes FROM pd_native_events WHERE op_key=:op FOR UPDATE",
+            {
+                "op": hashlib.sha256(
+                    json.dumps(pub, sort_keys=True).encode()
+                ).hexdigest()
+            },
+        ).fetchone()
+        require(
+            published
+            and published[0] == row[5]
+            and published[2] - published[1] == row[4],
+            "native publication evidence missing",
         )
         paused = _forget_pause(db, "native", key)
         after, fingerprint = before - (0 if paused else row[4]), row[5]
@@ -307,6 +324,7 @@ def record_raw(
     nbytes,
     digest,
     kind,
+    stamp=None,
 ):
     """Record one immutable raw point under the caller's tenant fence.
 
@@ -347,7 +365,7 @@ def record_raw(
     def fingerprint(value):
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
-    stamp = clock_us(db)
+    stamp = clock_us(db) if stamp is None else stamp
     flush_due_expiries(db, payer, stamp)
 
     # Bind all immutable evidence, including the physical collection and path.

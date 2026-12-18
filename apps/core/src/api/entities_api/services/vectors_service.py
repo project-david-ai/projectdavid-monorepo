@@ -128,7 +128,13 @@ class VectorStoreDBService:
             raise VectorStoreDBError(f"DB error marking store deleted: {e}") from e
 
     def permanently_delete_vector_store(self, vector_store_id: str) -> bool:
-        """Permanently deletes a vector store record."""
+        """Legacy SQL-only deletion; never bypass the metered deletion flow."""
+        from .ingestion.inventory import inventory_available
+
+        if inventory_available(self.db):
+            raise VectorStoreDBError(
+                "Use the fenced two-phase permanent store deletion flow."
+            )
         store = self.db.get(VectorStore, vector_store_id)
         if not store:
             raise VectorStoreNotFoundError(f"Store ID '{vector_store_id}' not found.")

@@ -108,6 +108,9 @@ class SourceReconciler:
             if resources is None:
                 return False
             store, row = resources
+            from .inventory_reconciliation import require_managed_reclaim_safe
+
+            require_managed_reclaim_safe(db, store, row, missing_source=True)
             mark_association_deleted(store, row, self.clock())
             return True
 
@@ -122,31 +125,37 @@ class SourceReconciler:
             store, row = resources
             if row.status != Status.deleted:
                 return False
+            from .inventory_reconciliation import require_managed_reclaim_safe
+
+            require_managed_reclaim_safe(db, store, row, missing_source=True)
             if not self.client.collection_exists(store.collection_name):
                 return True
             predicate = missing_source_filter(row.id, row.source_file_id)
-            if self.client.count(
+            points, _ = self.client.scroll(
                 collection_name=store.collection_name,
-                count_filter=predicate,
-                exact=True,
-            ).count:
+                scroll_filter=predicate,
+                limit=256,
+                with_payload=False,
+                with_vectors=False,
+            )
+            if points:
                 result = self.client.delete(
                     collection_name=store.collection_name,
-                    points_selector=models.FilterSelector(filter=predicate),
+                    points_selector=models.PointIdsList(
+                        points=[point.id for point in points]
+                    ),
                     wait=True,
                 )
                 if result.status != models.UpdateStatus.COMPLETED:
                     raise RuntimeError("Managed vector cleanup was not confirmed.")
-            if (
+            return (
                 self.client.count(
                     collection_name=store.collection_name,
                     count_filter=predicate,
                     exact=True,
                 ).count
-                != 0
-            ):
-                raise RuntimeError("Managed vector cleanup is incomplete.")
-            return True
+                == 0
+            )
 
     def reconcile(self, owner_id, association_id):
         if not self.tombstone(owner_id, association_id):

@@ -15,6 +15,19 @@ def raw_receipts(metadata):
     )
 
 
+def erasure_cutoffs(metadata):
+    """Durable logical close boundary even if event reconciliation is pending."""
+    return sa.Table(
+        "pd_vector_erasure_cutoffs",
+        metadata,
+        sa.Column("subject_hash", sa.String(64), primary_key=True),
+        sa.Column("at_us", sa.BigInteger(), nullable=False),
+        sa.Column("accounted", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.CheckConstraint("at_us >= 0", name="ck_pdvec_time"),
+        mysql_engine="InnoDB",
+    )
+
+
 def lifecycle_pauses(metadata):
     return sa.Table(
         "pd_inventory_pauses",
