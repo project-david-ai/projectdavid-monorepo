@@ -30,6 +30,16 @@ _RAW_BYTES = table(
 )
 
 
+_PAUSES = table(
+    "pd_inventory_pauses",
+    column("unit_kind"),
+    column("unit_id"),
+    column("payer"),
+    column("store_id"),
+    column("generation"),
+)
+
+
 def _match(key, value):
     return {"key": key, "match": {"value": value}}
 
@@ -55,7 +65,21 @@ def published_generations(db, store_id, owner_id, now):
         .order_by(VectorStoreFile.id)
         .with_for_update()
     )
-    return list(db.execute(statement).tuples())
+    generations = list(db.execute(statement).tuples())
+    if inspect(db.connection()).has_table("pd_inventory_pauses"):
+        paused = set(
+            db.execute(
+                select(_PAUSES.c.unit_id, _PAUSES.c.generation)
+                .where(
+                    _PAUSES.c.unit_kind == "native",
+                    _PAUSES.c.payer == owner_id,
+                    _PAUSES.c.store_id == store_id,
+                )
+                .with_for_update()
+            ).tuples()
+        )
+        generations = [row for row in generations if (row[0], row[1]) not in paused]
+    return generations
 
 
 def visibility_filter(generations, caller_filters=None, *, raw_ids=()):
@@ -152,6 +176,19 @@ def query_visible_store(
                 .scalars()
                 .all()
             )
+        if raw_ids and inspect(db.connection()).has_table("pd_inventory_pauses"):
+            paused = set(
+                db.execute(
+                    select(_PAUSES.c.unit_id)
+                    .where(
+                        _PAUSES.c.unit_kind == "raw",
+                        _PAUSES.c.payer == owner_id,
+                        _PAUSES.c.store_id == store.id,
+                    )
+                    .with_for_update()
+                ).scalars()
+            )
+            raw_ids = [point for point in raw_ids if point not in paused]
         return manager.query_store(
             store_name=store.collection_name,
             query_vector=query_vector,

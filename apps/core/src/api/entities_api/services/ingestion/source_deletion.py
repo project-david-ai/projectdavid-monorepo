@@ -113,6 +113,9 @@ def soft_delete_source(db, owner_id, file_id):
     ).scalar_one_or_none()
     if source is None or source.deleted_at is not None:
         return False
+    from .inventory import suspend_inventory
+
+    suspend_inventory(db, owner_id, source_id=file_id)
     source.deleted_at = int(datetime.now(timezone.utc).timestamp())
     return True
 

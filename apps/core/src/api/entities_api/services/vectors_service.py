@@ -109,14 +109,17 @@ class VectorStoreDBService:
         store = self.db.get(VectorStore, vector_store_id)
         if not store:
             raise VectorStoreNotFoundError(f"Store ID '{vector_store_id}' not found.")
-        if store.status == StatusEnum.deleted:
-            return StoreRead.model_validate(store)
+        from src.api.entities_api.services.ingestion.store_deletion import (
+            begin_store_deletion,
+        )
 
-        now = int(time.time())
-        store.status = StatusEnum.deleted
-        store.deleted_at = now  # ← new: GDPR audit timestamp
-        store.updated_at = now
         try:
+            if not begin_store_deletion(
+                self.db, store.user_id, store.id, store.collection_name, permanent=False
+            ):
+                raise VectorStoreNotFoundError(
+                    f"Store ID '{vector_store_id}' not found."
+                )
             self.db.commit()
             self.db.refresh(store)
             return StoreRead.model_validate(store)

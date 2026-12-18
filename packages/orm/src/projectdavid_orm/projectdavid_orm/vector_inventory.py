@@ -15,7 +15,24 @@ def raw_receipts(metadata):
     )
 
 
-def tables(metadata):
+def lifecycle_pauses(metadata):
+    return sa.Table(
+        "pd_inventory_pauses",
+        metadata,
+        sa.Column("unit_kind", sa.String(8), primary_key=True),
+        sa.Column("unit_id", sa.String(64), primary_key=True),
+        sa.Column("payer", sa.String(64), nullable=False),
+        sa.Column("store_id", sa.String(64), nullable=False),
+        sa.Column("generation", sa.String(64), nullable=False),
+        sa.Column("at_us", sa.BigInteger(), nullable=False),
+        sa.CheckConstraint("unit_kind IN ('native', 'raw')", name="ck_pdip_kind"),
+        sa.CheckConstraint("at_us >= 0", name="ck_pdip_time"),
+        sa.Index("ix_pdip_owner_store", "payer", "store_id"),
+        mysql_engine="InnoDB",
+    )
+
+
+def tables(metadata, *, lifecycle=True):
     inventory = sa.Table(
         "pd_native_bytes",
         metadata,
@@ -58,7 +75,12 @@ def tables(metadata):
             "owner_seq > 0 AND store_seq > 0 AND at_us >= 0", name="ck_pde_order"
         ),
         sa.CheckConstraint(
-            "action_name IN ('publish', 'detach')", name="ck_pde_action"
+            (
+                "action_name IN ('publish', 'detach', 'suspend', 'resume')"
+                if lifecycle
+                else "action_name IN ('publish', 'detach')"
+            ),
+            name="ck_pde_action",
         ),
         mysql_engine="InnoDB",
     )

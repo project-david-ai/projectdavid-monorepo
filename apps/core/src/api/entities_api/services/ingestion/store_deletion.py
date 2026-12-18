@@ -71,6 +71,10 @@ def begin_store_deletion(
         return False
     if dry_run:
         return True
+    if not permanent:
+        from .inventory import suspend_inventory
+
+        suspend_inventory(db, owner_id, store=store)
     now = clock()
     if store.deleted_at is None:
         store.deleted_at = now
