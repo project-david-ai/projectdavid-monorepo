@@ -151,6 +151,7 @@ def test_cross_tenant_and_quarantined_owner(state):
 def test_cleanup_failure_preserves_committed_tombstone(state, failure):
     client = Mock()
     client.collection_exists.return_value = True
+    client.scroll.return_value = ([Mock(id=1)], None)
     client.count.return_value.count = 1
     client.delete.return_value.status = models.UpdateStatus.COMPLETED
     if failure == "exception":
@@ -158,12 +159,44 @@ def test_cleanup_failure_preserves_committed_tombstone(state, failure):
     elif failure == "unconfirmed":
         client.delete.return_value.status = models.UpdateStatus.ACKNOWLEDGED
     reconciler = SourceReconciler(client, state)
-    with pytest.raises(RuntimeError):
-        reconciler.reconcile("owner", "missing")
+    if failure == "residual":
+        # One bounded sweep can leave more points for a subsequent pass.
+        assert reconciler.reconcile("owner", "missing") is False
+        client.count.assert_called_once()
+    else:
+        message = (
+            "network failure" if failure == "exception" else "cleanup was not confirmed"
+        )
+        with pytest.raises(RuntimeError, match=message):
+            reconciler.reconcile("owner", "missing")
+        client.count.assert_not_called()
+    client.scroll.assert_called_once()
+    client.delete.assert_called_once_with(
+        collection_name="collection",
+        points_selector=models.PointIdsList(points=[1]),
+        wait=True,
+    )
     with state() as db:
         row = db.get(VectorStoreFile, "missing")
         assert row.status == Status.deleted
         assert row.source_file_id == "gone"
+        assert row.ingestion_generation == "gen"
+        assert db.get(VectorStore, "store").file_count == 4
+
+    # Retry must preserve the tombstone and sweep only the newly observed IDs.
+    client.delete.side_effect = None
+    client.delete.return_value.status = models.UpdateStatus.COMPLETED
+    client.scroll.return_value = ([Mock(id=2)], None)
+    client.count.return_value.count = 0
+    assert reconciler.reconcile("owner", "missing") is True
+    client.delete.assert_called_with(
+        collection_name="collection",
+        points_selector=models.PointIdsList(points=[2]),
+        wait=True,
+    )
+    assert client.delete.call_count == 2
+    with state() as db:
+        assert db.get(VectorStoreFile, "missing").status == Status.deleted
         assert db.get(VectorStore, "store").file_count == 4
 
 

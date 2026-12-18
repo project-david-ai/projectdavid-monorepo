@@ -132,7 +132,8 @@ def test_foreign_key_restricts_user_deletion_while_activity_exists(sessions):
     drain(sessions)
 
 
-def test_account_coordinator_blocks_before_physical_cleanup(monkeypatch):
+@pytest.mark.parametrize("blocked_by", ["accounting", "ingestion"])
+def test_account_coordinator_blocks_before_physical_cleanup(monkeypatch, blocked_by):
     from importlib import import_module
     from unittest.mock import MagicMock, Mock
 
@@ -146,11 +147,21 @@ def test_account_coordinator_blocks_before_physical_cleanup(monkeypatch):
     monkeypatch.setattr(coordinator, "SessionLocal", lambda: db)
     monkeypatch.setattr(coordinator, "lock_user", Mock(return_value=object()))
     monkeypatch.setattr(coordinator, "erasure_state", Mock(return_value="pending"))
+    accounting = Mock()
+    if blocked_by == "accounting":
+        accounting.side_effect = coordinator.InventoryConflict("Unresolved inventory")
+    monkeypatch.setattr(coordinator, "assert_erasure_accounted", accounting)
     guard = Mock(side_effect=HTTPException(status_code=409, detail="Ingestion active"))
     monkeypatch.setattr(coordinator, "require_ingestion_drain", guard)
     with pytest.raises(HTTPException) as error:
         coordinator.erase_user(storage, "owner")
     assert error.value.status_code == 409
-    guard.assert_called_once_with(db.__enter__.return_value, "owner")
+    accounting.assert_called_once_with(db.__enter__.return_value, "owner")
+    if blocked_by == "accounting":
+        assert "resource reconciliation" in error.value.detail
+        guard.assert_not_called()
+    else:
+        assert error.value.detail == "Ingestion active"
+        guard.assert_called_once_with(db.__enter__.return_value, "owner")
     storage._erase_physical_files.assert_not_called()
     storage._erase_vector_store_collections.assert_not_called()

@@ -32,6 +32,7 @@ from sqlalchemy.orm import sessionmaker
 
 from src.api.entities_api.models.models import (
     AccountErasure,
+    ApiKey,
     File,
     User,
     VectorStore,
@@ -74,6 +75,9 @@ receipts_revision = load(
 )
 lifecycle_revision = load(
     "lifecycle_revision", "migrations/versions/d7e4a1c92f60_inventory_lifecycle.py"
+)
+erasure_revision = load(
+    "erasure_revision", "migrations/versions/e2b9a7d40c15_vector_erasure_cutoffs.py"
 )
 URL = "/vector-stores/store/"
 FILE = dict(file_id="raw-file", file_name="raw.txt", file_path="files/raw.txt")
@@ -231,13 +235,25 @@ def migrate(c):
         assert not compare_metadata(ctx, md)
         lifecycle_revision.upgrade()
         assert not compare_metadata(ctx, latest)
+        assert erasure_revision.down_revision == lifecycle_revision.revision
+        erasure_revision.upgrade()
+        cutoffs = vector_inventory.erasure_cutoffs(latest)
+        assert not compare_metadata(ctx, latest)
+        c.execute(cutoffs.insert().values(subject_hash="a" * 64, at_us=1))
+        with pytest.raises(RuntimeError, match="Refusing to discard"):
+            erasure_revision.downgrade()
+        c.execute(cutoffs.delete())
+        erasure_revision.downgrade()
+        assert not sa.inspect(c).has_table(cutoffs.name)
+        erasure_revision.upgrade()
+        assert not compare_metadata(ctx, latest)
 
 
 @pytest.fixture(scope="session")
 def schema(engine):
     with engine.begin() as c:
         migrate(c)
-        for model in (User, AccountErasure, File, VectorStore, VectorStoreFile):
+        for model in (User, AccountErasure, ApiKey, File, VectorStore, VectorStoreFile):
             model.__table__.create(c)
     return sessionmaker(bind=engine, autoflush=False)
 
@@ -248,6 +264,7 @@ def test_inventory_and_receipt_revisions(schema):
         assert sa.inspect(db.connection()).has_table("pd_raw_bytes")
         assert sa.inspect(db.connection()).has_table("pd_raw_receipts")
         assert inventory.lifecycle_available(db)
+        assert sa.inspect(db.connection()).has_table("pd_vector_erasure_cutoffs")
 
 
 def state(sessions):
@@ -351,6 +368,7 @@ def api(schema, monkeypatch):
             manager.client.close()
             with schema.begin() as db:
                 for table in (
+                    "pd_vector_erasure_cutoffs",
                     "pd_inventory_pauses",
                     "pd_raw_receipts",
                     "pd_native_events",
@@ -358,7 +376,7 @@ def api(schema, monkeypatch):
                     "pd_native_bytes",
                 ):
                     db.execute(User.metadata.tables[table].delete())
-                for model in (VectorStoreFile, VectorStore, File, User):
+                for model in (VectorStoreFile, VectorStore, File, ApiKey, AccountErasure, User):
                     db.execute(sa.delete(model))
 
 
