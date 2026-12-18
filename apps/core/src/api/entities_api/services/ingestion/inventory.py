@@ -192,6 +192,44 @@ def detach_association_inventory(db, store, row):
     )
 
 
+def raw_request_identity(store, key, data):
+    """Scope the key to the locked owner/store and bind the physical generation."""
+
+    def digest(value):
+        return hashlib.sha256(
+            json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    batch_id = digest(["raw-upload-v1", store.user_id, store.id, key])
+    request_digest = digest([store.collection_name, data.model_dump(mode="json")])
+    return batch_id, request_digest
+
+
+def raw_receipt(db, batch_id, *, shadow):
+    """Current read under the owner lock, even after shadow publication stops."""
+    if not inspect(db.connection()).has_table("pd_raw_receipts"):
+        require(not shadow, "raw receipt schema unavailable")
+        return None
+    return db.execute(
+        text(
+            "SELECT request_digest, file_processed_at FROM pd_raw_receipts "
+            "WHERE batch_id=:batch FOR UPDATE"
+        ),
+        {"batch": batch_id},
+    ).one_or_none()
+
+
+def save_raw_receipt(db, batch_id, request_digest, file_processed_at):
+    """The caller commits this with the points, events and optional file."""
+    db.execute(
+        text(
+            "INSERT INTO pd_raw_receipts(batch_id, request_digest, file_processed_at) "
+            "VALUES (:batch, :digest, :processed)"
+        ),
+        {"batch": batch_id, "digest": request_digest, "processed": file_processed_at},
+    )
+
+
 def record_raw(
     db,
     *,

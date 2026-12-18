@@ -4,9 +4,9 @@ import os
 import struct
 import uuid
 from functools import lru_cache
-from typing import List
+from typing import Annotated, List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi import Path as FastApiPath
 from fastapi import Query, status
 from projectdavid_common import UtilsInterface, ValidationInterface
@@ -21,7 +21,12 @@ from src.api.entities_api.services.ingestion.association_reconciliation import (
     detach_association,
     lock_active_store,
 )
-from src.api.entities_api.services.ingestion.inventory import record_raw
+from src.api.entities_api.services.ingestion.inventory import (
+    raw_receipt,
+    raw_request_identity,
+    record_raw,
+    save_raw_receipt,
+)
 from src.api.entities_api.services.ingestion.lifecycle import (
     IngestionConflict,
     Status,
@@ -545,6 +550,25 @@ def update_file_status(
     )
 
 
+def _replay_raw_upload(data, store_id, receipt):
+    # The verified request supplies all original file fields except server time.
+    # Do not re-create deleted data or read a subsequently modified file.
+    record = None
+    if data.file:
+        record = ValidationInterface.VectorStoreFileRead(
+            id=data.file.file_id,
+            vector_store_id=store_id,
+            file_name=data.file.file_name,
+            file_path=data.file.file_path,
+            status=data.file.status or ValidationInterface.StatusEnum.completed,
+            meta_data=data.file.meta_data or {},
+            processed_at=receipt.file_processed_at,
+        )
+    return VectorUpsertResult(
+        status="success", points_inserted=len(data.vectors), file=record
+    )
+
+
 @router.post(
     "/vector-stores/{vector_store_id}/vectors", response_model=VectorUpsertResult
 )
@@ -553,6 +577,13 @@ def upsert_vectors(
     vector_store_id: str,
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
+    idempotency_key: Annotated[
+        list[str] | None,
+        Header(
+            alias="Idempotency-Key",
+            description="One opaque key per logical raw upload. Reuse it only for retries of the same metered request.",
+        ),
+    ] = None,
 ):
     service = VectorStoreDBService(db)
     store = _require_store_access(vector_store_id, db, auth_key, service)
@@ -561,6 +592,24 @@ def upsert_vectors(
         raise HTTPException(
             status_code=409, detail="Native stores do not accept raw vector writes."
         )
+    shadow = os.environ.get("VECTOR_INVENTORY_SHADOW") == "1"
+    batch_id = None
+    if idempotency_key is not None:
+        if (
+            len(idempotency_key) != 1
+            or not idempotency_key[0].strip()
+            or len(idempotency_key[0]) > 255
+        ):
+            raise HTTPException(status_code=422, detail="Invalid Idempotency-Key.")
+        batch_id, request_digest = raw_request_identity(store, idempotency_key[0], data)
+        receipt = _storage_call(raw_receipt, db, batch_id, shadow=shadow)
+        if receipt is not None:
+            if receipt.request_digest != request_digest:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Idempotency-Key already used for a different upload.",
+                )
+            return _replay_raw_upload(data, store.id, receipt)
     if any(len(v) != store.vector_size for v in data.vectors):
         raise HTTPException(
             status_code=422, detail="Vector dimensions do not match store."
@@ -578,9 +627,9 @@ def upsert_vectors(
             for md in metadata
         ]
     runtime = get_vector_runtime()
-    if os.environ.get("VECTOR_INVENTORY_SHADOW") == "1":
+    if shadow:
         # Raw deletion and recovery must be integrated before enabling this path.
-        batch_id = str(uuid.uuid4())
+        batch_id = batch_id or str(uuid.uuid4())
         evidence = []
         for txt, vec, md in zip(data.texts, data.vectors, metadata):
             payload = txt.encode("utf-8")
@@ -627,6 +676,13 @@ def upsert_vectors(
                     **data.file.model_dump(exclude={"status"}),
                     status=data.file.status or ValidationInterface.StatusEnum.completed,
                     commit=False,
+                )
+            if idempotency_key is not None:
+                save_raw_receipt(
+                    db,
+                    batch_id,
+                    request_digest,
+                    record.processed_at if record else None,
                 )
             db.commit()
         except Exception:

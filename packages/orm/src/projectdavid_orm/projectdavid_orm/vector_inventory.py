@@ -3,6 +3,18 @@
 import sqlalchemy as sa
 
 
+def raw_receipts(metadata):
+    """One durable receipt per keyed batch, independent of active points."""
+    return sa.Table(
+        "pd_raw_receipts",
+        metadata,
+        sa.Column("batch_id", sa.String(64), primary_key=True),
+        sa.Column("request_digest", sa.String(64), nullable=False),
+        sa.Column("file_processed_at", sa.BigInteger(), nullable=True),
+        mysql_engine="InnoDB",
+    )
+
+
 def tables(metadata):
     inventory = sa.Table(
         "pd_native_bytes",
