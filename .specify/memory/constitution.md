@@ -1,4 +1,36 @@
 <!--
+Sync Impact Report (1.8.0)
+- Version change: 1.7.0 -> 1.8.0 (MINOR: principle II materially extended; nothing removed or
+  weakened). It takes effect when the pull request that carries it merges, which is the pull
+  request that carries 1.6.0 and 1.7.0.
+- Principle modified: II says, besides what it said, that deletion waits until the work admitted
+  before the quarantine has ended and recorded its evidence (requests in progress, detached
+  workers, and model calls that run on after their caller has gone, in whichever process they
+  run); that recording the end of such work is not new work and stays possible while erasure is
+  pending; and that only proof that the work cannot continue, never its age, may close it in its
+  place.
+  Why: the same pull request lets a managed model call run to its end after its caller leaves, so
+  that its final usage is recorded and its hold settles (spec 016, D38). Erasure counted only the
+  requests in progress and the Runs, and the end of an attempt took the same fence as new work,
+  so a call that outlived its request could lose its usage record to the deletion of the account,
+  and its own end was refused while the erasure was pending. On 2026-12-18 the review of the pull
+  request asked for administrative erasure to be verified in that window, with the accounting
+  evidence preserved, and against the erasure controls that had reached dev since the work began.
+- Invariants: PI-18 is new (process, context `identity`, spanning `identity` and `accounting`),
+  enforced, with three proofs and seven required mutants (M-PI18-01 to M-PI18-07). INV-IAM-04 is
+  restated: the quarantine refuses new work, and the end of work admitted before it is still
+  recorded. GAP-50 (medium, erasure could delete the usage record of a call that had not ended)
+  is registered and closed with the amendment. The catalogue has no open gap (50 closed).
+- Sections unchanged: principles I and III to XI; Domain model and invariant catalogue;
+  Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 002, 007 and 016 and the gap report of 001 name the
+  version; the specs of 002 and 007 carry the rule (002 FR-012, 007 FR-008 and FR-009), with tasks
+  001 T092, 002 T015, 007 T010 and 016 T052, and decision D39 of 016.
+-->
+
+<!--
 Sync Impact Report (1.7.0)
 - Version change: 1.6.0 -> 1.7.0 (MINOR: one rule added to the section "Development workflow and
   repository boundaries"; no principle changed, nothing removed or weakened). It takes effect when
@@ -291,9 +323,14 @@ domain-separated hash), idempotent and complete (every key, protected ones inclu
 revoked). From that commit on, every admission path (authentication, run admission, execution
 ledger, inference accounting, credential issuance) MUST refuse new work for the account, in the
 same transaction and lock order (user, receipt, resource). Quarantine deletes nothing; deletion
-is a later, retryable step. Rationale: erasure must not race with new work, and a failed
-erasure must leave enough state to finish it.
-Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, INV-AUT-21, PI-01, PI-02, PI-03.
+is a later, retryable step, and it MUST wait until the work admitted before the quarantine has
+ended and recorded its evidence: requests in progress, detached workers, and model calls that run
+on after their caller has gone, in whichever process they run. Ending such work is not new work,
+so its end MUST stay recordable while erasure is pending; only proof that the work cannot
+continue, never its age, may close it in its place. Rationale: erasure must not race with new
+work, a failed erasure must leave enough state to finish it, and the evidence of work already
+done (the usage that is billed) must not be lost to the deletion.
+Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, INV-AUT-21, PI-01, PI-02, PI-03, PI-18.
 
 ### III. Aggregates own their invariants
 
@@ -500,4 +537,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.7.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18
+**Version**: 1.8.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18

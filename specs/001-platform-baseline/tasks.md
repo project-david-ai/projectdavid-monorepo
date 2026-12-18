@@ -387,3 +387,13 @@ invariant test cases, 1124 without the mutants, 1833 collected, 709 mutants and 
 (the 3 new ones and the restated one). No gap is registered, since the rule was changed by
 decision rather than found broken. The counts are 130 invariants, 718 invariant test cases, 1129
 without the mutants, 1841 collected, 712 mutants and 49 gaps (0 open, 49 closed).
+
+## Phase 19: Erasure and the calls that outlive their request (from the review of the coding agent's pull request)
+
+- [X] T092 MEDIUM [US2] GAP-50: account erasure waits until every inference attempt of the account has ended or is closed with proof, a managed call counts as its owner's activity until it has recorded its end and its request to settle has returned, the end of an attempt admitted before the quarantine is recorded while erasure is pending, and an operator command closes the attempt of a call that died (`daemons/recover_inference_attempts.py`, a dry run unless `--confirmed-inactive`); catalogue PI-18 in `identity` (spans identity and accounting), restate INV-IAM-04, prove them in `tests/invariants/test_inference_accounting.py` and `tests/invariants/test_openai_compat.py` (3 test functions), add the required mutants M-PI18-01 to M-PI18-07, and amend the constitution to v1.8.0 (principle II) [done in `apps/core`, 2026-12-18: raised in the review of the pull request, after `dev` was merged in with its vector inventory controls, which cover vector storage only] (PI-18, INV-IAM-04) [context tasks: 002: T015; 007: T010; 016: T052]
+
+**Checkpoint (2026-12-18, erasure waits for the calls that outlive their request)**: one invariant
+is added and proved (PI-18 in `identity`), none encoded as an expected failure; GAP-50 is closed
+with its regression tests and 719 of 719 mutants are killed (the 7 new ones). No gap of any
+severity is open. The counts are 131 invariants, 721 invariant test cases, 1137 without the
+mutants, 1856 collected, 719 mutants and 50 gaps (0 open, 50 closed).

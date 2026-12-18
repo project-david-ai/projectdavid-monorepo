@@ -19,7 +19,9 @@ credentials behind them. It takes the owner and the erasure fence from Identity 
 2026-12-17 it also holds the rules of the OpenAI-compatible route of
 [016](../016-coding-agent/spec.md) (phase 1), which spends through the same attempt ledger and
 the same managed transport as a Run. Since 2026-12-18 a managed call that its reader leaves
-runs to its end and settles, on the Run path as on the route. Its rules are the invariants
+runs to its end and settles, on the Run path as on the route, and the end of an attempt admitted
+before its account's quarantine is recorded while the erasure is pending, which waits for it
+(PI-18, owned by Identity and access). Its rules are the invariants
 `INV-INF-01` to `INV-INF-14` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py` and
@@ -60,7 +62,9 @@ billing errors that cannot be explained afterwards.
 
 The run worker claims an attempt before calling the provider and finalises it once. A stuck
 attempt is recovered only with explicit proof that its worker is inactive, and recovery never
-replaces a real observation or makes up token counts. Accounts under erasure start no attempt.
+replaces a real observation or makes up token counts. Accounts under erasure start no attempt,
+but an attempt admitted before the quarantine still ends and records its usage, and the erasure
+waits for it.
 
 **Why this priority**: double dispatch double-bills; invented usage bills work that never
 happened.
@@ -81,6 +85,15 @@ happened.
    `incomplete` with authority `unavailable` and no token counts (PI-04).
 4. **Given** an attempt that already has a terminal observation, **When** recovery runs,
    **Then** the observation is kept (PI-04).
+5. **Given** an attempt claimed before its account's quarantine, **When** it is finalised, or
+   recovered with proof, while the erasure is pending, **Then** the observation is recorded;
+   **When** the erasure is completed before that, **Then** it is refused (409) and the attempt
+   stays (PI-18, owned by [002](../002-identity-access/spec.md)).
+6. **Given** an attempt whose call died with its process, **When** an operator runs
+   `python -m src.api.entities_api.daemons.recover_inference_attempts --owner-id ID`, **Then** the
+   owner's unfinished attempts are listed and nothing changes; **When** the operator adds
+   `--attempt-id ID --confirmed-inactive`, **Then** that attempt is recovered as in scenario 3,
+   and an attempt that has ended is left as it is (PI-04).
 
 ---
 
@@ -197,7 +210,9 @@ settles it at once at the price of the reply, within its budget.
   locks, so this is reviewed, not proved.
 - The process stops while a managed call whose reader left is still running: the call is
   cancelled with the process, its attempt ends `cancelled` and its hold stays for
-  reconciliation, as for any call the process dies in.
+  reconciliation, as for any call the process dies in. A process that is killed instead leaves
+  the attempt `streaming`, and an erasure of the account waits until an operator has closed it
+  with proof (PI-18, PI-04).
 
 ## Requirements *(mandatory)*
 
@@ -221,10 +236,13 @@ settles it at once at the price of the reply, within its budget.
 - **FR-007** (write-only secret): No read model, log representation or listing MUST carry a
   provider secret. Invariant: INV-INF-07.
 - **FR-008** (dispatch once): Each attempt MUST be dispatched at most once and observed at most
-  once, and accounting admission MUST be fenced by account quarantine. Invariant: PI-03.
+  once, and accounting admission MUST be fenced by account quarantine; the terminal observation
+  of an attempt admitted before the quarantine is not new work and MUST still be recorded while
+  the erasure is pending. Invariants: PI-03, PI-18 (owned by 002).
 - **FR-009** (honest recovery): Recovery of a stuck attempt MUST need explicit proof that the
-  worker is inactive, MUST NOT replace a terminal observation and MUST NOT invent token counts.
-  Invariant: PI-04.
+  worker is inactive, MUST NOT replace a terminal observation and MUST NOT invent token counts;
+  the operator command that applies it MUST change nothing without that proof, also while the
+  account's erasure is pending. Invariant: PI-04.
 - **FR-010** (secret release): A provider secret MUST be released only for the owner's active
   key of the requested provider, and usage lineage MUST refuse revoked or mismatched keys.
   Invariant: PI-09.

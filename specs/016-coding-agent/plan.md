@@ -159,6 +159,12 @@ proxy and the coding sandbox's network are such controls: their pull request cha
 compose file, extends the search of INV-SBX-11 (or a rule of its own) to them, and carries those
 steps for a deployment with its own compose file.
 
+Since version 1.8.0 (2026-12-18) principle II says that erasure deletes nothing until the work
+admitted before the quarantine has ended and recorded its evidence, model calls that run on after
+their caller has gone included, and that only proof closes such work in its place (PI-18). Every
+phase that adds work which can outlive its request (a coding session, a call of the proxy) makes
+erasure wait for it the same way, or closes it with the attempt that admitted it.
+
 ## Phases and pull requests
 
 Each phase is one pull request into `dev` (phase 2 is two), with every check green, never merged by

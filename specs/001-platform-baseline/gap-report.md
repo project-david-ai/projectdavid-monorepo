@@ -1748,8 +1748,8 @@ first left alone, were corrected on the maintainer's decision (M10).
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
   seconds for 931 on 2026-12-15) and the kill list 11 to 18 minutes (1040 seconds for the 719
-  mutants after PI-18, all killed, as an unprivileged user while Core's unit tests and the private
-  portal's suites shared the machine; 79 seconds for the 125 mutants
+  mutants after PI-18, all killed, as an unprivileged user while other test
+  suites shared the machine; 79 seconds for the 125 mutants
   of the sandbox context, the only one that constitution v1.7.0 touched; 812 seconds for the 706 mutants
   after the computer shell and tool history work of 2026-12-18 and 653 seconds for the 676 mutants
   earlier that day, as an unprivileged user, all killed; 696 seconds for the 672 mutants on 2026-12-17,

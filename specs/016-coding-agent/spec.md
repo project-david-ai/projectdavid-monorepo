@@ -421,7 +421,9 @@ checkout unchanged, and no commit or push is ever made.
 - A client disconnects in the middle of a streamed completion: the call is not cut short. It runs
   to its end, its attempt is finalised with the provider's final usage and it settles, as if the
   client had stayed, and it holds the owner's in-flight slot until then (INV-INF-09, INV-INF-14;
-  decided on 2026-12-18, research D38).
+  decided on 2026-12-18, research D38). An erasure of the owner's account in the meantime waits
+  until the call has recorded its end, and the call's usage is recorded although the erasure is
+  pending (PI-18, research D39).
 - A client retries after a 5xx: each retry is a new attempt with its own admission; an earlier
   attempt whose settlement was ambiguous stays held until reconciliation (research.md, R2).
 - A request carries `n` above 1, `logprobs`, a JSON response format, `stop` for a model that does

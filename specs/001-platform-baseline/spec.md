@@ -27,7 +27,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 
 | Spec | Bounded context | Invariants it owns | Open gaps |
 |---|---|---|---|
-| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02 | none (GAP-05 and GAP-10 closed) |
+| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
 | [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17 | none (GAP-13, GAP-19, GAP-46 and GAP-47 closed) |
@@ -85,13 +85,16 @@ with two users, asserting every cross-tenant call is refused like a missing id.
 
 An administrator starts erasure of an account. From that moment no key of the account
 authenticates and no new run, execution, accounting attempt or key can start, while other
-tenants are unaffected and nothing is deleted until the erasure completes.
+tenants are unaffected and nothing is deleted until the erasure completes, which waits until the
+work admitted before the quarantine has ended and recorded its evidence.
 
 **Why this priority**: erasure is a legal obligation; work that slips past the fence recreates
 the data being erased.
 
 **Independent Test**: `pytest test_iam.py -k erasure` plus the quarantine checks in
-`test_runs.py`, `test_execution_ledger.py` and `test_inference_accounting.py`.
+`test_runs.py`, `test_execution_ledger.py` and `test_inference_accounting.py`, and
+`pytest test_inference_accounting.py test_openai_compat.py -k erasure` for the calls that are
+still running.
 
 **Acceptance Scenarios**:
 
@@ -99,6 +102,11 @@ the data being erased.
    **Then** one pending receipt exists, every key is inactive and the user row still exists.
 2. **Given** a quarantined account, **When** it authenticates, starts a run, reserves an epoch
    or reserves an inference attempt, **Then** each is refused.
+3. **Given** an inference call admitted before the quarantine that has not ended (its attempt
+   reserved or streaming in any process, or a managed call still running after its caller left),
+   **When** the erasure is completed, **Then** it is refused (409) and deletes nothing; the call's
+   end and usage are still recorded, and once it has ended, or an operator has closed it with proof
+   that it cannot run, a retry completes (PI-18).
 
 ---
 
@@ -219,8 +227,9 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-003** (authentication): Only active, unexpired, verified, unquarantined keys
   authenticate; protected keys stay outside self-service; secrets are stored hashed.
   Invariants: INV-IAM-01 to 03.
-- **FR-004** (erasure): Erasure MUST quarantine first and every admission path MUST honour the
-  quarantine. Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, PI-01, PI-02, PI-03.
+- **FR-004** (erasure): Erasure MUST quarantine first, every admission path MUST honour the
+  quarantine, and deletion MUST wait until the work admitted before it has ended and recorded its
+  evidence. Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, PI-01, PI-02, PI-03, PI-18.
 - **FR-005** (profiles): Only administrators change other users; privilege and verification
   never change through self-service; accepted updates persist. Invariants: INV-IAM-06,
   INV-IAM-07, INV-IAM-09.
@@ -306,12 +315,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (130) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (131) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (712) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (719) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (49) is either open, and then encoded as a strict expected
-  failure (none today), or closed (49), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (50) is either open, and then encoded as a strict expected
+  failure (none today), or closed (50), and then guarded by its regression tests and at least one
   required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,

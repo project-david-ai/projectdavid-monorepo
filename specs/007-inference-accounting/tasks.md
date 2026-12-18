@@ -45,3 +45,9 @@ as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
 
 **Checkpoint (2026-12-18)**: 17 invariants proved by 38 test functions, 42 of 42 accounting mutants
 killed, no gap.
+
+- [X] T010 [US2] The end of an attempt admitted before its account's quarantine is not new work (the accounting side of GAP-50, owned by identity): `finalize_attempt` and `recover_abandoned_attempt` take `_admit_end`, which refuses only an owner that is gone, instead of the fence for new work; `require_inference_drain` gives erasure the account's unfinished attempts; and the operator command `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an owner's unfinished attempts and recovers one only with `--attempt-id` and `--confirmed-inactive` (unit tests in `apps/core/tests/unit/test_recover_inference_attempts.py`) [done 2026-12-18; PI-18 and its mutants M-PI18-01 to M-PI18-07 are counted in identity] (002: T015; 001: T092)
+
+**Checkpoint (2026-12-18, erasure)**: still 17 invariants proved by 38 test functions and 42 of 42
+accounting mutants killed; PI-18 is listed in this context's contract as a process invariant of
+identity.

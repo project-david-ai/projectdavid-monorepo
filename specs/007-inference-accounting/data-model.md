@@ -24,7 +24,13 @@ Lifecycle: `reserve_attempt` (fenced by quarantine, PI-03) -> `claim_attempt` (f
 to `streaming`; later claims are refused) -> `finalize_attempt` (once; exact replay is a no-op;
 a different outcome conflicts) or `recover_abandoned_attempt` (only with
 `confirmed_inactive=True`; sets `incomplete`, authority `unavailable`, no counts; never replaces
-a terminal observation, PI-04).
+a terminal observation, PI-04). Reservation and claim take the quarantine fence; the terminal
+observation and the recovery do not, because the end of admitted work is not new work: they
+refuse only an owner that is gone, and they lock the user row before the attempt row, as erasure
+does. While an attempt of the owner is `pending` or `streaming`, erasure refuses with 409 (PI-18,
+owned by [002](../002-identity-access/data-model.md)). The operator command
+`python -m src.api.entities_api.daemons.recover_inference_attempts` lists an owner's unfinished
+attempts (a dry run) and recovers one only with `--attempt-id` and `--confirmed-inactive`.
 
 Run usage (INV-INF-03): `inference_usage_query_service.py` sums the owner's attempts for a run,
 excluding conflicted ones, and never writes the run row; the run's `usage` column is a read
@@ -54,7 +60,7 @@ fails closed (INV-INF-06). MCP registrations also reference credentials
 
 | Context | Relationship |
 |---|---|
-| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner and quarantine fence (PI-02, PI-03) |
+| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner and quarantine fence (PI-02, PI-03); erasure waits for the owner's unfinished attempts (PI-18) |
 | Run execution ([005](../005-run-execution/spec.md)) and Execution ledger ([006](../006-execution-ledger/spec.md)) | Upstream: lineage an attempt must match; usage flows back to runs as a read model |
 | Tool integration ([009](../009-tool-integration/spec.md)) | Shares the Credential aggregate for MCP authentication |
 

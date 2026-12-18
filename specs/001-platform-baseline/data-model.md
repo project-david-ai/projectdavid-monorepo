@@ -52,7 +52,8 @@ several contexts at once.
   `is_protected`, `expires_at`. Invariants: hash-only storage (INV-IAM-01), admission rule
   (INV-IAM-02), protected keys outside self-service (INV-IAM-03).
 - **AccountErasure** (root): receipt keyed by `sha256("core-account-erasure:v1:" + user_id)`,
-  state `pending` or `complete` (INV-IAM-05). Process invariant PI-02 (quarantine first).
+  state `pending` or `complete` (INV-IAM-05). Process invariants PI-02 (quarantine first) and
+  PI-18 (deletion waits until the inference calls admitted before the quarantine have ended).
 
 ### Conversation
 
@@ -209,6 +210,7 @@ several contexts at once.
 | PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 to GAP-25 closed) |
 | PI-15 | Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery program) its status, its open Actions, its outcome event, its actor and its attempt change in one transaction; a Run is never terminal while its attempt is running or an Action of it is open, and an attempt is never ended while its Run is not | runs, ledger | enforced (GAP-29 closed) |
 | PI-17 | A prompt that Core writes as text itself carries each tool call in its assistant turn, as the `<fc>` block of Core's protocol, and each result in a user turn named after its tool, for every model family; the end of each call closes its block | runs, conversation, accounting | enforced (GAP-46 and GAP-47 closed) |
+| PI-18 | Erasure deletes nothing while an inference call admitted before the quarantine has not ended (an attempt reserved or streaming in any process; a managed call until it has recorded its end and its request to settle has returned); the end of such a call is recorded while erasure is pending, and only proof that it cannot run closes it in its place | identity, accounting | enforced (GAP-50 closed) |
 
 ## Lock order (reviewed, not tested)
 
@@ -217,6 +219,12 @@ erasure receipt, then the resource** (thread, run, credential). Run admission ad
 the thread before reading active runs, and provider key resolution locks the key row against
 revocation. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`, so these orders are
 recorded here and in research.md rather than proved.
+
+Erasure's wait for inference calls (PI-18) keeps that order: under the user row and the receipt,
+`erase_user` locks the account's unfinished attempts, and the end of an attempt (its terminal
+observation or its recovery with proof) locks the user row before the attempt row, so a late end
+and the erasure's check take turns instead of interleaving. On SQLite this too is reviewed, not
+proved.
 
 The agent harness adds one order inside the run context: the Run, then its open Actions, then the
 attempt (the ledger epoch). The engine's fenced writes, the takeover of a stalled lease, the end

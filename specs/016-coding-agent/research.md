@@ -522,6 +522,26 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the route, a call that nobody reads keeps the owner's in-flight slot until it ends (INV-INF-09,
   INV-INF-14). Alternative considered: keep cancelling and leave the hold to a reconciliation;
   refused, since it locks the owner's credit for a reply the provider may have finished.
+- **D39 Account erasure waits for a call that outlives its caller (decided on 2026-12-18, in the
+  review of phase 1).** Once a call runs on without its reader (D38), the request that started it
+  can end while the provider still answers. Erasure waited for the account's requests in progress
+  and its Runs, not for its attempts, and the end of an attempt took the same fence as new work, so
+  an erasure in that window deleted the call's attempt with the account and refused its end: the
+  usage was never recorded and the billing service had nothing to settle the hold from (GAP-50).
+  Now erasure deletes nothing while an attempt of the account is reserved or streaming, in any
+  process, nor while a managed call of the account still runs in the erasing process, until its end
+  is recorded and its request to settle has returned; the end of an attempt admitted before the
+  quarantine is recorded while the erasure is pending; and the attempt of a call whose process died
+  is closed by an operator with proof that it cannot run
+  (`python -m src.api.entities_api.daemons.recover_inference_attempts`), never because of its age
+  (PI-18, constitution 1.8.0, principle II). Core serves an attempt's record only to a key of its
+  owner, and the quarantine revokes every key, so a billing service that holds credit for an account
+  settles or releases it before it asks Core to erase the account; an erasure started in Core alone
+  leaves such holds to the service's own reconciliation. The billing service's own release of a hold
+  is its rule, not Core's; what Core guarantees it is that a record which has ended never changes, so
+  a release decided on an ended record cannot race with a late settlement. Alternative considered:
+  let erasure cancel the account's calls and delete at once; refused, since it loses the usage of a
+  reply the provider may have finished and leaves a hold that nothing can settle.
 
 ## 5. Relation to each bounded context
 
