@@ -107,6 +107,9 @@ class AssociationReconciler:
                 or row.source_file_id is None
             ):
                 return False
+            from .inventory_reconciliation import require_managed_reclaim_safe
+
+            require_managed_reclaim_safe(db, store, row)
             predicate = reclaim_filter(row)
             if not self.client.collection_exists(store.collection_name):
                 # Absence of a live collection is not successful cleanup of a

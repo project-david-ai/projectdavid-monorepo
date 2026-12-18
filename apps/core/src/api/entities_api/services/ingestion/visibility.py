@@ -6,7 +6,7 @@ All destructive paths must share the tenant lock before worker activation.
 
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import column, inspect, or_, select, table
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import File, VectorStore, VectorStoreFile
@@ -16,7 +16,28 @@ from src.api.entities_api.services.ingestion.lifecycle import (
     Status,
     StoreStatus,
 )
-from src.api.entities_api.services.ingestion.payload_contract import MANAGED_MARKER
+from src.api.entities_api.services.ingestion.payload_contract import (
+    MANAGED_MARKER,
+    RAW_MARKER,
+)
+
+_RAW_BYTES = table(
+    "pd_raw_bytes",
+    column("point_id"),
+    column("payer"),
+    column("store_id"),
+    column("collection_name"),
+)
+
+
+_PAUSES = table(
+    "pd_inventory_pauses",
+    column("unit_kind"),
+    column("unit_id"),
+    column("payer"),
+    column("store_id"),
+    column("generation"),
+)
 
 
 def _match(key, value):
@@ -44,16 +65,41 @@ def published_generations(db, store_id, owner_id, now):
         .order_by(VectorStoreFile.id)
         .with_for_update()
     )
-    return list(db.execute(statement).tuples())
+    generations = list(db.execute(statement).tuples())
+    if inspect(db.connection()).has_table("pd_inventory_pauses"):
+        paused = set(
+            db.execute(
+                select(_PAUSES.c.unit_id, _PAUSES.c.generation)
+                .where(
+                    _PAUSES.c.unit_kind == "native",
+                    _PAUSES.c.payer == owner_id,
+                    _PAUSES.c.store_id == store_id,
+                )
+                .with_for_update()
+            ).tuples()
+        )
+        generations = [row for row in generations if (row[0], row[1]) not in paused]
+    return generations
 
 
-def visibility_filter(generations, caller_filters=None):
+def visibility_filter(generations, caller_filters=None, *, raw_ids=()):
     """Preserve unmarked vectors; expose only exact published native identities.
 
     Nest caller conditions under AND so a caller's should/must_not cannot
     replace the publication boundary. Never fall back to an unfiltered query.
     """
-    alternatives = [{"is_empty": {"key": MANAGED_MARKER}}]
+    alternatives = [
+        {
+            "must": [
+                {"is_empty": {"key": MANAGED_MARKER}},
+                {"is_empty": {"key": RAW_MARKER}},
+            ]
+        }
+    ]
+    if raw_ids:
+        alternatives.append(
+            {"must": [_match(RAW_MARKER, True), {"has_id": list(raw_ids)}]}
+        )
     for association_id, generation, source_id in generations:
         alternatives.append(
             {
@@ -115,9 +161,37 @@ def query_visible_store(
             raise IngestionConflict("Vector store identity changed during encoding.")
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         generations = published_generations(db, store.id, owner_id, now)
+        raw_ids = []
+        if inspect(db.connection()).has_table("pd_raw_bytes"):
+            raw_ids = (
+                db.execute(
+                    select(_RAW_BYTES.c.point_id)
+                    .where(
+                        _RAW_BYTES.c.payer == owner_id,
+                        _RAW_BYTES.c.store_id == store.id,
+                        _RAW_BYTES.c.collection_name == store.collection_name,
+                    )
+                    .with_for_update()
+                )
+                .scalars()
+                .all()
+            )
+        if raw_ids and inspect(db.connection()).has_table("pd_inventory_pauses"):
+            paused = set(
+                db.execute(
+                    select(_PAUSES.c.unit_id)
+                    .where(
+                        _PAUSES.c.unit_kind == "raw",
+                        _PAUSES.c.payer == owner_id,
+                        _PAUSES.c.store_id == store.id,
+                    )
+                    .with_for_update()
+                ).scalars()
+            )
+            raw_ids = [point for point in raw_ids if point not in paused]
         return manager.query_store(
             store_name=store.collection_name,
             query_vector=query_vector,
-            filters=visibility_filter(generations, filters),
+            filters=visibility_filter(generations, filters, raw_ids=raw_ids),
             **query_options,
         )

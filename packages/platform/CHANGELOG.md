@@ -4,6 +4,19 @@
 
 * **platform:** pin Core images to :1.74 (Core 1.74.0)
 
+## [1.50.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.50.1...platform-v1.50.2) (2026-12-18)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.75 (Core 1.75.0)
+
+
+### Documentation
+
+* say how the repository works since the cutover in the instruction files and the constitution ([b888178](https://github.com/project-david-ai/projectdavid-monorepo/commit/b888178728ee6a5b0f7407fbe95a38dc5ad39492))
+* specify the execution authority context and amend the constitution (v1.4.0, principle XI) ([0fd5b0b](https://github.com/project-david-ai/projectdavid-monorepo/commit/0fd5b0bf1aaa9189060cd69b65054ae246205745))
+* specify the extension of the execution authority change (constitution v1.5.0) ([c051a07](https://github.com/project-david-ai/projectdavid-monorepo/commit/c051a07752f473f27cd46613050eebfac0e5d69c))
+
 ## [1.49.4](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.49.3...platform-v1.49.4) (2026-12-14)
 
 ### Bug Fixes

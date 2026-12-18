@@ -1,7 +1,12 @@
+import hashlib
+import json
+import os
+import struct
+import uuid
 from functools import lru_cache
-from typing import List
+from typing import Annotated, List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi import Path as FastApiPath
 from fastapi import Query, status
 from projectdavid_common import UtilsInterface, ValidationInterface
@@ -15,6 +20,13 @@ from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.ingestion.association_reconciliation import (
     detach_association,
     lock_active_store,
+)
+from src.api.entities_api.services.ingestion.inventory import (
+    detach_raw_inventory,
+    raw_receipt,
+    raw_request_identity,
+    record_raw,
+    save_raw_receipt,
 )
 from src.api.entities_api.services.ingestion.lifecycle import (
     IngestionConflict,
@@ -448,22 +460,56 @@ def delete_file(
 ):
     service = VectorStoreDBService(db)
     store = _require_store_access(vector_store_id, db, auth_key, service)
-    # The path endpoint addresses unmanaged vectors only. A managed document
-    # must be detached by its association ID, never by a payload path.
+    # Managed attachments must be detached by association ID. Metered raw
+    # points become invisible when their SQL rows and events commit.
     locked_store = _lock_store_for_write(db, store, vector_store_id)
-    _storage_call(
-        get_vector_runtime().delete_file_from_store,
-        locked_store.collection_name,
-        file_path,
-    )
+    collection = locked_store.collection_name
     try:
-        service.delete_vector_store_file_by_path(vector_store_id, file_path)
-    except VectorStoreFileNotFoundError:
-        return
+        raw_ids = _storage_call(
+            detach_raw_inventory, db, locked_store, file_path=file_path
+        )
+        # An unmarked legacy point has no SQL visibility fence. Preserve its
+        # existing confirmed-removal contract. This never deletes raw markers.
+        try:
+            runtime = _storage_call(get_vector_runtime)
+            _storage_call(runtime.delete_file_from_store, collection, file_path)
+        except HTTPException:
+            # A remote outage must not keep confirmed metered inventory live.
+            # Legacy visibility is uncertain: keep the file locators, report
+            # failure to the caller, and let a later retry finish legacy work.
+            if raw_ids:
+                db.commit()
+            raise
+        try:
+            service.delete_vector_store_file_by_path(
+                locked_store.id, file_path, commit=False
+            )
+        except VectorStoreFileNotFoundError:
+            pass
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except VectorStoreDBError as exc:
+        db.rollback()
         raise HTTPException(
             status_code=500, detail="File metadata deletion failed."
         ) from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503, detail="File deletion could not be confirmed."
+        ) from exc
+
+    # No remote deletion of a metered point before confirmed SQL commit.
+    # Retain immutable detach events for later reclamation. A new publication
+    # cannot reuse these point IDs. Never issue a delayed path-wide delete.
+    if raw_ids:
+        try:
+            for i in range(0, len(raw_ids), 256):
+                runtime.delete_points(collection, raw_ids[i : i + 256])
+        except Exception:
+            log.warning("Raw vector physical cleanup pending for committed deletion.")
 
 
 @router.delete(
@@ -539,6 +585,25 @@ def update_file_status(
     )
 
 
+def _replay_raw_upload(data, store_id, receipt):
+    # The verified request supplies all original file fields except server time.
+    # Do not re-create deleted data or read a subsequently modified file.
+    record = None
+    if data.file:
+        record = ValidationInterface.VectorStoreFileRead(
+            id=data.file.file_id,
+            vector_store_id=store_id,
+            file_name=data.file.file_name,
+            file_path=data.file.file_path,
+            status=data.file.status or ValidationInterface.StatusEnum.completed,
+            meta_data=data.file.meta_data or {},
+            processed_at=receipt.file_processed_at,
+        )
+    return VectorUpsertResult(
+        status="success", points_inserted=len(data.vectors), file=record
+    )
+
+
 @router.post(
     "/vector-stores/{vector_store_id}/vectors", response_model=VectorUpsertResult
 )
@@ -547,6 +612,13 @@ def upsert_vectors(
     vector_store_id: str,
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
+    idempotency_key: Annotated[
+        list[str] | None,
+        Header(
+            alias="Idempotency-Key",
+            description="One opaque key per logical raw upload. Reuse it only for retries of the same metered request.",
+        ),
+    ] = None,
 ):
     service = VectorStoreDBService(db)
     store = _require_store_access(vector_store_id, db, auth_key, service)
@@ -555,6 +627,24 @@ def upsert_vectors(
         raise HTTPException(
             status_code=409, detail="Native stores do not accept raw vector writes."
         )
+    shadow = os.environ.get("VECTOR_INVENTORY_SHADOW") == "1"
+    batch_id = None
+    if idempotency_key is not None:
+        if (
+            len(idempotency_key) != 1
+            or not idempotency_key[0].strip()
+            or len(idempotency_key[0]) > 255
+        ):
+            raise HTTPException(status_code=422, detail="Invalid Idempotency-Key.")
+        batch_id, request_digest = raw_request_identity(store, idempotency_key[0], data)
+        receipt = _storage_call(raw_receipt, db, batch_id, shadow=shadow)
+        if receipt is not None:
+            if receipt.request_digest != request_digest:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Idempotency-Key already used for a different upload.",
+                )
+            return _replay_raw_upload(data, store.id, receipt)
     if any(len(v) != store.vector_size for v in data.vectors):
         raise HTTPException(
             status_code=422, detail="Vector dimensions do not match store."
@@ -572,6 +662,71 @@ def upsert_vectors(
             for md in metadata
         ]
     runtime = get_vector_runtime()
+    if shadow:
+        # Reconciliation and funding must be integrated before enabling billing.
+        batch_id = batch_id or str(uuid.uuid4())
+        evidence = []
+        for txt, vec, md in zip(data.texts, data.vectors, metadata):
+            payload = txt.encode("utf-8")
+            packed = struct.pack(f"<{len(vec)}f", *vec)
+            digest = hashlib.sha256(
+                json.dumps(
+                    [txt, md, data.vector_name], sort_keys=True, ensure_ascii=True
+                ).encode()
+                + packed
+            ).hexdigest()
+            path = md.get("file_path")
+            if path is not None and not isinstance(path, str):
+                raise HTTPException(status_code=422, detail="Invalid file path.")
+            evidence.append((path, len(payload) + len(packed), digest))
+        try:
+            result = _storage_call(
+                runtime.add_to_store,
+                store.collection_name,
+                data.texts,
+                data.vectors,
+                metadata,
+                vector_name=data.vector_name,
+                metered=True,
+            )
+            if len(result["point_ids"]) != len(evidence):
+                raise RuntimeError("Raw publication count mismatch")
+            for point_id, (path, size, digest) in zip(result["point_ids"], evidence):
+                record_raw(
+                    db,
+                    payer=store.user_id,
+                    store_id=store.id,
+                    collection_name=store.collection_name,
+                    point_id=str(point_id),
+                    batch_id=batch_id,
+                    file_path=path,
+                    nbytes=size,
+                    digest=digest,
+                    kind="publish",
+                )
+            record = None
+            if data.file:
+                record = service.create_vector_store_file(
+                    vector_store_id=vector_store_id,
+                    **data.file.model_dump(exclude={"status"}),
+                    status=data.file.status or ValidationInterface.StatusEnum.completed,
+                    commit=False,
+                )
+            if idempotency_key is not None:
+                save_raw_receipt(
+                    db,
+                    batch_id,
+                    request_digest,
+                    record.processed_at if record else None,
+                )
+            db.commit()
+        except Exception:
+            db.rollback()
+            # Never delete on ambiguous commit. Unpublished marked points stay hidden.
+            raise
+        return VectorUpsertResult(
+            status="success", points_inserted=len(evidence), file=record
+        )
     result = _storage_call(
         runtime.add_to_store,
         store.collection_name,

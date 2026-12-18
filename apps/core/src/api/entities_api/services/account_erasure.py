@@ -29,6 +29,11 @@ from .erasure_state import (
     subject_hash,
 )
 from .ingestion.activity import require_ingestion_drain
+from .ingestion.erasure_inventory import (
+    assert_erasure_accounted,
+    prepare_erasure_accounting,
+)
+from .ingestion.inventory import InventoryConflict
 from .request_activity import request_activity
 from .sandbox_drain import require_sandbox_drain
 
@@ -121,6 +126,9 @@ def begin_erasure(user_id: str) -> str:
             update(ApiKey).where(ApiKey.user_id == user_id).values(is_active=False)
         )
 
+        # Logical vector erasure follows the quarantine boundary, not the
+        # eventual remote cleanup or worker-drain acknowledgement.
+        prepare_erasure_accounting(db, user_id, newly_quarantined=state is None)
         db.commit()
 
     return PENDING
@@ -164,6 +172,11 @@ def erase_user(storage, user_id: str) -> None:
             return
 
         if user is None or state != PENDING:
+            _blocked()
+
+        try:
+            assert_erasure_accounted(db, user_id)
+        except InventoryConflict:
             _blocked()
 
         # The quarantine and canonical lock prevent new activity admission.

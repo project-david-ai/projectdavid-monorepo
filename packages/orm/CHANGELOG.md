@@ -55,6 +55,23 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.24.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.23.0...orm-v1.24.0) (2026-12-18)
+
+
+### Features
+
+* **core:** account for vector inventory lifecycle transitions ([2043541](https://github.com/project-david-ai/projectdavid-monorepo/commit/2043541e5a5326e92e31964858e420270616bfdb))
+* **core:** account for vector inventory lifecycle transitions ([8d3b94e](https://github.com/project-david-ai/projectdavid-monorepo/commit/8d3b94ea5adab03333437988485160a0728e10bb))
+* **core:** establish shadow vector inventory and idempotent raw publication ([2535856](https://github.com/project-david-ai/projectdavid-monorepo/commit/2535856c4ad798c63ac9e9d998db53a34768b14b))
+* **core:** establish shadow vector storage inventory ([e1456d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/e1456d651af012756cce840ed4d1908aa4f3979d))
+* **core:** reconcile vector inventory and account erasure cutoffs ([ce5b92f](https://github.com/project-david-ai/projectdavid-monorepo/commit/ce5b92f843fa15257c78ac89731bd99cf8a40488))
+* **core:** reconcile vector inventory and account erasure cutoffs ([9c024a8](https://github.com/project-david-ai/projectdavid-monorepo/commit/9c024a886d77bf636046782327b48df3b45de6c7))
+
+
+### Bug Fixes
+
+* **core:** enforce idempotent raw vector publication and accounting ([6d30a17](https://github.com/project-david-ai/projectdavid-monorepo/commit/6d30a17294f758bf685c86f120a800a95c17a270))
+
 ## [1.23.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.22.0...orm-v1.23.0) (2026-12-14)
 
 
