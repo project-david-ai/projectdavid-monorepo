@@ -2597,6 +2597,108 @@ def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code
         ], overlay.name
 
 
+#: A compose file, by the names that Docker Compose and this repository give one.
+COMPOSE_FILE_NAME = re.compile(r"^(docker-)?compose([.-][\w.-]+)?\.ya?ml$")
+#: Directories whose files the repository does not ship (tests, caches, dependencies).
+NOT_SHIPPED = frozenset({"tests", "node_modules", "__pycache__"})
+SANDBOX_IMAGE = "projectdavid-core-sandbox"
+SANDBOX_BUILD = "docker/sandbox"
+
+
+class ComposeLoader(yaml.SafeLoader):
+    """Reads Compose's own tags (``!reset``, ``!override``) as the values they carry."""
+
+
+def _compose_tag(loader: yaml.SafeLoader, suffix: str, node: yaml.Node):
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+ComposeLoader.add_multi_constructor("!", _compose_tag)
+
+
+def every_compose_document(code_root: Path) -> dict[str, dict]:
+    """Every compose file and every generator of one that this copy of the code ships.
+
+    The search does not trust a list: it walks the tree, takes every file named like a compose
+    file, and every Python module that holds a compose file as a string (a generator)."""
+    found: dict[str, dict] = {}
+    for directory, subdirectories, files in os.walk(code_root):
+        subdirectories[:] = sorted(
+            name
+            for name in subdirectories
+            if not name.startswith(".")
+            and name not in NOT_SHIPPED
+            and not (Path(directory) / name / "pyvenv.cfg").exists()
+        )
+        for name in sorted(files):
+            path = Path(directory) / name
+            relative = path.relative_to(code_root).as_posix()
+            if COMPOSE_FILE_NAME.match(name):
+                text = path.read_text("utf-8")
+                found[relative] = yaml.load(text, Loader=ComposeLoader) or {}  # nosec B506
+            elif name.endswith(".py"):
+                text = path.read_text("utf-8", errors="replace")
+                if "services:" not in text:
+                    continue
+                for node in ast.walk(ast.parse(text)):
+                    if not (
+                        isinstance(node, ast.Constant)
+                        and isinstance(node.value, str)
+                        and "services:" in node.value
+                    ):
+                        continue
+                    try:
+                        document = yaml.load(node.value, Loader=ComposeLoader)  # nosec B506
+                    except yaml.YAMLError:
+                        continue
+                    if isinstance(document, dict) and isinstance(
+                        document.get("services"), dict
+                    ):
+                        found[relative] = document
+    return found
+
+
+@pytest.mark.invariant("INV-SBX-11")
+def test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone(
+    code_root,
+):
+    # The checks above read a list of files. A compose file or a generator that someone adds
+    # later must not escape them: the search finds every one, and a file that the list does not
+    # name may not start the sandbox, run its image or touch its network (constitution v1.7.0,
+    # development workflow).
+    found = every_compose_document(code_root)
+    checked = {relative for relative in COMPOSE_SOURCES if (code_root / relative).is_file()}
+    assert checked, "no compose file was found"
+    assert checked <= set(found), f"the search misses {sorted(checked - set(found))}"
+    for relative, document in found.items():
+        if relative in checked:
+            continue
+        services = document.get("services") or {}
+        assert "sandbox" not in services, (
+            f"{relative}: defines the sandbox service, which no check of INV-SBX-11 reads"
+        )
+        runs_it = [
+            name
+            for name, service in services.items()
+            if SANDBOX_IMAGE in str((service or {}).get("image") or "")
+            or SANDBOX_BUILD in str((service or {}).get("build") or "")
+        ]
+        assert not runs_it, f"{relative}: {runs_it} run the sandbox's image"
+        assert SANDBOX_NETWORK not in (document.get("networks") or {}), (
+            f"{relative}: defines {SANDBOX_NETWORK} again"
+        )
+        joined = [
+            name
+            for name, service in services.items()
+            if name != "api" and SANDBOX_NETWORK in ((service or {}).get("networks") or [])
+        ]
+        assert not joined, f"{relative}: {joined} join {SANDBOX_NETWORK}"
+
+
 # =================================================================================================
 # PI-14  One execution is one disposable sandbox, whichever way it ends
 # =================================================================================================

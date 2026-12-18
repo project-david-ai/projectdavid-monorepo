@@ -4096,6 +4096,33 @@ mutants:
     tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
     rationale: Where Docker turns IPv6 on for new networks, the sandbox's bridge gets an IPv6 address on the host.
 
+  - id: M-SBX11-10
+    invariant: INV-SBX-11
+    file: apps/core/docker/api/compose.agent-summaries.yml
+    edits:
+      - find: "services:\n  api:\n"
+        replace: "services:\n  sandbox:\n    env_file: .env\n  api:\n"
+    tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
+    rationale: A compose file that no check reads hands the sandbox the whole .env again when it is loaded after the platform's.
+
+  - id: M-SBX11-11
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.gpu.yml
+    edits:
+      - find: "\n  # Override api to point at both real GPU service URLs.\n"
+        replace: "\n  code-runner:\n    image: thanosprime/projectdavid-core-sandbox:1.74\n    env_file: .env\n    networks:\n      - my_custom_network\n\n  # Override api to point at both real GPU service URLs.\n"
+    tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
+    rationale: An overlay starts the sandbox's image under another name, on the stack's network and with the whole .env.
+
+  - id: M-SBX11-12
+    invariant: INV-SBX-11
+    file: packages/platform/projectdavid_platform/docker-compose.vllm.yml
+    edits:
+      - find: "    depends_on:\n      vllm:\n        condition: service_started\n"
+        replace: "    depends_on:\n      vllm:\n        condition: service_started\n\nnetworks:\n  sandbox_network:\n    internal: false\n"
+    tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
+    rationale: An overlay defines the sandbox's network again, and Compose merges it over the platform's into a network with a way out.
+
   - id: M-PI14-01
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py

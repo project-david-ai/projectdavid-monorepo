@@ -15,7 +15,7 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 12 | 0 | 0 | 12 |
 
-73 test functions prove them, 0 open gaps touch them (8 closed) and 122 mutants are required to be killed.
+74 test functions prove them, 0 open gaps touch them (8 closed) and 125 mutants are required to be killed.
 
 ## Verify
 
@@ -119,12 +119,12 @@ The computer shell is untrusted code of the same kind as generated code and runs
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
-The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No overlay of the platform adds a service to that network.
+The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No other compose file of the repository defines the sandbox service or that network, runs the sandbox's image or puts a service other than the API on that network; the suite finds those files and the generators by itself, not from a list.
 
 - Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
-- Tests: `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
+- Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
 - Closed gaps: GAP-49 (high)
-- Mutants: M-SBX11-01, M-SBX11-02, M-SBX11-03, M-SBX11-04, M-SBX11-05, M-SBX11-06, M-SBX11-07, M-SBX11-08, M-SBX11-09
+- Mutants: M-SBX11-01, M-SBX11-02, M-SBX11-03, M-SBX11-04, M-SBX11-05, M-SBX11-06, M-SBX11-07, M-SBX11-08, M-SBX11-09, M-SBX11-10, M-SBX11-11, M-SBX11-12
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -270,6 +270,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX11-07 | INV-SBX-11 | `packages/platform/projectdavid_platform/docker-compose.yml` | The database joins the sandbox's network, so the sandbox reaches it directly. | `test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out` |
 | M-SBX11-08 | INV-SBX-11 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated compose file gives the sandbox's bridge an address on the host, so the sandbox reaches every host service that listens on all addresses. | `test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out` |
 | M-SBX11-09 | INV-SBX-11 | `packages/platform/projectdavid_platform/docker-compose.yml` | Where Docker turns IPv6 on for new networks, the sandbox's bridge gets an IPv6 address on the host. | `test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out` |
+| M-SBX11-10 | INV-SBX-11 | `apps/core/docker/api/compose.agent-summaries.yml` | A compose file that no check reads hands the sandbox the whole .env again when it is loaded after the platform's. | `test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone` |
+| M-SBX11-11 | INV-SBX-11 | `packages/platform/projectdavid_platform/docker-compose.gpu.yml` | An overlay starts the sandbox's image under another name, on the stack's network and with the whole .env. | `test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone` |
+| M-SBX11-12 | INV-SBX-11 | `packages/platform/projectdavid_platform/docker-compose.vllm.yml` | An overlay defines the sandbox's network again, and Compose merges it over the platform's into a network with a way out. | `test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone` |
 | M-PI14-01 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | An execution that ends early leaves its process running. | `test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started`, `test_an_execution_that_is_cancelled_is_killed_with_everything_it_started` |
 | M-PI14-02 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The runtime's own state (bundle, container) is never cleaned up. | `test_an_execution_that_finishes_leaves_nothing_behind` |
 | M-PI14-03 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The one-off workspace is left on disk. | `test_an_execution_that_finishes_leaves_nothing_behind` |

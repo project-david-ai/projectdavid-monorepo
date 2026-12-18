@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 3 | 0 | 0 | 3 |
 | **all** | 129 | 0 | 0 | 129 |
 
-384 test functions prove them, 49 gaps are registered (0 open, 49 closed) and 706 mutants are required to be killed.
+385 test functions prove them, 49 gaps are registered (0 open, 49 closed) and 709 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -846,12 +846,12 @@ The computer shell is untrusted code of the same kind as generated code and runs
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
-The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No overlay of the platform adds a service to that network.
+The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No other compose file of the repository defines the sandbox service or that network, runs the sandbox's image or puts a service other than the API on that network; the suite finds those files and the generators by itself, not from a list.
 
 - Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
-- Tests: `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
+- Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
 - Closed gaps: GAP-49 (high)
-- Mutants: M-SBX11-01, M-SBX11-02, M-SBX11-03, M-SBX11-04, M-SBX11-05, M-SBX11-06, M-SBX11-07, M-SBX11-08, M-SBX11-09
+- Mutants: M-SBX11-01, M-SBX11-02, M-SBX11-03, M-SBX11-04, M-SBX11-05, M-SBX11-06, M-SBX11-07, M-SBX11-08, M-SBX11-09, M-SBX11-10, M-SBX11-11, M-SBX11-12
 
 ### PI-14: process across runs, sandbox, enforced
 

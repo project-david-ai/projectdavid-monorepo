@@ -1239,7 +1239,9 @@ invariants:
       only the API shares, that has no route out (internal) and whose bridge has no gateway
       address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the
       whole .env, exactly the variables that the sandbox's source reads, of which the API's admin
-      key is the only credential. No overlay of the platform adds a service to that network.
+      key is the only credential. No other compose file of the repository defines the sandbox
+      service or that network, runs the sandbox's image or puts a service other than the API on that
+      network; the suite finds those files and the generators by itself, not from a list.
     status: enforced
     code:
       - packages/platform/docker-compose.yml
