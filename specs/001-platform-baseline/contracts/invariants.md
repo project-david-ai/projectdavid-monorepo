@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 111 | 0 | 0 | 111 |
-| process | 17 | 0 | 0 | 17 |
+| aggregate | 123 | 0 | 0 | 123 |
+| process | 18 | 0 | 0 | 18 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 131 | 0 | 0 | 131 |
+| **all** | 144 | 0 | 0 | 144 |
 
-389 test functions prove them, 50 gaps are registered (0 open, 50 closed) and 719 mutants are required to be killed.
+427 test functions prove them, 50 gaps are registered (0 open, 50 closed) and 773 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -859,7 +859,7 @@ The computer shell is untrusted code of the same kind as generated code and runs
 - Code: `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/shell_session.py::shell_environment`, `apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`, `apps/core/src/api/sandbox/services/isolation/legacy.py::program_command`, `apps/core/docker/sandbox/Dockerfile`
 - Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`
 - Closed gaps: GAP-48 (critical)
-- Mutants: M-SBX10-01, M-SBX10-02, M-SBX10-03, M-SBX10-04, M-SBX10-05, M-SBX10-06, M-SBX10-07, M-SBX10-08, M-SBX10-09, M-SBX10-10, M-SBX10-11, M-SBX10-12, M-SBX10-13
+- Mutants: M-SBX10-01, M-SBX10-02, M-SBX10-03, M-SBX10-04, M-SBX10-05, M-SBX10-06, M-SBX10-07, M-SBX10-08, M-SBX10-09, M-SBX10-10, M-SBX10-11, M-SBX10-12, M-SBX10-13, M-SBX10-14
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
@@ -987,7 +987,7 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 
 ### INV-AUT-01: aggregate ToolAuthority, enforced
 
-A model's request is never an authorisation. A tool call that names a tool the dispatcher routes to a platform handler (the sandboxed and outbound tools, file search, the scratchpad and the delegation tools) runs only if the Assistant's own declaration authorises that name: a platform tool type authorises the functions that type provides, and a function definition authorises only the orchestration tools that may be declared that way. A call that is not authorised is refused with a message to the model and no handler runs, in every execution mode. The decision fails closed: an Assistant whose declaration cannot be read authorises nothing, and a malformed declaration authorises nothing.
+A model's request is never an authorisation. A tool call that names a tool the dispatcher routes to a platform handler (the sandboxed and outbound tools, file search, the scratchpad and the delegation tools) runs only if the Assistant's own declaration authorises that name: a platform tool type authorises the functions that type provides, and a function definition authorises only the orchestration tools that may be declared that way. The coding tool's two functions are authorised by neither: only by the snapshot of an Agent Mode Run that declares the coding tool (INV-COD-01). A call that is not authorised is refused with a message to the model and no handler runs, in every execution mode. The decision fails closed: an Assistant whose declaration cannot be read authorises nothing, and a malformed declaration authorises nothing.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py::authorised_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls`
 - Tests: `test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides`, `test_execution_authority.py::test_a_function_declaration_authorises_only_the_orchestration_tools`, `test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare`, `test_execution_authority.py::test_only_the_assistants_own_declaration_is_read_to_decide`, `test_execution_authority.py::test_the_platforms_own_ephemeral_assistants_keep_the_tools_they_were_built_to_use`
@@ -996,12 +996,12 @@ A model's request is never an authorisation. A tool call that names a tool the d
 
 ### INV-AUT-02: aggregate ToolAuthority, enforced
 
-There is one list of routed tools. The names the dispatcher sends to a platform handler, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide and the platform's tool lists are the same set (a research worker is offered a subset), so a handler cannot be added to the dispatcher without the decision covering it.
+There is one list of routed tools. The names the dispatcher sends to a platform handler, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset), so a handler cannot be added to the dispatcher without the decision covering it.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin`
 - Tests: `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
 - Closed gaps: GAP-31 (medium)
-- Mutants: M-AUT02-01, M-AUT02-02, M-AUT02-03
+- Mutants: M-AUT02-01, M-AUT02-02, M-AUT02-03, M-AUT02-04
 
 ### INV-AUT-03: aggregate RunBookkeeping, enforced
 
@@ -1174,6 +1174,116 @@ A tool the platform no longer has is answered in fixed words. A call to the remo
 - Tests: `test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words`
 - Closed gaps: GAP-42 (low)
 - Mutants: M-AUT22-01, M-AUT22-02, M-AUT22-03
+
+## Coding agent (workspaces and sessions) (`coding`)
+
+Spec: [`016-coding-agent`](../../../specs/016-coding-agent/spec.md).
+
+Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation.
+
+### INV-COD-01: aggregate WorkspaceSession, enforced
+
+The coding tool is offered and executed only for an Agent Mode Run whose own snapshot declares it with an explicit mode, plan or build. The Assistant's routes refuse, in fixed words, a declaration without a mode, with a field or an environment that is unknown, with network, made twice, beside a function named terminal or file_editor, or on an Assistant that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or change it. The two definitions, the instruction block and the dispatcher's authorisation of the two names come from the Run's snapshot alone, so a Run without the declaration is offered nothing new and its calls to those names run no handler. A coding Run is refused, in fixed words, by a route that cannot call tools.
+
+- Code: `apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal`, `apps/core/src/api/entities_api/services/coding_tool.py::run_tools_refusal`, `apps/core/src/api/entities_api/services/coding_tool.py::run_declaration`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`
+- Tests: `test_coding_agent.py::test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools`, `test_coding_agent.py::test_a_declared_agent_mode_run_runs_its_calls_under_its_current_attempt`, `test_coding_agent.py::test_a_run_that_does_not_declare_the_tool_is_refused_both_names`, `test_coding_agent.py::test_no_run_request_switches_the_tool_on_or_changes_it`, `test_coding_agent.py::test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode`, `test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow`, `test_coding_agent.py::test_the_declaration_needs_agent_mode_an_explicit_mode_and_nothing_else`
+- Mutants: M-COD01-01, M-COD01-02, M-COD01-03, M-COD01-04, M-COD01-05, M-COD01-06, M-COD01-07
+
+### INV-COD-02: aggregate WorkspaceSession, enforced
+
+Every coding command and file operation executes in a session sandbox of the runtime that separates tenants and hides the host (gVisor), with no network (a network namespace of its own and the runtime's network off), an environment of listed names that holds no platform credential, no capability and bounded resources. The sandbox service turns coding sessions off unless its runtime is that one; a session that cannot start refuses the call in fixed words, and nothing runs under another runtime or through the legacy shell path.
+
+- Code: `apps/core/src/api/sandbox/services/coding/service.py::from_env`, `apps/core/src/api/sandbox/services/coding/session.py::guest_environment`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec`, `apps/core/src/api/sandbox/services/isolation/base.py::launch_session`
+- Tests: `test_coding_agent.py::test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_the_host`, `test_coding_agent.py::test_the_guest_gets_no_credential_and_its_spec_closes_the_network`
+- Mutants: M-COD02-01, M-COD02-02, M-COD02-03, M-COD02-04
+
+### INV-COD-03: aggregate CodingWorkspace, enforced
+
+File operations act only under the workspace's mount path, resolved inside the guest: the editor refuses, in fixed words, a path that leads outside it, through a link or not. The host never reads or writes a file of the workspace: an import and an export run in a sandbox of their own, the editor runs in the session's guest, and the host only moves, measures (without following a link) and removes whole trees. The baseline of an import is never mounted into a session, and the undo history is kept on the host, out of the guest's reach.
+
+- Code: `apps/core/src/api/sandbox/services/coding/helper.py::Editor`, `apps/core/src/api/sandbox/services/coding/service.py::import_archive`, `apps/core/src/api/sandbox/services/coding/service.py::export`, `apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore`, `apps/core/src/api/sandbox/services/coding/transfer_guest.py`
+- Tests: `test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach`, `test_coding_agent.py::test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out`
+- Mutants: M-COD03-01, M-COD03-02
+
+### INV-COD-04: aggregate CodingWorkspace, enforced
+
+A workspace belongs to its thread's owner and is kept under the owner and the thread: only a call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace routes answer a thread that the caller does not own, a participant's included, like a missing one. A workspace is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, which also closes the owner's sessions; an owner under erasure has no call admitted.
+
+- Code: `apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread`, `apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/account_drain.py`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`, `test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace`, `test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one`
+- Mutants: M-COD04-01, M-COD04-02, M-COD04-03, M-COD04-04, M-COD04-05, M-COD04-06
+
+### INV-COD-05: aggregate WorkspaceSession, enforced
+
+A workspace has at most one live session, and a session belongs to one attempt of one Run. A call is admitted only while its attempt is the Run's newest, its lease is held and its Run is in progress, checked under the Run's row lock with values from the Run, never from the request; the first call of a newer attempt closes the older attempt's session first, and a call of a superseded or ended attempt executes nothing and closes its session. An owner has at most the configured number of live sessions.
+
+- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::call`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session`, `test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs`, `test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`
+- Mutants: M-COD05-01, M-COD05-02, M-COD05-03, M-COD05-04, M-COD05-05, M-COD05-06
+
+### INV-COD-06: aggregate WorkspaceSession, enforced
+
+Every shell call returns within its timeout, which the session bounds; output shown to the model is capped with its head and its tail kept and the omission marked. A session is bounded in idle time, lifetime, memory, processes, open files, private /tmp, workspace size and CPU time (measured on the host), and is closed when it passes a bound.
+
+- Code: `apps/core/src/api/sandbox/services/coding/helper.py::Shell`, `apps/core/src/api/sandbox/services/coding/helper.py::Collector`, `apps/core/src/api/sandbox/services/coding/helper.py::clamp_timeout`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/coding/settings.py::coding_settings_from_env`
+- Tests: `test_coding_agent.py::test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time`, `test_coding_agent.py::test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped`, `test_coding_agent.py::test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_positive`, `test_coding_agent.py::test_output_keeps_its_head_and_tail_and_marks_what_was_left_out`
+- Mutants: M-COD06-01, M-COD06-02, M-COD06-03, M-COD06-04, M-COD06-05
+
+### INV-COD-07: aggregate WorkspaceSession, enforced
+
+A coding call whose outcome is unknown when its worker is lost is never executed again: the recovery closes it as unknown and the next attempt does not replay it. A call that the sandbox cannot answer fails once, in fixed words. Each editor change is atomic (the file holds its old or its new content) and can be undone once.
+
+- Code: `apps/core/src/api/sandbox/services/coding/helper.py::write_atomic`, `apps/core/src/api/sandbox/services/coding/workspaces.py::pop_undo`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call`
+- Tests: `test_coding_agent.py::test_a_call_the_sandbox_cannot_answer_fails_once_in_fixed_words`, `test_coding_agent.py::test_a_coding_call_that_a_lost_worker_left_open_is_never_executed_again`, `test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach`, `test_coding_agent.py::test_an_edit_is_the_old_or_the_new_content_whatever_happens`
+- Mutants: M-COD07-01, M-COD07-02
+
+### INV-COD-08: aggregate WorkspaceSession, enforced
+
+`str_replace` changes a file only when its text occurs exactly once; `create` never overwrites; `insert` names a line that exists; every refusal of the editor is a fixed text whose only variables are numbers.
+
+- Code: `apps/core/src/api/sandbox/services/coding/helper.py::do_str_replace`, `apps/core/src/api/sandbox/services/coding/helper.py::do_create`, `apps/core/src/api/sandbox/services/coding/helper.py::do_insert`, `apps/core/src/api/sandbox/services/coding/helper.py::EditRefused`
+- Tests: `test_coding_agent.py::test_create_never_overwrites_and_insert_names_a_line_that_exists`, `test_coding_agent.py::test_every_refusal_of_the_editor_is_one_of_its_fixed_texts`, `test_coding_agent.py::test_str_replace_changes_a_text_only_when_it_occurs_exactly_once`
+- Mutants: M-COD08-01, M-COD08-02, M-COD08-03
+
+### INV-COD-09: aggregate WorkspaceSession, enforced
+
+In plan mode the workspace is mounted read-only, the editor is offered `view` only and refuses every other command; the mode is the Run's snapshot and nothing in a request or a call widens it.
+
+- Code: `apps/core/src/api/entities_api/services/coding_tool.py::tool_definitions`, `apps/core/src/api/sandbox/services/coding/service.py::_open`, `apps/core/src/api/sandbox/services/coding/service.py::_request`
+- Tests: `test_coding_agent.py::test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode`, `test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change`
+- Mutants: M-COD09-01, M-COD09-02, M-COD09-03, M-COD09-04
+
+### INV-COD-10: aggregate WorkspaceSession, enforced
+
+Every coding call is an Action of its Run, and the harness records its end with the tool, the operation, the outcome, the exit code, sizes and durations. Neither the Action nor the ledger nor a log line holds a command, a path, file content, output or an error text.
+
+- Code: `apps/core/src/api/entities_api/services/coding_tool.py::stored_arguments`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_coding_facts`, `apps/core/src/api/entities_api/harness/hooks.py::coding_call_facts`
+- Tests: `test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only`, `test_coding_agent.py::test_the_session_events_keep_their_facts_and_drop_anything_else`
+- Mutants: M-COD10-01, M-COD10-02, M-COD10-03
+
+### INV-COD-11: aggregate WorkspaceSession, enforced
+
+A tool call in a reply that its completion budget cut off is not executed: where the worker's stream hands the engine such a reply, each call of the reply gets the fixed text that asks for smaller steps, nothing reaches the sandbox, and the turn ends with its checkpoint (a stream that requires native tool calls refuses a cut-off reply itself, before the engine sees a call: spec 016, E42).
+
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls`
+- Mutants: M-COD11-01
+
+### INV-COD-18: aggregate WorkspaceSession, enforced
+
+The coding frames of a Run's stream (`coding_call`, `coding_output`, `coding_edit`, `coding_result`) go only to the stream of the request that drives the Run, carry output and diffs capped like the model's view, and are never stored or logged; the record of a coding call stays what INV-COD-10 allows.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_Budget`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call`
+- Tests: `test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only`
+- Mutants: M-COD18-01, M-COD18-02, M-COD18-03, M-COD18-04
+
+### PI-16: process across coding, harness, sandbox, enforced
+
+A coding command runs only while its Run's attempt is current, inside the sandbox made for that attempt, and has no effect after the attempt ends: whichever way the attempt ends (the Run completes, fails or is cancelled, a newer attempt takes over, the owner is erased) Core asks the sandbox, once the ending has committed, to close the attempt's session, and the session's processes are killed; a call that arrives later is refused at admission and closes what is left.
+
+- Code: `apps/core/src/api/entities_api/services/coding_tool.py::close_after_commit`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::close_run`, `apps/core/src/api/sandbox/services/coding/helper.py::default_signals`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_declared_agent_mode_run_runs_its_calls_under_its_current_attempt`, `test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session`, `test_coding_agent.py::test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored`, `test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs`, `test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_closing_a_runs_sessions_kills_their_processes_and_reports_why`, `test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits`
+- Mutants: M-PI16-01, M-PI16-02, M-PI16-03, M-PI16-04, M-PI16-05
 
 ## Platform architecture (cross-cutting) (`platform`)
 

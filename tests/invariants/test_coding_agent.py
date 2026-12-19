@@ -1,0 +1,2057 @@
+"""Coding agent context (specs/016-coding-agent, phase 2a): INV-COD-01..11, INV-COD-18, PI-16.
+
+Three kinds of proof, each over production code:
+
+* Core. The real engine (``OrchestratorCore.process_conversation``) runs an Agent Mode Run over a
+  scripted model, with the real gate, dispatcher and coding handlers, the real harness and the
+  suite's database. Only the sandbox service is replaced: ``coding_tool.stream_call`` becomes a
+  recording double that presents the call's token to Core's real admission
+  (``_admit_coding_call``), as the sandbox service does, and answers what the test scripted.
+* The sandbox service. ``CodingService`` with a stand-in runtime that starts the real guest helper
+  as an ordinary process of the test, and the helper's editor in this process over a scratch
+  workspace. The stand-in isolates nothing: the isolation of a session (gVisor, no network, no
+  credential, its own workspace only, the read-only mount of plan mode, closing kills every
+  process) is proven under the real runtime by ``apps/core/tests/sandbox_isolation/
+  test_coding_sessions.py`` (CI job ``probes``, required there).
+* Routes and rules: the declaration at the Assistant and Run routes, the workspace routes,
+  Core's admission of a call and the session events the sandbox reports.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import json
+import logging
+import os
+import signal
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import jwt
+import pytest
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
+from projectdavid_common import ValidationInterface
+from projectdavid_orm import Action, Base, Message, Run
+from projectdavid_orm.projectdavid_orm.execution_ledger import (
+    ExecutionEvent,
+    RunExecutionEpoch,
+)
+from sqlalchemy import select
+
+from src.api.entities_api.harness import lease
+from src.api.entities_api.harness import vocabulary as v
+from src.api.entities_api.harness.session import open_session
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.utilities import safe_errors
+
+from invariant_support import answer, principal
+
+validator = ValidationInterface()
+
+SECRET = "coding-suite-secret-0123456789abcdef"
+# Text that a call carries in and out. The record of a call keeps its facts only: these strings
+# reach the model's view or the stream, never a table, a ledger event or a log line.
+COMMAND_CANARY = "canary-cmd-4f1a"
+PATH_CANARY = "canary-path-77c2"
+CONTENT_CANARY = "canary-content-a0d9"
+FRAME_CANARY = "canary-frame-5be3"
+EDIT_CANARY = "canary-diff-91ee"
+CANARIES = (COMMAND_CANARY, PATH_CANARY, CONTENT_CANARY, FRAME_CANARY, EDIT_CANARY)
+
+
+# --- the engine over a scripted model ------------------------------------------------------------
+
+
+class _Cache:
+    def __init__(self, agent_mode: bool):
+        self.agent_mode = agent_mode
+
+    async def retrieve(self, assistant_id):
+        return {"agent_mode": self.agent_mode}
+
+
+def _engine_class():
+    from src.api.entities_api.orchestration.engine.orchestrator_core import (
+        OrchestratorCore,
+    )
+    from src.api.entities_api.orchestration.mixins.native_exec_mixin import (
+        NativeExecMixin,
+    )
+
+    class Engine(NativeExecMixin, OrchestratorCore):
+        assistant_id = None
+        script: list = []
+        played: list = []
+        _batfish_owner_user_id = None
+        # The Assistant's cached config (``_AssistantConfig``), in place of Redis.
+        stub_config = None
+
+        @property
+        def assistant_cache(self):
+            return self.stub_config
+
+        def get_assistant_cache(self):
+            return self.stub_config
+
+        async def stream(
+            self, thread_id, message_id, run_id, assistant_id, model, **kw
+        ):
+            n = len(self.played)
+            turn = self.script[n] if n < len(self.script) else ("answer",)
+            self.played.append(turn)
+            kind = turn[0]
+            if kind == "answer":
+                yield json.dumps(
+                    {"type": "content", "content": "Done.", "run_id": run_id}
+                )
+                yield json.dumps(
+                    {"type": "status", "status": "complete", "run_id": run_id}
+                )
+                return
+            calls = turn[1] if kind == "calls" else [(turn[1], turn[2])]
+            if kind == "cut":
+                # the provider said the reply ended at its completion budget
+                self._provider_finish_reason = "length"
+            self.set_tool_response_state(True)
+            self.set_function_call_state(
+                [
+                    {"id": f"call_{n}_{i}", "name": name, "arguments": arguments}
+                    for i, (name, arguments) in enumerate(calls)
+                ]
+            )
+
+        def _get_client_instance(self, api_key):
+            return object()
+
+        def _execute_stream_request(self, client, payload):
+            return iter(())
+
+        def _get_mcp_tool_executor(self, tool_name):
+            return None
+
+        async def _resolve_authorized_consumer_tool_names(self, assistant_id):
+            return frozenset()
+
+    return Engine
+
+
+@pytest.fixture
+def no_pause(monkeypatch):
+    """The engine pauses half a second between turns; a proof does not wait."""
+
+    async def at_once(delay, *args):
+        return None
+
+    monkeypatch.setattr("asyncio.sleep", at_once)
+
+
+class _Bundle(SimpleNamespace):
+    pass
+
+
+def _bundle(db, make, *, mode="build", agent_mode=True, declared=True):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(
+        owner, thread, assistant, agent_mode="autonomous" if agent_mode else None
+    )
+    if declared:
+        run.tools = [{"type": "coding", "mode": mode}]
+        db.commit()
+    return _Bundle(owner=owner, thread=thread, assistant=assistant, run=run)
+
+
+def _play(db, bundle, script, *, agent_mode=True):
+    """Run the real engine over ``script``; returns (frames, run as stored, engine)."""
+    attrs = {"script": list(script), "played": []}
+    engine = type("ScriptedEngine", (_engine_class(),), attrs)(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(agent_mode),
+        assistant_config={"agent_mode": agent_mode},
+    )
+    engine.assistant_id = bundle.assistant.id
+    # The Assistant's cached config lists the declaration whatever the Run says: what decides
+    # is the Run's own snapshot (INV-COD-01).
+    engine.stub_config = _AssistantConfig([DECLARED], agent_mode=agent_mode)
+    frames: list = []
+
+    async def go():
+        async for frame in engine.process_conversation(
+            bundle.thread.id, None, bundle.run.id, bundle.assistant.id, "model-x"
+        ):
+            frames.append(json.loads(frame))
+
+    asyncio.run(go())
+    db.expire_all()
+    return frames, db.get(Run, bundle.run.id), engine
+
+
+def _admit(claims):
+    """Core's admission of a call, as the sandbox service asks for it."""
+    from src.api.entities_api.routers.sandbox_auth_router import _admit_coding_call
+
+    try:
+        admitted = _admit_coding_call(claims)
+    except HTTPException as refused:
+        return ("denied", refused.status_code)
+    if isinstance(admitted, JSONResponse):
+        return ("closed", json.loads(admitted.body)["close"])
+    return admitted
+
+
+def _claims(run_id, attempt_id, action_id, **extra):
+    return {
+        "sub": f"run_{run_id}",
+        "type": "coding",
+        "scopes": ["coding"],
+        "attempt_id": attempt_id,
+        "action_id": action_id,
+        **extra,
+    }
+
+
+class _Sandbox:
+    """The sandbox service as Core sees it: every call's token goes to Core's admission, and
+    an admitted call answers what the test scripted (output lines, then the result)."""
+
+    def __init__(self, answer=None, fail=None):
+        self.calls: list = []
+        self.answer = answer or _ok
+        self.fail = fail
+
+    async def stream_call(self, token, tool, arguments):
+        claims = jwt.decode(token, SECRET, algorithms=["HS256"])
+        admitted = _admit(claims)
+        self.calls.append(
+            SimpleNamespace(
+                claims=claims, tool=tool, arguments=dict(arguments), admitted=admitted
+            )
+        )
+        if self.fail is not None:
+            raise self.fail
+        if not isinstance(admitted, dict):
+            raise ValueError("The sandbox refused the call.")
+        for message in self.answer(tool, dict(arguments)):
+            yield message
+
+
+def _result(text, **facts):
+    base = {
+        "type": "result",
+        "outcome": "ok",
+        "text": text,
+        "rest": "",
+        "exit_code": None,
+        "output_chars": len(text),
+        "truncated": False,
+        "duration_ms": 7,
+        "still_running": False,
+        "edit": None,
+    }
+    base.update(facts)
+    return base
+
+
+def _ok(tool, arguments):
+    if tool == "terminal":
+        yield {"type": "output", "data": "hello\n"}
+        yield _result("hello\n[exit code: 0]", exit_code=0)
+    else:
+        yield _result("     1\tprint('hi')\n")
+
+
+@pytest.fixture
+def sandbox(monkeypatch):
+    """Install a recording sandbox double; ``sandbox(answer=..., fail=...)`` replaces it."""
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", SECRET)
+    monkeypatch.delenv("CODING_MAX_OUTPUT_CHARS", raising=False)
+    closed: list = []
+    monkeypatch.setattr(
+        coding_tool,
+        "notify_sessions_closed",
+        lambda run_id, reason, *, attempt_id=None: closed.append(
+            (run_id, reason, attempt_id)
+        ),
+    )
+
+    def install(**kwargs):
+        double = _Sandbox(**kwargs)
+        double.closed = closed
+        monkeypatch.setattr(coding_tool, "stream_call", double.stream_call)
+        return double
+
+    install.closed = closed
+    install.default = install()
+    return install
+
+
+def _status(run):
+    return getattr(run.status, "value", run.status)
+
+
+def _events(db, run_id):
+    return list(
+        db.execute(
+            select(ExecutionEvent)
+            .where(ExecutionEvent.origin_run_id == run_id)
+            .order_by(ExecutionEvent.id)
+        ).scalars()
+    )
+
+
+def _tool_messages(db, thread_id):
+    return (
+        db.query(Message)
+        .filter(Message.thread_id == thread_id, Message.role == "tool")
+        .order_by(Message.sequence_no)
+        .all()
+    )
+
+
+def _stored(db) -> str:
+    """Everything every table holds, as one text."""
+    rows = []
+    for table in Base.metadata.sorted_tables:
+        for row in db.execute(table.select()).all():
+            rows.append(repr(tuple(row)))
+    return "\n".join(rows)
+
+
+def _coding_frames(frames):
+    return [f for f in frames if str(f.get("type", "")).startswith("coding_")]
+
+
+# --- INV-COD-01: offered and executed only for a declared Agent Mode Run ------------------------
+
+
+DECLARED = {"type": "coding", "mode": "build"}
+
+
+def _function(name):
+    return {
+        "type": "function",
+        "function": {"name": name, "parameters": {"type": "object", "properties": {}}},
+    }
+
+
+@pytest.mark.invariant("INV-COD-01")
+@pytest.mark.parametrize(
+    "tools, agent_mode, text",
+    [
+        ([DECLARED], True, None),
+        ([{"type": "coding", "mode": "plan"}], True, None),
+        ([DECLARED], False, coding_tool.TEXT_NEEDS_AGENT_MODE),
+        ([DECLARED], None, coding_tool.TEXT_NEEDS_AGENT_MODE),
+        ([{"type": "coding"}], True, coding_tool.TEXT_MODE),
+        ([{"type": "coding", "mode": "auto"}], True, coding_tool.TEXT_MODE),
+        ([DECLARED, {"type": "coding", "mode": "plan"}], True, coding_tool.TEXT_ONCE),
+        ([{**DECLARED, "sudo": True}], True, coding_tool.TEXT_FIELD),
+        ([{**DECLARED, "environment": "gpu"}], True, coding_tool.TEXT_ENVIRONMENT),
+        ([{**DECLARED, "network": "allowlist"}], True, coding_tool.TEXT_NETWORK),
+        ([{**DECLARED, "allowed_hosts": ["pypi.org"]}], True, coding_tool.TEXT_NETWORK),
+        ([DECLARED, _function("terminal")], True, coding_tool.TEXT_NAME_TAKEN),
+        ([DECLARED, _function("file_editor")], True, coding_tool.TEXT_NAME_TAKEN),
+        ([_function("get_weather")], False, None),
+    ],
+)
+def test_the_declaration_needs_agent_mode_an_explicit_mode_and_nothing_else(
+    tools, agent_mode, text, monkeypatch
+):
+    monkeypatch.delenv("CODING_ENVIRONMENTS", raising=False)
+    assert coding_tool.declaration_refusal(tools, agent_mode=agent_mode) == text
+
+
+@pytest.mark.invariant("INV-COD-01")
+def test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow(
+    db, make, monkeypatch
+):
+    from projectdavid_orm import Assistant
+
+    from src.api.entities_api.routers.assistants_router import (
+        create_assistant,
+        update_assistant,
+    )
+
+    monkeypatch.delenv("CODING_ENVIRONMENTS", raising=False)
+    owner = make.user()
+    caller = principal(owner.id)
+
+    body = validator.AssistantCreate(name="coder", model="model-x", tools=[DECLARED])
+    assert answer(create_assistant, body, auth_key=caller) == (
+        422,
+        coding_tool.TEXT_NEEDS_AGENT_MODE,
+    )
+    body = validator.AssistantCreate(
+        name="coder", model="model-x", tools=[{"type": "coding"}], agent_mode=True
+    )
+    assert answer(create_assistant, body, auth_key=caller) == (
+        422,
+        coding_tool.TEXT_MODE,
+    )
+    db.expire_all()
+    assert db.query(Assistant).count() == 0
+
+    created = create_assistant(
+        validator.AssistantCreate(
+            name="coder", model="model-x", tools=[DECLARED], agent_mode=True
+        ),
+        auth_key=caller,
+    )
+    # an update cannot leave the tool declared without Agent Mode
+    change = validator.AssistantUpdate(agent_mode=False)
+    assert answer(update_assistant, created.id, change, auth_key=caller) == (
+        422,
+        coding_tool.TEXT_NEEDS_AGENT_MODE,
+    )
+    db.expire_all()
+    assert db.get(Assistant, created.id).agent_mode is True
+
+
+@pytest.mark.invariant("INV-COD-01")
+def test_no_run_request_switches_the_tool_on_or_changes_it(db, make):
+    from src.api.entities_api.services.runs_service import RunService
+
+    owner = make.user()
+    thread = make.thread(owner)
+    plain = make.assistant(owner)
+    coder = make.assistant(owner)
+    coder.tool_configs = [DECLARED]
+    coder.agent_mode = True
+    db.commit()
+
+    def request(assistant, **extra):
+        return SimpleNamespace(
+            assistant_id=assistant.id,
+            thread_id=extra.get("thread", thread).id,
+            meta_data={},
+            model=None,
+            instructions=None,
+            tools=extra.get("tools"),
+            temperature=None,
+            top_p=None,
+            tool_resources=None,
+            parallel_tool_calls=True,
+            response_format="text",
+            truncation_strategy=None,
+        )
+
+    service = RunService()
+    for assistant, tools in (
+        (plain, [DECLARED]),  # switch it on
+        (coder, [{"type": "coding", "mode": "plan"}]),  # change its mode
+        (coder, [{**DECLARED, "environment": "other"}]),  # change its environment
+    ):
+        assert answer(
+            service.create_run, request(assistant, tools=tools), user_id=owner.id
+        ) == (422, coding_tool.TEXT_RUN_OVERRIDE)
+    assert db.query(Run).count() == 0
+
+    # the API's request has no tools at all: what it sends is ignored, and the snapshot is the
+    # Assistant's
+    body = validator.RunCreate(
+        id="run_x",
+        assistant_id=plain.id,
+        thread_id=thread.id,
+        created_at=0,
+        expires_at=int(time.time()) + 10,
+        instructions="",
+        tools=[DECLARED],
+    )
+    run = service.create_run(body, user_id=owner.id)
+    db.expire_all()
+    assert coding_tool.run_declaration(db.get(Run, run.id)) is None
+
+    # leaving the tool out is allowed (on another thread: the first Run is still open)
+    left_out = service.create_run(
+        request(coder, tools=[], thread=make.thread(owner)), user_id=owner.id
+    )
+    db.expire_all()
+    assert coding_tool.run_declaration(db.get(Run, left_out.id)) is None
+
+
+class _AssistantConfig:
+    """The cached Assistant config the context builders read."""
+
+    def __init__(self, tools, *, agent_mode=True):
+        self.tools, self.agent_mode = tools, agent_mode
+
+    async def retrieve(self, assistant_id):
+        return {
+            "instructions": "",
+            "tools": list(self.tools),
+            "agent_mode": self.agent_mode,
+        }
+
+    async def store(self, assistant_id, payload):
+        return None
+
+
+def _context(db, bundle, *, coding, tools_enabled=None):
+    """The context the engine would send for ``bundle``'s Run, with ``coding`` as read."""
+    engine = type("ContextEngine", (_engine_class(),), {"script": [], "played": []})(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine._coding = coding
+    # The Assistant's cached config lists the declaration too: only the Run's snapshot
+    # (``coding``) may add the definitions, never the cached entry.
+    engine.stub_config = _AssistantConfig([DECLARED])
+    engine._message_cache = SimpleNamespace(
+        get_history_sync=lambda thread_id: [{"role": "user", "content": "fix it"}],
+        set_history_sync=lambda thread_id, messages: None,
+    )
+    return asyncio.run(
+        engine._set_up_context_window(
+            bundle.assistant.id,
+            bundle.thread.id,
+            trunk=False,
+            agent_mode=True,
+            tools_enabled=tools_enabled,
+        )
+    )
+
+
+def _offered(system_message):
+    listed = system_message["content"].rsplit("tools:\n", 1)
+    if len(listed) != 2:
+        return {}
+    return {
+        tool["function"]["name"]: tool["function"]
+        for tool in json.loads(listed[1].splitlines()[0])
+        if isinstance(tool, dict) and isinstance(tool.get("function"), dict)
+    }
+
+
+@pytest.mark.invariant("INV-COD-01")
+@pytest.mark.invariant("INV-COD-09")
+def test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode(db, make):
+    declared = _bundle(db, make)
+    plan = _bundle(db, make, mode="plan")
+    standard = _bundle(db, make, agent_mode=False)
+    undeclared = _bundle(db, make, declared=False)
+
+    # the declaration is read from the Run's own snapshot, and only for Agent Mode
+    assert coding_tool.run_declaration(declared.run) == {
+        "mode": "build",
+        "environment": "standard",
+    }
+    assert coding_tool.run_declaration(plan.run)["mode"] == "plan"
+    assert coding_tool.run_declaration(standard.run) is None
+    assert coding_tool.run_declaration(undeclared.run) is None
+
+    build = _context(db, declared, coding=coding_tool.run_declaration(declared.run))
+    offered = _offered(build[0])
+    assert {"terminal", "file_editor"} <= set(offered)
+    assert offered["file_editor"]["parameters"]["properties"]["command"]["enum"] == [
+        "view",
+        "create",
+        "str_replace",
+        "insert",
+        "undo_edit",
+    ]
+    assert "### CODING WORKSPACE" in build[0]["content"]
+    assert "build mode" in build[0]["content"]
+
+    read_only = _offered(
+        _context(db, plan, coding=coding_tool.run_declaration(plan.run))[0]
+    )
+    assert read_only["file_editor"]["parameters"]["properties"]["command"]["enum"] == [
+        "view"
+    ]
+
+    # a Run without the declaration is offered nothing new
+    nothing = _context(db, undeclared, coding=None)
+    assert not {"terminal", "file_editor"} & set(_offered(nothing[0]))
+    assert "CODING WORKSPACE" not in nothing[0]["content"]
+
+
+@pytest.mark.invariant("INV-COD-01")
+def test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools(db, make):
+    bundle = _bundle(db, make)
+    coding = coding_tool.run_declaration(bundle.run)
+    with pytest.raises(safe_errors.SafeError) as refused:
+        _context(db, bundle, coding=coding, tools_enabled=False)
+    assert str(refused.value) == coding_tool.TEXT_CHAT_ONLY
+    # the chat-only routes are named, and only they
+    assert coding_tool.is_chat_only("deepseek-ai/deepseek-flash")
+    assert not coding_tool.is_chat_only("deepseek-ai/deepseek-v4")
+
+
+@pytest.mark.invariant("INV-COD-01")
+@pytest.mark.parametrize("which", ["undeclared", "standard"])
+def test_a_run_that_does_not_declare_the_tool_is_refused_both_names(
+    db, make, sandbox, no_pause, which
+):
+    bundle = (
+        _bundle(db, make, declared=False)
+        if which == "undeclared"
+        else _bundle(db, make, agent_mode=False)
+    )
+    script = [
+        ("call", "terminal", {"command": f"echo {COMMAND_CANARY}"}),
+        ("call", "file_editor", {"command": "view", "path": "/workspace"}),
+        ("answer",),
+    ]
+    frames, run, engine = _play(db, bundle, script, agent_mode=which != "standard")
+
+    assert _status(run) == "completed"
+    assert sandbox.default.calls == []  # nothing reached the sandbox
+    assert _coding_frames(frames) == []
+    assert db.query(Action).count() == 0
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert len(told) == 2
+    for text in told:
+        assert "belong to the coding tool, which this Run does not declare" in text
+
+
+@pytest.mark.invariant("INV-COD-01")
+@pytest.mark.invariant("PI-16")
+def test_a_declared_agent_mode_run_runs_its_calls_under_its_current_attempt(
+    db, make, sandbox, no_pause
+):
+    bundle = _bundle(db, make)
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [
+            ("call", "terminal", {"command": "ls"}),
+            ("call", "file_editor", {"command": "view", "path": "/workspace/a.py"}),
+            ("answer",),
+        ],
+    )
+
+    assert _status(run) == "completed"
+    calls = sandbox.default.calls
+    assert [c.tool for c in calls] == ["terminal", "file_editor"]
+    epoch = db.execute(
+        select(RunExecutionEpoch).where(RunExecutionEpoch.run_id == run.id)
+    ).scalar_one()
+    actions = [db.get(Action, c.claims["action_id"]) for c in calls]
+    assert [a.tool_name for a in actions] == ["terminal", "file_editor"]
+    for call, action in zip(calls, actions):
+        # each token names this Run, its current attempt and the call's own Action, for 60 s
+        assert call.claims["sub"] == f"run_{run.id}"
+        assert call.claims["attempt_id"] == epoch.id
+        assert call.claims["action_id"] == action.id
+        assert call.claims["exp"] - call.claims["iat"] == coding_tool.TOKEN_SECONDS
+        # and Core's admission answered from the Run, nothing from the caller
+        assert call.admitted == {
+            "owner_id": bundle.owner.id,
+            "thread_id": bundle.thread.id,
+            "run_id": run.id,
+            "attempt_id": epoch.id,
+            "action_id": action.id,
+            "mode": "build",
+            "environment": "standard",
+        }
+    assert [a.status for a in actions] == ["completed", "completed"]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == ["hello\n[exit code: 0]", "     1\tprint('hi')\n"]
+
+
+# --- INV-COD-05 and PI-16: admission by attempt -------------------------------------------------
+
+
+def _admission_bundle(db, make, *, mode="build"):
+    from projectdavid_orm.enums import StatusEnum
+
+    bundle = _bundle(db, make, mode=mode)
+    opened = asyncio.run(open_session(bundle.run.id, budget=200))
+    bundle.session = opened.session
+    db.expire_all()
+    run = db.get(Run, bundle.run.id)
+    run.status = StatusEnum.in_progress
+    db.commit()
+    bundle.action = _open_action(bundle, bundle.session, "terminal", "call_a")
+    return bundle
+
+
+def _open_action(bundle, session, tool, call_id, *, processing=False):
+    from src.api.entities_api.services.actions_service import ActionService
+
+    service = ActionService()
+    action = service.create_action(
+        validator.ActionCreate(
+            tool_name=tool,
+            run_id=bundle.run.id,
+            tool_call_id=call_id,
+            function_args={"operation": "command"},
+        ),
+        harness_epoch_id=session.epoch_id,
+    )
+    if processing:
+        service.update_action_status(
+            action.id,
+            validator.ActionUpdate(status="processing"),
+            harness_epoch_id=session.epoch_id,
+        )
+    return action
+
+
+def _set(db, row_class, row_id, **fields):
+    db.expire_all()
+    row = db.get(row_class, row_id)
+    for name, value in fields.items():
+        setattr(row, name, value)
+    db.commit()
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.invariant("INV-COD-05")
+@pytest.mark.invariant("PI-16")
+def test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one(db, make):
+    from projectdavid_orm.enums import StatusEnum
+
+    bundle = _admission_bundle(db, make, mode="plan")
+    run, session, action = bundle.run, bundle.session, bundle.action
+    good = _claims(run.id, session.epoch_id, action.id)
+    assert _admit(good) == {
+        "owner_id": bundle.owner.id,
+        "thread_id": bundle.thread.id,
+        "run_id": run.id,
+        "attempt_id": session.epoch_id,
+        "action_id": action.id,
+        "mode": "plan",
+        "environment": "standard",
+    }
+
+    # a token of another kind, scope or shape is denied, and so is an Action of another Run
+    other = _admission_bundle(db, make)
+    for claims in (
+        {**good, "type": "computer"},
+        {**good, "scopes": ["execute"]},
+        {**good, "sub": run.id},
+        {**good, "attempt_id": None},
+        _claims(run.id, session.epoch_id, other.action.id),
+        _claims(run.id, session.epoch_id, "act_missing"),
+    ):
+        assert _admit(claims) == ("denied", 403)
+
+    # a Run that is not running now admits nothing, and keeps its session
+    for status in ("queued", "action_required", "pending"):
+        _set(db, Run, run.id, status=StatusEnum(status))
+        assert _admit(good) == ("denied", 403), status
+    _set(db, Run, run.id, status=StatusEnum.in_progress)
+
+    # an Action that has ended admits nothing
+    from src.api.entities_api.services.actions_service import ActionService
+
+    ActionService().update_action_status(
+        action.id,
+        validator.ActionUpdate(status="completed"),
+        harness_epoch_id=session.epoch_id,
+    )
+    assert _admit(good) == ("denied", 403)
+
+    # a Run whose snapshot does not declare the tool admits nothing
+    fresh = _admission_bundle(db, make)
+    _set(db, Run, fresh.run.id, tools=[])
+    assert _admit(_claims(fresh.run.id, fresh.session.epoch_id, fresh.action.id)) == (
+        "denied",
+        403,
+    )
+
+    # a thread that its Run's owner does not own admits nothing
+    stranger = make.user()
+    moved = _admission_bundle(db, make)
+    _set(db, type(moved.thread), moved.thread.id, owner_id=stranger.id)
+    assert _admit(_claims(moved.run.id, moved.session.epoch_id, moved.action.id)) == (
+        "denied",
+        403,
+    )
+
+
+@pytest.mark.invariant("INV-COD-05")
+@pytest.mark.invariant("PI-16")
+@pytest.mark.parametrize(
+    "ending, reason",
+    [("cancelled", "cancelled"), ("completed", "run_ended"), ("failed", "run_ended")],
+)
+def test_a_run_that_ended_refuses_its_calls_and_closes_their_session(
+    db, make, ending, reason
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    bundle = _admission_bundle(db, make)
+    _set(db, Run, bundle.run.id, status=StatusEnum(ending))
+    claims = _claims(bundle.run.id, bundle.session.epoch_id, bundle.action.id)
+    assert _admit(claims) == (
+        "closed",
+        {"run_id": bundle.run.id, "attempt_id": None, "reason": reason},
+    )
+
+
+@pytest.mark.invariant("INV-COD-05")
+@pytest.mark.invariant("PI-16")
+def test_a_superseded_attempt_executes_nothing_and_its_session_closes(db, make):
+    bundle = _admission_bundle(db, make)
+    lost = bundle.session
+    _set(
+        db,
+        RunExecutionEpoch,
+        lost.epoch_id,
+        last_seen_at=int(time.time()) - lease.stall_seconds() - 5,
+    )
+    taken = asyncio.run(open_session(bundle.run.id, budget=200))
+    assert taken.superseded_attempt_id == lost.epoch_id
+
+    # the lost worker's call names its own attempt: refused, and its session is closed
+    claims = _claims(bundle.run.id, lost.epoch_id, bundle.action.id)
+    assert _admit(claims) == (
+        "closed",
+        {
+            "run_id": bundle.run.id,
+            "attempt_id": lost.epoch_id,
+            "reason": "attempt_superseded",
+        },
+    )
+    # the newer attempt's own call is admitted
+    from projectdavid_orm.enums import StatusEnum
+
+    _set(db, Run, bundle.run.id, status=StatusEnum.in_progress)
+    newer = _open_action(bundle, taken.session, "terminal", "call_b")
+    admitted = _admit(_claims(bundle.run.id, taken.session.epoch_id, newer.id))
+    assert admitted["attempt_id"] == taken.session.epoch_id
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.invariant("INV-COD-05")
+def test_an_owner_under_erasure_gets_no_call_and_their_sessions_close(db, make):
+    bundle = _admission_bundle(db, make)
+    make.receipt(bundle.owner, "pending")
+    claims = _claims(bundle.run.id, bundle.session.epoch_id, bundle.action.id)
+    assert _admit(claims) == (
+        "closed",
+        {"run_id": bundle.run.id, "attempt_id": None, "reason": "erasure"},
+    )
+
+
+@pytest.mark.invariant("PI-16")
+def test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits(
+    db, make, sandbox
+):
+    from src.api.entities_api.services.runs_service import RunService
+
+    coding = _bundle(db, make)
+    plain = _bundle(db, make, declared=False)
+    service = RunService()
+    service.update_run_status(coding.run.id, "in_progress")
+    service.update_run_status(plain.run.id, "in_progress")
+    assert sandbox.closed == []
+
+    service.update_run_status(coding.run.id, "cancelled")
+    service.update_run_status(plain.run.id, "completed")
+    assert sandbox.closed == [(coding.run.id, "cancelled", None)]
+
+    other = _bundle(db, make)
+    service.update_run_status(other.run.id, "in_progress")
+    service.update_run_status(other.run.id, "completed")
+    assert sandbox.closed[-1] == (other.run.id, "run_ended", None)
+
+
+@pytest.mark.invariant("PI-16")
+@pytest.mark.invariant("INV-COD-05")
+def test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs(
+    db, make, sandbox, no_pause
+):
+    bundle = _bundle(db, make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _set(
+        db,
+        RunExecutionEpoch,
+        lost.epoch_id,
+        last_seen_at=int(time.time()) - lease.stall_seconds() - 5,
+    )
+
+    frames, run, engine = _play(
+        db, bundle, [("call", "terminal", {"command": "true"}), ("answer",)]
+    )
+
+    assert sandbox.closed[0] == (bundle.run.id, "attempt_superseded", lost.epoch_id)
+    # the new attempt's call ran under the new attempt
+    (call,) = sandbox.default.calls
+    assert call.claims["attempt_id"] != lost.epoch_id
+    assert isinstance(call.admitted, dict)
+
+
+# --- INV-COD-07: an unknown outcome is never executed again -------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-07")
+def test_a_coding_call_that_a_lost_worker_left_open_is_never_executed_again(
+    db, make, sandbox, no_pause
+):
+    bundle = _bundle(db, make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    left = _open_action(bundle, lost, "terminal", "call_lost", processing=True)
+    _set(
+        db,
+        RunExecutionEpoch,
+        lost.epoch_id,
+        last_seen_at=int(time.time()) - lease.stall_seconds() - 5,
+    )
+
+    frames, run, engine = _play(db, bundle, [("answer",)])
+
+    assert _status(run) == "completed"
+    assert sandbox.default.calls == []
+    row = db.get(Action, left.id)
+    assert row.status == "failed"
+    assert row.result == {
+        "outcome": "unknown",
+        "detail": safe_errors.ACTION_OUTCOME_UNKNOWN,
+    }
+
+
+@pytest.mark.invariant("INV-COD-07")
+def test_a_call_the_sandbox_cannot_answer_fails_once_in_fixed_words(
+    db, make, sandbox, no_pause
+):
+    double = sandbox(fail=httpx.ConnectError(f"sandbox at {PATH_CANARY} is down"))
+    bundle = _bundle(db, make)
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [("call", "terminal", {"command": "make test"}), ("answer",)],
+    )
+
+    assert len(double.calls) == 1  # never tried again
+    (action,) = db.query(Action).all()
+    assert action.status == "failed"
+    assert action.result["outcome"] == "failed"
+    (told,) = _tool_messages(db, bundle.thread.id)
+    assert told.content == coding_tool.TEXT_UNAVAILABLE
+    assert _status(run) == "completed"
+    assert PATH_CANARY not in json.dumps(frames)
+
+
+# --- INV-COD-10 and INV-COD-18: the record keeps facts; the frames go to the stream only ---------
+
+
+def _edit_answer(tool, arguments):
+    if tool == "terminal":
+        # the stream gets the output as it comes; the model's view is the result's text
+        yield {"type": "output", "data": f"line {FRAME_CANARY}\n" * 40}
+        yield _result(
+            "the model's view\n[exit code: 1]",
+            exit_code=1,
+            output_chars=40 * len(f"line {FRAME_CANARY}\n"),
+            truncated=True,
+            rest=f"tail {FRAME_CANARY}\n",
+        )
+    else:
+        yield _result(
+            "     3\tthe edited line\n",
+            edit={
+                "path": arguments["path"],
+                "diff": f"--- a\n+++ b\n-old\n+{EDIT_CANARY}\n" * 30,
+            },
+        )
+
+
+@pytest.mark.invariant("INV-COD-10")
+@pytest.mark.invariant("INV-COD-18")
+def test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only(
+    db, make, sandbox, no_pause, monkeypatch, caplog, capsys
+):
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setenv("CODING_MAX_OUTPUT_CHARS", "200")
+    double = sandbox(answer=_edit_answer)
+    bundle = _bundle(db, make)
+    path = f"/workspace/{PATH_CANARY}.py"
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [
+            ("call", "terminal", {"command": f"pytest -k {COMMAND_CANARY}"}),
+            (
+                "call",
+                "file_editor",
+                {
+                    "command": "str_replace",
+                    "path": path,
+                    "old_str": "old",
+                    "new_str": CONTENT_CANARY,
+                },
+            ),
+            ("answer",),
+        ],
+    )
+    assert _status(run) == "completed" and len(double.calls) == 2
+    actions = [db.get(Action, c.claims["action_id"]) for c in double.calls]
+
+    # INV-COD-18: per call, in order: the call, its output, its edit, its result
+    coding = _coding_frames(frames)
+    kinds = [f["type"] for f in coding]
+    first_result = kinds.index("coding_result")
+    assert kinds[0] == "coding_call" and set(kinds[1:first_result]) == {"coding_output"}
+    assert kinds[first_result + 1 :] == ["coding_call", "coding_edit", "coding_result"]
+    for frame in coding:
+        assert frame["run_id"] == run.id
+        assert frame["action_id"] in {a.id for a in actions}
+    call = coding[0]
+    assert call["tool"] == "terminal" and call["operation"] == "command"
+    assert call["mode"] == "build" and COMMAND_CANARY in call["command"]
+    shown = "".join(f["content"] for f in coding if f["type"] == "coding_output")
+    assert FRAME_CANARY in shown
+    assert len(shown) <= 200  # capped like the model's view
+    result = coding[first_result]
+    assert result["outcome"] == "ok" and result["exit_code"] == 1
+    assert result["truncated"] is True
+    edit = next(f for f in coding if f["type"] == "coding_edit")
+    assert edit["path"] == path and edit["operation"] == "str_replace"
+    assert EDIT_CANARY in edit["diff"] and len(edit["diff"]) <= 200 + 64
+
+    # INV-COD-10: each call is an Action with its operation and facts, nothing else
+    assert [a.tool_name for a in actions] == ["terminal", "file_editor"]
+    assert [a.function_args for a in actions] == [
+        {"operation": "command"},
+        {"operation": "str_replace"},
+    ]
+    assert actions[0].result == {
+        "operation": "command",
+        "outcome": "ok",
+        "exit_code": 1,
+        "output_chars": 40 * len(f"line {FRAME_CANARY}\n"),
+        "truncated": True,
+        "duration_ms": 7,
+    }
+    finished = [
+        e for e in _events(db, run.id) if e.event_type == v.CODING_CALL_FINISHED
+    ]
+    assert [e.details["tool_name"] for e in finished] == ["terminal", "file_editor"]
+    assert finished[0].details == {
+        "tool_name": "terminal",
+        "turn": finished[0].details["turn"],
+        "operation": "command",
+        "outcome": "ok",
+        "exit_code": 1,
+        "output_chars": 40 * len(f"line {FRAME_CANARY}\n"),
+        "duration_ms": 7,
+        "truncated": True,
+    }
+
+    # the model's view is the thread's tool message (by design); nothing else of a call is kept
+    stored = _stored(db)
+    for canary in CANARIES:
+        assert canary not in stored, canary
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == ["the model's view\n[exit code: 1]", "     3\tthe edited line\n"]
+
+    # and no log line holds any of it
+    printed = capsys.readouterr()
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    for canary in CANARIES:
+        assert canary not in logged, canary
+        assert canary not in printed.out + printed.err, canary
+
+
+@pytest.mark.invariant("INV-COD-10")
+def test_the_session_events_keep_their_facts_and_drop_anything_else(db, make):
+    from src.api.entities_api.routers.sandbox_auth_router import (
+        CodingEventReport,
+        record_coding_session_event,
+    )
+
+    admin = make.user(is_admin=True)
+    caller = principal(admin.id)
+    bundle = _admission_bundle(db, make)
+
+    def report(event_type, details):
+        return answer(
+            record_coding_session_event,
+            CodingEventReport(
+                run_id=bundle.run.id,
+                attempt_id=bundle.session.epoch_id,
+                event_type=event_type,
+                details=details,
+            ),
+            db=db,
+            auth_key=caller,
+        )
+
+    assert report(
+        "coding_session_opened",
+        {"mode": "build", "environment": "standard", "path": PATH_CANARY},
+    ) == (None, {"recorded": True})
+    assert report(
+        "coding_session_closed",
+        {
+            "reason_code": "idle",
+            "calls": 3,
+            "duration_ms": 900,
+            "cpu_seconds": 1.5,
+            "error": CONTENT_CANARY,
+        },
+    ) == (None, {"recorded": True})
+    for bad in (
+        ("coding_session_opened", {"mode": "root", "environment": "standard"}),
+        ("coding_session_opened", {"mode": "build", "environment": "elsewhere"}),
+        ("coding_session_closed", {"reason_code": CONTENT_CANARY}),
+    ):
+        assert report(*bad) == (422, "Invalid coding event.")
+    # only an administrator reports
+    assert (
+        answer(
+            record_coding_session_event,
+            CodingEventReport(
+                run_id=bundle.run.id,
+                attempt_id=bundle.session.epoch_id,
+                event_type="coding_session_closed",
+                details={"reason_code": "idle"},
+            ),
+            db=db,
+            auth_key=principal(bundle.owner.id),
+        )[0]
+        == 403
+    )
+
+    events = [
+        e
+        for e in _events(db, bundle.run.id)
+        if e.event_type in (v.CODING_SESSION_OPENED, v.CODING_SESSION_CLOSED)
+    ]
+    assert [e.details for e in events] == [
+        {"mode": "build", "environment": "standard"},
+        {"reason_code": "idle", "calls": 3, "duration_ms": 900, "cpu_seconds": 1.5},
+    ]
+    stored = _stored(db)
+    assert PATH_CANARY not in stored and CONTENT_CANARY not in stored
+
+
+# --- INV-COD-11: a reply cut off by its completion budget executes none of its calls ----------
+
+
+@pytest.mark.invariant("INV-COD-11")
+def test_a_cut_off_reply_executes_none_of_its_calls(db, make, sandbox, no_pause):
+    bundle = _bundle(db, make)
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [
+            (
+                "cut",
+                "file_editor",
+                {"command": "create", "path": "/workspace/big.py", "file_text": "x ="},
+            ),
+            ("call", "terminal", {"command": "ls"}),
+            ("answer",),
+        ],
+    )
+
+    assert _status(run) == "completed"
+    # only the second turn's call reached the sandbox
+    assert [c.tool for c in sandbox.default.calls] == ["terminal"]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[0] == coding_tool.TEXT_CUT_OFF
+    assert [a.tool_name for a in db.query(Action).all()] == ["terminal"]
+    # the cut-off turn is a turn boundary like any other
+    checkpoints = [e for e in _events(db, run.id) if e.event_type == v.CHECKPOINT]
+    assert [(c.details["turn"], c.details["outcome"]) for c in checkpoints] == [
+        (1, "continue"),
+        (2, "continue"),
+    ]
+
+
+# --- INV-COD-04: the workspace belongs to its thread's owner -------------------------------------
+
+
+class _Workspaces:
+    """Core's client of the sandbox's workspace routes, recording what reached it."""
+
+    def __init__(self):
+        self.calls: list = []
+
+    def __getattr__(self, name):
+        def record(*args, **kwargs):
+            self.calls.append((name, args))
+            return None
+
+        return record
+
+
+@pytest.mark.invariant("INV-COD-04")
+def test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one(
+    db, make, monkeypatch
+):
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+
+    owner, member = make.user(), make.user()
+    thread = make.thread(owner, participants=[member])
+    recorded = _Workspaces()
+    for name in ("create", "import_archive", "status", "export", "delete"):
+        monkeypatch.setattr(
+            routes.coding_workspaces, name, getattr(recorded, name), raising=True
+        )
+
+    def calls(thread_id, caller):
+        auth = principal(caller.id)
+        return [
+            answer(
+                routes.put_workspace,
+                thread_id,
+                routes.WorkspacePut(),
+                db=db,
+                auth_key=auth,
+                asked=(thread_id,),
+            ),
+            answer(
+                routes.get_workspace,
+                thread_id,
+                db=db,
+                auth_key=auth,
+                asked=(thread_id,),
+            ),
+            answer(
+                routes.export_workspace,
+                thread_id,
+                routes.WorkspaceExport(format="diff"),
+                db=db,
+                auth_key=auth,
+                asked=(thread_id,),
+            ),
+            answer(
+                routes.delete_workspace,
+                thread_id,
+                db=db,
+                auth_key=auth,
+                asked=(thread_id,),
+            ),
+        ]
+
+    missing = calls("thread_missing", member)
+    assert missing == [(404, routes.TEXT_THREAD_MISSING)] * 4
+    # a participant who does not own the thread, and a stranger, are told the same
+    assert calls(thread.id, member) == missing
+    assert calls(thread.id, make.user()) == missing
+    assert recorded.calls == []
+
+    # the owner reaches the workspace, under their own id
+    assert answer(
+        routes.get_workspace, thread.id, db=db, auth_key=principal(owner.id)
+    ) == (
+        404,
+        routes.coding_workspaces.TEXT_MISSING,
+    )
+    assert recorded.calls == [("status", (owner.id, thread.id))]
+
+
+@pytest.mark.invariant("INV-COD-04")
+def test_deleting_a_thread_deletes_its_workspace(db, make, monkeypatch):
+    from src.api.entities_api.services import coding_workspaces
+    from src.api.entities_api.services.threads_service import ThreadService
+
+    deleted: list = []
+    monkeypatch.setattr(
+        coding_workspaces,
+        "delete_after_thread",
+        lambda owner_id, thread_id: deleted.append((owner_id, thread_id)),
+    )
+    owner = make.user()
+    thread = make.thread(owner)
+    # someone else's delete is refused and deletes nothing
+    assert answer(ThreadService().delete_thread, thread.id, make.user().id)[0] in (
+        403,
+        404,
+    )
+    assert deleted == []
+    ThreadService().delete_thread(thread.id, owner.id)
+    assert deleted == [(owner.id, thread.id)]
+
+
+# --- the sandbox service: sessions over the real guest helper -----------------------------------
+
+from sandbox.services import account_drain  # noqa: E402
+from sandbox.services.coding import helper  # noqa: E402
+from sandbox.services.coding import session as coding_session  # noqa: E402
+from sandbox.services.coding.environments import CodingEnvironment  # noqa: E402
+from sandbox.services.coding.service import CallAdmission, CodingService  # noqa: E402
+from sandbox.services.coding.settings import CodingSettings  # noqa: E402
+from sandbox.services.coding.workspaces import digest  # noqa: E402
+from sandbox.services.isolation import Launched  # noqa: E402
+
+# Started by the stand-in runtime instead of the runtime's guest: it reads the helper and its
+# configuration exactly as the guest does, and points the workspace and the scratch space at
+# directories of the test, because there is no guest to mount them.
+_GUEST = r"""
+import json, os, sys
+size = b''
+while not size.endswith(b'\n'):
+    byte = os.read(0, 1)
+    if not byte:
+        raise SystemExit(70)
+    size += byte
+size = int(size)
+data = b''
+while len(data) < size:
+    chunk = os.read(0, size - len(data))
+    if not chunk:
+        raise SystemExit(70)
+    data += chunk
+message = json.loads(data.decode('utf-8'))
+config = message['config']
+config['workspace'], config['tmp'] = sys.argv[1], sys.argv[2]
+config['env'] = dict(config['env'], HOME=os.path.join(sys.argv[2], 'home'))
+namespace = {'__name__': 'pd_coding_helper'}
+exec(compile(message['source'], 'pd_coding_helper', 'exec'), namespace)
+namespace['main'](config)
+"""
+
+
+class _StandInRuntime:
+    """Starts the real guest helper as an ordinary process: NO isolation (see the module text).
+
+    It records every launch request, so a proof can read what a real runtime would get.
+    """
+
+    name = "stand-in"
+    tenant_isolated = True
+    host_isolated = True
+
+    def __init__(self, scratch: Path):
+        self.scratch = scratch
+        self.requests: list = []
+        self.processes: list = []
+
+    async def launch_session(self, request):
+        self.requests.append(request)
+        tmp = tempfile.mkdtemp(dir=self.scratch)
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            "-u",
+            "-c",
+            _GUEST,
+            request.workspace,
+            tmp,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
+            limit=16 * 1024 * 1024,
+        )
+        self.processes.append(process)
+        return Launched(
+            process=process,
+            runtime=self.name,
+            cleanup=None,
+            accounting_pid=process.pid,
+        )
+
+
+def _settings(root: Path, **overrides):
+    values = dict(
+        workspace_root=str(root),
+        sessions_per_owner=2,
+        no_output_seconds=5,
+        call_timeout_seconds=20,
+        max_call_timeout_seconds=30,
+        max_output_chars=400,
+        undo_depth=3,
+    )
+    values.update(overrides)
+    return CodingSettings(**values)
+
+
+@pytest.fixture
+def coding(tmp_path):
+    """A coding service over the stand-in runtime; ``coding(**settings)`` builds another."""
+    services: list = []
+
+    def build(**overrides):
+        runtime = _StandInRuntime(tmp_path)
+        events: list = []
+
+        async def record(kind, session, details):
+            events.append((kind, session.run_id, session.attempt_id, details))
+
+        service = CodingService(
+            settings=_settings(tmp_path / f"root{len(services)}", **overrides),
+            environments={
+                "standard": CodingEnvironment(
+                    name="standard",
+                    root="/",
+                    workspace_path="/workspace",
+                    python=sys.executable,
+                    shell="/bin/bash",
+                )
+            },
+            runtime=runtime,
+            events=record,
+        )
+        service.events_seen = events
+        services.append(service)
+        return service
+
+    build.loop = asyncio.new_event_loop()
+    build.run = build.loop.run_until_complete
+    build.default = build()
+    yield build
+    for service in services:
+        build.run(service.close_all())
+    build.loop.close()
+
+
+def _admission(owner="owner_a", thread="thread_a", run="run_a", attempt="att_1", **kw):
+    values = dict(
+        owner_id=owner,
+        thread_id=thread,
+        run_id=run,
+        attempt_id=attempt,
+        action_id="act_1",
+        mode="build",
+        environment="standard",
+    )
+    values.update(kw)
+    return CallAdmission(**values)
+
+
+def _tree(service, admission) -> Path:
+    """The workspace's tree, which the stand-in's guest sees where a guest sees /workspace."""
+    paths = service.store.paths(admission.owner_id, admission.thread_id)
+    return Path(os.path.realpath(paths.tree))
+
+
+def _view(service, admission):
+    return {"command": "view", "path": str(_tree(service, admission))}
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            return handle.read().rsplit(b")", 1)[1].split()[0] != b"Z"
+    except OSError:
+        return False
+
+
+@pytest.mark.invariant("INV-COD-05")
+@pytest.mark.invariant("PI-16")
+def test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older(
+    coding,
+):
+    service = coding.default
+    first = _admission()
+    view = _view(service, first)
+    assert coding.run(service.call(first, "file_editor", view))["outcome"] == "ok"
+    (opened,) = service.live_sessions()
+    old_pid = opened.launched.process.pid
+
+    # another Run of the owner cannot use the workspace while the session lives
+    busy = coding.run(
+        service.call(_admission(run="run_b", attempt="att_9"), "file_editor", view)
+    )
+    assert (busy["outcome"], busy["text"]) == ("refused", coding_session.TEXT_IN_USE)
+
+    # the Run's newer attempt closes the older session first
+    newer = _admission(attempt="att_2")
+    assert coding.run(service.call(newer, "file_editor", view))["outcome"] == "ok"
+    (live,) = service.live_sessions()
+    assert live.attempt_id == "att_2" and live is not opened
+    assert opened.closed_reason == "attempt_superseded"
+    assert not _alive(old_pid)
+    assert [e[0] for e in service.events_seen] == [
+        "coding_session_opened",
+        "coding_session_closed",
+        "coding_session_opened",
+    ]
+    assert service.events_seen[1][3]["reason_code"] == "attempt_superseded"
+
+    # at most two live sessions per owner
+    other = _admission(thread="thread_b", run="run_c", attempt="att_3")
+    assert (
+        coding.run(service.call(other, "file_editor", _view(service, other)))["outcome"]
+        == "ok"
+    )
+    extra = _admission(thread="thread_c", run="run_d", attempt="att_4")
+    third = coding.run(service.call(extra, "file_editor", _view(service, extra)))
+    assert (third["outcome"], third["text"]) == (
+        "refused",
+        coding_session.TEXT_TOO_MANY,
+    )
+
+
+@pytest.mark.invariant("PI-16")
+def test_closing_a_runs_sessions_kills_their_processes_and_reports_why(coding):
+    service = coding.default
+    admission = _admission()
+    started = coding.run(
+        service.call(
+            admission, "terminal", {"command": "sleep 300 & echo started", "timeout": 5}
+        )
+    )
+    assert "started" in started["text"]
+    (session,) = service.live_sessions()
+    pids = coding_session.process_tree(session.launched.accounting_pid)
+    assert len(pids) >= 3  # the helper, its shell and the background sleep
+
+    assert coding.run(service.close_run("run_other", "run_ended")) == 0
+    assert coding.run(service.close_run(admission.run_id, "cancelled")) == 1
+    assert service.live_sessions() == []
+    # the sandbox's first process and, through their terminal's hang-up, the shell and its job
+    # end (a real runtime ends the whole sandbox with its first process); a loaded host may take
+    # a moment to tear a killed process down
+    deadline = time.monotonic() + 10
+    while any(_alive(pid) for pid in pids) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _alive(session.launched.process.pid)
+    assert not any(_alive(pid) for pid in pids)
+    assert service.events_seen[-1][0] == "coding_session_closed"
+    assert service.events_seen[-1][3]["reason_code"] == "cancelled"
+
+
+@pytest.mark.invariant("PI-16")
+def test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored(
+    coding,
+):
+    # A service started under nohup ignores the hang-up, and the interpreter that runs the
+    # helper ignores a broken pipe; an ignored signal survives exec, so the shell must start
+    # with neither, or a job outlives its terminal's hang-up when the session closes (where the
+    # runtime does not end the whole sandbox with its first process) and ``yes | head`` reports
+    # a write error instead of ending as it does on any terminal.
+    service = coding.default
+    admission = _admission()
+    command = 'sleep 300 & yes | head -n 1 >/dev/null; echo "pipe=${PIPESTATUS[0]}"'
+    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        started = coding.run(
+            service.call(admission, "terminal", {"command": command, "timeout": 5})
+        )
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+    assert "pipe=141" in started["text"]  # 128 + SIGPIPE
+    (session,) = service.live_sessions()
+    pids = coding_session.process_tree(session.launched.accounting_pid)
+    assert len(pids) >= 3  # the helper, its shell and the background sleep
+
+    assert coding.run(service.close_run(admission.run_id, "cancelled")) == 1
+    deadline = time.monotonic() + 10
+    while any(_alive(pid) for pid in pids) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not any(_alive(pid) for pid in pids)
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.invariant("PI-16")
+def test_an_erased_owners_sessions_close_and_their_workspaces_are_drained(
+    coding, monkeypatch
+):
+    service = coding.default
+    mine, theirs = _admission(), _admission(owner="owner_b", run="run_b")
+    for admission in (mine, theirs):
+        view = _view(service, admission)
+        assert (
+            coding.run(service.call(admission, "file_editor", view))["outcome"] == "ok"
+        )
+
+    assert coding.run(service.close_owner("owner_a")) == 1
+    assert [s.owner_id for s in service.live_sessions()] == ["owner_b"]
+    # the drain finds the owner's workspaces under the same name as their other directories
+    monkeypatch.setattr(account_drain, "namespace_idle", lambda *a, **k: True)
+    root = Path(service.settings.workspace_root)
+    account_drain.drain_account("owner_a", roots=(root,))
+    assert not (root / digest("owner_a")).exists()
+    assert (root / digest("owner_b")).is_dir()
+
+
+@pytest.mark.invariant("INV-COD-04")
+def test_a_workspace_is_removed_when_its_retention_ends(coding):
+    service = coding.default
+    store = service.store
+    store.create_empty("owner_a", "thread_old")
+    store.create_empty("owner_a", "thread_new")
+    paths = store.paths("owner_a", "thread_old")
+    meta = json.loads(Path(paths.meta).read_text())
+    meta["last_used_at"] = int(time.time()) - service.settings.retention_seconds - 60
+    Path(paths.meta).write_text(json.dumps(meta))
+
+    coding.run(service.sweep())
+    assert store.meta("owner_a", "thread_old") is None
+    assert store.meta("owner_a", "thread_new") is not None
+
+
+# --- INV-COD-02: a session runs only in the runtime that isolates it -----------------------------
+
+
+@pytest.mark.invariant("INV-COD-02")
+def test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_the_host(
+    tmp_path,
+):
+    from sandbox.services.isolation import (
+        HARDENED_LIMITS,
+        IsolationUnavailable,
+        SessionLaunchRequest,
+    )
+    from sandbox.services.isolation.legacy import FirejailRuntime, NoIsolationRuntime
+
+    # A prepared root that the start-up check accepts: only the runtime can refuse it.
+    root = tmp_path / "env"
+    for directory in ("proc", "dev", "tmp", "workspace", "usr/bin", "bin"):
+        (root / directory).mkdir(parents=True)
+    (root / "usr/bin/python3").write_text("")
+    (root / "bin/bash").write_text("")
+    workspaces = tmp_path / "workspaces"
+    workspaces.mkdir()
+    environ = {
+        "CODING_WORKSPACE_ROOT": str(workspaces),
+        "CODING_ENVIRONMENTS": json.dumps({"standard": {"root": str(root)}}),
+    }
+    isolating = CodingService.from_env(environ, _StandInRuntime(tmp_path), euid=0)
+    assert isolating.ready and sorted(isolating.environments) == ["standard"]
+
+    for runtime in (
+        None,
+        NoIsolationRuntime(HARDENED_LIMITS),
+        FirejailRuntime(HARDENED_LIMITS),
+    ):
+        service = CodingService.from_env(environ, runtime, euid=0)
+        assert not service.ready and service.environments == {}
+        refused = asyncio.run(service.call(_admission(), "terminal", {"command": "id"}))
+        assert (refused["outcome"], refused["text"]) == (
+            "failed",
+            coding_session.TEXT_UNAVAILABLE,
+        )
+        if runtime is not None:
+            # and the runtime itself has no session to fall back to
+            with pytest.raises(IsolationUnavailable):
+                asyncio.run(
+                    runtime.launch_session(
+                        SessionLaunchRequest(
+                            root="/",
+                            workspace=str(tmp_path),
+                            workspace_path="/workspace",
+                            read_only=False,
+                            command=("/bin/true",),
+                            env={},
+                            limits=HARDENED_LIMITS,
+                        )
+                    )
+                )
+    assert not list(workspaces.iterdir())  # no workspace was made either
+
+
+@pytest.mark.invariant("INV-COD-02")
+def test_the_guest_gets_no_credential_and_its_spec_closes_the_network(
+    coding, monkeypatch
+):
+    from sandbox.services.isolation.gvisor import (
+        GVisorSettings,
+        build_session_spec,
+        runsc_command,
+    )
+
+    monkeypatch.setenv("ADMIN_API_KEY", "admin-" + CONTENT_CANARY)
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", "secret-" + CONTENT_CANARY)
+    service = coding.default
+    admission = _admission()
+    coding.run(service.call(admission, "file_editor", _view(service, admission)))
+    (request,) = service.runtime.requests
+    assert dict(request.env) == coding_session.guest_environment(
+        service.environments["standard"]
+    )
+    assert CONTENT_CANARY not in json.dumps(dict(request.env))
+
+    spec = build_session_spec(request=request)
+    assert {n["type"] for n in spec["linux"]["namespaces"]} >= {"network", "pid"}
+    process = spec["process"]
+    assert process["noNewPrivileges"] is True
+    assert all(caps == [] for caps in process["capabilities"].values())
+    assert spec["root"]["readonly"] is True
+    assert sorted(m["destination"] for m in spec["mounts"]) == sorted(
+        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace"]
+    )
+    assert "--network=none" in runsc_command(
+        GVisorSettings(), bundle="b", container_id="c", rootless=True
+    )
+
+
+# --- INV-COD-09: plan mode ------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-09")
+def test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change(coding):
+    service = coding.default
+    plan = _admission(mode="plan")
+    target = _tree(service, plan)  # not made yet
+    assert not target.exists()
+
+    view = coding.run(service.call(plan, "file_editor", _view(service, plan)))
+    assert view["outcome"] == "ok"
+    (request,) = service.runtime.requests
+    assert request.read_only is True
+
+    for arguments in (
+        {"command": "create", "path": "/workspace/a.py", "file_text": "x = 1\n"},
+        {"command": "str_replace", "path": "/workspace/a.py", "old_str": "x"},
+        {"command": "insert", "path": "/workspace/a.py", "insert_line": 0},
+        {"command": "undo_edit", "path": "/workspace/a.py"},
+    ):
+        # refused by the service before the guest, and by the guest's editor too
+        refused = service._request("file_editor", arguments, plan)
+        assert (refused["outcome"], refused["text"]) == ("refused", helper.TEXT_PLAN)
+        editor = helper.Editor(
+            {"workspace": str(target.parent), "mode": "plan", "max_output_chars": 400}
+        )
+        assert editor.run(dict(arguments))["text"] == helper.TEXT_PLAN
+    assert list(_tree(service, plan).iterdir()) == []
+
+    build = _admission(thread="thread_b", run="run_b")
+    coding.run(service.call(build, "file_editor", _view(service, build)))
+    assert service.runtime.requests[-1].read_only is False
+
+
+# --- INV-COD-03, INV-COD-07, INV-COD-08: the editor ----------------------------------------------
+
+
+def _editor(tmp_path, mode="build", **config):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(exist_ok=True)
+    values = {
+        "workspace": str(workspace),
+        "mode": mode,
+        "max_output_chars": 4000,
+        "max_edit_bytes": 1 << 20,
+    }
+    values.update(config)
+    return helper.Editor(values), workspace
+
+
+def _edit(editor, **request):
+    return editor.run(request)
+
+
+@pytest.mark.invariant("INV-COD-03")
+def test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out(
+    tmp_path,
+):
+    editor, workspace = _editor(tmp_path)
+    outside = tmp_path / "host-secret.txt"
+    outside.write_text(f"{CONTENT_CANARY}\n")
+    (workspace / "out").symlink_to(outside)
+    (workspace / "up").symlink_to(tmp_path)
+    (workspace / "real.txt").write_text("fine\n")
+
+    for path in (
+        "real.txt",  # not absolute
+        str(outside),
+        str(workspace / ".." / "host-secret.txt"),
+        str(workspace / "out"),
+        str(workspace / "up" / "host-secret.txt"),
+        str(workspace) + "\x00/real.txt",
+    ):
+        for request in (
+            {"command": "view", "path": path},
+            {"command": "str_replace", "path": path, "old_str": "x", "new_str": "y"},
+            {"command": "insert", "path": path, "insert_line": 0, "new_str": "y"},
+        ):
+            result = editor.run(dict(request))
+            assert (result["outcome"], result["text"]) == (
+                "refused",
+                helper.TEXT_PATH,
+            ), (path, request["command"])
+    # a file made through a link that leads out is refused too, and nothing was written there
+    result = _edit(
+        editor,
+        command="create",
+        path=str(workspace / "up" / "planted.txt"),
+        file_text="x",
+    )
+    assert result["text"] == helper.TEXT_PATH
+    assert not (tmp_path / "planted.txt").exists()
+    assert outside.read_text() == f"{CONTENT_CANARY}\n"
+    # inside the workspace everything works
+    assert _edit(editor, command="view", path=str(workspace / "real.txt"))["text"] == (
+        "     1\tfine\n"
+    )
+
+
+@pytest.mark.invariant("INV-COD-08")
+def test_str_replace_changes_a_text_only_when_it_occurs_exactly_once(tmp_path):
+    editor, workspace = _editor(tmp_path)
+    target = workspace / "a.py"
+    target.write_text("x = 1\ny = 2\nx = 1\n")
+
+    twice = _edit(
+        editor, command="str_replace", path=str(target), old_str="x = 1", new_str="z"
+    )
+    assert (twice["outcome"], twice["text"]) == (
+        "refused",
+        helper.TEXT_SEVERAL.format(count=2, lines="1, 3"),
+    )
+    never = _edit(
+        editor, command="str_replace", path=str(target), old_str="w = 0", new_str="z"
+    )
+    assert (never["outcome"], never["text"]) == ("refused", helper.TEXT_NOT_FOUND)
+    assert target.read_text() == "x = 1\ny = 2\nx = 1\n"
+
+    once = _edit(
+        editor,
+        command="str_replace",
+        path=str(target),
+        old_str="y = 2",
+        new_str="y = 3",
+    )
+    assert once["outcome"] == "ok"
+    assert target.read_text() == "x = 1\ny = 3\nx = 1\n"
+    assert "-y = 2" in once["edit"]["diff"] and "+y = 3" in once["edit"]["diff"]
+
+
+@pytest.mark.invariant("INV-COD-08")
+def test_create_never_overwrites_and_insert_names_a_line_that_exists(tmp_path):
+    editor, workspace = _editor(tmp_path)
+    target = workspace / "pkg" / "a.py"
+    made = _edit(editor, command="create", path=str(target), file_text="one\ntwo\n")
+    assert made["outcome"] == "ok" and target.read_text() == "one\ntwo\n"
+
+    again = _edit(editor, command="create", path=str(target), file_text="other\n")
+    assert (again["outcome"], again["text"]) == ("refused", helper.TEXT_EXISTS)
+    assert target.read_text() == "one\ntwo\n"
+
+    for line in (-1, 3, 99):
+        past = _edit(
+            editor, command="insert", path=str(target), insert_line=line, new_str="x"
+        )
+        assert (past["outcome"], past["text"]) == (
+            "refused",
+            helper.TEXT_LINE.format(count=2),
+        ), line
+    assert target.read_text() == "one\ntwo\n"
+    inserted = _edit(
+        editor, command="insert", path=str(target), insert_line=2, new_str="three"
+    )
+    assert inserted["outcome"] == "ok" and target.read_text() == "one\ntwo\nthree\n"
+
+
+@pytest.mark.invariant("INV-COD-08")
+def test_every_refusal_of_the_editor_is_one_of_its_fixed_texts(tmp_path):
+    editor, workspace = _editor(tmp_path, max_edit_bytes=64)
+    (workspace / "bin").write_bytes(b"\x00\x01\x02")
+    (workspace / "big.txt").write_text("y" * 100)
+    (workspace / "dir").mkdir()
+    fixed = {
+        helper.TEXT_PATH,
+        helper.TEXT_MISSING,
+        helper.TEXT_EXISTS,
+        helper.TEXT_NOT_FOUND,
+        helper.TEXT_BINARY,
+        helper.TEXT_TOO_LARGE,
+        helper.TEXT_PLAN,
+        helper.TEXT_PARAMETER,
+        helper.TEXT_NOT_FILE,
+        helper.TEXT_FAILED,
+    }
+    w = str(workspace)
+    requests = [
+        {"command": "view", "path": f"{w}/{PATH_CANARY}"},
+        {"command": "view", "path": f"{w}/bin"},
+        {"command": "view", "path": f"{w}/big.txt", "view_range": "1"},
+        {"command": "view", "path": f"{w}/big.txt", "view_range": [5, 9]},
+        {"command": "str_replace", "path": f"{w}/big.txt", "old_str": "y"},
+        {"command": "str_replace", "path": f"{w}/dir", "old_str": "y"},
+        {"command": "create", "path": f"{w}/n.txt", "file_text": "z" * 100},
+        {"command": "create", "path": f"{w}/n.txt"},
+        {"command": "insert", "path": f"{w}/big.txt", "insert_line": "1"},
+        {"command": "rm", "path": w},
+        {"command": "undo_edit", "path": f"{w}/big.txt"},
+    ]
+    for request in requests:
+        result = editor.run(dict(request))
+        assert result["outcome"] == "refused", request
+        text = result["text"]
+        assert text in fixed or text == helper.TEXT_LINE.format(count=1), text
+        assert PATH_CANARY not in text
+
+
+@pytest.mark.invariant("INV-COD-07")
+def test_an_edit_is_the_old_or_the_new_content_whatever_happens(tmp_path, monkeypatch):
+    editor, workspace = _editor(tmp_path)
+    target = workspace / "a.py"
+    before = "".join(f"line {n}\n" for n in range(2000))
+    target.write_text(before)
+
+    def broken(descriptor):
+        raise OSError(28, "No space left on device")
+
+    # the disk fails while the new content is written
+    monkeypatch.setattr(helper.os, "fsync", broken)
+    failed = _edit(
+        editor,
+        command="str_replace",
+        path=str(target),
+        old_str="line 7\n",
+        new_str="seven\n" * 1000,
+    )
+    assert (failed["outcome"], failed["text"]) == ("refused", helper.TEXT_FAILED)
+    made = _edit(
+        editor, command="create", path=str(workspace / "b.py"), file_text="new\n"
+    )
+    assert (made["outcome"], made["text"]) == ("refused", helper.TEXT_FAILED)
+    # the file is its old content, and nothing half-written is left beside it
+    assert target.read_text() == before
+    assert sorted(p.name for p in workspace.iterdir()) == ["a.py"]
+
+
+@pytest.mark.invariant("INV-COD-07")
+@pytest.mark.invariant("INV-COD-03")
+def test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach(coding):
+    service = coding.default
+    admission = _admission()
+
+    def edit(**arguments):
+        return coding.run(service.call(admission, "file_editor", arguments))
+
+    service.store.ensure(admission.owner_id, admission.thread_id)
+    tree = _tree(service, admission)
+    real = tree / f"{PATH_CANARY}.py"
+    real.write_text("v1\n")
+    guest = str(real)
+    assert (
+        edit(command="str_replace", path=guest, old_str="v1", new_str="v2")["outcome"]
+        == "ok"
+    )
+    assert real.read_text() == "v2\n"
+
+    undone = edit(command="undo_edit", path=guest)
+    assert undone["outcome"] == "ok" and real.read_text() == "v1\n"
+    again = edit(command="undo_edit", path=guest)
+    assert (again["outcome"], again["text"]) == ("refused", coding_session.TEXT_NO_UNDO)
+    assert real.read_text() == "v1\n"
+
+    # the history lives beside the tree, never in it, and names no path
+    paths = service.store.paths(admission.owner_id, admission.thread_id)
+    assert not Path(paths.undo).is_relative_to(tree)
+    meta = Path(paths.meta).read_text()
+    assert PATH_CANARY not in meta
+    assert all(PATH_CANARY not in p.name for p in Path(paths.undo).iterdir())
+
+
+# --- INV-COD-06: bounded calls and sessions -----------------------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-06")
+def test_output_keeps_its_head_and_tail_and_marks_what_was_left_out():
+    collector = helper.Collector(100)
+    streamed = "".join(collector.take(f"{n:04d}\n") for n in range(1000))
+    view = collector.view()
+    assert streamed == view[:50]  # the head is streamed as it comes
+    assert view.startswith("0000\n0001\n")
+    assert view.endswith("0998\n0999\n")
+    assert "[... 4,900 characters omitted ...]" in view
+    assert collector.total == 5000 and collector.omitted == 4900
+    text, total, truncated = helper.cap_text("x" * 10, 100)
+    assert (text, total, truncated) == ("x" * 10, 10, False)
+
+
+@pytest.mark.invariant("INV-COD-06")
+def test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped(coding):
+    service = coding(
+        max_call_timeout_seconds=1, no_output_seconds=20, max_output_chars=200
+    )
+    admission = _admission()
+    began = time.monotonic()
+    slow = coding.run(
+        service.call(admission, "terminal", {"command": "sleep 4", "timeout": 600})
+    )
+    assert time.monotonic() - began < 3.5
+    assert slow["still_running"] is True
+    assert "[still running after the call's timeout of 1 s]" in slow["text"]
+    stopped = coding.run(
+        service.call(admission, "terminal", {"command": "C-c", "is_input": True})
+    )
+    assert stopped["outcome"] == "ok"
+
+    loud = coding.run(
+        service.call(admission, "terminal", {"command": "seq 1 5000", "timeout": 1})
+    )
+    view = loud["text"]
+    assert view.startswith("1\n2\n3\n") and "\n5000\n" in view
+    assert "characters omitted" in view
+    assert loud["truncated"] is True and loud["output_chars"] > 20000
+    # the output is cut to its cap, head and tail, with the omission marked; the fact line
+    # follows it
+    body, _, facts = view.rpartition("\n[exit code: ")
+    assert facts.startswith("0] ")
+    assert len(body) <= 200 + len(helper.omission_line(99_999))
+
+
+@pytest.mark.invariant("INV-COD-06")
+def test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time(
+    coding, monkeypatch
+):
+    service = coding(sessions_per_owner=3)
+
+    def opened(thread):
+        admission = _admission(thread=thread, run=f"run_{thread}")
+        view = _view(service, admission)
+        assert (
+            coding.run(service.call(admission, "file_editor", view))["outcome"] == "ok"
+        )
+        return service.sessions[(admission.owner_id, admission.thread_id)]
+
+    idle = opened("idle")
+    coding.run(service.sweep(now=idle.last_call_at + service.settings.idle_seconds + 1))
+    assert idle.closed_reason == "idle"
+
+    old = opened("old")
+    old.last_call_at = old.opened_at + service.settings.lifetime_seconds
+    coding.run(service.sweep(now=old.opened_at + service.settings.lifetime_seconds + 1))
+    assert old.closed_reason == "lifetime"
+
+    busy = opened("busy")
+    monkeypatch.setattr(
+        type(busy), "measure_cpu", lambda self: service.settings.cpu_seconds + 1.0
+    )
+    coding.run(service.sweep(now=busy.last_call_at + 1))
+    assert busy.closed_reason == "limit"
+    assert service.live_sessions() == []
+    assert [
+        e[3]["reason_code"] for e in service.events_seen if e[0].endswith("closed")
+    ] == [
+        "idle",
+        "lifetime",
+        "limit",
+    ]
+
+
+@pytest.mark.invariant("INV-COD-06")
+def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_positive():
+    from sandbox.services.coding.settings import (
+        CodingConfigError,
+        coding_settings_from_env,
+    )
+
+    defaults = coding_settings_from_env({})
+    assert defaults == CodingSettings()
+    for name in (
+        "idle_seconds",
+        "lifetime_seconds",
+        "memory_bytes",
+        "processes",
+        "tmp_bytes",
+        "cpu_seconds",
+        "call_timeout_seconds",
+        "max_call_timeout_seconds",
+        "no_output_seconds",
+        "max_output_chars",
+        "max_edit_bytes",
+        "workspace_bytes",
+        "sessions_per_owner",
+    ):
+        assert getattr(defaults, name) > 0, name
+    for setting in ("CODING_SESSION_IDLE_SECONDS", "CODING_MAX_OUTPUT_CHARS"):
+        for bad in ("0", "-5", "ten"):
+            with pytest.raises(CodingConfigError) as refused:
+                coding_settings_from_env({setting: bad})
+            assert bad not in str(refused.value)

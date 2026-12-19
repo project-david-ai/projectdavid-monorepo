@@ -2,13 +2,13 @@
 
 Executable form of the constitution (`.specify/memory/constitution.md`) and of the domain model
 in `specs/` (the overview in `001-platform-baseline/`, one spec per bounded context in `002` to
-`015`). Every invariant in `invariants.yaml` is proved by at least one
+`016`). Every invariant in `invariants.yaml` is proved by at least one
 test here; known gaps are strict expected failures; `mutation/kill_list.yaml` lists the faults
 the suite is required to catch.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 2 min)
-python -m pytest                     # plus the 719 required mutants (about 15 min on 4 cores)
+python -m pytest                     # plus the 773 required mutants (about 20 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);
@@ -19,7 +19,7 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 | File | Purpose |
 |---|---|
 | `invariants.yaml` | the catalogue: contexts, invariants, gaps (single source of truth) |
-| `test_<context>.py` | the proofs, marked `@pytest.mark.invariant(...)` and `@gap(...)` (`test_error_text.py` proves INV-ARC-03 by behaviour; `test_run_completion.py` proves PI-13 by running the real workers and the real engine; `test_tool_history.py` proves PI-17 by running the real prompt renderers, the real vLLM worker and the real engine's accumulation; `test_sandbox.py` proves the sandbox context by running the real isolation code and real processes, and its real-runtime counterparts, which need Firejail and gVisor installed, are `apps/core/tests/sandbox_isolation`, run by `.github/workflows/sandbox-isolation.yml`; `test_agent_harness.py` proves the agent harness by running the real `OrchestratorCore.process_conversation`, Run and Action services and execution ledger over the suite's database with a scripted provider and scripted tools; `test_execution_authority.py` proves the execution authority context by running the real dispatcher, the real consumer handover, the real Run and Assistant services, the real signer and the real route table, `test_execution_authority_boundaries.py` proves its second half (the kinds of key, the Assistant a message names, the web cache's tenant, the credentials that no source file may carry, the audit of old Runs and the training application's key check) the same way, `test_openai_compat.py` proves the OpenAI-compatible route of spec 016 by driving the real application over a scripted provider, billing service and local servers, and `test_iam.py` walks every route that names a resource) |
+| `test_<context>.py` | the proofs, marked `@pytest.mark.invariant(...)` and `@gap(...)` (`test_error_text.py` proves INV-ARC-03 by behaviour; `test_run_completion.py` proves PI-13 by running the real workers and the real engine; `test_tool_history.py` proves PI-17 by running the real prompt renderers, the real vLLM worker and the real engine's accumulation; `test_sandbox.py` proves the sandbox context by running the real isolation code and real processes, and its real-runtime counterparts, which need Firejail and gVisor installed, are `apps/core/tests/sandbox_isolation`, run by `.github/workflows/sandbox-isolation.yml`; `test_agent_harness.py` proves the agent harness by running the real `OrchestratorCore.process_conversation`, Run and Action services and execution ledger over the suite's database with a scripted provider and scripted tools; `test_execution_authority.py` proves the execution authority context by running the real dispatcher, the real consumer handover, the real Run and Assistant services, the real signer and the real route table, `test_execution_authority_boundaries.py` proves its second half (the kinds of key, the Assistant a message names, the web cache's tenant, the credentials that no source file may carry, the audit of old Runs and the training application's key check) the same way, `test_openai_compat.py` proves the OpenAI-compatible route of spec 016 by driving the real application over a scripted provider, billing service and local servers, `test_coding_agent.py` proves the coding context of spec 016 by running the real guest helper as an ordinary process (a stand-in for gVisor, whose own probes are `apps/core/tests/sandbox_isolation/test_coding_sessions.py`), the real sandbox service and routes, and the real engine with a scripted provider, and `test_iam.py` walks every route that names a resource) |
 | `error_text_scan.py` | the scan behind INV-ARC-03: finds a handler that catches everything and sends the text of the exception it caught (used by `test_structure.py`, pinned by `test_harness.py`) |
 | `test_registry.py` | catalogue, markers, kill list, contracts and context specs agree |
 | `test_harness.py` | the suite imports the configured code root, and the error text scan finds what it must and leaves alone what it must not |

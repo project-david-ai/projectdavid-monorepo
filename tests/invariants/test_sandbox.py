@@ -2463,13 +2463,18 @@ def test_the_sandbox_image_gives_its_user_no_way_to_root(code_root):
         for line in (docker / "Dockerfile").read_text("utf-8").splitlines()
         if not line.lstrip().startswith("#")
     )
-    packages = re.search(
-        r"apt-get install -y --no-install-recommends \\\n(.*?)&& apt-get clean",
-        text,
-        flags=re.S,
+    # Every stage of the image: the service's runtime and the root that coding sessions see.
+    stages = re.split(r"^FROM\s+\S+\s+AS\s+(\S+)\s*$", text, flags=re.M)
+    bodies = dict(zip(stages[1::2], stages[2::2]))
+    install = re.compile(
+        r"apt-get install -y --no-install-recommends \\\n(.*?)&& apt-get clean", re.S
     )
-    assert packages, "the package list of the image moved"
-    assert "sudo" not in packages.group(1).split()
+    assert install.search(
+        bodies.get("sandbox-runtime", "")
+    ), "the package list of the image moved"
+    for name, body in bodies.items():
+        for packages in install.findall(body):
+            assert "sudo" not in packages.split(), name
     assert "sudoers" not in text and "NOPASSWD" not in text
     # The service, and so every shell it starts, runs as the unprivileged user.
     assert "user=sandboxuser" in (docker / "supervisord.conf").read_text("utf-8")

@@ -81,6 +81,10 @@ contexts:
     name: Execution authority (who decides what an execution may do)
     aggregates: [ToolAuthority, RunBookkeeping, ExecutionBoundary]
     spec: specs/015-execution-authority
+  coding:
+    name: Coding agent (workspaces and sessions)
+    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation]
+    spec: specs/016-coding-agent
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -1542,7 +1546,9 @@ invariants:
       routes to a platform handler (the sandboxed and outbound tools, file search, the scratchpad
       and the delegation tools) runs only if the Assistant's own declaration authorises that
       name: a platform tool type authorises the functions that type provides, and a function
-      definition authorises only the orchestration tools that may be declared that way. A call
+      definition authorises only the orchestration tools that may be declared that way. The
+      coding tool's two functions are authorised by neither: only by the snapshot of an Agent Mode
+      Run that declares the coding tool (INV-COD-01). A call
       that is not authorised is refused with a message to the model and no handler runs, in
       every execution mode. The decision fails closed: an Assistant whose declaration cannot be
       read authorises nothing, and a malformed declaration authorises nothing.
@@ -1558,9 +1564,9 @@ invariants:
     rule: >-
       There is one list of routed tools. The names the dispatcher sends to a platform handler,
       the names the authorisation decision covers, the names an MCP alias may not take, the
-      names the platform tool types provide and the platform's tool lists are the same set (a
-      research worker is offered a subset), so a handler cannot be added to the dispatcher
-      without the decision covering it.
+      names the platform tool types provide, with the delegation tools and the coding tool's two
+      functions, and the platform's tool lists are the same set (a research worker is offered a
+      subset), so a handler cannot be added to the dispatcher without the decision covering it.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/tool_authority.py
@@ -1875,6 +1881,215 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin
       - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::ENGINEER_DELEGATION_UNAVAILABLE
+  # ------------------------------------------------------------------ coding agent
+  - id: INV-COD-01
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The coding tool is offered and executed only for an Agent Mode Run whose own snapshot
+      declares it with an explicit mode, plan or build. The Assistant's routes refuse, in fixed
+      words, a declaration without a mode, with a field or an environment that is unknown, with
+      network, made twice, beside a function named terminal or file_editor, or on an Assistant
+      that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or
+      change it. The two definitions, the instruction block and the dispatcher's authorisation of
+      the two names come from the Run's snapshot alone, so a Run without the declaration is offered
+      nothing new and its calls to those names run no handler. A coding Run is refused, in fixed
+      words, by a route that cannot call tools.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal
+      - apps/core/src/api/entities_api/services/coding_tool.py::run_tools_refusal
+      - apps/core/src/api/entities_api/services/coding_tool.py::run_declaration
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+  - id: INV-COD-02
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Every coding command and file operation executes in a session sandbox of the runtime that
+      separates tenants and hides the host (gVisor), with no network (a network namespace of its
+      own and the runtime's network off), an environment of listed names that holds no platform
+      credential, no capability and bounded resources. The sandbox service turns coding sessions
+      off unless its runtime is that one; a session that cannot start refuses the call in fixed
+      words, and nothing runs under another runtime or through the legacy shell path.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/service.py::from_env
+      - apps/core/src/api/sandbox/services/coding/session.py::guest_environment
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
+      - apps/core/src/api/sandbox/services/isolation/base.py::launch_session
+  - id: INV-COD-03
+    kind: aggregate
+    context: coding
+    aggregate: CodingWorkspace
+    rule: >-
+      File operations act only under the workspace's mount path, resolved inside the guest: the
+      editor refuses, in fixed words, a path that leads outside it, through a link or not. The
+      host never reads or writes a file of the workspace: an import and an export run in a sandbox
+      of their own, the editor runs in the session's guest, and the host only moves, measures
+      (without following a link) and removes whole trees. The baseline of an import is never
+      mounted into a session, and the undo history is kept on the host, out of the guest's reach.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::Editor
+      - apps/core/src/api/sandbox/services/coding/service.py::import_archive
+      - apps/core/src/api/sandbox/services/coding/service.py::export
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore
+      - apps/core/src/api/sandbox/services/coding/transfer_guest.py
+  - id: INV-COD-04
+    kind: aggregate
+    context: coding
+    aggregate: CodingWorkspace
+    rule: >-
+      A workspace belongs to its thread's owner and is kept under the owner and the thread: only a
+      call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace
+      routes answer a thread that the caller does not own, a participant's included, like a
+      missing one. A workspace is deleted at the end of its retention, by its owner, with its
+      thread, and by its owner's erasure, which also closes the owner's sessions; an owner under
+      erasure has no call admitted.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
+      - apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread
+      - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/sandbox/services/coding/service.py::sweep
+      - apps/core/src/api/sandbox/services/account_drain.py
+      - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
+  - id: INV-COD-05
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A workspace has at most one live session, and a session belongs to one attempt of one Run.
+      A call is admitted only while its attempt is the Run's newest, its lease is held and its
+      Run is in progress, checked under the Run's row lock with values from the Run, never from
+      the request; the first call of a newer attempt closes the older attempt's session first, and
+      a call of a superseded or ended attempt executes nothing and closes its session. An owner
+      has at most the configured number of live sessions.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/sandbox/services/coding/service.py::call
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+  - id: INV-COD-06
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Every shell call returns within its timeout, which the session bounds; output shown to the
+      model is capped with its head and its tail kept and the omission marked. A session is
+      bounded in idle time, lifetime, memory, processes, open files, private /tmp, workspace size
+      and CPU time (measured on the host), and is closed when it passes a bound.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::Shell
+      - apps/core/src/api/sandbox/services/coding/helper.py::Collector
+      - apps/core/src/api/sandbox/services/coding/helper.py::clamp_timeout
+      - apps/core/src/api/sandbox/services/coding/service.py::sweep
+      - apps/core/src/api/sandbox/services/coding/settings.py::coding_settings_from_env
+  - id: INV-COD-07
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding call whose outcome is unknown when its worker is lost is never executed again: the
+      recovery closes it as unknown and the next attempt does not replay it. A call that the
+      sandbox cannot answer fails once, in fixed words. Each editor change is atomic (the file
+      holds its old or its new content) and can be undone once.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::write_atomic
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::pop_undo
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+  - id: INV-COD-08
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      `str_replace` changes a file only when its text occurs exactly once; `create` never
+      overwrites; `insert` names a line that exists; every refusal of the editor is a fixed text
+      whose only variables are numbers.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::do_str_replace
+      - apps/core/src/api/sandbox/services/coding/helper.py::do_create
+      - apps/core/src/api/sandbox/services/coding/helper.py::do_insert
+      - apps/core/src/api/sandbox/services/coding/helper.py::EditRefused
+  - id: INV-COD-09
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      In plan mode the workspace is mounted read-only, the editor is offered `view` only and
+      refuses every other command; the mode is the Run's snapshot and nothing in a request or a
+      call widens it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_tool.py::tool_definitions
+      - apps/core/src/api/sandbox/services/coding/service.py::_open
+      - apps/core/src/api/sandbox/services/coding/service.py::_request
+  - id: INV-COD-10
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Every coding call is an Action of its Run, and the harness records its end with the tool,
+      the operation, the outcome, the exit code, sizes and durations. Neither the Action nor the
+      ledger nor a log line holds a command, a path, file content, output or an error text.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_tool.py::stored_arguments
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_coding_facts
+      - apps/core/src/api/entities_api/harness/hooks.py::coding_call_facts
+  - id: INV-COD-11
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A tool call in a reply that its completion budget cut off is not executed: where the
+      worker's stream hands the engine such a reply, each call of the reply gets the fixed text
+      that asks for smaller steps, nothing reaches the sandbox, and the turn ends with its
+      checkpoint (a stream that requires native tool calls refuses a cut-off reply itself, before
+      the engine sees a call: spec 016, E42).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+  - id: INV-COD-18
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The coding frames of a Run's stream (`coding_call`, `coding_output`, `coding_edit`,
+      `coding_result`) go only to the stream of the request that drives the Run, carry output and
+      diffs capped like the model's view, and are never stored or logged; the record of a coding
+      call stays what INV-COD-10 allows.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_Budget
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+  - id: PI-16
+    kind: process
+    context: coding
+    spans: [coding, harness, sandbox]
+    rule: >-
+      A coding command runs only while its Run's attempt is current, inside the sandbox made for
+      that attempt, and has no effect after the attempt ends: whichever way the attempt ends (the
+      Run completes, fails or is cancelled, a newer attempt takes over, the owner is erased) Core
+      asks the sandbox, once the ending has committed, to close the attempt's session, and the
+      session's processes are killed; a call that arrives later is refused at admission and closes
+      what is left.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_tool.py::close_after_commit
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/sandbox/services/coding/service.py::close_run
+      - apps/core/src/api/sandbox/services/coding/helper.py::default_signals
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture

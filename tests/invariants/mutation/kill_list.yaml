@@ -3350,8 +3350,8 @@ mutants:
     invariant: INV-SBX-03
     file: apps/core/src/api/sandbox/services/isolation/gvisor.py
     edits:
-      - find: "for kind in (\"pid\", \"ipc\", \"uts\", \"mount\", \"network\")"
-        replace: "for kind in (\"pid\", \"ipc\", \"uts\", \"mount\")"
+      - find: "GUEST_NAMESPACES = (\"pid\", \"ipc\", \"uts\", \"mount\", \"network\")"
+        replace: "GUEST_NAMESPACES = (\"pid\", \"ipc\", \"uts\", \"mount\")"
     tests: [test_sandbox.py::test_the_guest_holds_no_privilege_and_has_no_network]
     rationale: The guest shares the network namespace of the host.
 
@@ -3377,8 +3377,8 @@ mutants:
     invariant: INV-SBX-03
     file: apps/core/src/api/sandbox/services/isolation/gvisor.py
     edits:
-      - find: "                kind: []\n"
-        replace: "                kind: [\"CAP_SYS_ADMIN\"]\n"
+      - find: "            kind: []\n"
+        replace: "            kind: [\"CAP_SYS_ADMIN\"]\n"
     tests: [test_sandbox.py::test_the_guest_holds_no_privilege_and_has_no_network]
     rationale: The guest process keeps a capability.
 
@@ -4041,8 +4041,8 @@ mutants:
     invariant: INV-SBX-10
     file: apps/core/src/api/sandbox/services/isolation/gvisor.py
     edits:
-      - find: "                        asyncio.subprocess.PIPE\n                        if request.shell\n"
-        replace: "                        asyncio.subprocess.DEVNULL\n                        if request.shell\n"
+      - find: "asyncio.subprocess.PIPE if request.shell else"
+        replace: "asyncio.subprocess.DEVNULL if request.shell else"
     tests: [test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code]
     rationale: runsc gives the sandboxed shell no input, so no command reaches it and the Computer tool is broken in the default runtime.
 
@@ -4090,6 +4090,15 @@ mutants:
         replace: "    firejail \\\n    sudo \\\n"
     tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
     rationale: The image installs sudo again.
+
+  - id: M-SBX10-14
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "        ripgrep \\\n"
+        replace: "        ripgrep \\\n        sudo \\\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
+    rationale: The root that coding sessions see installs sudo, in a stage of its own.
 
   - id: M-SBX11-01
     invariant: INV-SBX-11
@@ -5311,8 +5320,8 @@ mutants:
     invariant: INV-AUT-02
     file: apps/core/src/api/entities_api/services/tool_authority.py
     edits:
-      - find: "    frozenset().union(*PLATFORM_TYPE_TOOL_NAMES.values()) | DELEGATION_TOOL_NAMES\n"
-        replace: "    frozenset().union(*PLATFORM_TYPE_TOOL_NAMES.values())\n"
+      - find: "    | DELEGATION_TOOL_NAMES\n"
+        replace: ""
     tests: [test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names]
     rationale: The delegation tools drop out of the registry, so the dispatcher routes names that the decision does not know.
 
@@ -5333,6 +5342,15 @@ mutants:
         replace: "    _PLATFORM_TOOL_NAMES: frozenset = frozenset(\n        {\n            \"code_interpreter\",\n            \"computer\",\n            \"file_search\",\n            \"read_web_page\",\n            \"scroll_web_page\",\n            \"search_web_page\",\n            \"perform_web_search\",\n        }\n    )\n"
     tests: [test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names]
     rationale: The gate goes back to a list of its own that leaves out the scratchpad and the delegation tools, so those run without a declaration.
+
+  - id: M-AUT02-04
+    invariant: INV-AUT-02
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "    | CODING_TOOL_NAMES\n"
+        replace: ""
+    tests: [test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names]
+    rationale: The coding tool's names drop out of the registry, so the dispatcher routes names that the MCP alias check does not reserve.
 
   - id: M-AUT03-01
     invariant: INV-AUT-03
@@ -6582,3 +6600,474 @@ mutants:
         replace: "        if False:\n"
     tests: [test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path]
     rationale: The stateless mode sends a fine-tuned model's id that did not resolve for the caller to the configured server, which may serve it anyway.
+
+  # ---------------------------------------------------------------- the coding agent (spec 016, phase 2a)
+  - id: M-COD01-01
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if run is None or not run_is_agent_mode(run):\n        return None\n    return declaration("
+        replace: "    if run is None:\n        return None\n    return declaration("
+    tests: [test_coding_agent.py::test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode]
+    rationale: A Run that is not in Agent Mode gets the coding tool because its snapshot lists it.
+
+  - id: M-COD01-02
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if entry.get(\"mode\") not in MODES:\n        return TEXT_MODE\n"
+        replace: "    if entry.get(\"mode\", \"build\") not in MODES:\n        return TEXT_MODE\n"
+    tests:
+      - test_coding_agent.py::test_the_declaration_needs_agent_mode_an_explicit_mode_and_nothing_else
+      - test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow
+    rationale: A declaration without a mode is accepted as build mode, so an Assistant gets a writable workspace that nobody chose.
+
+  - id: M-COD01-03
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "        if getattr(self, \"_coding\", None):\n            allowed |= CODING_TOOL_NAMES\n"
+        replace: "        if True:\n            allowed |= CODING_TOOL_NAMES\n"
+    tests: [test_coding_agent.py::test_a_run_that_does_not_declare_the_tool_is_refused_both_names]
+    rationale: The dispatcher authorises terminal and file_editor for every Run, so a model's call reaches the coding handler of a Run that never declared the tool.
+
+  - id: M-COD01-04
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if len(requested) != 1 or len(declared) != 1 or requested[0] != declared[0]:\n"
+        replace: "    if len(requested) != 1 or len(declared) != 1:\n"
+    tests: [test_coding_agent.py::test_no_run_request_switches_the_tool_on_or_changes_it]
+    rationale: A Run's request may change the declared mode or environment, so a caller widens plan mode to build for one Run.
+
+  - id: M-COD01-05
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "            if tools_enabled is False:\n                raise SafeError(coding_tool.TEXT_CHAT_ONLY)\n"
+        replace: "            if False:\n                raise SafeError(coding_tool.TEXT_CHAT_ONLY)\n"
+    tests: [test_coding_agent.py::test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools]
+    rationale: A coding Run driven by a chat-only route runs as plain chat, with the coding tool described to a model that cannot call it.
+
+  - id: M-COD01-06
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/routers/assistants_router.py
+    edits:
+      - find: "    refusal = coding_tool.declaration_refusal(\n        assistant.tools, agent_mode=assistant.agent_mode\n    )\n"
+        replace: "    refusal = None\n"
+    tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
+    rationale: The create route stores a declaration that the rules refuse (no mode, no Agent Mode).
+
+  - id: M-COD01-07
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            refusal = coding_tool.declaration_refusal(\n                db_asst.tool_configs, agent_mode=db_asst.agent_mode\n            )\n"
+        replace: "            refusal = None\n"
+    tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
+    rationale: An update turns Agent Mode off and leaves the coding tool declared.
+
+  - id: M-COD02-01
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if runtime is None or not (runtime.tenant_isolated and runtime.host_isolated):\n"
+        replace: "        if runtime is None:\n"
+    tests: [test_coding_agent.py::test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_the_host]
+    rationale: The sandbox service turns coding sessions on under a runtime that does not separate tenants (Firejail or none).
+
+  - id: M-COD02-02
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/isolation/base.py
+    edits:
+      - find: "        raise IsolationUnavailable(\"This runtime cannot run a coding session.\")\n"
+        replace: "        return await self.launch(request)  # type: ignore[arg-type]\n"
+    tests: [test_coding_agent.py::test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_the_host]
+    rationale: A runtime without sessions falls back to its own launch, so a coding command runs without the session sandbox.
+
+  - id: M-COD02-03
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "        \"PYTHONDONTWRITEBYTECODE\": \"1\",\n    }\n"
+        replace: "        \"PYTHONDONTWRITEBYTECODE\": \"1\",\n        **os.environ,\n    }\n"
+    tests: [test_coding_agent.py::test_the_guest_gets_no_credential_and_its_spec_closes_the_network]
+    rationale: The guest inherits the sandbox service's environment, with the admin key and the signing secret in it.
+
+  - id: M-COD02-04
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "        \"--network=none\",\n"
+        replace: "        \"--network=sandbox\",\n"
+    tests: [test_coding_agent.py::test_the_guest_gets_no_credential_and_its_spec_closes_the_network]
+    rationale: runsc gives the session gVisor's own network stack, so a coding command reaches the network.
+
+  - id: M-COD03-01
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        real = os.path.realpath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
+        replace: "        real = os.path.abspath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
+    tests: [test_coding_agent.py::test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out]
+    rationale: The editor checks the path without following its links, so a link in the workspace leads it outside.
+
+  - id: M-COD03-02
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        return os.path.join(self.directory, \"undo\")\n"
+        replace: "        return os.path.join(self.directory, \"tree\", \".undo\")\n"
+    tests: [test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach]
+    rationale: The undo history is kept inside the tree, where the guest can read and rewrite what an undo restores.
+
+  - id: M-COD04-01
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "    if thread is None or not user_id or thread.owner_id != user_id:\n"
+        replace: "    if thread is None or not user_id:\n"
+    tests: [test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one]
+    rationale: Any caller reaches the workspace of a thread whose id they know.
+
+  - id: M-COD04-02
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                coding_workspaces.delete_after_thread(owner_id, thread_id)\n"
+        replace: "                pass\n"
+    tests: [test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace]
+    rationale: A deleted thread's workspace is kept until its retention ends.
+
+  - id: M-COD04-03
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if thread is None or thread.owner_id != run.user_id:\n            _deny_sandbox()\n        answer = {\n"
+        replace: "        if thread is None:\n            _deny_sandbox()\n        answer = {\n"
+    tests: [test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one]
+    rationale: A Run's call is admitted into the workspace of a thread that its owner does not own.
+
+  - id: M-COD04-04
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                await loop.run_in_executor(None, _remove, directory)\n"
+        replace: "                pass\n"
+    tests: [test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends]
+    rationale: The sweep finds expired workspaces and keeps them.
+
+  - id: M-COD04-05
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            erasure_state(db, run.user_id) is not None\n            or db.get(User, run.user_id) is None\n        ):\n            return _close_session(run.id, None, \"erasure\")\n"
+        replace: "            False\n        ):\n            return _close_session(run.id, None, \"erasure\")\n"
+    tests: [test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close]
+    rationale: An owner under erasure still gets calls admitted, which write into a workspace the erasure is removing.
+
+  - id: M-COD04-06
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session.owner_id == owner_id:\n                await self.close(session, reason)\n"
+        replace: "            if session.owner_id == owner_id and False:\n                await self.close(session, reason)\n"
+    tests: [test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained]
+    rationale: An erased owner's sessions keep running over the workspaces the drain removes.
+
+  - id: M-COD05-01
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if newest.id != attempt_id:\n            return _close_session(run.id, attempt_id, \"attempt_superseded\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes]
+    rationale: Admission skips the attempt check, so a lost worker's call runs beside the attempt that took over.
+
+  - id: M-COD05-02
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session is not None and session.attempt_id != admission.attempt_id:\n                await self.close(session, \"attempt_superseded\")\n                session = None\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older]
+    rationale: The sandbox keeps the old attempt's session after a takeover, so the newer attempt works in a shell the lost worker started.
+
+  - id: M-COD05-03
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session is not None and session.run_id != admission.run_id:\n                return refused(TEXT_IN_USE, operation)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older]
+    rationale: Another Run of the owner on the thread takes over a session that a live Run still uses.
+
+  - id: M-COD05-04
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    >= self.settings.sessions_per_owner\n"
+        replace: "                    > self.settings.sessions_per_owner\n"
+    tests: [test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older]
+    rationale: An owner gets one session more than the deployment allows.
+
+  - id: M-COD05-05
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if self._coding and opened.superseded_attempt_id:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs]
+    rationale: A takeover does not close the lost attempt's session, which runs on until it is idle.
+
+  - id: M-COD05-06
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if status != \"in_progress\":\n            # Handed to its client or not started"
+        replace: "        if status == \"never\":\n            # Handed to its client or not started"
+    tests: [test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one]
+    rationale: A Run that is queued or waits for its client still gets coding calls admitted.
+
+  - id: M-COD06-01
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            return head + omission_line(self.omitted) + self.tail\n"
+        replace: "            return head + self.tail\n"
+    tests: [test_coding_agent.py::test_output_keeps_its_head_and_tail_and_marks_what_was_left_out]
+    rationale: Output is cut without saying so, and the model takes the head and the tail for the whole output.
+
+  - id: M-COD06-02
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if now - session.last_call_at >= settings.idle_seconds:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_agent.py::test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time]
+    rationale: An idle session is never closed and holds its sandbox until its lifetime ends.
+
+  - id: M-COD06-03
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "    return float(min(max(value, 1), config[\"max_call_timeout_seconds\"]))\n"
+        replace: "    return float(max(value, 1))\n"
+    tests: [test_coding_agent.py::test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped]
+    rationale: A call's own timeout is not bounded by the session's maximum, so a model holds a call for as long as it asks.
+
+  - id: M-COD06-04
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                if used > settings.cpu_seconds:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_agent.py::test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time]
+    rationale: A session past its CPU-time budget keeps running.
+
+  - id: M-COD06-05
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or int(value) <= 0:\n"
+        replace: "    if not value.isdecimal():\n"
+    tests: [test_coding_agent.py::test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_positive]
+    rationale: A bound of 0 is accepted, which turns the bound off or closes every session at once.
+
+  - id: M-COD07-01
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        temporary = os.path.join(\n            directory, \".{}.pd-edit-{}\".format(name[:64], os.urandom(4).hex())\n        )\n        descriptor = os.open(\n            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644\n        )\n"
+        replace: "        temporary = real\n        descriptor = os.open(\n            temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644\n        )\n"
+    tests: [test_coding_agent.py::test_an_edit_is_the_old_or_the_new_content_whatever_happens]
+    rationale: The editor rewrites the file in place, so a failed write leaves it half-written or gone.
+
+  - id: M-COD07-02
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        entry = stack.pop()\n        self._remove_entry(paths, str(entry.get(\"id\") or \"\"))\n"
+        replace: "        entry = stack[-1]\n"
+    tests: [test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach]
+    rationale: An undone edit stays in the history, so a second undo restores it again.
+
+  - id: M-COD08-01
+    invariant: INV-COD-08
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if count > 1:\n            lines, index = [], text.find(old)\n"
+        replace: "        if count > 99:\n            lines, index = [], text.find(old)\n"
+    tests: [test_coding_agent.py::test_str_replace_changes_a_text_only_when_it_occurs_exactly_once]
+    rationale: str_replace changes the first of several matches, which may not be the one the model meant.
+
+  - id: M-COD08-02
+    invariant: INV-COD-08
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if os.path.lexists(real):\n            raise EditRefused(TEXT_EXISTS)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_create_never_overwrites_and_insert_names_a_line_that_exists]
+    rationale: create overwrites an existing file.
+
+  - id: M-COD08-03
+    invariant: INV-COD-08
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if line < 0 or line > len(lines):\n"
+        replace: "        if line < 0:\n"
+    tests: [test_coding_agent.py::test_create_never_overwrites_and_insert_names_a_line_that_exists]
+    rationale: insert after a line that does not exist appends instead of refusing.
+
+  - id: M-COD09-01
+    invariant: INV-COD-09
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            read_only=admission.mode != \"build\",\n"
+        replace: "            read_only=False,\n"
+    tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
+    rationale: A plan-mode session mounts the workspace writable, so its shell can change files.
+
+  - id: M-COD09-02
+    invariant: INV-COD-09
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    commands = EDITOR_COMMANDS[\"build\" if mode == \"build\" else \"plan\"]\n"
+        replace: "    commands = EDITOR_COMMANDS[\"build\"]\n"
+    tests: [test_coding_agent.py::test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode]
+    rationale: A plan-mode Run is offered the editing commands.
+
+  - id: M-COD09-03
+    invariant: INV-COD-09
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if command != \"view\" and admission.mode != \"build\":\n            return refused(TEXT_PLAN, operation)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
+    rationale: The sandbox service passes an editing command of a plan-mode Run to the guest.
+
+  - id: M-COD09-04
+    invariant: INV-COD-09
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if command != \"view\" and self.config[\"mode\"] != \"build\":\n                raise EditRefused(TEXT_PLAN)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
+    rationale: The guest's editor accepts an editing command in plan mode.
+
+  - id: M-COD10-01
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    return {\"operation\": operation(tool, arguments)}\n"
+        replace: "    return {\"operation\": operation(tool, arguments), **dict(arguments)}\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The Action keeps the call's arguments, with its command, path and content.
+
+  - id: M-COD10-02
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        return {key: facts[key] for key in _FACTS if key in facts}\n"
+        replace: "        return {**{key: facts[key] for key in _FACTS if key in facts}, \"text\": result.get(\"text\")}\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The Action's result keeps the text the model was shown, with the command's output in it.
+
+  - id: M-COD10-03
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "    clean = {\"reason_code\": reason}\n"
+        replace: "    clean = {**details, \"reason_code\": reason}\n"
+    tests: [test_coding_agent.py::test_the_session_events_keep_their_facts_and_drop_anything_else]
+    rationale: The ledger keeps whatever the sandbox reports with a session's closing.
+
+  - id: M-COD11-01
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    and getattr(self, \"_provider_finish_reason\", None) == \"length\"\n"
+        replace: "                    and getattr(self, \"_provider_finish_reason\", None) == \"never\"\n"
+    tests: [test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls]
+    rationale: A tool call cut off by the completion budget is executed with its truncated arguments.
+
+  - id: M-COD18-01
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    piece = budget.take(data if isinstance(data, str) else \"\")\n"
+        replace: "                    piece = data if isinstance(data, str) else \"\"\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The stream gets a command's whole output, uncapped.
+
+  - id: M-COD18-02
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                diff=_capped(edit[\"diff\"], limit),\n"
+        replace: "                diff=edit[\"diff\"],\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The stream gets an edit's whole diff, uncapped.
+
+  - id: M-COD18-03
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                        yield self._coding_frame(\n                            \"coding_output\", run_id, action_id, content=piece\n                        )\n"
+        replace: "                        LOG.info(\"CODING ▸ output %s\", piece)\n                        yield self._coding_frame(\n                            \"coding_output\", run_id, action_id, content=piece\n                        )\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: A coding_output frame is logged as it is sent.
+
+  - id: M-COD18-04
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                result=facts,\n"
+        replace: "                result={**facts, \"edit\": result.get(\"edit\")},\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The Action stores the coding_edit frame's diff.
+
+  - id: M-PI16-01
+    invariant: PI-16
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if run_declaration(run) is None:\n        return\n    from sqlalchemy import event\n"
+        replace: "    return\n    from sqlalchemy import event\n"
+    tests: [test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits]
+    rationale: A Run's end never reaches the sandbox, so its session runs on until it is idle.
+
+  - id: M-PI16-02
+    invariant: PI-16
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if status in harness_vocabulary.TERMINAL_RUN_STATUSES:\n            return _close_session(run.id, None, \"run_ended\")\n"
+        replace: "        if status in harness_vocabulary.TERMINAL_RUN_STATUSES:\n            _deny_sandbox()\n"
+    tests: [test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session]
+    rationale: A call of a Run that ended is refused, and the session it finds is left running.
+
+  - id: M-PI16-03
+    invariant: PI-16
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        session.measure_cpu()\n        await session.kill()\n"
+        replace: "        session.measure_cpu()\n"
+    tests: [test_coding_agent.py::test_closing_a_runs_sessions_kills_their_processes_and_reports_why]
+    rationale: A closed session is forgotten, and its processes keep running.
+
+  - id: M-PI16-04
+    invariant: PI-16
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            coding_tool.close_after_commit(\n                db,\n                run,\n                \"cancelled\" if status == StatusEnum.cancelled else \"run_ended\",\n            )\n"
+        replace: "            pass\n"
+    tests: [test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits]
+    rationale: The Run's status change does not ask the sandbox to close its sessions.
+
+  - id: M-PI16-05
+    invariant: PI-16
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                os.chdir(self.config[\"workspace\"])\n                default_signals()\n"
+        replace: "                os.chdir(self.config[\"workspace\"])\n"
+    tests: [test_coding_agent.py::test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored]
+    rationale: The shell inherits the signals that the helper's interpreter and the service ignored, so a job survives the hang-up of a closed session's terminal.
