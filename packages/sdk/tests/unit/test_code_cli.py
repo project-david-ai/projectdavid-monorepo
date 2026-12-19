@@ -294,6 +294,96 @@ def test_push_clones_the_github_remote_and_prints_the_branch(repo, deployment, c
     assert git(repo, "status", "--porcelain") == ""
 
 
+def _pushing(repo, deployment):
+    """A checkout whose remote is on GitHub, and a Run whose session pushes its branch."""
+    git(repo, "remote", "add", "origin", "https://github.com/acme/app.git")
+    deployment.frames = [
+        {
+            "type": "coding_result",
+            "action_id": "act_1",
+            "outcome": "ok",
+            "exit_code": 0,
+            "duration_ms": 900,
+            "truncated": False,
+            "pushes": [
+                {
+                    "branch": "projectdavid/thread-x",
+                    "outcome": "pushed",
+                    "old_commit": None,
+                    "new_commit": "a" * 40,
+                }
+            ],
+        },
+    ]
+
+
+def test_pull_request_opens_one_from_the_sessions_branch_after_a_completed_run(
+    repo, deployment, cli
+):
+    _pushing(repo, deployment)
+    prompt = "\n  Fix the parser  \n\nIt drops the last token."
+    assert (
+        cli(prompt, "--push", "--pull-request", "--model", "m", cwd=repo) == 0
+    ), cli.err
+    pulls = r"/v1/threads/[^/]+/workspace/pull-request"
+    (asked,) = deployment.calls("POST", pulls)
+    # Only a title and the request's text: the branch is the workspace's, the base Core's.
+    assert asked == {
+        "title": "Fix the parser",
+        "body": "Fix the parser  \n\nIt drops the last token.",
+        "draft": False,
+    }
+    (thread_id,) = deployment.pulls
+    branch = deployment.workspaces[thread_id]["status"]["branch"]
+    assert (
+        f"Opened pull request #1 from {branch} into main: "
+        "https://github.com/acme/app/pull/1" in cli.err
+    )
+
+    # Carrying on the thread finds the pull request open and opens no second one.
+    assert cli("more", "--continue", "--push", "--pull-request", cwd=repo) == 0
+    assert len(deployment.calls("POST", pulls)) == 2
+    assert len(deployment.pulls) == 1
+    assert "Already open: pull request #1" in cli.err
+
+
+def test_pull_request_is_asked_only_after_a_completed_run_and_shows_cores_refusal(
+    repo, deployment, cli
+):
+    _pushing(repo, deployment)
+    pulls = r"/v1/threads/[^/]+/workspace/pull-request"
+    deployment.run_status = "failed"
+    assert (
+        cli("x", "--push", "--pull-request", "--model", "m", cwd=repo)
+        == code.EXIT_FAILED
+    )
+    assert "No pull request was opened: the Run did not complete." in cli.err
+    assert deployment.calls("POST", pulls) == []
+
+    deployment.run_status = "completed"
+    deployment.refuse("POST", pulls, 409, "The session's branch is not on GitHub yet.")
+    assert (
+        cli("x", "--push", "--pull-request", "--model", "m", cwd=repo)
+        == code.EXIT_FAILED
+    )
+    assert (
+        "No pull request was opened: The session's branch is not on GitHub yet. "
+        "(HTTP 409)" in cli.err
+    )
+    assert deployment.pulls == {}
+
+
+def test_pull_request_needs_push_and_a_title_fits_github(repo, deployment, cli):
+    git(repo, "remote", "add", "origin", "https://github.com/acme/app.git")
+    assert cli("x", "--pull-request", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert "--pull-request opens one from the session's branch: add --push." in cli.err
+    assert deployment.requests == []
+
+    title, body = code.pull_request_text("t" * 300 + "\n" + "b" * 70000)
+    assert len(title) == code.PULL_TITLE_CHARS and title.endswith("\u2026")
+    assert len(body) == code.PULL_BODY_CHARS and body.startswith("t" * 300)
+
+
 @pytest.mark.parametrize(
     "remote",
     [

@@ -6,7 +6,9 @@ starts a coding Run on Core and shows the Run's coding events as they arrive: ea
 output, each edit as a diff, and the model's text. At the end it exports the workspace's diff,
 shows its summary and applies it to the local checkout with ``git apply`` only after the user
 confirms. It never commits or pushes. With ``--push`` the session itself pushes its own branch on
-GitHub (phase 2c), and the CLI prints that branch instead of applying a diff.
+GitHub (phase 2c), and the CLI prints that branch instead of applying a diff; with
+``--pull-request`` as well, it then asks the platform to open a pull request from that branch
+(tasks T074).
 
 The work runs in Core's session sandbox, never on this machine. The same command works against
 the hosted platform and a self-hosted Core: the base URL and the key are the SDK's settings
@@ -75,6 +77,9 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 EXIT_INTERRUPTED = 130
+#: A pull request's title and text as the platform takes them (contracts/git-push.md, section 10).
+PULL_TITLE_CHARS = 256
+PULL_BODY_CHARS = 65536
 
 #: Core sends a keepalive on a Run's stream every 15 seconds: a longer silence is a lost
 #: connection, which the SDK's transport reports after this many seconds.
@@ -710,6 +715,25 @@ class CodingAgent:
     def workspace(self, thread_id: str) -> Optional[Dict[str, Any]]:
         return self.settled(lambda: self.client.workspaces.retrieve(thread_id))
 
+    def open_pull_request(self, thread_id: str, prompt: str) -> Dict[str, Any]:
+        """A pull request from the workspace's own branch into the repository's default branch,
+        opened by the platform (or the one already open): its title is the request's first line
+        and its text the request.
+        """
+        title, body = pull_request_text(prompt)
+        return self.client.workspaces.open_pull_request(thread_id, title, body=body)
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
+
+
+def pull_request_text(prompt: str) -> Tuple[str, str]:
+    """The title and the text of the pull request that ``--pull-request`` opens for ``prompt``."""
+    text = prompt.strip()
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    return _cut(first, PULL_TITLE_CHARS), _cut(text, PULL_BODY_CHARS)
+
 
 # -- the terminal ---------------------------------------------------------------------------------
 
@@ -871,6 +895,14 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     parse.add_argument(
+        "--pull-request",
+        action="store_true",
+        help=(
+            "with --push: once the Run completes, open a pull request from the session's branch "
+            "into the repository's default branch"
+        ),
+    )
+    parse.add_argument(
         "-y",
         "--yes",
         action="store_true",
@@ -964,6 +996,11 @@ class CodeCommand:
             )
         if options.push and options.plan:
             raise CodeError("--push needs build mode: leave out --plan.", EXIT_USAGE)
+        if options.pull_request and not options.push:
+            raise CodeError(
+                "--pull-request opens one from the session's branch: add --push.",
+                EXIT_USAGE,
+            )
         client, state, model = open_deployment(
             options, self.environ, self.client_factory
         )
@@ -1067,7 +1104,10 @@ class CodeCommand:
         code = EXIT_OK if status_text == "completed" else EXIT_FAILED
 
         if declaration.push:
-            return self._report_branch(agent, thread_id, code)
+            code = self._report_branch(agent, thread_id, code)
+            if options.pull_request:
+                return self._open_pull_request(agent, thread_id, code)
+            return code
         if declaration.mode == "plan":
             ui.note(
                 "Plan mode changes no file. To make the change, run again without --plan; "
@@ -1117,6 +1157,25 @@ class CodeCommand:
                 f"Review its branch with: git fetch origin {branch} && git log -p "
                 "FETCH_HEAD"
             )
+        return code
+
+    def _open_pull_request(self, agent: CodingAgent, thread_id: str, code: int) -> int:
+        ui = self.ui
+        if code != EXIT_OK:
+            ui.note("No pull request was opened: the Run did not complete.")
+            return code
+        try:
+            opened = agent.open_pull_request(thread_id, self.options.prompt)
+        except httpx.HTTPStatusError as exc:
+            status, detail = _status_of(exc.response)
+            reason = detail or exc.response.reason_phrase or "request refused"
+            ui.note(f"No pull request was opened: {reason} (HTTP {status})")
+            return EXIT_FAILED
+        what = "Opened" if opened.get("created") else "Already open:"
+        ui.note(
+            f"{what} pull request #{opened.get('number')} from {opened.get('head')} into "
+            f"{opened.get('base')}: {opened.get('url')}"
+        )
         return code
 
     def _offer_diff(
@@ -1233,6 +1292,7 @@ def _serve_acp(
         )
     for flag, given in (
         ("--push", options.push),
+        ("--pull-request", options.pull_request),
         ("--continue", options.resume),
         ("--yes", options.yes),
     ):

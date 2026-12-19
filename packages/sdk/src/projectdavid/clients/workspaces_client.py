@@ -165,6 +165,38 @@ class WorkspacesClient(BaseAPIClient):
         response.raise_for_status()
         return response.json()
 
+    def open_pull_request(
+        self,
+        thread_id: str,
+        title: str,
+        *,
+        body: Optional[str] = None,
+        base: Optional[str] = None,
+        draft: bool = False,
+    ) -> Dict[str, Any]:
+        """Open a pull request on GitHub from the workspace's own branch (tasks T074).
+
+        The workspace must have been cloned with ``create_from_repository``, its session must
+        have pushed its branch, your linked account must be able to write to the repository and
+        the operator's app must have the Pull requests permission. ``base`` is the branch it
+        goes into (the repository's default branch when it is left out). The answer holds the
+        pull request's ``number``, ``url``, ``head``, ``base`` and ``draft``, and ``created``,
+        which is false when one from that branch into that base was open already: it is
+        answered, not opened twice.
+        """
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("A pull request needs a title.")
+        request: Dict[str, Any] = {"title": title, "draft": draft}
+        if body is not None:
+            request["body"] = body
+        if base is not None:
+            request["base"] = base
+        response = self.client.post(
+            f"{_path(thread_id)}/pull-request", json=request, timeout=TRANSFER_TIMEOUT
+        )
+        response.raise_for_status()
+        return response.json()
+
     def upload_directory(
         self,
         thread_id: str,

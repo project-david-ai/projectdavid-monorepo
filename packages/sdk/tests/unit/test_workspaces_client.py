@@ -322,3 +322,54 @@ def test_create_from_repository_puts_the_repository_and_only_the_given_names():
             },
         ),
     ]
+
+
+def test_open_pull_request_posts_only_the_given_fields_and_answers_cores_record():
+    seen = []
+    opened = {
+        "number": 7,
+        "url": "https://github.com/acme/app/pull/7",
+        "head": "projectdavid/fix-parser",
+        "base": "main",
+        "draft": False,
+        "created": True,
+    }
+
+    def handler(request):
+        seen.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(201, json=opened)
+
+    with _client(handler) as client:
+        assert client.open_pull_request("thread_1", "Fix the parser") == opened
+        client.open_pull_request(
+            "thread_1", "Fix the parser", body="Why", base="develop", draft=True
+        )
+        for title in ("", "   ", None):
+            with pytest.raises(ValueError):
+                client.open_pull_request("thread_1", title)
+    path = "/v1/threads/thread_1/workspace/pull-request"
+    assert seen == [
+        ("POST", path, {"title": "Fix the parser", "draft": False}),
+        (
+            "POST",
+            path,
+            {
+                "title": "Fix the parser",
+                "draft": True,
+                "body": "Why",
+                "base": "develop",
+            },
+        ),
+    ]
+
+
+def test_open_pull_request_raises_cores_refusal():
+    def handler(request):
+        return httpx.Response(
+            409, json={"detail": "The session's branch is not on GitHub yet."}
+        )
+
+    with _client(handler) as client:
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            client.open_pull_request("thread_1", "Fix the parser")
+    assert raised.value.response.status_code == 409

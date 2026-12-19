@@ -568,6 +568,7 @@ def test_acp_needs_its_package(repo, monkeypatch, tmp_path):
     [
         (["--acp", "fix it"], "the editor sends the prompts"),
         (["--acp", "--push"], "--push does not go with --acp"),
+        (["--acp", "--pull-request"], "--pull-request does not go with --acp"),
         (["--acp", "--continue"], "--continue does not go with --acp"),
         (["--acp", "--yes"], "--yes does not go with --acp"),
     ],

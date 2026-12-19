@@ -137,6 +137,8 @@ class ScriptedDeployment:
         self.frames: List[Dict[str, Any]] = []
         #: The diffs that the exports answer, in turn; the last one repeats.
         self.diffs: List[bytes] = [b""]
+        #: The pull requests opened from the workspaces' branches, by thread.
+        self.pulls: Dict[str, Dict[str, Any]] = {}
         self.run_status = "completed"
         self.run_error: Optional[str] = None
         #: Refusals by (method, path pattern): a list of (status, detail), used in turn.
@@ -242,6 +244,9 @@ class ScriptedDeployment:
             if workspace is None:
                 return 404, {"detail": "Workspace not found"}
             return 200, workspace["status"]
+        found = re.fullmatch(r"/v1/threads/([^/]+)/workspace/pull-request", path)
+        if method == "POST" and found:
+            return self._pull_request(found.group(1), body)
         found = re.fullmatch(r"/v1/threads/([^/]+)/workspace/export", path)
         if method == "POST" and found:
             diff = self.diffs[min(self._exports, len(self.diffs) - 1)]
@@ -360,6 +365,29 @@ class ScriptedDeployment:
         status.update(files=len(files), bytes=sum(len(v) for v in files.values()))
         self.workspaces[thread_id] = {"status": status, "files": files, "body": body}
         return 200, status
+
+    def _pull_request(self, thread_id: str, body: Dict[str, Any]):
+        """Core's route as the CLI meets it: one pull request per branch and base."""
+        workspace = self.workspaces.get(thread_id)
+        status = workspace["status"] if workspace else {}
+        if not status.get("repository"):
+            return 409, {
+                "detail": "The thread's workspace was not cloned from a repository."
+            }
+        base = body.get("base") or "main"
+        found = self.pulls.get(thread_id)
+        if found is not None and found["base"] == base:
+            return 200, dict(found, created=False)
+        number = len(self.pulls) + 1
+        name = status["repository"].split("/", 1)[1]
+        self.pulls[thread_id] = {
+            "number": number,
+            "url": f"https://github.com/{name}/pull/{number}",
+            "head": status["branch"],
+            "base": base,
+            "draft": bool(body.get("draft")),
+        }
+        return 201, dict(self.pulls[thread_id], created=True)
 
     def _stream(self, handler: BaseHTTPRequestHandler, body: Dict[str, Any]) -> None:
         self.stream_requests.append(body)
