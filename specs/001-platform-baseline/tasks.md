@@ -411,3 +411,15 @@ counts are 144 invariants, 776 invariant test cases, 1236 without the mutants, 2
 through the SDK against a running deployment and a coding Run with a local model on the self-host
 stack (T030), the Code Interpreter's sweeps beside live sessions (T053), the fixed text on a strict
 native stream's cut-off reply (T055) and a streamed import (T056).
+
+## Phase 21: The OpenAI-compatible route with OpenHands (from running phase 1 of the coding agent)
+
+- [X] T095 HIGH [US5] GAP-52: accept OpenAI's prompt cache and safety hints (`prompt_cache_key`, `prompt_cache_retention`, `safety_identifier`) on the OpenAI-compatible route, apply none of them and name each one that was sent in `X-ProjectDavid-Ignored-Params`, as `user` is; OpenHands sends `prompt_cache_key` with every request, so the route refused all of them (016 research O23 and D43); one proof in `tests/invariants/test_openai_compat.py` and the required mutant M-INF11-07 [done 2026-12-19]
+- [X] T096 MEDIUM [US5] GAP-51: send a history to Ollama's chat API in its own shape, each call with its id, name and arguments as the object they encode and each result with the `tool_name` of its call, for the route's local source and the Run path's Ollama worker; arguments that encode no JSON object are refused before any request, and the route answers 400 `invalid_value` naming `messages`; PI-17 restated, three proofs in `tests/invariants/test_tool_history.py` and `tests/invariants/test_openai_compat.py`, and the required mutants M-PI17-07 to M-PI17-10 and M-INF11-08 [done 2026-12-19]
+- [X] T097 LOW Bring the documents in line: the counts and the rows of 005 and 007 in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, PI-17 in `data-model.md`, GAP-51 and GAP-52 in `gap-report.md`, the documents of 005, 007 and 016, and the rendered contracts [done 2026-12-19]
+
+**Checkpoint (2026-12-19, the route with OpenHands)**: no invariant is added; PI-17 is restated for
+Ollama's chat API. GAP-51 and GAP-52 are closed with their regression tests and 782 of 782 mutants
+are killed (the 6 new ones). No gap of any severity is open. The counts are 144 invariants, 783
+invariant test cases, 1246 without the mutants, 2028 collected, 782 mutants and 52 gaps (0 open,
+52 closed).

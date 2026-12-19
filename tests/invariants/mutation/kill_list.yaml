@@ -1527,6 +1527,46 @@ mutants:
     tests: [test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls]
     rationale: The stream state that the workers parse their calls from merges back-to-back calls into one block (GAP-47).
 
+  - id: M-PI17-07
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "    messages = ollama_chat_history(messages)\n"
+        replace: ""
+    tests:
+      - test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named
+      - test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent
+    rationale: The history goes to Ollama's chat API as OpenAI clients send it, so Ollama refuses every request after a tool call (GAP-51).
+
+  - id: M-PI17-08
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "                        \"arguments\": _call_arguments(function.get(\"arguments\")),\n"
+        replace: "                        \"arguments\": function.get(\"arguments\"),\n"
+    tests:
+      - test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named
+      - test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent
+    rationale: A call keeps its arguments as the string the client sent, which Ollama's chat API refuses (GAP-51).
+
+  - id: M-PI17-09
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "                message = {**message, \"tool_name\": name}\n"
+        replace: "                pass\n"
+    tests: [test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named]
+    rationale: A result reaches Ollama without the name of the tool whose call it answers (GAP-51).
+
+  - id: M-PI17-10
+    invariant: PI-17
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "            raise OllamaHistoryError(\"Tool call arguments are not JSON.\") from None\n    if not isinstance(arguments, dict):\n        raise OllamaHistoryError(\"Tool call arguments are not a JSON object.\")\n"
+        replace: "            return {}\n    if not isinstance(arguments, dict):\n        return {}\n"
+    tests: [test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent]
+    rationale: Arguments that encode no JSON object are sent as `{}`, so the model's history shows a call it did not write (GAP-51).
+
   # ---------------------------------------------------------------- execution ledger
   - id: M-LED-01
     invariant: INV-LED-01
@@ -6481,6 +6521,24 @@ mutants:
         replace: "        pass\n"
     tests: [test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it]
     rationale: The `stop` parameter is accepted and never sent, so the caller's stop sequences do nothing and no header says so.
+
+  - id: M-INF11-07
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        \"prompt_cache_key\",\n"
+        replace: ""
+    tests: [test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted]
+    rationale: The prompt cache key is refused as unknown, so OpenHands, which sends it with every request, cannot start a task (GAP-52).
+
+  - id: M-INF11-08
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        # request before the model runs; so does Ollama's own OpenAI-compatible endpoint.\n        raise invalid(\"messages\") from None\n"
+        replace: "        # request before the model runs; so does Ollama's own OpenAI-compatible endpoint.\n        raise upstream_error() from None\n"
+    tests: [test_openai_compat.py::test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages]
+    rationale: A history that an Ollama model cannot read is answered 502 instead of a refusal that names `messages`, so the caller cannot tell what to correct.
 
   - id: M-INF12-01
     invariant: INV-INF-12

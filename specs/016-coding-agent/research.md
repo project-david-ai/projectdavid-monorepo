@@ -388,6 +388,33 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   The transport did not recognise that refusal (E36), so the route answered it 502
   `upstream_error` and the hold waited for reconciliation, until the decision of the same day
   (M8). The other models' answer to an over-long input was not tried.
+- **O23** (measured on 2026-12-19 with OpenHands 1.57.0, its agent SDK 1.73.1, against phase 1 on
+  a local Core with a stand-in for the managed endpoint and Ollama 0.20.2 with Qwen3 4B Instruct
+  2507) OpenHands sends `prompt_cache_key` (its conversation id) with every request to an `openai/`
+  model, because LiteLLM lists it as an OpenAI parameter; it also sends a `max_completion_tokens`
+  of its own choice (16,384 for the Ollama model, 16,000 for Qwen3 Coder Next),
+  `stream_options.include_usage`, 23 tools in its default configuration, a first prompt of 12,918
+  tokens, and `reasoning_effort` not at all for a model it does not know. The route
+  refused `prompt_cache_key` as an unknown parameter, so every request failed with 400 and
+  OpenHands stopped at once with a configuration error. `prompt_cache_retention` (sent by the SDK
+  only to models it knows to accept it) and `safety_identifier` are the other hints that replace
+  `user` in OpenAI's API. Ollama's chat API (`/api/chat`) types a call's arguments as an object
+  (`api.ToolCallFunctionArguments`) and answered the route's string arguments with 400 ("Value
+  looks like object, but can't find closing '}' symbol"), so the route's local source answered
+  502 to every request that carried a tool exchange; Ollama's own OpenAI-compatible endpoint
+  parses the string into an object, refuses arguments that are not a JSON object ("invalid tool
+  call arguments"), keeps each call's id and gives each result the `tool_name` of the call it
+  answers (`openai/openai.go`, `FromChatRequest`). With `prompt_cache_key` accepted, OpenHands
+  completed a task through the route on the managed source: it found and fixed a failing test in a
+  small repository with nine tool calls (shell, file editor, `python -m pytest`, finish), and each of
+  its ten calls was admitted and settled once, with nothing left on hold. Its first prompt, 12,918
+  tokens, took 28 minutes on the CPU model behind the stand-in, and the later turns 75 to 332
+  seconds. Stopped five seconds into a call, OpenHands closed its connection; the call ran to its
+  end and settled for the whole reply (D38). With the fix of D43, the same conversation, switched to
+  the Ollama model of the `local` source, sent its whole history (nine tool calls and their
+  results) through `/api/chat`, made a new tool call and answered; an HTTP probe of both faults was
+  answered 400 `unknown_parameter` and 502 by the code before the fix and 200 after it, and
+  arguments that are not a JSON object 400 `invalid_value` naming `messages`.
 
 ## 4. Decisions
 
@@ -616,6 +643,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Alternatives considered: leave the choice to each deployment (the shipped stack would break its
   own retention at every upgrade); a bind mount of a host directory (the service user's id would
   have to own a host path that the stack does not create).
+- **D43 The route takes OpenAI's prompt cache and safety hints and sends Ollama the exchange in
+  its own shape (found while running T016 with OpenHands, 2026-12-19; the fix was chosen the same
+  day).** `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier` are accepted, not
+  applied and named in `X-ProjectDavid-Ignored-Params`, as `user` is, since they are the hints that
+  replace it (O23). The Ollama client turns each call's arguments into the object they encode and
+  names each result after its call before it posts to `/api/chat`, for the route and the Run path
+  alike, as `text_protocol_history` does for the prompts that Core writes itself (E37); arguments
+  that do not encode a JSON object are refused before Ollama is called, with 400 `invalid_value`
+  naming `messages` on the route, as Ollama's own endpoint refuses them. Alternatives considered:
+  refuse the hints with 400, which leaves OpenHands unable to start a task; drop arguments that do
+  not parse or send them as `{}`, which runs a call the model did not write.
 
 ## 5. Relation to each bounded context
 

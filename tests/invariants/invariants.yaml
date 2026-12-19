@@ -535,11 +535,18 @@ invariants:
       model family's template prints: each call in its assistant turn, as the `<fc>` block that
       Core's system prompt asks a model to write, never as an empty turn or `null`, and each
       result in a user turn that names the tool it came from, never left to a template that knows
-      no `tool` role. While a model writes its calls, the end of each call closes its block, so
-      two calls written back to back are two calls and neither is lost.
+      no `tool` role. A history sent to Ollama's chat API (its worker on the Run path and the
+      local source of the route) carries every exchange in the shape that API reads: each call
+      with its id, its name and its arguments as the JSON object they encode, and each result
+      named after the tool of the call it answers; a call whose arguments encode no JSON object
+      is never sent, with its arguments dropped or made up. While a model writes its calls, the
+      end of each call closes its block, so two calls written back to back are two calls and
+      neither is lost.
     status: enforced
     code:
       - apps/core/src/api/entities_api/clients/renderers/tool_history.py::text_protocol_history
+      - apps/core/src/api/entities_api/clients/ollama_client.py::ollama_chat_history
+      - apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
@@ -777,6 +784,7 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError
       - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::local_events
   - id: INV-INF-12
     kind: aggregate
     context: accounting
@@ -3628,3 +3636,60 @@ gaps:
       - test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof
       - test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence
       - test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled
+  - id: GAP-51
+    severity: medium
+    status: closed
+    title: An Ollama model failed the turn after every tool call
+    invariants: [PI-17]
+    observed:
+      - apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::local_events
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    impact: >-
+      OpenAI clients, and the history that Core saves, carry a call's arguments as a JSON
+      string. Core posted that history to Ollama's chat API as it was, and the API, which types
+      arguments as an object, refused the whole request with 400. Every request that carried a
+      tool exchange failed: the route's local source answered 502, so an agent such as OpenHands
+      could not pass its first tool call on a model that Ollama serves, and the Run path's Ollama
+      worker posts its saved history the same way. No result was named after its tool either,
+      which Ollama's own OpenAI-compatible endpoint does.
+    remediation: >-
+      Send each call with its arguments as the object they encode and each result with the name
+      of the tool of its call, as Ollama's own endpoint does, before any request; refuse
+      arguments that encode no JSON object, as that endpoint refuses them.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): the Ollama
+      client rewrites the history before it posts (`ollama_chat_history` in
+      `stream_ollama_raw`), so the route's local source and the Run path's Ollama worker send
+      each call with its id, name and arguments as an object and each result with its
+      `tool_name`. Arguments that encode no JSON object raise `OllamaHistoryError` before any
+      request, which the route answers 400 `invalid_value` naming `messages`.
+    regression_tests:
+      - test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named
+      - test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent
+  - id: GAP-52
+    severity: high
+    status: closed
+    title: The route refused the prompt cache key that OpenHands sends with every request
+    invariants: [INV-INF-11]
+    observed:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+    impact: >-
+      OpenHands, the client that spec 016 names first, sends its conversation id as
+      `prompt_cache_key` with every request to an `openai/` model, as LiteLLM lists it as an
+      OpenAI parameter. The route refused it as an unknown parameter, so every request failed
+      with 400 and OpenHands stopped before its first step, on every model. The other hints that
+      replace `user` in OpenAI's API, `prompt_cache_retention` and `safety_identifier`, were
+      refused in the same way.
+    remediation: >-
+      Accept the hints, apply none of them and name each one that was sent in the ignored
+      parameters header, as `user` is.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1):
+      `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier` are in `IGNORED`, so
+      the route answers such a request and names them in `X-ProjectDavid-Ignored-Params`; none
+      reaches the provider.
+    regression_tests:
+      - test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted

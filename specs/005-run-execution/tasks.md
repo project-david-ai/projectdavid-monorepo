@@ -193,3 +193,15 @@ same change and was not asked for. T009 (the MySQL admission race) stays open on
 itself carries each tool call and each result of the run, for every model family, and two calls
 written back to back are two calls. PI-17 is enforced and GAP-46 and GAP-47 are closed with 3 test
 functions and 6 required mutants. T009 (the MySQL admission race) stays open on purpose.
+
+## Phase 10: Convergence (a fault that running OpenHands against the route found)
+
+- [X] T045 MEDIUM [US6]: GAP-51: send a history to Ollama's chat API in its own shape before any request (`ollama_chat_history` in `clients/ollama_client.py`, which the Run path's Ollama worker and the route's local source share): each call with its id, its name and its arguments as the JSON object they encode, each result with the `tool_name` of the call it answers, as Ollama's own OpenAI-compatible endpoint sends them; arguments that encode no JSON object raise `OllamaHistoryError` before any request (016 research O23 and D43; 001: T096) [done 2026-12-19]
+- [X] T046 MEDIUM: restate PI-17 for Ollama's chat API and register GAP-51 (closed) in `tests/invariants/invariants.yaml`; prove it in `tests/invariants/test_tool_history.py` (the route's request and the Run path's saved history through the real client, with only its HTTP request captured, and arguments that are never sent) with the required mutants M-PI17-07 to M-PI17-10, all killed [done 2026-12-19]
+- [X] T047 LOW: bring the counts (spec.md, plan.md, this file, the 001 documents, the contracts) in line with T045 and T046 [done 2026-12-19: this context has 11 invariants, 33 test functions and 80 required mutants]
+
+**Checkpoint (2026-12-19, Ollama's chat API)**: T045 to T047 done. A history that reaches a model
+that Ollama serves carries each call with its arguments as an object and each result named after
+its tool, on the Run path and on the route, and a call whose arguments encode no object is never
+sent. GAP-51 is closed with 2 test functions and 4 required mutants. T009 (the MySQL admission
+race) stays open on purpose.

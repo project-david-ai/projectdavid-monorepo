@@ -91,7 +91,8 @@ which phase 4 runs the open-source baseline on the same model.
 **Independent Test** (planned, phase 1): a contract test drives the route with the official OpenAI
 Python client over a scripted managed provider, streamed and not streamed, through a three-turn
 tool-calling exchange; a second test replays the request shape that OpenHands sends (text as a list
-of parts, `tool_choice`, `stream_options`).
+of parts, `tool_choice`, `stream_options`, and the `prompt_cache_key` that it sends with every
+request, research O23).
 
 **Acceptance Scenarios**:
 

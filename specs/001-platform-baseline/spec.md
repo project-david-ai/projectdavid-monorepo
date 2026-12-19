@@ -30,9 +30,9 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17 | none (GAP-13, GAP-19, GAP-46 and GAP-47 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17 | none (GAP-13, GAP-19, GAP-46, GAP-47 and GAP-51 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | none (GAP-17 closed) |
-| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-14, PI-03, PI-04, PI-09 | none |
+| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-14, PI-03, PI-04, PI-09 | none (GAP-52 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
@@ -324,10 +324,10 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (144) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (776) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (782) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (50) is either open, and then encoded as a strict expected
-  failure (none today), or closed (50), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (52) is either open, and then encoded as a strict expected
+  failure (none today), or closed (52), and then guarded by its regression tests and at least one
   required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -350,7 +350,10 @@ Full model: [data-model.md](data-model.md).
   sandbox) and one high gap (GAP-49, a sandbox container with the whole configuration and the
   stack's network), and the review of that pull request one medium gap (GAP-50, erasure and a call
   that outlives its request): no gap of any severity is open. Phase 2a of the coding agent
-  registered no gap on 2026-12-19.
+  registered no gap on 2026-12-19. Running OpenHands against phase 1 the same day registered and
+  closed one high gap (GAP-52, the route refused the prompt cache key that OpenHands sends) and one
+  medium gap (GAP-51, Ollama refused every history with a tool call): no gap of any severity is
+  open.
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in about 2 to 3 minutes and
   the whole suite, kill list included, in under 20 minutes (the baseline's 5 minutes ended with the
   mutants that the fixes added, and the 15 minutes that followed ended with the extension of the

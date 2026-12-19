@@ -9,8 +9,8 @@
 Specify the Run execution bounded context as it exists on `dev` and make its rules executable:
 7 aggregate invariants on Run and the process invariants PI-01 (quarantine-first admission),
 PI-12 (evidence-preserving purge), PI-13 (a turn with no reply and no tool call completes no
-run) and PI-17 (every tool exchange reaches a model whose prompt Core writes as text), proved by
-31 test functions and guarded by 76 required mutants. One invariant was only
+run) and PI-17 (every tool exchange reaches a model whose prompt Core writes as text, or that
+Ollama serves), proved by 33 test functions and guarded by 80 required mutants. One invariant was only
 partly kept (GAP-13); it became a remediation task and was closed in `apps/core` on 2026-12-12.
 The first convergence pass over the context then found proofs that
 let 20 plausible faults live (the other clocks and the failure text after a status change, the
@@ -58,15 +58,15 @@ is left), the required kill list
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in about twenty-five seconds; its 76 mutants in about
-90 seconds on 4 cores (85 s as an unprivileged user, 2026-12-18)
+**Performance Goals**: the context's tests in about twenty-five seconds; its 80 mutants in about
+90 seconds on 4 cores (85 s as an unprivileged user for 76, 2026-12-18)
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` on the maintainer's request to close every gap (T008 and T011, 2026-12-12);
 offline; no real inference provider
 
-**Scale/Scope**: 1 aggregate (Run with Action), 11 invariants (7 aggregate, 4 process), 4 gaps
-(closed: GAP-13, GAP-19, GAP-46 and GAP-47) and the run engine's share of GAP-18 (closed); the
+**Scale/Scope**: 1 aggregate (Run with Action), 11 invariants (7 aggregate, 4 process), 5 gaps
+(closed: GAP-13, GAP-19, GAP-46, GAP-47 and GAP-51) and the run engine's share of GAP-18 (closed); the
 publisher of the run status language
 
 ## Constitution Check
@@ -83,7 +83,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 76 of 76 mutants killed |
+| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 80 of 80 mutants killed |
 
 The baseline was allowed to fail principle III here because it described existing behaviour; the
 failure was a gap with a task in [tasks.md](tasks.md), closed on 2026-12-12.
