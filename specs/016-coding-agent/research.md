@@ -506,9 +506,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   to `https://github.com/login/oauth/authorize` with the app's client id and a `state`; the code
   that comes back is exchanged with the client id and secret for a user access token, which expires
   after 8 hours, and its refresh token after 6 months, when expiry is on;
-  `DELETE /applications/{client_id}/token` deletes a user's token. The installation id that GitHub
-  sends to an app's setup address can be spoofed, so GitHub advises checking it with a user access
-  token before trusting it. A device flow exists and must be turned on for the app.
+  `DELETE /applications/{client_id}/token` deletes a user's token. The sign-in takes PKCE (RFC
+  7636): a `code_challenge` with `code_challenge_method` `S256` (`plain` is not supported) in the
+  sign-in address, and the `code_verifier` with the exchange, both "strongly recommended". The
+  installation id that GitHub sends to an app's setup address can be spoofed, so GitHub advises
+  checking it with a user access token before trusting it. A device flow exists and must be turned
+  on for the app.
 - **O28** (read 2026-12-19 on PyPI) `dulwich` 1.2.22, a Python implementation of git that reads and
   writes pack files, is licensed `Apache-2.0 OR GPL-2.0-or-later`.
 
@@ -833,16 +836,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Pushes appear on GitHub as the app's (R19). Alternatives (section 9): the owner's user access
   token, as Claude Code's sessions use for a person (O24); a fine-grained personal access token;
   deploy keys.
-- **D52 The owner links an account once and names the repository when creating the workspace;
-  Core holds both, in two tables.** The link proves who the owner is on GitHub through GitHub's own
-  sign-in, completed with the same owner's key (R21), and keeps no token. The owner names the
-  repository in the workspace's `PUT`; the model never does; it is bound to the workspace with one
-  branch (contracts/git-push.md, section 2). Both are rows of Core's database (`coding_git_links`,
-  `coding_workspace_repositories`, data-model.md), the first tables of the context `coding`: in the
-  sandbox's workspace metadata a binding would be the sandbox service's word, which an escape into
-  its container could change (R16), and in the thread's metadata it would be a field that a client
-  can write (principle XI). Alternative considered: the repository in the Assistant's declaration,
-  which ties an Assistant to one repository and leaves the workspace's baseline unrelated to it.
+- **D52 The owner links an account once and names the repository when creating the workspace; Core
+  holds both, in two tables.** The link proves who the owner is on GitHub through GitHub's own
+  sign-in, completed with the same owner's key and the state's PKCE verifier (R21), and keeps no
+  token. The owner names the repository in the workspace's `PUT`; the model never does; it is bound
+  to the workspace with one branch (contracts/git-push.md, section 2). Both are rows of Core's
+  database (`coding_git_links`, `coding_workspace_repositories`, data-model.md), the first tables of
+  the context `coding`: in the sandbox's workspace metadata a binding would be the sandbox service's
+  word, which an escape into its container could change (R16), and in the thread's metadata it would
+  be a field that a client can write (principle XI). Alternative considered: the repository in the
+  Assistant's declaration, which ties an Assistant to one repository and leaves the workspace's
+  baseline unrelated to it.
 - **D53 Core, not the sandbox service, opens a session's git socket.** The git proxy's control
   socket is in a volume that only the API and the proxy mount; the sandbox service mounts the
   per-session sockets read-only and learns a socket's name from the admission answer, never its
@@ -1118,10 +1122,12 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
   remains: fast-forward commits on those branches, which their owners review before merging, beside
   the workspaces that such an escape could already read.
 - **R21 Link confusion (phase 2c).** A sign-in that one owner started and another person completed
-  in their browser would link the second person's GitHub account to the first owner's account.
-  Mitigations: the state belongs to the owner who started it, is used once and expires, and the
-  completion needs that owner's own key (contracts/git-push.md, section 2). What remains: an owner
-  who completes a link in a client that someone else controls.
+  in their browser would link the second person's GitHub account to the first owner's account. The
+  same holds for a code that leaked from one person's sign-in and is sent with another owner's state
+  (an injected code). Mitigations: the state belongs to the owner who started it, is used once and
+  expires, the completion needs that owner's own key, and the code is exchanged with that state's
+  PKCE verifier, which a code issued for another sign-in does not match (contracts/git-push.md,
+  section 2). What remains: an owner who completes a link in a client that someone else controls.
 
 ## 9. Alternatives considered
 

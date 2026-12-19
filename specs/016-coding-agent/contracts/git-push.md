@@ -54,20 +54,25 @@ installed.
 
 The link: `{"host": "github.com", "account_id": 123, "login": "...", "linked_at": "..."}`. No token.
 
-- `POST` makes a state of 32 random bytes, kept as its SHA-256 with the owner and an expiry of
-  `CODING_GIT_LINK_SECONDS` (600) in Redis, usable once, and answers GitHub's sign-in address for
-  the app (`https://github.com/login/oauth/authorize` with the app's client id and the state).
+- `POST` makes a state of 32 random bytes and a PKCE code verifier (RFC 7636), kept under the
+  state's SHA-256 with the owner and an expiry of `CODING_GIT_LINK_SECONDS` (600) in Redis, usable
+  once, and answers GitHub's sign-in address for the app
+  (`https://github.com/login/oauth/authorize` with the app's client id, the state and the
+  verifier's `S256` challenge).
   GitHub sends the browser back to the client's own page, the callback address that the operator
   registered for the app, and the client sends the code and the state to `complete` with the owner's
   own key.
 - `complete` refuses a state that was not issued to this owner, has been used or has expired, with
   one fixed text for all three; it exchanges the code for a user access token with the app's client
-  id and secret, reads the account's id and login (`GET /user`), revokes that user token at once
-  (`DELETE /applications/{client_id}/token`) and stores the link. Core keeps no token of the user.
+  id and secret and the state's verifier, reads the account's id and login (`GET /user`), revokes
+  that user token at once (`DELETE /applications/{client_id}/token`) and stores the link. Core keeps
+  no token of the user.
 - Why the owner's own request: a sign-in address that one person started and another person opened
   would otherwise attach the second person's GitHub account to the first person's account on the
   platform (research R21). The second person's client completes it with their own key, and the state
-  is not theirs, so nothing is linked.
+  is not theirs, so nothing is linked. The verifier does the same for a code that leaked from
+  another person's sign-in (a log, a referrer, a shared address): GitHub issued it for that
+  sign-in's challenge, so an exchange with this state's verifier fails and nothing is linked.
 - One link per owner and host; a new link replaces the old one. The link proves who the owner is
   on GitHub and gives the platform nothing to act with: every action uses the app's installation
   token, checked against this account's access (section 6).
@@ -332,7 +337,7 @@ that is not valid turns git off for every session and the log names the setting,
 | **Destroying work** (deleting or rewriting branches, the default branch, tags, releases) | One branch, named by the platform under the operator's prefix; created or fast-forwarded only, proved from the pack and the host's own answer; deletions, tags, other refs, unproved updates, `shallow` lines, push options and signed pushes are refused before anything is forwarded. | The session's own branch holds whatever the agent commits; the owner reviews it before merging it. |
 | **Pushed code runs in the repository's automation** with its secrets (a changed test or build script that a workflow runs on every push) | The token never has the `workflows` permission, so GitHub refuses a push that adds or changes a workflow file (research O25, D55). The session's branch always starts with the operator's prefix, which an owner can leave out of workflows that hold secrets or protect with rulesets. | A workflow that runs on a push to any branch runs the agent's code with the secrets it is given. The owner treats the session's branch like an outside contributor's: such workflows leave out `<prefix>**`, or secrets go only to protected environments (quickstart.md; research R17). |
 | **Reaching a repository that the owner cannot reach** | A binding needs the owner's linked account to read the repository, proved by GitHub's own sign-in that the same owner completed; every token needs the app's installation on the repository and that account's `write` (push) or `read` (fetch) access, checked again at each token; links and bindings answer another owner like missing ones. | A person who may write to a repository can let the agent push to it: that is the access GitHub gives them, through the app that the repository's administrators installed. |
-| **Link confusion** (a sign-in that one person started, completed in another person's browser) | The state belongs to the owner who started it, is used once, expires after 10 minutes, and `complete` must come with that owner's own key (research R21). | None in the platform; GitHub's sign-in page names the app, and the link names the account. |
+| **Link confusion** (a sign-in that one person started, completed in another person's browser), or **a stolen code** completed in another owner's sign-in | The state belongs to the owner who started it, is used once, expires after 10 minutes, and `complete` must come with that owner's own key; the code is exchanged with that state's PKCE verifier, which a code from another sign-in does not match (research R21). | None in the platform; GitHub's sign-in page names the app, and the link names the account. |
 | **A sandbox escape into the sandbox service's container** | The container holds no token, cannot reach the proxy's control socket and cannot open a git socket; the git sockets it can reach are those of live sessions, each serving one repository and one branch, fast-forward only, within bounds, each request logged. | Such an escape could push fast-forward commits to the branches of the sessions alive at that moment, as it could already read every workspace (spec 013's escape; research R20). |
 | **Abuse of the host** (floods, many pushes, huge packs) | The bounds of section 6, sessions per owner, the owner gates, the log with the owner's hash, the switch, and the host's own limits. | Pushes appear on GitHub as the operator's app's, so an owner's abuse touches the app's standing; the bounds and the record limit it (research R19). |
 | **The proxy as a target** (hostile requests and packs) | Its own container and network, no route to the platform, no privilege once it serves, the wall in its namespace, a pack reader with bounds on objects, inflated bytes and time, no content logged or stored, fail closed. | A flaw in the pack reader runs in an unprivileged container that holds live tokens (research R18). |
@@ -394,9 +399,10 @@ From Core's routes:
   stand-in's refs unchanged; a canary token that appears upstream and never in the guest's
   environment or files, the admission answer, the sandbox service, a log line, a ledger event or a
   frame; the token's narrowing, refresh and revocation over a scripted GitHub; the link's state
-  rules (another owner's state, a used one, an expired one); a binding that another owner cannot
-  read, use or delete; erasure and unlinking revoke; every compose file that starts the sandbox runs
-  the proxy as above, and no other mounts its volumes.
+  rules (another owner's state, a used one, an expired one, a code from another sign-in that fails
+  the verifier); a binding that another owner cannot read, use or delete; erasure and unlinking
+  revoke; every compose file that starts the sandbox runs the proxy as above, and no other mounts
+  its volumes.
 - In a real gVisor session (`apps/core/tests/sandbox_isolation/`, with a stand-in proxy): the
   session sees its git socket alone, read-only, beside its egress socket when it has one; a session
   without git has neither the socket nor the variables; the proxy's control socket is out of reach.

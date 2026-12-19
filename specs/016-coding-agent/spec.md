@@ -683,8 +683,8 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed on 202
 
 - **FR-039** (link): An owner MUST be able to link one GitHub account, proved by GitHub's own
   sign-in for the operator's app and completed only in a request of the same owner with a state
-  issued to that owner, used once and unexpired; Core MUST keep the account's id and login and no
-  token of the user. Proposed invariant: INV-COD-22.
+  issued to that owner, used once and unexpired, and with that state's PKCE verifier; Core MUST keep
+  the account's id and login and no token of the user. Proposed invariant: INV-COD-22.
 - **FR-040** (repository): An owner MUST be able to create a thread's workspace from a repository
   that their linked account can read and on which the operator's app is installed, cloned in a
   sandbox; the workspace MUST be bound to that repository and to one branch that the platform names
