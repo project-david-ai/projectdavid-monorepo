@@ -58,9 +58,14 @@ from cryptography.x509.oid import NameOID
 from invariant_support import COMPOSE_SOURCES, every_compose_document
 from src.api.entities_api.egress import hosts as egress_hosts
 from src.api.entities_api.egress import policy as egress_policy
+from src.api.entities_api.egress import proxy as proxy_module
 from src.api.entities_api.egress import rules, wall
 from src.api.entities_api.egress.ca import EgressCA, create_ca, ensure_ca
-from src.api.entities_api.egress.proxy import EgressProxy, public_destination
+from src.api.entities_api.egress.proxy import (
+    EgressProxy,
+    Unresolved,
+    public_destination,
+)
 from src.api.entities_api.egress.settings import (
     DEFAULT_CA_CERT_FILE,
     DEFAULT_CA_KEY_FILE,
@@ -239,17 +244,22 @@ def upstream(pki):
 
 
 class Resolver:
-    """Answers loopback for every name, except the ones it is told to refuse; counts every ask."""
+    """Answers loopback for every name, except the ones it is told to refuse or to fail a number
+    of lookups for; counts every ask."""
 
     def __init__(self):
         self.asked: list[str] = []
         self.refuse = {"private.example"}
+        self.fail: dict[str, int] = {}
         self.answers: dict[str, list[str]] = {}
 
     async def __call__(self, host: str) -> str:
         self.asked.append(host)
         if host in self.refuse:
             raise principle_vi.OutboundPolicyError("Destination is not permitted")
+        if self.fail.get(host):
+            self.fail[host] -= 1
+            raise Unresolved(host)
         answers = self.answers.get(host)
         return answers.pop(0) if answers else "127.0.0.1"
 
@@ -537,6 +547,41 @@ def test_the_address_is_pinned_for_the_session(proxy, resolver, upstream):
     assert resolver.asked == ["pypi.org"]
     other = proxy.open()
     assert fetch(proxy, other).status == 502  # a new session resolves again
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again(
+    start_proxy, resolver, upstream, monkeypatch
+):
+    # A failed lookup refuses nothing, since no address was found: the guest is told that the
+    # host cannot be reached (502, which clients such as pip retry, where a 403 ends an
+    # install), the session counts no refusal, and nothing is pinned. Principle VI's own function
+    # tells a failed lookup from a refused address: a resolver error, or no answer in time.
+    async def addresses(host, port):
+        if host == "pypi.org":
+            raise socket.gaierror(
+                socket.EAI_AGAIN, "Temporary failure in name resolution"
+            )
+        await asyncio.sleep(5)
+        return ["93.184.215.14"]
+
+    monkeypatch.setattr(principle_vi, "resolve_addresses", addresses)
+    monkeypatch.setattr(proxy_module, "RESOLVE_SECONDS", 0.2)
+    deployed = start_proxy(resolve=public_destination)
+    session = deployed.open()
+    for host in ("pypi.org", "files.pythonhosted.org"):
+        answer = fetch(deployed, session, host)
+        assert (answer.status, answer.text) == (502, TEXT[rules.UNREACHABLE]), host
+    assert upstream.seen == []
+    closed = deployed.command({"op": "close", "session": session})
+    assert closed["requests"] == 2 and closed["refused"] == 0
+    # The next request asks again, and is forwarded once the name resolves.
+    resolver.fail["pypi.org"] = 1
+    proxy = start_proxy()
+    session = proxy.open()
+    assert fetch(proxy, session).status == 502
+    assert fetch(proxy, session).status == 200
+    assert resolver.asked == ["pypi.org", "pypi.org"]
 
 
 @pytest.mark.invariant("INV-COD-15")

@@ -2118,10 +2118,12 @@ invariants:
       names that the owner declared, none of them denied), checked before the name is resolved;
       never to an IP literal, another port or plain HTTP. It resolves the name itself, forwards
       only when every address passes principle VI's policy and pins the checked address for the
-      session, and verifies the host's certificate against public roots. The guest's TLS ends at
-      the proxy with a certificate of the deployment's egress CA, which the proxy creates once in
-      its own volume and never replaces. The proxy's network namespace refuses every range that
-      principle VI refuses, so an address that a check missed is still unreachable.
+      session, and verifies the host's certificate against public roots. A name that does not
+      resolve, or not in time, refuses nothing: the host cannot be reached, and nothing is
+      pinned. The guest's TLS ends at the proxy with a certificate of the deployment's egress
+      CA, which the proxy creates once in its own volume and never replaces. The proxy's network
+      namespace refuses every range that principle VI refuses, so an address that a check missed
+      is still unreachable.
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::tunnel_refusal

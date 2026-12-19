@@ -7319,6 +7319,42 @@ mutants:
     tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
     rationale: The proxy resolves with the host's resolver, which a private network can answer with internal addresses.
 
+  - id: M-COD15-14
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                code = UNREACHABLE\n"
+        replace: "                code = NOT_PERMITTED\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: A resolver's passing failure is answered as a refused destination (403), which pip does not retry, so the install fails.
+
+  - id: M-COD15-15
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    except (DestinationUnresolved, asyncio.TimeoutError):\n        raise Unresolved(host) from None\n"
+        replace: "    except asyncio.TimeoutError:\n        raise Unresolved(host) from None\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: A lookup that fails is taken for a refused destination.
+
+  - id: M-COD15-16
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    except (DestinationUnresolved, asyncio.TimeoutError):\n        raise Unresolved(host) from None\n"
+        replace: "    except DestinationUnresolved:\n        raise Unresolved(host) from None\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: A lookup that does not end in time is taken for a refused destination.
+
+  - id: M-COD15-17
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        raise DestinationUnresolved(\"Destination resolution failed\") from None\n"
+        replace: "        raise OutboundPolicyError(\"Destination resolution failed\") from None\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: Principle VI no longer tells a failed lookup from a refused address, so the proxy cannot either.
+
   - id: M-COD16-01
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/rules.py
