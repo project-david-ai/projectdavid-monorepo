@@ -210,7 +210,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   volume, for its logs: the Code Interpreter's run workspaces live on the container's own
   filesystem. Coding workspaces do the same by default (`CODING_WORKSPACE_ROOT`,
   `/app/coding_workspaces`), so a recreated sandbox container loses them before their retention
-  ends; a deployment that wants them to survive mounts a volume there (tasks T054).
+  ends; a deployment that wants them to survive mounts a volume there (tasks T054). Resolved by D42:
+  the shipped compose files mount one.
   `git grep -n -A 12 '^  sandbox:' -- packages/platform/docker-compose.yml`.
 - **E40** (phase 2a) The Files service stores only the extensions of `projectdavid_common`'s list,
   which has no `.diff` or `.patch`: a diff export is stored as `workspace-<thread id>.diff.txt`
@@ -602,6 +603,19 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   before keeps the sandbox busy, which blocks the drain as before. Alternative considered: close
   every session on the host before any drain; refused, since one owner's erasure would end every
   other owner's work.
+- **D42 The shipped compose files keep the workspaces on a volume (phase 2a, 2026-12-19, tasks
+  T054).** Every compose file that the platform ships, and the generated one, mounts the named
+  volume `coding_workspaces` at `/app/coding_workspaces` in the sandbox service and in no other
+  service, so a workspace outlives a recreated container until its retention ends, as principle
+  IX and the contract promise (E39). The image makes the directory, owned by the service user with
+  mode 0700: a new volume takes the owner and mode of the image's directory, and without it the
+  volume is root's and the service cannot write to it (measured on Docker Engine 29.9.3, with a
+  probe image and a control). The workspaces then stay on the host's disk across upgrades, bounded
+  by the same retention and size as before and removed by the same deletion and erasure (they also
+  go when the operator removes the stack's volumes, as the launcher's `--clear-volumes` does).
+  Alternatives considered: leave the choice to each deployment (the shipped stack would break its
+  own retention at every upgrade); a bind mount of a host directory (the service user's id would
+  have to own a host path that the stack does not create).
 
 ## 5. Relation to each bounded context
 

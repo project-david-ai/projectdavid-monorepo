@@ -22,6 +22,16 @@ The host never opens, lists or follows a path inside the tree (INV-COD-03): the 
 undo come back from the guest helper as data, and the files it deletes are whole directories that
 it created.
 
+**Storage (as built).** The workspaces live under `CODING_WORKSPACE_ROOT` (`/app/coding_workspaces`),
+which every compose file that the platform ships, and the generated one, keeps on the named volume
+`coding_workspaces` of the sandbox service and of no other service (research D42, INV-COD-04). A
+recreated sandbox container, as every upgrade makes, finds them again, and they end only in the ways
+of section 7. The image makes that directory, owned by the service user with mode 0700, and a new
+volume takes that owner and mode; without the directory a new volume is root's and the service
+cannot write to it (measured on Docker Engine 29.9.3). A deployment with a compose file of its own
+mounts a volume there in the same way; one that moves `CODING_WORKSPACE_ROOT` mounts it at the new
+path and gives that directory to the service user.
+
 ## 2. Workspace routes (Core API, owner-scoped)
 
 Every route answers a thread that is not the caller's like a missing one (404, `Thread not

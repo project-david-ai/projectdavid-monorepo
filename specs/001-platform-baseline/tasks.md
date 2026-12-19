@@ -400,15 +400,14 @@ mutants, 1856 collected, 719 mutants and 50 gaps (0 open, 50 closed).
 
 ## Phase 20: Coding sessions and thread workspaces (phase 2a of the coding agent, from a request)
 
-- [X] T093 HIGH [US4] Catalogue the context `coding` of spec 016 (aggregates CodingWorkspace, WorkspaceSession, ContextCondensation) with INV-COD-01 to INV-COD-11, INV-COD-18 and PI-16 (process, spanning `coding`, `harness` and `sandbox`), restate INV-AUT-01 and INV-AUT-02 for the coding tool's two routed names, prove them in `tests/invariants/test_coding_agent.py` (38 test functions, 54 test cases) and add the required mutants M-COD01-01 to M-COD18-04, M-PI16-01 to M-PI16-05 and M-AUT02-04 (53), and M-SBX10-14 for the image's new stage (INV-SBX-10's proof now reads every stage of the sandbox image), with constitution v2.0.0 (principles IX and X) [done in `apps/core`, `packages/sdk`, `packages/common` and the compose files, 2026-12-19: the coding tool is offered only by an Agent Mode Run's own snapshot, each call is admitted by the Run's current attempt under the Run's row lock, a session is one gVisor sandbox with no network that closes with its attempt, and the guest helper starts the shell with every signal at its default (016 research E44)] (INV-COD-01 to INV-COD-11, INV-COD-18, PI-16, INV-AUT-01, INV-AUT-02) [context tasks: 016: T017 to T030; 015: the routed names]
+- [X] T093 HIGH [US4] Catalogue the context `coding` of spec 016 (aggregates CodingWorkspace, WorkspaceSession, ContextCondensation) with INV-COD-01 to INV-COD-11, INV-COD-18 and PI-16 (process, spanning `coding`, `harness` and `sandbox`), restate INV-AUT-01 and INV-AUT-02 for the coding tool's two routed names, prove them in `tests/invariants/test_coding_agent.py` (39 test functions, 55 test cases) and add the required mutants M-COD01-01 to M-COD18-04, M-PI16-01 to M-PI16-05 and M-AUT02-04 (56), and M-SBX10-14 for the image's new stage (INV-SBX-10's proof now reads every stage of the sandbox image), with constitution v2.0.0 (principles IX and X) [done in `apps/core`, `packages/sdk`, `packages/common` and the compose files, 2026-12-19: the coding tool is offered only by an Agent Mode Run's own snapshot, each call is admitted by the Run's current attempt under the Run's row lock, a session is one gVisor sandbox with no network that closes with its attempt, the guest helper starts the shell with every signal at its default (016 research E44), and the compose files that the platform ships keep the workspaces on a volume that only the sandbox mounts (016 T054)] (INV-COD-01 to INV-COD-11, INV-COD-18, PI-16, INV-AUT-01, INV-AUT-02) [context tasks: 016: T017 to T030; 015: the routed names]
 - [X] T094 LOW Bring the hand-written baseline documents in line: the counts and the coding row in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the context map, the coding aggregates and PI-16 in `data-model.md`, and the plans of 013, 014 and 016 [done 2026-12-19]
 
 **Checkpoint (2026-12-19, coding sessions and thread workspaces)**: thirteen invariants are added to
-the new context `coding` and proved, none encoded as an expected failure; 773 of 773 mutants are
-killed (the 54 new ones). No gap is registered: the rules were designed and built together. The
-counts are 144 invariants, 775 invariant test cases, 1235 without the mutants, 2008 collected,
-773 mutants and 50 gaps (0 open, 50 closed). Left for later (016 tasks): the end-to-end test
+the new context `coding` and proved, none encoded as an expected failure; 776 of 776 mutants are
+killed (the 57 new ones). No gap is registered: the rules were designed and built together. The
+counts are 144 invariants, 776 invariant test cases, 1236 without the mutants, 2012 collected,
+776 mutants and 50 gaps (0 open, 50 closed). Left for later (016 tasks): the end-to-end test
 through the SDK against a running deployment and a coding Run with a local model on the self-host
-stack (T030), the Code Interpreter's sweeps beside live sessions (T053), a volume for the coding
-workspaces (T054), the fixed text on a strict native stream's cut-off reply (T055) and a streamed
-import (T056).
+stack (T030), the Code Interpreter's sweeps beside live sessions (T053), the fixed text on a strict
+native stream's cut-off reply (T055) and a streamed import (T056).

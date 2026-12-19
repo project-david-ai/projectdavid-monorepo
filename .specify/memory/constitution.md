@@ -22,11 +22,13 @@ Sync Impact Report (2.0.0)
   closed with it. Its invariants line gains PI-16, which proves that sentence.
 - Invariants: the context `coding` is new (spec 016; aggregates CodingWorkspace,
   WorkspaceSession, ContextCondensation) with INV-COD-01 to INV-COD-11, INV-COD-18 and PI-16
-  (process, spanning `coding`, `harness` and `sandbox`), all enforced, with 38 proofs
-  (tests/invariants/test_coding_agent.py, 54 cases) and 52 required mutants (M-COD01-01 to
+  (process, spanning `coding`, `harness` and `sandbox`), all enforced, with 39 proofs
+  (tests/invariants/test_coding_agent.py, 55 cases) and 55 required mutants (M-COD01-01 to
   M-COD18-04, M-PI16-01 to M-PI16-05). They keep the ids that the design allocated in one block
   (spec 016, contracts/proposed-invariants.md); INV-COD-12 to INV-COD-17 stay allocated to phases 3
-  and 2b. INV-AUT-01 and INV-AUT-02 are restated: the coding tool's two functions are authorised by
+  and 2b. INV-COD-04 also binds the compose files that the platform ships, as IX's "its workspace
+  outlives it" requires: they keep the workspaces on a volume that only the sandbox mounts (spec
+  016, T054). INV-AUT-01 and INV-AUT-02 are restated: the coding tool's two functions are authorised by
   no declaration of an Assistant, only by the snapshot of an Agent Mode Run that declares the tool,
   and they belong to the one set of routed names (one more required mutant, M-AUT02-04). INV-SBX-10's
   proof now reads every stage of the sandbox image, which gains the root that coding sessions see

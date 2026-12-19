@@ -113,7 +113,9 @@ anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
 ### The self-host stack (`packages/platform`)
 
 - Phase 2a: the env example documents the coding settings (data-model.md, Settings), with network
-  off; the sandbox service needs nothing new beyond gVisor, which is already its default.
+  off; the sandbox service gains the named volume `coding_workspaces` for the workspaces, in every
+  compose file that the platform ships and in no other service (research D42), and needs nothing
+  else beyond gVisor, which is already its default.
 - Phase 2b: the compose file gains the egress proxy on a network of its own, not the one network that
   every service shares today (research E29), and a volume shared with the sandbox for the sessions'
   sockets, in the root file and its packaged copy alike (a test keeps them equal, research E28). The
