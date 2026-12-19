@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 135 | 0 | 0 | 135 |
+| aggregate | 136 | 0 | 0 | 136 |
 | process | 18 | 1 | 0 | 19 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 156 | 1 | 0 | 157 |
+| **all** | 157 | 1 | 0 | 158 |
 
-539 test functions prove them, 55 gaps are registered (1 open, 54 closed) and 976 mutants are required to be killed.
+541 test functions prove them, 55 gaps are registered (1 open, 54 closed) and 993 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1366,7 +1366,7 @@ A push reaches the host only when it holds exactly one command, on the session's
 A thread's workspace is bound to a repository only by its owner through Core, when the owner's account on the host is linked by the host's own sign-in, completed in a request of the same owner with a state issued to that owner, used once and unexpired, and with that state's PKCE verifier; when the repository is public or readable by that account and has the operator's app installed; and to one branch under the operator's prefix that is not the repository's default branch. A link holds no token: the sign-in's user token is deleted as soon as the account is read. Nothing in a Run, a tool call or a file binds, rebinds or widens a binding. Links and bindings answer another owner like missing ones and are deleted with their owner, and a binding with its workspace and its thread.
 
 - Code: `apps/core/src/api/entities_api/services/coding_git.py::start_link`, `apps/core/src/api/entities_api/services/coding_git.py::state_verifier`, `apps/core/src/api/entities_api/services/coding_git.py::complete_link`, `apps/core/src/api/entities_api/routers/git_links_router.py::complete_github_link`, `apps/core/src/api/entities_api/services/coding_git.py::prepare_binding`, `apps/core/src/api/entities_api/services/coding_git.py::link_of`, `apps/core/src/api/entities_api/services/coding_git.py::binding_of`, `apps/core/src/api/entities_api/routers/workspaces_router.py::_from_repository`, `apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts`, `apps/core/src/api/entities_api/services/github_app.py::GitHubApp`, `packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py::CodingGitLink`, `packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py::CodingWorkspaceRepository`
-- Tests: `test_coding_git.py::test_a_sign_in_carries_its_pkce_challenge_and_the_user_token_is_deleted_at_once`, `test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order`, `test_coding_git.py::test_an_accounts_access_is_checked_with_a_narrow_token_revoked_at_once`, `test_coding_git.py::test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_and_verifier`, `test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner`
+- Tests: `test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order`, `test_coding_git.py::test_a_sign_in_carries_its_pkce_challenge_and_the_user_token_is_deleted_at_once`, `test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order`, `test_coding_git.py::test_an_accounts_access_is_checked_with_a_narrow_token_revoked_at_once`, `test_coding_git.py::test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_and_verifier`, `test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner`
 - Mutants: M-COD22-01, M-COD22-02, M-COD22-03, M-COD22-04, M-COD22-05, M-COD22-06, M-COD22-07, M-COD22-08, M-COD22-09, M-COD22-10
 
 ### INV-COD-23: aggregate WorkspaceSession, enforced
@@ -1384,6 +1384,14 @@ A session's git requests per minute, open connections, bytes received, bytes per
 - Code: `apps/core/src/api/entities_api/gitproxy/settings.py::bounds_from_env`, `apps/core/src/api/entities_api/gitproxy/proxy.py::_rate`, `apps/core/src/api/entities_api/gitproxy/proxy.py::_record`, `apps/core/src/api/entities_api/gitproxy/proxy.py::_push_record`, `apps/core/src/api/entities_api/services/coding_git.py::clean_push`, `apps/core/src/api/entities_api/services/coding_git.py::take_pushes`, `apps/core/src/api/entities_api/harness/hooks.py::coding_push_facts`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_session_details`
 - Tests: `test_coding_git.py::test_a_push_over_its_size_is_refused_whole_and_pushes_are_counted`, `test_coding_git.py::test_a_request_is_bounded_in_time`, `test_coding_git.py::test_bytes_in_are_bounded_during_a_fetch_and_after_it`, `test_coding_git.py::test_core_reads_only_checked_push_records_and_totals_from_the_proxy`, `test_coding_git.py::test_each_push_is_one_event_without_a_name_and_only_the_client_sees_the_branch`, `test_coding_git.py::test_log_lines_hold_no_path_name_header_value_body_or_token`, `test_coding_git.py::test_open_connections_are_bounded`, `test_coding_git.py::test_requests_over_the_rate_are_refused_and_logged_once_a_second`, `test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves`, `test_coding_git.py::test_the_session_events_carry_git_only_for_a_run_that_asks_and_its_totals_from_the_proxy`
 - Mutants: M-COD24-01, M-COD24-02, M-COD24-03, M-COD24-04, M-COD24-05, M-COD24-06, M-COD24-07, M-COD24-08, M-COD24-09
+
+### INV-COD-25: aggregate GitAccountLink, enforced
+
+A pull request is opened from a workspace's branch only at its owner's request through Core's API, when git is on and the owner permitted, the workspace is bound to a repository, the owner's account is linked and may write to that repository, and the operator's app is installed on it. Its head is always the binding's branch (no request names another) and its base another branch of that repository (the default branch when none is named). Its token is minted for that request alone, after those checks, narrowed to the repository's id and to pull requests, and revoked before the answer; it is never stored, logged, answered or handed to the git proxy or a session. An open pull request from that branch into that base is answered instead of a second one, and GitHub's answer is used only when it names that repository's pull request from that branch into that base, at GitHub's own address.
+
+- Code: `apps/core/src/api/entities_api/services/coding_git.py::open_pull_request`, `apps/core/src/api/entities_api/routers/workspaces_router.py::open_pull_request`, `apps/core/src/api/entities_api/routers/workspaces_router.py::PullRequestOpen`, `apps/core/src/api/entities_api/services/github_app.py::GitHubApp`, `apps/core/src/api/entities_api/services/github_app.py::_refusal_kind`
+- Tests: `test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order`, `test_coding_git.py::test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base`
+- Mutants: M-COD25-01, M-COD25-02, M-COD25-03, M-COD25-04, M-COD25-05, M-COD25-06, M-COD25-07, M-COD25-08, M-COD25-09, M-COD25-10, M-COD25-11, M-COD25-12, M-COD25-13, M-COD25-14, M-COD25-15, M-COD25-16, M-COD25-17
 
 ### PI-16: process across coding, harness, sandbox, enforced
 

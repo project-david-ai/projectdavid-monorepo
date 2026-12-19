@@ -32,7 +32,8 @@ The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) entere
 this map with phase 2a of its plan on 2026-12-19 (016: T017): INV-COD-01 to INV-COD-11, INV-COD-18
 and PI-16, with phase 2b the same day: INV-COD-14 to INV-COD-17, and with phase 2c the same day:
 INV-COD-19 to INV-COD-24, and with phase 3 the same day: INV-COD-12 and INV-COD-13, beside PI-19
-of runs, which every Run's context must keep. Its phase 1 added
+of runs, which every Run's context must keep, and with the pull requests from a session's branch
+the same day: INV-COD-25. Its phase 1 added
 rules to
 existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
@@ -213,7 +214,9 @@ several contexts at once.
   sign-in and kept as the account's id and login, never a token, beside each workspace's binding
   to a repository and a branch; both answer another owner like missing ones and go with their
   owner, and the binding with its thread and its workspace (INV-COD-22, INV-COD-04). Tables
-  `coding_git_links` and `coding_workspace_repositories`.
+  `coding_git_links` and `coding_workspace_repositories`. Through them the owner asks Core for a
+  pull request from the workspace's branch, opened with a token for that request alone that never
+  reaches a session (INV-COD-25, since 2026-12-19); it leaves no row.
 - **ContextCondensation** (phase 3): one recorded change to what a coding Run's model calls see,
   never to the thread: a mask boundary, a summary or a truncation, each an event of the Run's
   attempt with message ids and token counts only. Every context keeps the system message, the

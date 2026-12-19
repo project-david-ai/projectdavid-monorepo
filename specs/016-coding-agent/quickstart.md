@@ -137,7 +137,9 @@ exists, never on a host where the stack serves
 ### Phase 2c: let the session push its branch
 
 The operator registers a GitHub App for the deployment (Contents read and write, nothing else, no
-webhook; its callback address is the page of the operator's client that completes the link), puts
+webhook, and Pull requests read and write when owners may ask Core to open pull requests from their
+sessions' branches; its callback address is the page of the operator's client that completes the
+link), puts
 its key and client secret in files that only the `api` service mounts, read-only (research D61),
 sets in the `.env` the app's id, slug and client id, the two file paths, the commits' agent
 identity (`CODING_GIT_AUTHOR_NAME`, `CODING_GIT_AUTHOR_EMAIL`), `CODING_GIT_ENABLED=true` and the
@@ -167,7 +169,14 @@ In the session the workspace is a clone on the branch `projectdavid/fix-parser`;
 and runs `git push`, which creates the branch on GitHub or fast-forwards it, and the call's
 `coding_result` names the push. A tag, another branch, a deletion, a forced push or a push to
 another repository is refused, and git prints the reason. The owner reviews the branch and opens a
-pull request from it.
+pull request from it, on GitHub or through Core when the deployment's app has the Pull requests
+permission (tasks T074; the session itself cannot):
+
+```python
+client.workspaces.open_pull_request(thread.id, "Fix the parser", body="It drops the last token.")
+# {"number": 7, "url": "https://github.com/acme/app/pull/7", "head": "projectdavid/fix-parser",
+#  "base": "main", "draft": False, "created": True}
+```
 
 Before turning `push` on for a repository, its owner checks what a push to `projectdavid/**` starts:
 a workflow that runs on a push to any branch runs the agent's commits with the secrets it is given
@@ -290,7 +299,9 @@ projectdavid-code "now add a test for it" --continue              # the same thr
 It shows each command with its output and each edit as a diff, then the diff's summary, and
 applies the diff only after you answer `y`; it never commits or pushes. `--plan` changes no file,
 `--network` lets the session download from the deployment's allow-listed hosts, and `--push` works
-on a clone of the checkout's GitHub remote and prints the branch that the session pushed.
+on a clone of the checkout's GitHub remote and prints the branch that the session pushed; with
+`--pull-request` as well, a Run that completes ends with a pull request from that branch into the
+default branch, and the CLI prints its address.
 
 Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
 through an ACP client extension) start its ACP mode (T046) as their agent: install it with

@@ -115,7 +115,12 @@ against v4.0.0: it passes as the constitution stands, with no amendment; its sum
 its events record what the platform did, never what was said (IV), its summary call is accounted
 like the Run's calls (III), and a Run that cannot continue ends with a fixed text and a reason
 code (X). Re-checked on 2026-12-19 for the operator's private origins (tasks T058) against v5.0.0,
-which the same pull request carries: step 4 is applied, so principles VI and IX pass for them.*
+which the same pull request carries: step 4 is applied, so principles VI and IX pass for them.
+Re-checked on 2026-12-19 for pull requests from a session's branch (tasks T074) against v5.0.0: they
+pass as the constitution stands, with no amendment; the route is the owner's own and answers a
+foreign thread like a missing one (I), its token is Core's, for one request, and never reaches a
+session (IX), and Core calls GitHub as it does for a link or a binding (VI); INV-COD-25 is
+catalogued under the aggregate GitAccountLink.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -264,6 +269,7 @@ green, never merged by its author.
 | 4 | `chore(tools)`: SWE-bench comparison (tooling built on 2026-12-19, in the same pull request; the runs are the operator's, T043) | `tools/eval/swebench/`: the instance lists, both arms' drivers, the environment roots, the outcomes and the report; tests of the pure parts in `tools/tests/test_swebench_eval.py` | nothing (a measurement) | phases 1, 2a and 3 (both arms run without network) |
 | Later | `feat(sdk)`: reference CLI (built on 2026-12-19, in phase 2c's pull request, still open) | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes; `workspaces.download_diff_bytes` | nothing new (it uses the SDK surface of phase 2a; tested in the SDK package) | phase 2a |
 | Later | `feat(sdk)`: the CLI's ACP mode for editors (built on 2026-12-19, in the same pull request) | `projectdavid-code --acp`: ACP v1 sessions, the coding events as tool-call updates, plan and build as modes, the diff applied with `git apply` after the editor's permission request; the `acp` extra | nothing new | the CLI |
+| Later | `feat(core)`: pull requests from a session's branch (built on 2026-12-19, in the same pull request; tasks T074) | Core's owner-only route that opens a pull request on GitHub from the workspace's branch with a token for that request alone, the check of GitHub's answer, the SDK's `workspaces.open_pull_request` and the CLI's `--pull-request` | INV-COD-25 | phase 2c |
 
 ## Project Structure
 

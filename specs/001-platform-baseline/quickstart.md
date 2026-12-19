@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 2 min)
-python -m pytest                       # everything, including the 976 required mutants (about 20 min on 4 cores)
+python -m pytest                       # everything, including the 993 required mutants (about 20 min on 4 cores)
 ```
 
 Run it as a normal user, as CI does: the sandbox proofs include directories without permission
@@ -44,7 +44,8 @@ invisible, mutate both layers in one mutant.
 1. Edit `invariants.yaml` (rule, status, code locations, gaps).
 2. Add or change the tests; mark them `@pytest.mark.invariant("INV-...")`, and gap tests with
    `@gap("GAP-..", "...")` from `invariant_support`.
-3. Add a mutant to `mutation/kill_list.yaml` for every enforced invariant.
+3. Add a mutant to `mutation/kill_list.yaml` (or, for the coding agent's context,
+   `mutation/kill_list_coding.yaml`) for every enforced invariant.
 4. `python render_contracts.py` to refresh `specs/001-platform-baseline/contracts/` and the
    `contracts/invariants.md` of every context spec.
 5. Update the context's spec if a requirement, a gap or a task changed (`test_registry.py`

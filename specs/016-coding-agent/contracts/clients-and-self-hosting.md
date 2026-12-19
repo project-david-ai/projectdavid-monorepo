@@ -40,7 +40,8 @@ rest of what a coding client needs exists.
 | `client.workspaces.delete(thread_id)` | `DELETE .../workspace` | `None` |
 
 Phase 2c adds the owner's link to a GitHub account and a workspace cloned from a repository
-(git-push.md, section 2):
+(git-push.md, section 2), and task T074 a pull request from the workspace's branch (git-push.md,
+section 10):
 
 | Method | What it does | Returns |
 |---|---|---|
@@ -49,6 +50,7 @@ Phase 2c adds the owner's link to a GitHub account and a workspace cloned from a
 | `client.git.retrieve_github_link()` | `GET /v1/git/links/github` | the link, or `None` |
 | `client.git.delete_github_link()` | `DELETE /v1/git/links/github` | `None` |
 | `client.workspaces.create_from_repository(thread_id, repository, branch=None, base=None)` | `PUT .../workspace` with `{"repository": ..., "branch": ..., "base": ...}` | the status, with the repository, the branch and the base commit |
+| `client.workspaces.open_pull_request(thread_id, title, body=None, base=None, draft=False)` | `POST .../workspace/pull-request` with the title, and the text, the base and `draft` when given; Core opens it from the workspace's branch (no argument names the head), into the repository's default branch when `base` is left out; a blank title is refused before any request | the pull request's `number`, `url`, `head`, `base` and `draft`, and `created`, false when one from that branch into that base was open already |
 
 The callback page that receives the code belongs to the client (a page of a UI, or a listener of a
 CLI on the user's own machine) and is the address that the operator registered for the app; the
@@ -289,7 +291,9 @@ deployment configuration:
    (data-model.md, "Tables of phase 2c"); with an older one the API logs that git stays off. Run the
    database migrations of the release (`b823c6d0a89a` adds the two tables). Register a GitHub App for
    the deployment: repository permissions Contents (read and write) and nothing else (Metadata read
-   comes with it), no webhook, no device flow, the callback address of the client's link page, and
+   comes with it), or, for owners to open pull requests from their sessions' branches, also Pull
+   requests (read and write) (git-push.md, section 10; an installation approves a permission added
+   later before tokens have it), no webhook, no device flow, the callback address of the client's link page, and
    installation on the accounts that should use it. Generate its private key and a client secret,
    and store both as files in a directory that only the API mounts (`private-key.pem` and
    `client-secret`).
@@ -389,7 +393,9 @@ workspace.
 With phase 2c the CLI may offer `--push` for a repository whose remote is on GitHub: it creates the
 workspace from that repository instead of uploading it, declares `git` `push`, and at the end prints
 the session's branch for the user to fetch and review instead of applying a diff. The CLI itself
-still never commits or pushes.
+still never commits or pushes. With `--pull-request` as well (task T074), once the Run completes it
+asks Core for a pull request from the session's branch into the repository's default branch, which
+Core opens with the operator's app (git-push.md, section 10), and prints its address.
 
 As built (research D77):
 
@@ -411,11 +417,16 @@ As built (research D77):
   files changed since refuses the new diff and stays as it is.
 - `--push` takes the current branch's upstream remote (else `origin`), on GitHub, and the upstream
   branch as the base; it needs build mode and a new thread.
+- `--pull-request` goes with `--push` only, and not with `--acp`. After a Run that completed, it
+  asks for the pull request, titled with the request's first line (cut to 256 characters) and with
+  the request as its text (cut to 65,536), and prints `Opened pull request #<n> from <branch> into
+  <base>: <address>`, or `Already open: ...` for one that was (as after `--continue`), or Core's
+  text when none could be opened. After a Run that did not complete it asks for none.
 - A session leaves no file in the owner's Files: the packed checkout and each turn's exported diff
   are deleted once Core has used them (research E54). The thread stays, and so does its workspace
   until the workspace expires, for `--continue`.
-- Exit codes: 0 when the Run completed, 1 when it did not or a diff did not apply, 2 for a usage
-  error, 130 when interrupted.
+- Exit codes: 0 when the Run completed, 1 when it did not, a diff did not apply or `--pull-request`
+  got no pull request, 2 for a usage error, 130 when interrupted.
 
 ## 6. Editors (the ACP mode built on 2026-12-19, task T046)
 

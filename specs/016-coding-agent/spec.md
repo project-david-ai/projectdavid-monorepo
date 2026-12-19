@@ -11,8 +11,9 @@ the platform's egress proxy) are built by one pull request, which carries consti
 the platform, decided on 2026-12-19) is built by the next pull request, which carries constitution
 4.0.0, and phase 3 (condensation for coding Runs) and phase 4's tooling (the SWE-bench comparison,
 whose runs are the operator's) joined that pull request the same day and need no amendment, as did
-the operator's private origins for the egress proxy (tasks T058), which carry 5.0.0; the
-later phases are design. The design changes themselves added no code,
+the operator's private origins for the egress proxy (tasks T058), which carry 5.0.0, and pull
+requests from a session's branch that Core opens at the owner's request (tasks T074), which need
+none; the later phases are design. The design changes themselves added no code,
 route, setting or image. The rules that the design needs are written as proposed invariants and two
 proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
 a catalogued invariant, with its tests and required mutants, in the change that builds its phase
@@ -459,8 +460,9 @@ An owner links their GitHub account once, installs the operator's GitHub App on 
 creates a thread's workspace from that repository. Their coding Assistant declares
 `"git": "push"`. The model commits its work and runs `git push`, which creates or fast-forwards the
 session's own branch (`projectdavid/<name>` by default) on GitHub, and the owner reviews the branch
-and opens a pull request from it. The session never holds a credential, and cannot push to another
-repository or branch, delete or rewrite a branch, or push a tag.
+and opens a pull request from it, on GitHub or by asking Core (tasks T074). The session never holds
+a credential, cannot push to another repository or branch, delete or rewrite a branch, or push a
+tag, and reaches no API of the host's.
 
 **Why this priority**: a diff that the owner downloads and applies by hand is a step that coding
 agents on a git host usually spare their users; but a session that held a token for the owner's
@@ -496,6 +498,13 @@ the sandbox service, the logs, the ledger or the frames.
    minted and the session can no longer push (INV-COD-23).
 6. **Given** a declaration without `git`, or the operator's switch off, **When** a session starts,
    **Then** it has no git socket, and nothing in the Run can turn git on (INV-COD-19).
+7. **Given** a session that pushed its branch, a linked account that can write the repository and
+   an app with the Pull requests permission, **When** the owner asks Core for a pull request (the
+   CLI's `--pull-request`), **Then** Core opens one from the session's branch into the default
+   branch with a token minted for that request and revoked before the answer, answers the same one
+   when asked again, and refuses with a fixed text, before any such token is minted, an account
+   that can only read, a base that is the session's branch or an app without the permission
+   (INV-COD-25).
 
 ---
 
@@ -752,6 +761,16 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and bu
   a repository's or branch's name or a token; each push MUST be a `coding_push_finished` event of
   the call's attempt and an entry of the call's `coding_result` frame; the operator MUST be able to
   withdraw git from one owner and from every session at once. Proposed invariant: INV-COD-24.
+- **FR-048** (pull requests; tasks T074, built on 2026-12-19): An owner MUST be able to ask Core to
+  open a pull request on GitHub from their workspace's branch into another branch of the repository
+  (its default branch when none is named), only when git is on and the owner permitted, the
+  workspace is bound, the owner's account is linked and may write to the repository, and the app is
+  installed on it; its head MUST always be the binding's branch; Core MUST mint its token for that
+  request alone, after those checks, narrowed to the repository and to pull requests, revoke it
+  before answering and never hand it to the git proxy or a session; an open pull request from that
+  branch into that base MUST be answered instead of a second one; GitHub's answer MUST be used only
+  when it names that repository's pull request from that branch into that base. A session still
+  reaches no API of the host's (FR-043). Invariant: INV-COD-25.
 
 Phase 3 (condensation):
 
@@ -831,7 +850,8 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   on and, from phase 2c, a git socket when its Run asks for git; its states and the reasons it
   closes.
 - **GitAccountLink** (aggregate, phase 2c): an owner's link to one account on the git host, proved
-  by the host's sign-in: the host, the account's id and its login, and no token.
+  by the host's sign-in: the host, the account's id and its login, and no token. Through it and a
+  workspace's binding the owner asks Core for a pull request from the session's branch (T074).
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
 - Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
@@ -946,7 +966,8 @@ the sandbox service nor a client can change (research D52). Full model:
 - Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads and
   other writes from a session, and pushes other than phase 2c's (to another repository or branch,
   tags, deletions, forced updates); git over SSH; pull requests, issues and other calls to the git
-  host's API from a session; git hosts other than github.com (GitHub Enterprise Server, GitLab,
+  host's API from a session (Core opens a pull request from the session's branch at the owner's
+  request, T074, FR-048); git hosts other than github.com (GitHub Enterprise Server, GitLab,
   Bitbucket) and pushes with an owner's own token (research D58).
 - Credentials for private registries, and for repositories other than a workspace's own (phase
   2c), added by the egress proxy to requests for the hosts they belong to (like Claude Code's

@@ -143,6 +143,10 @@ One link per owner and host; a new link replaces the old one. It holds no token:
 the sign-in is revoked as soon as the account is read. Deleting it, or the owner's erasure, makes
 Core close the git sockets of the owner's sessions, which revokes their tokens. Rules: INV-COD-22.
 
+A pull request that Core opens from a workspace's branch at the owner's request (tasks T074) needs
+the link, the binding and the account's write access, and leaves no row: GitHub keeps it, and its
+token lives for the request alone (INV-COD-25; contracts/git-push.md, section 10).
+
 ### ContextCondensation
 
 One recorded change to what a coding Run's model calls see (built in phase 3). The thread itself

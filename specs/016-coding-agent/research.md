@@ -614,6 +614,28 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   result). Its stdio transport writes the protocol to the process's standard output (on POSIX
   through a pipe transport on the descriptor of `sys.stdout`, on Windows to `sys.stdout.buffer`).
   A client answers a line that is not JSON with a parse error and carries on.
+- **O34** (read 2026-12-19 while T074 was built, in GitHub's documentation as its content files
+  give it: the REST data of `pulls` and `apps` for the API version 2022-11-28, and the page on
+  approving an app's new permissions) "Create a pull request" (`POST /repos/{owner}/{repo}/pulls`)
+  accepts an installation's token with the repository permission "Pull requests" (write), and
+  "List pull requests" (`GET` on the same path) with "Pull requests" (read). The list filters by
+  `state` (`open`, `closed` or `all`), by `base` and by `head` "in the format of `user:ref-name` or
+  `organization:ref-name`". The create takes `title`, `head` (a branch of the repository, or
+  `username:branch` across forks), `base` ("an existing branch on the current repository"),
+  `body` and `draft`, and answers 201, 403 or 422 ("Validation failed, or the endpoint has been
+  spammed"); it notifies people, and creating content too quickly meets secondary rate limits.
+  Draft pull requests exist in public repositories on every plan and in private ones on Team and
+  Enterprise Cloud. An installation token "cannot be granted permissions that the app was not
+  granted", and an app that asks for a new permission keeps its current ones on an installation
+  until that installation's owner approves the new ones. The token's stateless format (O29) is the
+  same for a token that carries pull requests. The documentation data does not list the bodies of a
+  refused create; that a missing head or base is an error with `field` `head` or `base` and code
+  `invalid`, an empty range "No commits between ...", and a second pull request for the same
+  branches "A pull request already exists ..." is GitHub's behaviour as known, not checked against
+  GitHub from here, so any other answer gets one general text (contracts/git-push.md, section 10).
+  Sources: `src/rest/data/fpt-2022-11-28/pulls.json`, `src/rest/data/fpt-2022-11-28/apps.json` and
+  `content/apps/using-github-apps/approving-updated-permissions-for-a-github-app.md` of
+  https://github.com/github/docs.
 
 ## 4. Decisions
 
@@ -1206,6 +1228,31 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   belong to MCP servers, and these origins reach every session with network, so they are listed
   apart. This relaxes IX's sentence on the sandbox's container: step 4 of the amendment
   (constitution 5.0.0), MAJOR as M7 decided for every step.
+- **D80 Pull requests from the session's branch, opened by Core at the owner's request (decided
+  while T074 was built).** `POST /v1/threads/{thread_id}/workspace/pull-request`, the owner's own
+  route, opens a pull request on GitHub from the workspace's branch into `base` (the repository's
+  default branch when it is left out), with the owner's title and text, or answers the one that is
+  open from that branch into that base (200, `created` false) instead of a second one; its head is
+  always the binding's branch, and no field of the request can name another. Core runs the
+  binding's checks again (git on and the owner permitted, the binding, the link, the app's
+  installation) and asks for the linked account's `write` access, as for a push; only then does it
+  mint a token for this request alone, narrowed to the repository's id and to `pull_requests`
+  (write), and revokes it before the answer, whatever GitHub answered; the token never reaches the
+  git proxy, a session, the database or a log line. The search for an open pull request names
+  `<owner>:<branch>`, so a fork's branch of the same name never matches, and GitHub's answer is
+  used only when it is that repository's pull request from that branch into that base at GitHub's
+  own address, since the answer holds a link that clients open. The pull request is the app's on
+  GitHub, as the session's pushes are (D51, R19). Why not from the session: Claude Code's proxy
+  also serves GitHub's API for a session's repositories (O24), so text injected into a session
+  there could open, comment on or close pull requests; here a session still reaches no API (the
+  git proxy forwards git's smart HTTP protocol only), its token keeps the contents permission alone
+  (D55), and INV-COD-19 to 21 stay as they are. The app's Pull requests permission is optional: a
+  deployment whose app lacks it, or an installation that has not approved it (O34), refuses the
+  request with its own text and nothing else changes. Nothing is recorded in the ledger, since the
+  request is the owner's and no Run makes it. The SDK's `workspaces.open_pull_request` and the
+  CLI's `--pull-request` call the route. No principle changes: Core's calls to GitHub are those of
+  the link and the binding (GitHub's own hosts, no redirect, no proxy setting), so the constitution
+  stays at 5.0.0.
 
 ## 5. Relation to each bounded context
 

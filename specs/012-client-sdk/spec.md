@@ -128,3 +128,9 @@ Full model: [data-model.md](data-model.md).
   for its own use (the uploaded archive, the exported diff) once Core has answered; before, every
   call left one in the owner's Files (016 research E54). No status and no route is added, and PI-11
   is unchanged.
+- Pull requests from a coding session's branch (016 T074, 2026-12-19): `workspaces.open_pull_request`
+  asks Core to open one on GitHub from the workspace's branch (Core's route
+  `POST /v1/threads/{thread_id}/workspace/pull-request`, INV-COD-25 in the context `coding`) and
+  answers its number, address, branches and whether it was opened or found open; the CLI's
+  `--pull-request` uses it after a Run with `--push`. The SDK never sees a token for it. No status
+  is added, and PI-11 is unchanged.
