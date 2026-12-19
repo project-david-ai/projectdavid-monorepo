@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import os
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
 import pytest
+import yaml
 
 
 def gap(gap_id: str, summary: str):
@@ -82,3 +87,86 @@ def answer(
 def principal(user_id: str, *, protected: bool = False) -> SimpleNamespace:
     """The minimal authenticated-key shape the routers read (user_id, is_protected)."""
     return SimpleNamespace(user_id=user_id, is_protected=protected)
+
+
+# --- compose files ----------------------------------------------------------------------------
+
+#: Every file that ships the stack, and how each holds its compose file (the generator holds it
+#: as a string). The checks of the sandbox (INV-SBX-09, INV-SBX-11), of the coding workspaces'
+#: volume (INV-COD-04) and of the egress proxy (INV-COD-14, INV-COD-15) read these files;
+#: ``every_compose_document`` finds every other one, which may not start any of them.
+COMPOSE_SOURCES = {
+    "apps/core/docker-compose.dev.example.yml": "yaml",
+    "packages/platform/docker-compose.yml": "yaml",
+    # The copy inside the platform package is the one the orchestration tooling starts.
+    "packages/platform/projectdavid_platform/docker-compose.yml": "yaml",
+    "apps/core/src/api/entities_api/cli/generate_docker_compose.py": "python",
+}
+
+
+#: A compose file, by the names that Docker Compose and this repository give one.
+COMPOSE_FILE_NAME = re.compile(r"^(docker-)?compose([.-][\w.-]+)?\.ya?ml$")
+#: Directories whose files the repository does not ship (tests, caches, dependencies).
+NOT_SHIPPED = frozenset({"tests", "node_modules", "__pycache__"})
+
+
+class ComposeLoader(yaml.SafeLoader):
+    """Reads Compose's own tags (``!reset``, ``!override``) as the values they carry."""
+
+
+def _compose_tag(loader: yaml.SafeLoader, suffix: str, node: yaml.Node):
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+ComposeLoader.add_multi_constructor("!", _compose_tag)
+
+
+def every_compose_document(code_root: Path) -> dict[str, dict]:
+    """Every compose file and every generator of one that this copy of the code ships.
+
+    The search does not trust a list: it walks the tree, takes every file named like a compose
+    file, and every Python module that holds a compose file as a string (a generator).
+    """
+    found: dict[str, dict] = {}
+    for directory, subdirectories, files in os.walk(code_root):
+        subdirectories[:] = sorted(
+            name
+            for name in subdirectories
+            if not name.startswith(".")
+            and name not in NOT_SHIPPED
+            and not (Path(directory) / name / "pyvenv.cfg").exists()
+        )
+        for name in sorted(files):
+            path = Path(directory) / name
+            relative = path.relative_to(code_root).as_posix()
+            if COMPOSE_FILE_NAME.match(name):
+                text = path.read_text("utf-8")
+                found[relative] = (
+                    yaml.load(text, Loader=ComposeLoader) or {}
+                )  # nosec B506
+            elif name.endswith(".py"):
+                text = path.read_text("utf-8", errors="replace")
+                if "services:" not in text:
+                    continue
+                for node in ast.walk(ast.parse(text)):
+                    if not (
+                        isinstance(node, ast.Constant)
+                        and isinstance(node.value, str)
+                        and "services:" in node.value
+                    ):
+                        continue
+                    try:
+                        document = yaml.load(
+                            node.value, Loader=ComposeLoader
+                        )  # nosec B506
+                    except yaml.YAMLError:
+                        continue
+                    if isinstance(document, dict) and isinstance(
+                        document.get("services"), dict
+                    ):
+                        found[relative] = document
+    return found

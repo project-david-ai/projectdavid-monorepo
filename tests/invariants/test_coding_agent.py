@@ -57,7 +57,7 @@ from src.api.entities_api.harness.session import open_session
 from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities import safe_errors
 
-from invariant_support import answer, principal
+from invariant_support import COMPOSE_SOURCES, answer, principal
 
 validator = ValidationInterface()
 
@@ -550,6 +550,7 @@ def test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode(db,
     assert coding_tool.run_declaration(declared.run) == {
         "mode": "build",
         "environment": "standard",
+        "network": "none",
     }
     assert coding_tool.run_declaration(plan.run)["mode"] == "plan"
     assert coding_tool.run_declaration(standard.run) is None
@@ -659,6 +660,7 @@ def test_a_declared_agent_mode_run_runs_its_calls_under_its_current_attempt(
             "action_id": action.id,
             "mode": "build",
             "environment": "standard",
+            "egress": {"network": "none"},
         }
     assert [a.status for a in actions] == ["completed", "completed"]
     told = [m.content for m in _tool_messages(db, bundle.thread.id)]
@@ -729,6 +731,7 @@ def test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one(db, m
         "action_id": action.id,
         "mode": "plan",
         "environment": "standard",
+        "egress": {"network": "none"},
     }
 
     # a token of another kind, scope or shape is denied, and so is an Action of another Run
@@ -1063,6 +1066,7 @@ def test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_on
 
 
 @pytest.mark.invariant("INV-COD-10")
+@pytest.mark.invariant("INV-COD-17")
 def test_the_session_events_keep_their_facts_and_drop_anything_else(db, make):
     from src.api.entities_api.routers.sandbox_auth_router import (
         CodingEventReport,
@@ -1100,10 +1104,33 @@ def test_the_session_events_keep_their_facts_and_drop_anything_else(db, make):
             "error": CONTENT_CANARY,
         },
     ) == (None, {"recorded": True})
+    # a session with network keeps its level and the proxy's totals, never a host (phase 2b)
+    assert report(
+        "coding_session_opened",
+        {"mode": "plan", "environment": "standard", "network": "allowlist"},
+    ) == (None, {"recorded": True})
+    assert report(
+        "coding_session_closed",
+        {
+            "reason_code": "run_ended",
+            "network": "allowlist",
+            "calls": 2,
+            "egress_requests": 7,
+            "egress_refused": 2,
+            "egress_bytes_in": 5_000_000,
+            "egress_bytes_out": 900,
+            "hosts": [CONTENT_CANARY],
+        },
+    ) == (None, {"recorded": True})
     for bad in (
         ("coding_session_opened", {"mode": "root", "environment": "standard"}),
         ("coding_session_opened", {"mode": "build", "environment": "elsewhere"}),
+        (
+            "coding_session_opened",
+            {"mode": "build", "environment": "standard", "network": "open"},
+        ),
         ("coding_session_closed", {"reason_code": CONTENT_CANARY}),
+        ("coding_session_closed", {"reason_code": "idle", "network": CONTENT_CANARY}),
     ):
         assert report(*bad) == (422, "Invalid coding event.")
     # only an administrator reports
@@ -1128,8 +1155,24 @@ def test_the_session_events_keep_their_facts_and_drop_anything_else(db, make):
         if e.event_type in (v.CODING_SESSION_OPENED, v.CODING_SESSION_CLOSED)
     ]
     assert [e.details for e in events] == [
-        {"mode": "build", "environment": "standard"},
-        {"reason_code": "idle", "calls": 3, "duration_ms": 900, "cpu_seconds": 1.5},
+        {"mode": "build", "environment": "standard", "network": "none"},
+        {
+            "reason_code": "idle",
+            "network": "none",
+            "calls": 3,
+            "duration_ms": 900,
+            "cpu_seconds": 1.5,
+        },
+        {"mode": "plan", "environment": "standard", "network": "allowlist"},
+        {
+            "reason_code": "run_ended",
+            "network": "allowlist",
+            "calls": 2,
+            "egress_requests": 7,
+            "egress_refused": 2,
+            "egress_bytes_in": 5_000_000,
+            "egress_bytes_out": 900,
+        },
     ]
     stored = _stored(db)
     assert PATH_CANARY not in stored and CONTENT_CANARY not in stored
@@ -1589,15 +1632,6 @@ def test_a_workspace_is_removed_when_its_retention_ends(coding):
     assert store.meta("owner_a", "thread_new") is not None
 
 
-#: Every file that ships the sandbox service, and how each holds its compose file (the generator
-#: holds it as a string). INV-SBX-11 proves that no other compose file of the repository defines
-#: the sandbox service.
-COMPOSE_SOURCES = {
-    "apps/core/docker-compose.dev.example.yml": "yaml",
-    "packages/platform/docker-compose.yml": "yaml",
-    "packages/platform/projectdavid_platform/docker-compose.yml": "yaml",
-    "apps/core/src/api/entities_api/cli/generate_docker_compose.py": "python",
-}
 SANDBOX_DOCKERFILE = "apps/core/docker/sandbox/Dockerfile"
 SANDBOX_SUPERVISOR = "apps/core/docker/sandbox/supervisord.conf"
 
@@ -1654,7 +1688,9 @@ def test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own(cod
     for relative, kind in found:
         document = _compose_document(code_root / relative, kind)
         services = document["services"]
-        mounts = [str(entry).split(":") for entry in services["sandbox"].get("volumes") or []]
+        mounts = [
+            str(entry).split(":") for entry in services["sandbox"].get("volumes") or []
+        ]
         named = [
             parts[0]
             for parts in mounts
@@ -1665,7 +1701,9 @@ def test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own(cod
         assert len(named) == 1, f"{relative}: no named volume at {root}"
         volume = named[0]
         assert volume in (document.get("volumes") or {}), f"{relative}: {volume}"
-        assert all(len(parts) < 3 or parts[2] != "ro" for parts in mounts if parts[0] == volume)
+        assert all(
+            len(parts) < 3 or parts[2] != "ro" for parts in mounts if parts[0] == volume
+        )
         # Only the sandbox mounts it: no other service reads a tenant's workspace.
         others = [
             name

@@ -50,8 +50,14 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
+from invariant_support import COMPOSE_SOURCES, every_compose_document
 
-from sandbox.services import account_drain, core_artifacts, run_workspaces, shell_session
+from sandbox.services import (
+    account_drain,
+    core_artifacts,
+    run_workspaces,
+    shell_session,
+)
 from sandbox.services import code_execution_service as execution
 from sandbox.services.isolation import (
     DEFAULT_RUNTIME,
@@ -2102,15 +2108,6 @@ def test_the_sandbox_image_installs_the_runtime_that_the_default_selects(code_ro
         assert pins["GVISOR_SHA512_X86_64"] == args["GVISOR_SHA512_X86_64"]
 
 
-COMPOSE_SOURCES = {
-    "apps/core/docker-compose.dev.example.yml": "yaml",
-    "packages/platform/docker-compose.yml": "yaml",
-    # The copy inside the platform package is the one the orchestration tooling starts.
-    "packages/platform/projectdavid_platform/docker-compose.yml": "yaml",
-    "apps/core/src/api/entities_api/cli/generate_docker_compose.py": "python",
-}
-
-
 def compose_document(path: Path, kind: str) -> dict:
     text = path.read_text(encoding="utf-8")
     if kind == "python":
@@ -2281,7 +2278,9 @@ class ShellSocket:
     async def run(self, command: str, seconds: float = 15.0) -> None:
         """Send one command and wait until the session says that it is complete."""
         before = self.completions()
-        await self.inbox.put(json.dumps({"action": "shell_command", "command": command}))
+        await self.inbox.put(
+            json.dumps({"action": "shell_command", "command": command})
+        )
         deadline = time.monotonic() + seconds
         while self.completions() <= before:
             if time.monotonic() > deadline:
@@ -2554,12 +2553,18 @@ def test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads(cod
     } <= expected
     for relative, document in compose_files(code_root).items():
         service = document["services"]["sandbox"]
-        assert "env_file" not in service, f"{relative}: the whole .env reaches the sandbox"
+        assert (
+            "env_file" not in service
+        ), f"{relative}: the whole .env reaches the sandbox"
         environment = service.get("environment")
-        assert isinstance(environment, list), f"{relative}: list the names, without values"
+        assert isinstance(
+            environment, list
+        ), f"{relative}: list the names, without values"
         assert not [item for item in environment if "=" in str(item)], relative
         assert len(environment) == len(set(environment)), relative
-        assert set(environment) == expected, f"{relative}: {sorted(set(environment) ^ expected)}"
+        assert (
+            set(environment) == expected
+        ), f"{relative}: {sorted(set(environment) ^ expected)}"
     credentials = {
         name
         for name in expected
@@ -2580,7 +2585,9 @@ def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code
         assert network.get("driver") == "bridge", relative
         assert network.get("internal") is True, f"{relative}: the network has a way out"
         options = network.get("driver_opts") or {}
-        assert {key: options.get(key) for key in ISOLATED_GATEWAY} == ISOLATED_GATEWAY, (
+        assert {
+            key: options.get(key) for key in ISOLATED_GATEWAY
+        } == ISOLATED_GATEWAY, (
             f"{relative}: the network's bridge has an address on the host"
         )
         assert "external" not in network and "name" not in network, relative
@@ -2593,7 +2600,9 @@ def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code
     # The overlays that the platform adds on top start nothing on that network.
     platform = code_root / "packages/platform/projectdavid_platform"
     for overlay in sorted(platform.glob("docker-compose.*.yml")):
-        services = (yaml.safe_load(overlay.read_text("utf-8")) or {}).get("services") or {}
+        services = (yaml.safe_load(overlay.read_text("utf-8")) or {}).get(
+            "services"
+        ) or {}
         assert "sandbox" not in services, overlay.name
         assert not [
             name
@@ -2602,69 +2611,8 @@ def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code
         ], overlay.name
 
 
-#: A compose file, by the names that Docker Compose and this repository give one.
-COMPOSE_FILE_NAME = re.compile(r"^(docker-)?compose([.-][\w.-]+)?\.ya?ml$")
-#: Directories whose files the repository does not ship (tests, caches, dependencies).
-NOT_SHIPPED = frozenset({"tests", "node_modules", "__pycache__"})
 SANDBOX_IMAGE = "projectdavid-core-sandbox"
 SANDBOX_BUILD = "docker/sandbox"
-
-
-class ComposeLoader(yaml.SafeLoader):
-    """Reads Compose's own tags (``!reset``, ``!override``) as the values they carry."""
-
-
-def _compose_tag(loader: yaml.SafeLoader, suffix: str, node: yaml.Node):
-    if isinstance(node, yaml.MappingNode):
-        return loader.construct_mapping(node, deep=True)
-    if isinstance(node, yaml.SequenceNode):
-        return loader.construct_sequence(node, deep=True)
-    return loader.construct_scalar(node)
-
-
-ComposeLoader.add_multi_constructor("!", _compose_tag)
-
-
-def every_compose_document(code_root: Path) -> dict[str, dict]:
-    """Every compose file and every generator of one that this copy of the code ships.
-
-    The search does not trust a list: it walks the tree, takes every file named like a compose
-    file, and every Python module that holds a compose file as a string (a generator)."""
-    found: dict[str, dict] = {}
-    for directory, subdirectories, files in os.walk(code_root):
-        subdirectories[:] = sorted(
-            name
-            for name in subdirectories
-            if not name.startswith(".")
-            and name not in NOT_SHIPPED
-            and not (Path(directory) / name / "pyvenv.cfg").exists()
-        )
-        for name in sorted(files):
-            path = Path(directory) / name
-            relative = path.relative_to(code_root).as_posix()
-            if COMPOSE_FILE_NAME.match(name):
-                text = path.read_text("utf-8")
-                found[relative] = yaml.load(text, Loader=ComposeLoader) or {}  # nosec B506
-            elif name.endswith(".py"):
-                text = path.read_text("utf-8", errors="replace")
-                if "services:" not in text:
-                    continue
-                for node in ast.walk(ast.parse(text)):
-                    if not (
-                        isinstance(node, ast.Constant)
-                        and isinstance(node.value, str)
-                        and "services:" in node.value
-                    ):
-                        continue
-                    try:
-                        document = yaml.load(node.value, Loader=ComposeLoader)  # nosec B506
-                    except yaml.YAMLError:
-                        continue
-                    if isinstance(document, dict) and isinstance(
-                        document.get("services"), dict
-                    ):
-                        found[relative] = document
-    return found
 
 
 @pytest.mark.invariant("INV-SBX-11")
@@ -2676,16 +2624,18 @@ def test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_a
     # name may not start the sandbox, run its image or touch its network (constitution v1.7.0,
     # development workflow).
     found = every_compose_document(code_root)
-    checked = {relative for relative in COMPOSE_SOURCES if (code_root / relative).is_file()}
+    checked = {
+        relative for relative in COMPOSE_SOURCES if (code_root / relative).is_file()
+    }
     assert checked, "no compose file was found"
     assert checked <= set(found), f"the search misses {sorted(checked - set(found))}"
     for relative, document in found.items():
         if relative in checked:
             continue
         services = document.get("services") or {}
-        assert "sandbox" not in services, (
-            f"{relative}: defines the sandbox service, which no check of INV-SBX-11 reads"
-        )
+        assert (
+            "sandbox" not in services
+        ), f"{relative}: defines the sandbox service, which no check of INV-SBX-11 reads"
         runs_it = [
             name
             for name, service in services.items()
@@ -2693,13 +2643,14 @@ def test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_a
             or SANDBOX_BUILD in str((service or {}).get("build") or "")
         ]
         assert not runs_it, f"{relative}: {runs_it} run the sandbox's image"
-        assert SANDBOX_NETWORK not in (document.get("networks") or {}), (
-            f"{relative}: defines {SANDBOX_NETWORK} again"
-        )
+        assert SANDBOX_NETWORK not in (
+            document.get("networks") or {}
+        ), f"{relative}: defines {SANDBOX_NETWORK} again"
         joined = [
             name
             for name, service in services.items()
-            if name != "api" and SANDBOX_NETWORK in ((service or {}).get("networks") or [])
+            if name != "api"
+            and SANDBOX_NETWORK in ((service or {}).get("networks") or [])
         ]
         assert not joined, f"{relative}: {joined} join {SANDBOX_NETWORK}"
 

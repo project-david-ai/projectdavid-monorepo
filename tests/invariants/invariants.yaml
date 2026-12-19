@@ -1898,8 +1898,9 @@ invariants:
       The coding tool is offered and executed only for an Agent Mode Run whose own snapshot
       declares it with an explicit mode, plan or build. The Assistant's routes refuse, in fixed
       words, a declaration without a mode, with a field or an environment that is unknown, with
-      network, made twice, beside a function named terminal or file_editor, or on an Assistant
-      that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or
+      network that the deployment does not allow its owner (INV-COD-14) or with hosts that are not
+      exact names, too many or denied, made twice, beside a function named terminal or
+      file_editor, or on an Assistant that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or
       change it. The two definitions, the instruction block and the dispatcher's authorisation of
       the two names come from the Run's snapshot alone, so a Run without the declaration is offered
       nothing new and its calls to those names run no handler. A coding Run is refused, in fixed
@@ -1918,9 +1919,10 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       Every coding command and file operation executes in a session sandbox of the runtime that
-      separates tenants and hides the host (gVisor), with no network (a network namespace of its
-      own and the runtime's network off), an environment of listed names that holds no platform
-      credential, no capability and bounded resources. The sandbox service turns coding sessions
+      separates tenants and hides the host (gVisor), with no network of its own (a network
+      namespace of its own and the runtime's network off; its only way out is the egress proxy of
+      INV-COD-14, when its Run declares network), an environment of listed names that holds no
+      platform credential, no capability and bounded resources. The sandbox service turns coding sessions
       off unless its runtime is that one; a session that cannot start refuses the call in fixed
       words, and nothing runs under another runtime or through the legacy shell path.
     status: enforced
@@ -2074,6 +2076,100 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+  - id: INV-COD-14
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A session has network only when its Run's snapshot declares the allow-list level, the
+      operator's switch is on and the owner is permitted, all read when the session opens; a
+      session whose network policy has changed by its next call is closed before that call runs.
+      Its only path out is then the platform's egress proxy, through a Unix socket made for that
+      session and mounted alone beside the certificate of the deployment's egress CA: the
+      runtime's network stays off, so the guest has loopback only and no resolver of its own. A
+      session without network gets no socket. When the session closes, or the proxy stops, the
+      socket is gone and the session has no network at all. The proxy listens on nothing but its
+      sockets, on a volume that only it and the sandbox mount and only it writes, and every compose
+      file that the platform ships runs it from the API's image on a network of its own, with its
+      own settings only (no credential) and none of the sandbox's capabilities, as an
+      unprivileged user once its rules are in place.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/egress/policy.py::session_policy
+      - apps/core/src/api/entities_api/egress/policy.py::declaration_refusal
+      - apps/core/src/api/entities_api/services/coding_tool.py::egress
+      - apps/core/src/api/sandbox/services/coding/service.py::egress_policy
+      - apps/core/src/api/sandbox/services/coding/service.py::call
+      - apps/core/src/api/sandbox/services/coding/egress.py::EgressClient
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
+      - apps/core/src/api/entities_api/egress/proxy.py::EgressProxy
+      - apps/core/src/api/entities_api/egress/__main__.py::main
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-COD-15
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The egress proxy forwards a request only to a host name on the session's list (the
+      operator's default list less its deny list, plus at most the configured number of exact
+      names that the owner declared, none of them denied), checked before the name is resolved;
+      never to an IP literal, another port or plain HTTP. It resolves the name itself, forwards
+      only when every address passes principle VI's policy and pins the checked address for the
+      session, and verifies the host's certificate against public roots. The guest's TLS ends at
+      the proxy with a certificate of the deployment's egress CA, which the proxy creates once in
+      its own volume and never replaces. The proxy's network namespace refuses every range that
+      principle VI refuses, so an address that a check missed is still unreachable.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/egress/rules.py::tunnel_refusal
+      - apps/core/src/api/entities_api/egress/hosts.py::HostList
+      - apps/core/src/api/entities_api/egress/proxy.py::public_destination
+      - apps/core/src/api/entities_api/egress/proxy.py::upstream_context
+      - apps/core/src/api/entities_api/egress/proxy.py::_pin
+      - apps/core/src/api/entities_api/egress/ca.py::ensure_ca
+      - apps/core/src/api/entities_api/egress/wall.py::install
+      - apps/core/src/api/entities_api/egress/wall.py::verify
+  - id: INV-COD-16
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Requests through the egress proxy are downloads: `GET` and `HEAD` without a body, and `POST`
+      only for a git fetch negotiation of at most 1 MiB. A push, any other method or body, a
+      protocol upgrade, a `Host` that is not the tunnel's name, a credential header from the guest
+      and a request that HTTP/1.1 does not read are refused in fixed words. The proxy adds no
+      credential, passes no cookie either way and drops the hop-by-hop headers; a redirect goes
+      back to the guest, whose next request is checked from the start.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/egress/rules.py::request_refusal
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+      - apps/core/src/api/entities_api/egress/proxy.py::REQUEST_DROPPED
+      - apps/core/src/api/entities_api/egress/proxy.py::RESPONSE_DROPPED
+  - id: INV-COD-17
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A session's answered requests per minute, open connections, bytes each way and time per
+      request are bounded by default, an operator can set only other positive bounds, and passing
+      a bound refuses the request in fixed words or ends it. Each request that the proxy decides is
+      one log line with the session, the owner's hash, the host, the method, the status, the
+      outcome and the sizes, never a path, a query, a header value or a body. After a call the
+      model reads which hosts were refused and why; the session's closing event holds its network
+      level and its totals, and nothing else of its traffic is kept.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/egress/settings.py::proxy_settings_from_env
+      - apps/core/src/api/entities_api/egress/proxy.py::_rate
+      - apps/core/src/api/entities_api/egress/proxy.py::_budget
+      - apps/core/src/api/entities_api/egress/proxy.py::_record
+      - apps/core/src/api/entities_api/egress/rules.py::fact_line
+      - apps/core/src/api/sandbox/services/coding/egress.py::network_fact
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_session_details
   - id: INV-COD-18
     kind: aggregate
     context: coding

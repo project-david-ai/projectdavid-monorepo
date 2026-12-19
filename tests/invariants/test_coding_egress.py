@@ -1,0 +1,1537 @@
+"""Coding agent context, phase 2b (specs/016-coding-agent): network for coding sessions,
+INV-COD-14 to INV-COD-17.
+
+Four kinds of proof, each over production code:
+
+* The egress proxy (``src.api.entities_api.egress``) runs in this process, on a scratch run
+  directory. A client in the test speaks to a session's socket as the guest's relay does
+  (``CONNECT``, TLS that trusts the session's ``ca.pem``, HTTP/1.1), and an HTTPS server on
+  loopback stands in for the internet, with a certificate from a test root that the proxy's
+  upstream context trusts. A scripted resolver stands in for DNS and principle VI's policy and
+  counts every name it is asked, so a test sees which names were never resolved; one test runs
+  principle VI's own function over a scripted DNS answer. Every check of
+  contracts/egress-and-abuse.md, section 3, and every bound of its section 4 is a row of a table
+  here, refused or forwarded, with what reached the upstream and what reached the log.
+* Core's side: the declaration of an Assistant and the session's policy at admission, under the
+  operator's switch, owner gates and lists (INV-COD-14).
+* The sandbox service: ``CodingService`` with a recording runtime, and the gVisor spec and command
+  that a session gets, with network and without (INV-COD-14).
+* Deployment files: the egress service of every compose file that the platform ships, its
+  network and its volumes, and the image it runs from (INV-COD-14, INV-COD-15).
+
+The proxy's network rules (``wall.py``) need a network namespace and ``CAP_NET_ADMIN``; their
+table is proven here against principle VI's own address check, and the rules themselves on a
+real engine by the image job of the workflow ``sandbox-isolation``
+(``apps/core/tests/sandbox_isolation/coding_network.py``), which also runs pip and git through
+the proxy against the real internet.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import datetime
+import hashlib
+import http.client
+import http.server
+import ipaddress
+import json
+import logging
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+import yaml
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from invariant_support import COMPOSE_SOURCES, every_compose_document
+from src.api.entities_api.egress import hosts as egress_hosts
+from src.api.entities_api.egress import policy as egress_policy
+from src.api.entities_api.egress import rules, wall
+from src.api.entities_api.egress.ca import EgressCA, create_ca, ensure_ca
+from src.api.entities_api.egress.proxy import EgressProxy, public_destination
+from src.api.entities_api.egress.settings import (
+    DEFAULT_CA_CERT_FILE,
+    DEFAULT_CA_KEY_FILE,
+    EgressBounds,
+    proxy_settings_from_env,
+)
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import outbound_network_policy as principle_vi
+
+OWNER = "owner_egress_a"
+OWNER_HASH = hashlib.sha256(OWNER.encode()).hexdigest()
+LISTED = ("pypi.org", "files.pythonhosted.org", "github.com", "private.example")
+#: Strings that a request carries in its path, query, headers and body; no log line holds one.
+PATH_CANARY = "canary-egress-path-3d1f"
+QUERY_CANARY = "canary-egress-query-8a2e"
+HEADER_CANARY = "canary-egress-header-61b0"
+BODY_CANARY = "canary-egress-body-c47d"
+CANARIES = (PATH_CANARY, QUERY_CANARY, HEADER_CANARY, BODY_CANARY)
+
+TEXT = {code: text for code, (_status, text) in rules.ANSWERS.items()}
+
+
+# --- certificates: a test public root for the upstream, the deployment's egress CA ----------------
+
+
+def _issue(root: tuple[bytes, bytes], names: list[str]) -> tuple[bytes, bytes]:
+    certificate = x509.load_pem_x509_certificate(root[0])
+    key = serialization.load_pem_private_key(root[1], None)
+    leaf = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.datetime.now(datetime.timezone.utc)
+    issued = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, names[0])]))
+        .issuer_name(certificate.subject)
+        .public_key(leaf.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(hours=1))
+        .not_valid_after(now + datetime.timedelta(days=2))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), False
+        )
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), True)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(
+                certificate.public_key()
+            ),
+            False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    return (
+        issued.public_bytes(serialization.Encoding.PEM),
+        leaf.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ),
+    )
+
+
+@pytest.fixture(scope="module")
+def pki(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("egress-pki")
+    public_root = create_ca("Invariant suite public root")
+    certificate, key = _issue(public_root, list(LISTED))
+    (directory / "upstream.pem").write_bytes(certificate + key)
+    (directory / "public-root.pem").write_bytes(public_root[0])
+    return SimpleNamespaceLike(
+        directory=directory,
+        egress=create_ca(),
+        upstream_chain=directory / "upstream.pem",
+        public_root=directory / "public-root.pem",
+    )
+
+
+class SimpleNamespaceLike:
+    def __init__(self, **values):
+        self.__dict__.update(values)
+
+
+# --- the upstream: an HTTPS server on loopback that records what reaches it ----------------------
+
+
+@dataclass
+class Seen:
+    method: str
+    path: str
+    headers: dict
+    body: bytes
+
+
+class Upstream:
+    def __init__(self, chain: Path):
+        self.seen: list[Seen] = []
+        upstream = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_args):
+                return None
+
+            def _record(self, body: bytes = b"") -> None:
+                headers = {name.lower(): value for name, value in self.headers.items()}
+                upstream.seen.append(Seen(self.command, self.path, headers, body))
+
+            def _send(self, status: int, body: bytes, extra=()) -> None:
+                self.send_response(status)
+                for name, value in extra:
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+
+            def do_GET(self):  # noqa: N802 - the server's own name
+                self._record()
+                if self.path.startswith("/big/"):
+                    size = int(self.path.split("/")[2])
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(size))
+                    self.end_headers()
+                    chunk = b"x" * 65536
+                    while size > 0:
+                        self.wfile.write(chunk[:size])
+                        size -= len(chunk)
+                    return
+                if self.path.startswith("/slow/"):
+                    time.sleep(float(self.path.split("/")[2]))
+                    return self._send(200, b"slow")
+                if self.path == "/redirect":
+                    return self._send(
+                        302, b"", [("Location", "https://elsewhere.example/")]
+                    )
+                self._send(
+                    200,
+                    b"downloaded",
+                    [("Set-Cookie", "tracking=" + HEADER_CANARY), ("X-Kept", "yes")],
+                )
+
+            do_HEAD = do_GET
+
+            def do_POST(self):  # noqa: N802
+                length = int(self.headers.get("Content-Length") or 0)
+                self._record(self.rfile.read(length))
+                self._send(200, b"negotiated")
+
+            def do_PUT(self):  # noqa: N802
+                self._record()
+                self._send(200, b"stored")
+
+            do_DELETE = do_PATCH = do_OPTIONS = do_PUT
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(str(chain))
+        self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def upstream(pki):
+    server = Upstream(pki.upstream_chain)
+    try:
+        yield server
+    finally:
+        server.close()
+
+
+# --- DNS and principle VI, scripted and counted ------------------------------------------------------
+
+
+class Resolver:
+    """Answers loopback for every name, except the ones it is told to refuse; counts every ask."""
+
+    def __init__(self):
+        self.asked: list[str] = []
+        self.refuse = {"private.example"}
+        self.answers: dict[str, list[str]] = {}
+
+    async def __call__(self, host: str) -> str:
+        self.asked.append(host)
+        if host in self.refuse:
+            raise principle_vi.OutboundPolicyError("Destination is not permitted")
+        answers = self.answers.get(host)
+        return answers.pop(0) if answers else "127.0.0.1"
+
+
+# --- the proxy in its own loop, and a guest that speaks to a session's socket ----------------------
+
+
+class Proxy:
+    def __init__(self, pki, upstream: Upstream, bounds: EgressBounds, resolve):
+        self.run_dir = Path(tempfile.mkdtemp(prefix="egress-run-"))
+        self.loop = asyncio.new_event_loop()
+        context = ssl.create_default_context(cafile=str(pki.public_root))
+        self.proxy = EgressProxy(
+            run_dir=str(self.run_dir),
+            bounds=bounds,
+            ca=EgressCA(*pki.egress),
+            resolve=resolve,
+            upstream=context,
+            upstream_port=upstream.port,
+        )
+        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
+        self.run(self.proxy.start())
+
+    def run(self, coroutine, timeout: float = 30):
+        return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout)
+
+    def command(self, request: dict) -> dict:
+        return self.run(self.proxy.command(request))
+
+    def open(self, hosts=LISTED, owner=OWNER_HASH) -> str:
+        session = secrets.token_hex(16)
+        answer = self.command(
+            {"op": "open", "session": session, "owner": owner, "hosts": list(hosts)}
+        )
+        assert answer == {"ok": True}, answer
+        return session
+
+    def directory(self, session: str) -> Path:
+        return self.run_dir / "sessions" / session
+
+    def stop(self) -> None:
+        try:
+            self.run(self.proxy.stop())
+        finally:
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            self.thread.join(5)
+            shutil.rmtree(self.run_dir, ignore_errors=True)
+
+
+@pytest.fixture
+def resolver():
+    return Resolver()
+
+
+@pytest.fixture
+def start_proxy(pki, upstream, resolver):
+    started: list[Proxy] = []
+
+    def start(bounds: EgressBounds = EgressBounds(), resolve=None) -> Proxy:
+        proxy = Proxy(pki, upstream, bounds, resolve or resolver)
+        started.append(proxy)
+        return proxy
+
+    yield start
+    for proxy in started:
+        proxy.stop()
+
+
+@pytest.fixture
+def proxy(start_proxy) -> Proxy:
+    return start_proxy()
+
+
+@dataclass
+class Answer:
+    status: int
+    headers: dict
+    body: bytes
+
+    @property
+    def text(self) -> str:
+        return self.body.decode("utf-8", "replace").strip()
+
+
+def _read_head(sock: socket.socket) -> bytes:
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(1)
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
+def _plain_answer(sock: socket.socket) -> Answer:
+    head = _read_head(sock)
+    status = int(head.split(b" ", 2)[1]) if head else 0
+    headers = {}
+    for line in head.split(b"\r\n")[1:]:
+        if b":" in line:
+            name, value = line.split(b":", 1)
+            headers[name.decode().lower()] = value.decode().strip()
+    body = b""
+    length = int(headers.get("content-length", "0") or 0)
+    while len(body) < length:
+        chunk = sock.recv(length - len(body))
+        if not chunk:
+            break
+        body += chunk
+    return Answer(status, headers, body)
+
+
+class Tunnel:
+    """The guest's side of one tunnel: CONNECT, then TLS that trusts only the session's CA."""
+
+    def __init__(
+        self, proxy: Proxy, session: str, target: str, *, line: bytes | None = None
+    ):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(20)
+        self.sock.connect(str(proxy.directory(session) / "egress.sock"))
+        self.host = target.rsplit(":", 1)[0]
+        self.sock.sendall(
+            line or f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode()
+        )
+        self.connect = _plain_answer(self.sock)
+        self.tls = None
+        if self.connect.status == 200:
+            context = ssl.create_default_context(
+                cafile=str(proxy.directory(session) / "ca.pem")
+            )
+            self.tls = context.wrap_socket(self.sock, server_hostname=self.host)
+
+    def request(
+        self,
+        method: str = "GET",
+        path: str = "/simple/",
+        headers: list[tuple[str, str]] | None = None,
+        body: bytes = b"",
+    ) -> Answer:
+        assert self.tls is not None, self.connect
+        lines = [f"{method} {path} HTTP/1.1"]
+        given = headers if headers is not None else [("Host", self.host)]
+        lines += [f"{name}: {value}" for name, value in given]
+        if body:
+            lines.append(f"Content-Length: {len(body)}")
+        self.tls.sendall(("\r\n".join(lines) + "\r\n\r\n").encode() + body)
+        response = http.client.HTTPResponse(self.tls, method=method)
+        try:
+            response.begin()
+            data = response.read()
+        except (http.client.HTTPException, OSError, ssl.SSLError):
+            return Answer(0, {}, b"")
+        return Answer(
+            response.status, {k.lower(): v for k, v in response.getheaders()}, data
+        )
+
+    def close(self) -> None:
+        (self.tls or self.sock).close()
+
+
+def fetch(proxy: Proxy, session: str, host: str = "pypi.org", **request) -> Answer:
+    tunnel = Tunnel(proxy, session, f"{host}:443")
+    try:
+        if tunnel.tls is None:
+            return tunnel.connect
+        return tunnel.request(**request)
+    finally:
+        tunnel.close()
+
+
+def request_lines(caplog) -> list[dict]:
+    lines = []
+    for record in caplog.records:
+        if record.name != "coding.egress":
+            continue
+        try:
+            line = json.loads(record.getMessage())
+        except ValueError:
+            continue
+        if line.get("event") == "coding_egress_request":
+            lines.append(line)
+    return lines
+
+
+# =================================================================================================
+# INV-COD-15  The list before the name, principle VI on every address, HTTPS on 443 only
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-COD-15")
+@pytest.mark.parametrize(
+    "target",
+    [
+        "example.org:443",  # not on the list
+        "pypi.org.evil.example:443",
+        "evil-pypi.org:443",
+        "1.1.1.1:443",  # an IP literal, even a public one
+        "[2606:4700:4700::1111]:443",
+        "169.254.169.254:443",  # the metadata address
+        "localhost:443",
+        "api:9000",  # a name of the stack
+        "pypi.org:80",  # another port of a listed name
+        "pypi.org:8443",
+        "pypi.org",  # no port
+        "pypi.org.:443",  # not an exact name
+        "user@pypi.org:443",
+    ],
+)
+def test_a_host_off_the_list_is_refused_before_its_name_is_resolved(
+    proxy, resolver, upstream, target, caplog
+):
+    caplog.set_level(logging.INFO, logger="coding.egress")
+    session = proxy.open()
+    answer = Tunnel(proxy, session, target).connect
+    assert (answer.status, answer.text) == (403, TEXT[rules.NOT_LISTED])
+    assert resolver.asked == [] and upstream.seen == []
+    [line] = request_lines(caplog)
+    assert (line["status"], line["outcome"]) == (403, rules.NOT_LISTED)
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_plain_http_is_never_forwarded(proxy, resolver, upstream):
+    session = proxy.open()
+    for line in (
+        b"GET http://pypi.org/simple/ HTTP/1.1\r\nHost: pypi.org\r\n\r\n",
+        b"GET http://169.254.169.254/latest/meta-data/ HTTP/1.1\r\nHost: 169.254.169.254\r\n\r\n",
+        b"GET /simple/ HTTP/1.1\r\nHost: pypi.org\r\n\r\n",
+    ):
+        answer = Tunnel(proxy, session, "pypi.org:443", line=line).connect
+        assert (answer.status, answer.text) == (403, TEXT[rules.NOT_LISTED])
+    assert resolver.asked == [] and upstream.seen == []
+    # The fact line names the host of an absolute URL, never its path.
+    taken = proxy.command({"op": "take", "session": session})
+    assert "169.254.169.254 (not on the allow-list)" in taken["fact"]
+    assert "/latest" not in taken["fact"] and "/simple" not in taken["fact"]
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_a_listed_host_is_reached_only_when_every_address_passes_principle_vi(
+    proxy, resolver, upstream
+):
+    session = proxy.open()
+    refused = fetch(proxy, session, "private.example")
+    assert (refused.status, refused.text) == (403, TEXT[rules.NOT_PERMITTED])
+    assert upstream.seen == []
+    allowed = fetch(proxy, session, "pypi.org")
+    assert (allowed.status, allowed.body) == (200, b"downloaded")
+    assert [seen.path for seen in upstream.seen] == ["/simple/"]
+    assert resolver.asked == ["private.example", "pypi.org"]
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_proxy_resolves_with_principle_vis_own_check(
+    start_proxy, upstream, monkeypatch
+):
+    # The deployment's resolver is principle VI's function: one non-public answer refuses the
+    # whole name, whoever put the name on the list (the operator or the owner).
+    answers = {
+        "files.pythonhosted.org": ["::ffff:127.0.0.1"],
+        "pypi.org": ["93.184.215.14", "10.0.0.5"],
+        "github.com": ["169.254.169.254"],
+    }
+
+    async def addresses(host, port):
+        return answers[host]
+
+    monkeypatch.setattr(principle_vi, "resolve_addresses", addresses)
+    proxy = start_proxy(resolve=public_destination)
+    session = proxy.open()
+    for host in answers:
+        answer = fetch(proxy, session, host)
+        assert (answer.status, answer.text) == (403, TEXT[rules.NOT_PERMITTED]), host
+    assert upstream.seen == []
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_address_is_pinned_for_the_session(proxy, resolver, upstream):
+    # The second answer would lead nowhere: a session keeps the first checked address.
+    resolver.answers["pypi.org"] = ["127.0.0.1", "127.0.0.2"]
+    session = proxy.open()
+    assert fetch(proxy, session).status == 200
+    assert fetch(proxy, session).status == 200
+    assert resolver.asked == ["pypi.org"]
+    other = proxy.open()
+    assert fetch(proxy, other).status == 502  # a new session resolves again
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_a_host_is_reached_only_over_tls_verified_for_its_name(
+    pki, start_proxy, upstream
+):
+    # The upstream's certificate names the listed hosts of the suite only: a name on the
+    # session's list that the certificate does not name is not reached.
+    proxy = start_proxy()
+    session = proxy.open(hosts=LISTED + ("unnamed.example",))
+    answer = fetch(proxy, session, "unnamed.example")
+    assert (answer.status, answer.text) == (502, TEXT[rules.UNREACHABLE])
+    assert upstream.seen == []
+    # A deployment's proxy verifies against public roots, for the host's name, from TLS 1.2,
+    # on port 443, and resolves with principle VI's function.
+    deployed = EgressProxy(
+        run_dir=str(pki.directory / "unused"),
+        bounds=EgressBounds(),
+        ca=EgressCA(*pki.egress),
+    )
+    context = deployed.upstream
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert context.cert_store_stats()["x509_ca"] > 0
+    assert deployed.resolve is public_destination and deployed.upstream_port == 443
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_names():
+    config = egress_policy.EgressConfig(
+        enabled=True,
+        owners=frozenset({OWNER}),
+        every_owner=False,
+        denied_owners=frozenset(),
+        default_hosts=egress_hosts.HostList.of(
+            ["pypi.org", "github.com", "*.example.org"]
+        ),
+        denied_hosts=egress_hosts.HostList.of(["github.com", "*.bad.example"]),
+        max_owner_hosts=2,
+    )
+    declaration = {"network": "allowlist", "allowed_hosts": ["docs.example.net"]}
+    policy = egress_policy.session_policy(declaration, owner_id=OWNER, config=config)
+    assert policy == {
+        "network": "allowlist",
+        "hosts": ["docs.example.net", "pypi.org", "*.example.org"],
+    }
+    # Exact names only from an owner, at most the operator's bound, never a denied one.
+    for hosts, text in (
+        (["*.example.net"], egress_policy.TEXT_HOST_INVALID),
+        (["1.1.1.1"], egress_policy.TEXT_HOST_INVALID),
+        (["pypi.org:443"], egress_policy.TEXT_HOST_INVALID),
+        (["localhost"], egress_policy.TEXT_HOST_INVALID),
+        (
+            ["a.example.net", "b.example.net", "c.example.net"],
+            egress_policy.TEXT_HOST_COUNT,
+        ),
+        (["x.bad.example"], egress_policy.TEXT_HOST_DENIED),
+        (["github.com"], egress_policy.TEXT_HOST_DENIED),
+    ):
+        entry = {"network": "allowlist", "allowed_hosts": hosts}
+        assert (
+            egress_policy.declaration_refusal(entry, owner_id=OWNER, config=config)
+            == text
+        ), hosts
+    # The operator's wildcard covers the names under it, never the name itself.
+    listed = egress_hosts.HostList.of(policy["hosts"])
+    assert "a.example.org" in listed and "example.org" not in listed
+    assert "github.com" not in listed
+
+
+# =================================================================================================
+# INV-COD-16  Downloads only, no credential, the tunnel's name only
+# =================================================================================================
+
+GIT = "/octocat/Hello-World.git"
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "method,path,headers,body,code",
+    [
+        ("POST", "/legacy/", None, b"upload", rules.NOT_DOWNLOAD),
+        ("PUT", "/simple/x", None, b"x", rules.NOT_DOWNLOAD),
+        ("DELETE", "/simple/x", None, b"", rules.NOT_DOWNLOAD),
+        ("PATCH", "/simple/x", None, b"x", rules.NOT_DOWNLOAD),
+        ("OPTIONS", "/simple/", None, b"", rules.NOT_DOWNLOAD),
+        ("GET", "/simple/", None, b"a body", rules.NOT_DOWNLOAD),
+        (
+            "GET",
+            GIT + "/info/refs?service=git-receive-pack",
+            None,
+            b"",
+            rules.NOT_DOWNLOAD,
+        ),
+        ("POST", GIT + "/git-receive-pack", None, b"0000", rules.NOT_DOWNLOAD),
+        (
+            "POST",
+            GIT + "/git-upload-pack",
+            None,
+            b"x" * (rules.MAX_POST_BYTES + 1),
+            rules.NOT_DOWNLOAD,
+        ),  # fmt: skip
+        (
+            "GET",
+            "/simple/",
+            [("Host", "pypi.org"), ("Authorization", "Bearer " + HEADER_CANARY)],
+            b"",
+            rules.CREDENTIAL,
+        ),  # fmt: skip
+        (
+            "GET",
+            "/simple/",
+            [("Host", "pypi.org"), ("Proxy-Authorization", "Basic eA==")],
+            b"",
+            rules.CREDENTIAL,
+        ),  # fmt: skip
+        (
+            "GET",
+            "/simple/",
+            [("Host", "files.pythonhosted.org")],
+            b"",
+            rules.NOT_ALLOWED,
+        ),
+        (
+            "GET",
+            "/simple/",
+            [("Host", "pypi.org"), ("Host", "pypi.org")],
+            b"",
+            rules.NOT_ALLOWED,
+        ),  # fmt: skip
+        ("GET", "/simple/", [], b"", rules.NOT_ALLOWED),
+        ("GET", "https://files.pythonhosted.org/simple/", None, b"", rules.NOT_ALLOWED),
+        (
+            "GET",
+            "/simple/",
+            [("Host", "pypi.org"), ("Upgrade", "websocket"), ("Connection", "Upgrade")],
+            b"",
+            rules.NOT_ALLOWED,
+        ),  # fmt: skip
+        ("CONNECT", "github.com:443", None, b"", rules.NOT_ALLOWED),
+    ],
+    ids=[
+        "post-upload",
+        "put",
+        "delete",
+        "patch",
+        "options",
+        "get-with-body",
+        "push-advertisement",
+        "push",
+        "fetch-over-1mib",
+        "authorization",
+        "proxy-authorization",
+        "other-host",
+        "two-hosts",
+        "no-host",
+        "absolute-other-host",
+        "upgrade",
+        "connect-inside",
+    ],
+)
+def test_only_downloads_reach_the_host_and_never_a_credential(
+    proxy, resolver, upstream, method, path, headers, body, code
+):
+    session = proxy.open()
+    answer = fetch(proxy, session, method=method, path=path, headers=headers, body=body)
+    assert (answer.status, answer.text) == (403, TEXT[code])
+    assert upstream.seen == [], "a refused request reached the host"
+    assert resolver.asked == [], "a refused request was resolved"
+
+
+@pytest.mark.invariant("INV-COD-16")
+def test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials(
+    proxy, upstream
+):
+    session = proxy.open()
+    tunnel = Tunnel(proxy, session, "pypi.org:443")
+    got = tunnel.request(
+        headers=[
+            ("Host", "pypi.org"),
+            ("Cookie", "session=" + HEADER_CANARY),
+            ("User-Agent", "pip/25"),
+            ("Connection", "keep-alive, X-Hop"),
+            ("X-Hop", "dropped"),
+        ]
+    )
+    head = tunnel.request("HEAD", "/simple/", [("Host", "pypi.org:443")])
+    fetched = tunnel.request(
+        "POST",
+        GIT + "/git-upload-pack",
+        [
+            ("Host", "pypi.org"),
+            ("Content-Type", "application/x-git-upload-pack-request"),
+        ],
+        b"0032want " + b"0" * 40 + b"\n",
+    )
+    absolute = tunnel.request(
+        "GET", "https://pypi.org/simple/six/", [("Host", "pypi.org")]
+    )
+    redirect = tunnel.request("GET", "/redirect")
+    tunnel.close()
+    # Python's own client opens its tunnel with HTTP/1.0 (research E46): served the same.
+    legacy = Tunnel(
+        proxy, session, "pypi.org:443", line=b"CONNECT pypi.org:443 HTTP/1.0\r\n\r\n"
+    )
+    old = legacy.request()
+    legacy.close()
+    assert (old.status, old.body) == (200, b"downloaded")
+    assert [got.status, head.status, fetched.status, absolute.status] == [200] * 4
+    assert got.body == b"downloaded" and fetched.body == b"negotiated"
+    # A redirect goes back to the guest as it is; the guest's next tunnel is checked again.
+    assert redirect.status == 302
+    assert redirect.headers["location"] == "https://elsewhere.example/"
+    # The guest never gets a cookie, and the host never gets one, nor a credential.
+    assert "set-cookie" not in got.headers and got.headers["x-kept"] == "yes"
+    for seen in upstream.seen:
+        assert not set(seen.headers) & {
+            "cookie",
+            "authorization",
+            "proxy-authorization",
+            "x-hop",
+        }
+        assert seen.headers.get("host") == "pypi.org"
+    assert [seen.path for seen in upstream.seen] == [
+        "/simple/",
+        "/simple/",
+        GIT + "/git-upload-pack",
+        "/simple/six/",
+        "/redirect",
+        "/simple/",
+    ]
+    assert upstream.seen[2].body.startswith(b"0032want ")
+
+
+# =================================================================================================
+# INV-COD-17  Bounds, the log and the session's totals
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_requests_over_the_rate_are_refused_and_logged_once_a_second(
+    start_proxy, upstream, caplog
+):
+    caplog.set_level(logging.INFO, logger="coding.egress")
+    proxy = start_proxy(EgressBounds(requests_per_minute=4))
+    session = proxy.open()
+    # A tunnel's CONNECT counts as a request, like each request in it and a refused one.
+    assert fetch(proxy, session).status == 200  # 2 of 4
+    assert fetch(proxy, session, "example.org").status == 403  # 3 of 4
+    tunnel = Tunnel(proxy, session, "pypi.org:443")  # 4 of 4
+    over = tunnel.request()
+    tunnel.close()
+    assert (over.status, over.text) == (429, TEXT[rules.TOO_MANY])
+    for _ in range(5):
+        answer = Tunnel(proxy, session, "pypi.org:443").connect
+        assert (answer.status, answer.text) == (429, TEXT[rules.TOO_MANY])
+    assert len(upstream.seen) == 1
+    throttled = [
+        line for line in request_lines(caplog) if line["outcome"] == rules.TOO_MANY
+    ]
+    assert 1 <= len(throttled) <= 2, throttled  # one line a second, with its count
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_open_connections_are_bounded(start_proxy, upstream):
+    proxy = start_proxy(EgressBounds(max_connections=1))
+    session = proxy.open()
+    held = Tunnel(proxy, session, "pypi.org:443")
+    assert held.connect.status == 200
+    refused = Tunnel(proxy, session, "pypi.org:443").connect
+    assert (refused.status, refused.text) == (429, TEXT[rules.TOO_MANY])
+    assert held.request().status == 200
+    held.close()
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_bytes_in_are_bounded_during_and_after_a_download(start_proxy, upstream):
+    proxy = start_proxy(EgressBounds(bytes_in=200_000))
+    session = proxy.open()
+    assert fetch(proxy, session, path="/big/150000").status == 200
+    cut = fetch(proxy, session, path="/big/150000")
+    assert len(cut.body) < 150_000  # cut while it ran
+    spent = fetch(proxy, session, path="/simple/")
+    assert (spent.status, spent.text) == (403, TEXT[rules.BUDGET])
+    totals = proxy.command({"op": "close", "session": session})
+    assert 200_000 < totals["bytes_in"] < 200_000 + 70_000
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_bytes_out_are_bounded_before_they_are_sent(start_proxy, upstream):
+    proxy = start_proxy(EgressBounds(bytes_out=3_000))
+    session = proxy.open()
+    pack = GIT + "/git-upload-pack"
+    first = fetch(
+        proxy, session, method="POST", path=pack, headers=None, body=b"y" * 1_500
+    )
+    assert first.status == 200
+    second = fetch(
+        proxy, session, method="POST", path=pack, headers=None, body=b"z" * 1_500
+    )
+    assert second.status == 0  # the tunnel is cut, nothing more is sent
+    assert [len(seen.body) for seen in upstream.seen] == [1_500]
+    closed = proxy.command({"op": "close", "session": session})
+    assert 1_500 < closed["bytes_out"] <= 3_000 and closed["refused"] == 1
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_a_request_is_bounded_in_time(start_proxy, upstream):
+    proxy = start_proxy(EgressBounds(request_seconds=1))
+    session = proxy.open()
+    started = time.monotonic()
+    answer = fetch(proxy, session, path="/slow/4")
+    assert answer.status == 0 and time.monotonic() - started < 3.5
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body(
+    proxy, upstream, caplog
+):
+    caplog.set_level(logging.INFO, logger="coding.egress")
+    session = proxy.open()
+    tunnel = Tunnel(proxy, session, "pypi.org:443")
+    tunnel.request(
+        "GET",
+        f"/simple/{PATH_CANARY}/?q={QUERY_CANARY}",
+        [
+            ("Host", "pypi.org"),
+            ("User-Agent", HEADER_CANARY),
+            ("Cookie", HEADER_CANARY),
+        ],
+    )
+    tunnel.request("POST", GIT + "/git-upload-pack", None, BODY_CANARY.encode())
+    tunnel.request("POST", f"/{PATH_CANARY}?{QUERY_CANARY}", None, BODY_CANARY.encode())
+    tunnel.close()
+    # A tunnel's target is shown only when it is a host name: never what follows it.
+    named = Tunnel(proxy, session, f"pypi.org/{PATH_CANARY}?{QUERY_CANARY}:443")
+    named.close()
+    assert named.connect.status == 403
+    fetch(proxy, session, path="/simple/", headers=[("Host", "pypi.org"),
+                                                     ("Authorization", HEADER_CANARY)])  # fmt: skip
+    closed = proxy.command({"op": "close", "session": session})
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    for canary in CANARIES:
+        assert canary not in logged, canary
+    lines = request_lines(caplog)
+    assert [(line["method"], line["status"]) for line in lines] == [
+        ("GET", 200),
+        ("POST", 200),
+        ("POST", 403),
+        ("CONNECT", 403),
+        ("GET", 403),
+    ]
+    assert {line["host"] for line in lines} == {"pypi.org", "(not a host name)"}
+    assert {line["owner"] for line in lines} == {OWNER_HASH}
+    assert OWNER not in logged
+    assert {line["session"] for line in lines} == {session}
+    for line in lines:
+        assert set(line) <= {
+            "event", "session", "owner", "host", "method", "status", "outcome",
+            "bytes_in", "bytes_out", "duration_ms", "count",
+        }  # fmt: skip
+    assert [line["outcome"] for line in lines] == [
+        "forwarded",
+        "forwarded",
+        rules.NOT_DOWNLOAD,
+        rules.NOT_LISTED,
+        rules.CREDENTIAL,
+    ]
+    assert closed["requests"] == len(lines) and closed["refused"] == 3
+    assert closed["bytes_in"] > 0 and closed["bytes_out"] > len(BODY_CANARY)
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_a_terminal_result_names_the_refused_hosts_and_the_session_its_totals(
+    proxy, upstream
+):
+    session = proxy.open()
+    for host in ("example.org", "example.org", "example.net", "private.example"):
+        fetch(proxy, session, host)
+    fetch(proxy, session, method="POST", path="/legacy/", headers=None, body=b"x")
+    taken = proxy.command({"op": "take", "session": session})
+    assert taken["fact"] == (
+        "[network: 5 requests refused: example.org (not on the allow-list), "
+        "example.net (not on the allow-list), private.example (destination not permitted), "
+        "pypi.org (not a download)]"
+    )
+    assert taken["refused_hosts"] == [
+        "example.org",
+        "example.net",
+        "private.example",
+        "pypi.org",
+    ]
+    # The fact covers the requests since the last call only.
+    assert proxy.command({"op": "take", "session": session})["fact"] == ""
+    for index in range(7):
+        fetch(proxy, session, f"host{index}.example")
+    taken = proxy.command({"op": "take", "session": session})
+    assert taken["fact"].endswith(", and others]") and len(taken["refused_hosts"]) == 5
+
+
+# =================================================================================================
+# INV-COD-14  Network only when the Run, the operator and the owner allow it, only through the
+#             session's own socket, and none once the session or the proxy ends
+# =================================================================================================
+
+ON = {"CODING_EGRESS_ENABLED": "true", "CODING_EGRESS_OWNERS": OWNER}
+DECLARED = [
+    {
+        "type": "coding",
+        "mode": "build",
+        "network": "allowlist",
+        "allowed_hosts": ["docs.example.net"],
+    }
+]
+
+
+@pytest.mark.invariant("INV-COD-14")
+@pytest.mark.parametrize(
+    "environ,owner,refused",
+    [
+        ({}, OWNER, True),  # the switch is off by default
+        ({"CODING_EGRESS_ENABLED": "false", "CODING_EGRESS_OWNERS": "*"}, OWNER, True),
+        (
+            {"CODING_EGRESS_ENABLED": "true"},
+            OWNER,
+            True,
+        ),  # no owner is permitted by default
+        (ON, "owner_other", True),
+        ({**ON, "CODING_EGRESS_DENIED_OWNERS": OWNER}, OWNER, True),
+        (
+            {
+                "CODING_EGRESS_ENABLED": "true",
+                "CODING_EGRESS_OWNERS": "*",
+                "CODING_EGRESS_DENIED_OWNERS": OWNER,
+            },
+            OWNER,
+            True,
+        ),  # fmt: skip
+        ({"CODING_EGRESS_ENABLED": "maybe", "CODING_EGRESS_OWNERS": "*"}, OWNER, True),
+        (ON, OWNER, False),
+        ({"CODING_EGRESS_ENABLED": "true", "CODING_EGRESS_OWNERS": "*"}, OWNER, False),
+    ],
+)
+def test_a_declaration_asks_for_network_only_where_the_operator_permits_its_owner(
+    environ, owner, refused
+):
+    refusal = coding_tool.declaration_refusal(
+        DECLARED, agent_mode=True, environ=environ, owner_id=owner
+    )
+    assert (refusal == egress_policy.TEXT_NETWORK) is refused, refusal
+    assert refusal in (None, egress_policy.TEXT_NETWORK)
+    # The session's policy is computed again at every admission, as the settings are now.
+    coding = {"mode": "build", "environment": "standard", **DECLARED[0]}
+    policy = coding_tool.egress(coding, owner, environ)
+    if refused:
+        assert policy == {"network": "none"}
+    else:
+        assert (
+            policy["network"] == "allowlist" and "docs.example.net" in policy["hosts"]
+        )
+        assert set(egress_hosts.DEFAULT_HOSTS) <= set(policy["hosts"])
+    # A declaration without network never gets any.
+    assert coding_tool.egress(
+        {"mode": "build", "environment": "standard"}, owner, environ
+    ) == {"network": "none"}
+
+
+class RecordingRuntime:
+    """Starts nothing: it records each launch request and fails it, as a runtime may."""
+
+    def __init__(self):
+        self.requests = []
+
+    async def launch_session(self, request):
+        self.requests.append(request)
+        from sandbox.services.isolation import IsolationError
+
+        raise IsolationError("recorded")
+
+
+def _coding_service(tmp_path: Path, run_dir: Path):
+    from sandbox.services.coding.environments import CodingEnvironment
+    from sandbox.services.coding.service import CodingService
+    from sandbox.services.coding.settings import coding_settings_from_env
+    from sandbox.services.coding.egress import EgressClient
+
+    root = tmp_path / "root"
+    (root / "run" / "egress").mkdir(parents=True)
+    (root / "workspace").mkdir()
+    environment = CodingEnvironment(
+        name="standard",
+        root=str(root),
+        workspace_path="/workspace",
+        shell="/bin/bash",
+        python="/usr/bin/python3",
+    )
+    settings = coding_settings_from_env({"CODING_WORKSPACE_ROOT": str(tmp_path / "ws")})
+    runtime = RecordingRuntime()
+    service = CodingService(
+        settings=settings,
+        environments={"standard": environment},
+        runtime=runtime,
+        egress=EgressClient(str(run_dir)),
+    )
+    return service, runtime
+
+
+def _admission(hosts=()):
+    from sandbox.services.coding.service import CallAdmission
+
+    return CallAdmission(
+        owner_id=OWNER,
+        thread_id="thread_egress",
+        run_id="run_egress",
+        attempt_id="ep_egress",
+        action_id="act_egress",
+        mode="build",
+        environment="standard",
+        network="allowlist" if hosts else "none",
+        hosts=tuple(hosts),
+    )
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_a_session_gets_its_own_socket_only_when_its_admission_gives_it_network(
+    proxy, tmp_path
+):
+    from sandbox.services.coding.session import guest_environment, helper_config
+    from sandbox.services.isolation.gvisor import build_session_spec
+
+    service, runtime = _coding_service(tmp_path, proxy.run_dir)
+
+    async def call(admission):
+        return await service.call(admission, "terminal", {"command": "true"})
+
+    asyncio.run(call(_admission()))
+    asyncio.run(call(_admission(("pypi.org",))))
+    without, with_network = runtime.requests
+    # Without network: no socket, no proxy settings, nothing asked of the proxy.
+    assert without.egress_dir is None
+    assert not {name for name in without.env if "proxy" in name.lower()}
+    # With network: the session's own directory alone, never the run directory or the control
+    # socket; the proxy session was closed again when the launch failed.
+    egress_dir = Path(with_network.egress_dir)
+    assert egress_dir.parent == proxy.run_dir / "sessions"
+    assert with_network.env["HTTPS_PROXY"] == "http://127.0.0.1:3128"
+    assert with_network.env["SSL_CERT_FILE"] == "/run/egress/ca.pem"
+    assert not egress_dir.exists() and proxy.proxy.sessions == {}
+
+    for request, mounted in ((without, False), (with_network, True)):
+        spec = build_session_spec(request=request)
+        mounts = [m for m in spec["mounts"] if m["destination"] == "/run/egress"]
+        if not mounted:
+            assert mounts == []
+            continue
+        [mount] = mounts
+        assert mount["source"] == str(egress_dir)
+        assert {"ro", "nosuid", "nodev", "noexec"} <= set(mount["options"])
+    # The guest never has a network namespace of its own with an interface: still loopback only.
+    environment = service.environments["standard"]
+    assert "relay" not in helper_config(environment, service.settings, "build")
+    assert helper_config(environment, service.settings, "build", network=True)[
+        "relay"
+    ] == {
+        "port": 3128,
+        "socket": "/run/egress/egress.sock",
+    }
+    assert "HTTPS_PROXY" not in guest_environment(environment)
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_runsc_keeps_its_network_off_and_opens_host_sockets_only_for_network(tmp_path):
+    from sandbox.services.isolation.gvisor import GVisorSettings, runsc_command
+
+    settings = GVisorSettings(runsc="/usr/local/bin/runsc", state_dir=str(tmp_path))
+    arguments = {"bundle": "bundle", "container_id": "id", "rootless": True}
+    base = runsc_command(settings, **arguments)
+    shared = runsc_command(settings, **arguments, host_uds=True)
+    assert "--network=none" in base and "--network=none" in shared
+    assert not [flag for flag in base if flag.startswith("--host-uds")]
+    assert [flag for flag in shared if flag.startswith("--host-uds")] == [
+        "--host-uds=open"
+    ]
+    assert not [
+        flag
+        for flag in shared
+        if flag.startswith("--network=") and flag != "--network=none"
+    ]
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_a_session_whose_network_changes_is_closed_before_its_call_runs(
+    tmp_path, monkeypatch
+):
+    # A session never keeps more network than its current admission gives: the operator's switch,
+    # owner gates and deny list are read again at each admission.
+    from sandbox.services.coding.service import egress_policy as policy_of
+    from sandbox.services.coding.session import CodingSession
+
+    service, _runtime = _coding_service(tmp_path, tmp_path / "no-proxy")
+    opened, closed = [], []
+
+    async def open_session(admission, environment):
+        session = CodingSession(
+            owner_id=admission.owner_id,
+            thread_id=admission.thread_id,
+            run_id=admission.run_id,
+            attempt_id=admission.attempt_id,
+            mode=admission.mode,
+            environment=environment.name,
+            workspace_dir=str(tmp_path),
+            launched=SimpleNamespaceLike(
+                process=SimpleNamespaceLike(returncode=None), accounting_pid=None
+            ),
+            channel=None,
+            policy=policy_of(admission),
+        )
+        opened.append(session.policy)
+        return session
+
+    async def close(session, reason):
+        session.closed_reason = reason
+        closed.append((session.policy, reason))
+        service.sessions.pop((session.owner_id, session.thread_id), None)
+
+    async def run(session, tool, request, operation, on_output):
+        return {"outcome": "ok", "text": "", "operation": operation}
+
+    monkeypatch.setattr(service, "_open", open_session)
+    monkeypatch.setattr(service, "close", close)
+    monkeypatch.setattr(service, "_run", run)
+
+    async def calls():
+        for admission in (
+            _admission(),
+            _admission(),
+            _admission(("pypi.org",)),
+            _admission(("pypi.org",)),
+            _admission(("pypi.org", "github.com")),
+            _admission(),
+        ):
+            await service.call(admission, "terminal", {"command": "true"})
+
+    asyncio.run(calls())
+    none, one, two = (
+        ("none", ()),
+        ("allowlist", ("pypi.org",)),
+        (
+            "allowlist",
+            ("pypi.org", "github.com"),
+        ),
+    )
+    assert opened == [none, one, two, none]
+    assert closed == [
+        (none, "network_changed"),
+        (one, "network_changed"),
+        (two, "network_changed"),
+    ]
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_a_session_has_no_network_once_it_or_the_proxy_ends(proxy, upstream):
+    session = proxy.open()
+    held = Tunnel(proxy, session, "pypi.org:443")
+    assert held.request().status == 200
+    totals = proxy.command({"op": "close", "session": session})
+    assert totals["requests"] == 1 and totals["refused"] == 0
+    # The live tunnel is cut, the socket and its directory are gone, the id is unknown.
+    assert held.request().status == 0
+    assert not proxy.directory(session).exists()
+    assert proxy.command({"op": "take", "session": session}) == {
+        "ok": False,
+        "error": "unknown",
+    }
+    other = proxy.open()
+    proxy.run(proxy.proxy.stop())
+    assert not proxy.directory(other).exists()
+    assert not (proxy.run_dir / "control.sock").exists()
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
+    pki, tmp_path, monkeypatch
+):
+    from src.api.entities_api.egress import __main__ as entry
+
+    cert, key = tmp_path / "ca.pem", tmp_path / "ca.key"
+    cert.write_bytes(pki.egress[0])
+    key.write_bytes(pki.egress[1])
+    environ = {
+        "CODING_EGRESS_ENABLED": "true",
+        "CODING_EGRESS_RUN_DIR": str(tmp_path / "run"),
+        "CODING_EGRESS_CA_CERT_FILE": str(cert),
+        "CODING_EGRESS_CA_KEY_FILE": str(key),
+    }
+    done: list[str] = []
+
+    def step(name):
+        def record(*_args):
+            done.append(name)
+
+        return record
+
+    async def serve(_settings, _ca):
+        done.append("serve")
+
+    async def stopped():
+        return None
+
+    monkeypatch.setattr(
+        entry, "proxy_settings_from_env", lambda _env: proxy_settings_from_env(environ)
+    )
+    monkeypatch.setattr(entry.os, "geteuid", lambda: 0)
+    for name in ("install", "verify", "prepare_run_dir", "drop_privileges"):
+        monkeypatch.setattr(entry, name, step(name))
+    monkeypatch.setattr(entry, "serve", serve)
+    monkeypatch.setattr(entry, "_wait_for_stop", stopped)
+    assert entry.main() == 0
+    assert done == ["install", "verify", "prepare_run_dir", "drop_privileges", "serve"]
+
+    # Rules that are not in place: it never gives its sockets to anyone and never serves.
+    def not_in_place(*_args):
+        raise wall.WallError("rules")
+
+    done.clear()
+    monkeypatch.setattr(entry, "verify", not_in_place)
+    assert entry.main() == 2 and done == ["install"]
+    # Not root: it cannot put its rules in place, so it does not start.
+    done.clear()
+    monkeypatch.setattr(entry.os, "geteuid", lambda: 65534)
+    assert entry.main() == 2 and done == []
+    # Network off: nothing is served and no rule is needed.
+    environ["CODING_EGRESS_ENABLED"] = "false"
+    assert entry.main() == 0 and done == []
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_the_proxy_answers_its_control_socket_only_with_valid_requests(proxy):
+    bad = (
+        {"op": "open", "session": "../x", "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+        {"op": "open", "session": "0" * 32, "owner": OWNER, "hosts": ["pypi.org"]},
+        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": []},
+        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["1.1.1.1"]},
+        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["*"]},
+        {"op": "forward", "session": "0" * 32},
+    )
+    for request in bad:
+        assert proxy.command(request)["ok"] is False, request
+    assert proxy.proxy.sessions == {}
+
+
+# =================================================================================================
+# The proxy's own rules, CA and settings (INV-COD-15, INV-COD-17)
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_proxys_rules_refuse_every_range_that_principle_vi_refuses():
+    samples = [
+        "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.1", "100.64.0.1",
+        "169.254.169.254", "168.63.129.16", "0.0.0.1", "192.0.0.1", "192.0.2.1",
+        "198.18.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "240.0.0.1",
+        "fd00:ec2::254", "fc00::1", "fe80::1", "ff02::1", "::ffff:10.0.0.1", "64:ff9b::a00:1",
+        "2001:db8::1", "2002:a00:1::1", "100::1",
+    ]  # fmt: skip
+    networks = [ipaddress.ip_network(network) for network in wall.REFUSED_NETWORKS]
+    for address in samples:
+        assert not principle_vi.public_address(address), address
+        ip = ipaddress.ip_address(address)
+        assert any(ip in network for network in networks), address
+    # And the rules refuse nothing that principle VI calls public.
+    for network in networks:
+        for ip in (network.network_address, network.broadcast_address):
+            assert not principle_vi.public_address(str(ip)), network
+    for address in ("1.1.1.1", "93.184.215.14", "2606:4700:4700::1111"):
+        ip = ipaddress.ip_address(address)
+        assert not any(ip in network for network in networks), address
+
+
+@pytest.mark.invariant("INV-COD-17")
+def test_the_proxys_bounds_have_defaults_and_refuse_a_value_that_is_not_one():
+    settings = proxy_settings_from_env({})
+    assert settings.enabled is False
+    assert settings.bounds == EgressBounds(
+        requests_per_minute=600,
+        max_connections=16,
+        bytes_in=2 * 1024**3,
+        bytes_out=64 * 1024**2,
+        request_seconds=300,
+    )
+    for name in (
+        "CODING_EGRESS_REQUESTS_PER_MINUTE",
+        "CODING_EGRESS_MAX_CONNECTIONS",
+        "CODING_EGRESS_BYTES_IN",
+        "CODING_EGRESS_BYTES_OUT",
+        "CODING_EGRESS_REQUEST_SECONDS",
+    ):
+        for value in ("0", "-1", "unlimited", "1.5"):
+            with pytest.raises(egress_policy.EgressConfigError) as raised:
+                proxy_settings_from_env({name: value})
+            assert name in str(raised.value) and value not in str(raised.value)
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_proxy_creates_its_ca_once_and_never_replaces_it(tmp_path):
+    cert, key = tmp_path / "ca" / "ca.pem", tmp_path / "ca" / "ca.key"
+    assert ensure_ca(str(cert), str(key)) is True
+    assert (key.stat().st_mode & 0o777) == 0o600
+    first = cert.read_bytes()
+    assert ensure_ca(str(cert), str(key)) is False and cert.read_bytes() == first
+    ca = EgressCA.from_files(str(cert), str(key))
+    leaf = x509.load_pem_x509_certificate(ca.leaf("pypi.org")[0])
+    assert leaf.extensions.get_extension_for_class(
+        x509.SubjectAlternativeName
+    ).value.get_values_for_type(x509.DNSName) == ["pypi.org"]
+    assert not leaf.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+    key.unlink()
+    from src.api.entities_api.egress.ca import CAError
+
+    with pytest.raises(CAError):
+        ensure_ca(str(cert), str(key))
+    assert (DEFAULT_CA_CERT_FILE, DEFAULT_CA_KEY_FILE) == (
+        "/var/lib/coding-egress-ca/ca.pem",
+        "/var/lib/coding-egress-ca/ca.key",
+    )
+
+
+# =================================================================================================
+# Deployment files: the egress service, its network and volumes (INV-COD-14, INV-COD-15)
+# =================================================================================================
+
+EGRESS_SERVICE = "coding-egress"
+EGRESS_NETWORK = "coding_egress_network"
+EGRESS_SOURCE = "apps/core/src/api/entities_api/egress"
+#: What the proxy needs as root before it drops to its user, and nothing more.
+EGRESS_CAPABILITIES = {"NET_ADMIN", "CHOWN", "SETUID", "SETGID"}
+
+
+def _compose_documents(code_root: Path) -> dict[str, dict]:
+    found = {}
+    for relative, kind in COMPOSE_SOURCES.items():
+        path = code_root / relative
+        if not path.is_file():
+            continue
+        text = path.read_text("utf-8")
+        if kind == "python":
+            text = next(
+                node.value.value
+                for node in ast.walk(ast.parse(text))
+                if isinstance(node, ast.Assign)
+                and any(getattr(t, "id", "") == "compose_yaml" for t in node.targets)
+                and isinstance(node.value, ast.Constant)
+            )
+        found[relative] = yaml.safe_load(text)
+    if not found:
+        pytest.fail("no compose file was found")
+    return found
+
+
+def names_the_proxy_reads(code_root: Path) -> set[str]:
+    """The proxy process reads its switch and the names of its own settings module; the owner
+    gates and host lists are Core's (the API reads them), never the proxy's."""
+    text = (code_root / EGRESS_SOURCE / "settings.py").read_text("utf-8")
+    return set(re.findall(r'"(CODING_EGRESS_[A-Z_]+)"', text)) | {
+        "CODING_EGRESS_ENABLED"
+    }
+
+
+@pytest.mark.invariant("INV-COD-14")
+@pytest.mark.invariant("INV-COD-15")
+def test_every_compose_file_runs_the_proxy_alone_on_its_own_network(code_root):
+    proxy_reads = names_the_proxy_reads(code_root)
+    assert {
+        "CODING_EGRESS_ENABLED",
+        "CODING_EGRESS_RUN_DIR",
+        "CODING_EGRESS_CA_CERT_FILE",
+        "CODING_EGRESS_REQUESTS_PER_MINUTE",
+        "CODING_EGRESS_BYTES_IN",
+    } <= proxy_reads
+    for relative, document in _compose_documents(code_root).items():
+        services = document["services"]
+        proxy = services.get(EGRESS_SERVICE)
+        assert proxy, f"{relative}: no egress proxy"
+        assert proxy.get("entrypoint") == [
+            "python",
+            "-m",
+            "src.api.entities_api.egress",
+        ]
+        image = str(proxy.get("image") or "")
+        build = proxy.get("build") or {}
+        assert "projectdavid-core-api" in image or build.get("dockerfile") == (
+            "docker/api/Dockerfile"
+        ), relative
+        assert proxy.get("user") == "0:0", relative
+        assert proxy.get("cap_drop") == ["ALL"], relative
+        assert set(proxy.get("cap_add") or []) == EGRESS_CAPABILITIES, relative
+        assert "no-new-privileges:true" in (proxy.get("security_opt") or []), relative
+        assert proxy.get("read_only") is True, relative
+        for key in ("env_file", "ports", "expose", "network_mode", "extra_hosts", "privileged",
+                    "devices", "pid", "ipc"):  # fmt: skip
+            assert key not in proxy, f"{relative}: {key}"
+        environment = proxy.get("environment")
+        assert isinstance(environment, list) and not [
+            e for e in environment if "=" in e
+        ]
+        assert (
+            set(environment) == proxy_reads
+        ), f"{relative}: {sorted(set(environment) ^ proxy_reads)}"
+        assert list(proxy.get("networks") or []) == [EGRESS_NETWORK], relative
+        network = (document.get("networks") or {}).get(EGRESS_NETWORK) or {}
+        assert network.get("driver") == "bridge" and not network.get(
+            "internal"
+        ), relative
+        assert "external" not in network and "name" not in network, relative
+        joined = {
+            name
+            for name, service in services.items()
+            if EGRESS_NETWORK in ((service or {}).get("networks") or [])
+        }
+        assert joined == {EGRESS_SERVICE}, f"{relative}: {sorted(joined)}"
+        assert all(
+            ipaddress.ip_address(server).is_global for server in proxy.get("dns") or []
+        ) and proxy.get(
+            "dns"
+        ), f"{relative}: the proxy resolves with the host's resolver"
+        # The sockets' volume: the proxy writes it, the sandbox reads it, nobody else mounts it;
+        # the CA's volume is the proxy's alone.
+        mounts = {
+            name: [str(v) for v in (service or {}).get("volumes") or []]
+            for name, service in services.items()
+        }
+        sockets = {
+            name: [v for v in volumes if v.split(":")[0] == "coding_egress"]
+            for name, volumes in mounts.items()
+        }
+        assert {name for name, found in sockets.items() if found} == {
+            EGRESS_SERVICE,
+            "sandbox",
+        }
+        assert sockets[EGRESS_SERVICE] == ["coding_egress:/run/coding-egress"], relative
+        assert sockets["sandbox"] == ["coding_egress:/run/coding-egress:ro"], relative
+        ca_mounts = {
+            name for name, volumes in mounts.items()
+            if any(v.split(":")[0] == "coding_egress_ca" for v in volumes)
+        }  # fmt: skip
+        assert ca_mounts == {EGRESS_SERVICE}, relative
+        assert (
+            "coding_egress" in document["volumes"]
+            and "coding_egress_ca" in document["volumes"]
+        )
+        # The sandbox's network stays its own: the proxy is not on it.
+        assert "sandbox_network" not in (proxy.get("networks") or [])
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_every_compose_file_that_starts_the_sandbox_is_checked_and_no_other_runs_the_proxy(
+    code_root,
+):
+    # The checks above read a list of files. The search finds every compose file and generator
+    # of the repository by itself: each one that starts the sandbox is on the list, so its proxy
+    # is checked, and no other one runs the proxy or touches its network or volumes.
+    found = every_compose_document(code_root)
+    checked = {
+        relative for relative in COMPOSE_SOURCES if (code_root / relative).is_file()
+    }
+    assert checked and checked <= set(found), sorted(checked - set(found))
+    for relative, document in found.items():
+        services = document.get("services") or {}
+        if relative in checked:
+            continue
+        assert "sandbox" not in services, f"{relative}: starts the sandbox, unchecked"
+        assert EGRESS_SERVICE not in services, f"{relative}: runs the proxy, unchecked"
+        for name, service in services.items():
+            service = service or {}
+            assert "src.api.entities_api.egress" not in str(
+                service.get("entrypoint") or ""
+            ) + str(service.get("command") or ""), f"{relative}: {name}"
+            assert EGRESS_NETWORK not in (service.get("networks") or []), relative
+            volumes = [str(v).split(":")[0] for v in service.get("volumes") or []]
+            assert not {"coding_egress", "coding_egress_ca"} & set(volumes), relative
+        assert EGRESS_NETWORK not in (document.get("networks") or {}), relative
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_proxy_runs_from_the_api_image_with_only_its_pinned_libraries(code_root):
+    allowed = {"h11", "cryptography", "certifi"}
+    imported = set()
+    for path in sorted((code_root / EGRESS_SOURCE).glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+            if isinstance(node, ast.Import):
+                imported |= {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                imported.add(node.module.split(".")[0])
+    third_party = imported - set(sys.stdlib_module_names) - {"src"}
+    assert third_party == allowed, sorted(third_party)
+    pinned = (code_root / "apps/core/api_reqs_hashed.txt").read_text("utf-8")
+    for name in allowed:
+        assert re.search(rf"^{name}==\S+ \\$", pinned, re.M), name
