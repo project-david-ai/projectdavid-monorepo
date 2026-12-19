@@ -244,6 +244,21 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   process (gVisor does). The helper now starts the shell with every signal at its default and none
   blocked (`default_signals`), proved under PI-16 with the hang-up ignored (M-PI16-05).
   `git grep -n 'def default_signals' -- apps/core/src/api/sandbox/services/coding/helper.py`.
+- **E45** (phase 2b, on `dev` at `4e4250b`) The launcher keeps the compose file that it copied at
+  the first start, and its reconciliation (`runtime_reconcile.reconcile_compose`) adds what a newer
+  package defines in a generated overlay: new services, volumes, networks and environment names. It
+  never adds an item to another list of an existing service (a mount, a port, a capability), on
+  purpose, since that could change a service's security. So an upgraded stack gets the
+  `coding-egress` service, its volumes and network and the sandbox's `CODING_EGRESS_RUN_DIR`, but not
+  the sandbox's `coding_egress` mount, nor the `coding_workspaces` mount of phase 2a: its sessions
+  have no network (they fail closed) and its workspaces stay in the container until the operator
+  adds the two lines (clients-and-self-hosting.md, section 4).
+  `git grep -n 'List merges other than' -- packages/platform/projectdavid_platform/runtime_reconcile.py`.
+- **E46** (phase 2b, measured with the real runtime) Python's own client (`urllib`, `http.client`)
+  opens a proxy tunnel with `CONNECT host:443 HTTP/1.0`, while pip and git send HTTP/1.1. The proxy
+  takes both (h11, the HTTP library that it uses, reads either), and the forwarding proof of
+  INV-COD-16 opens a tunnel each way.
+  `git grep -n 'HTTP/1.0' -- tests/invariants/test_coding_egress.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -654,6 +669,53 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   naming `messages` on the route, as Ollama's own endpoint refuses them. Alternatives considered:
   refuse the hints with 400, which leaves OpenHands unable to start a task; drop arguments that do
   not parse or send them as `{}`, which runs a call the model did not write.
+- **D44 The egress proxy runs Core's code from Core's API image (phase 2b, 2026-12-19).** The proxy
+  is `src/api/entities_api/egress`, started as `python -m src.api.entities_api.egress` by a service
+  of its own (`coding-egress`) with its own user, capabilities, network, volumes and settings. Why:
+  the outbound policy and the libraries that the proxy needs (h11, cryptography, certifi) are
+  already in that image, pinned and scanned, and every release already builds, verifies and pins
+  it; an image of its own would add a build, a publication and a pin to each release for the same
+  code. The service gets only the proxy's settings and no credential, so the rest of the image's
+  code has nothing to act on (INV-COD-14 checks the service in every compose file). Alternative
+  considered: an image of its own (`apps/core/docker/coding_egress`, as plan.md first laid out),
+  smaller but a second artefact for every release.
+- **D45 The proxy creates the deployment's CA in its own volume (phase 2b).** On its first start
+  with network on, the proxy creates the CA (an ECDSA P-256 key, a certificate for ten years) in
+  the volume `coding_egress_ca`, which no other service mounts, and never replaces it; a CA with one
+  file missing stops it instead. It reads the key before it gives up root; each name's certificate
+  lasts seven days and is made again a day before its end. An operator may give its own CA, both
+  files or neither. Why: written by the launcher, the key would sit in a host directory beside
+  `.env`, and the deployments that do not use the launcher (the generated and the development
+  compose files, a deployment's own) would each need a step of their own; created in the proxy's
+  volume, the key never leaves the one container that uses it, and rotating it is removing that
+  volume. Alternative considered: the launcher creates the files (as clients-and-self-hosting.md
+  first proposed).
+- **D46 The second wall is in the proxy's own network namespace, and the proxy resolves through
+  public resolvers (phase 2b).** Before it serves, the proxy writes routing rules (`ip rule ...
+  prohibit`, through netlink, so the image needs no network tool) that refuse every range that
+  principle VI refuses, private, shared, link-local (the metadata service), multicast and reserved,
+  checks that they refuse, and gives up root, every capability and any way back. Its names are
+  resolved by Docker's resolver with public upstreams (1.1.1.1 and 8.8.8.8), because a host's own
+  resolver is often a private address that the rules refuse, and a resolver inside a private network
+  may answer a public name with an internal address. Why: rules on the host (as the design said)
+  would have to be installed by each operator in the host's firewall, outside any compose file;
+  rules in the container's namespace come with the service everywhere, and a rule is evaluated
+  before the routing tables, so it covers the container's own network and gateway too. Alternatives
+  considered: host firewall rules (not portable, not checkable from a compose file); an internal
+  network with a separate forwarding container (one more service and the same rules).
+- **D47 Every answered request counts against the request bound, and the bound is checked first
+  (phase 2b).** The tunnel's `CONNECT` and every request inside it count, the refused ones too, and
+  over the bound the log keeps one line a second with a count. Why: a guest that repeats a refused
+  request must slow itself down and must not flood the log; counting only forwarded requests would
+  leave refusals free. The connection bound answers the same 429, and the byte budget is checked
+  before the address is resolved, so a spent session costs no lookup.
+- **D48 A session whose network policy changes closes before its next call (phase 2b).** The
+  EgressPolicy is computed at every admission from the Run's snapshot and the operator's settings
+  as they are then; when it differs from the one the session opened with (a switch, an owner's
+  permission or a list changed), the session closes with `network_changed` before the call runs, and
+  the call opens a new session with the new policy. Why: a withdrawn permission or a denied host must
+  reach a live session, not only the next one, and a session's socket and host list are fixed when it
+  opens. The workspace is kept; the shell's state is lost, as with any closed session.
 
 ## 5. Relation to each bounded context
 
@@ -667,7 +729,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
-| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example (phase 2a); the egress proxy service, its network and the CA files (phase 2b) |
+| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b) |
 | sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI and its ACP mode later |
 | sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
@@ -686,9 +748,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - The SWE-bench instance images can serve as environment images: their repository directory
   becomes the workspace and their prepared Python environment stays read-only.
 - gVisor lets a sandbox started with `--network=none` connect to a host socket mounted into it when
-  `--host-uds=open` is set (O14); this is measured with the real runtime in phase 2b.
+  `--host-uds=open` is set (O14); measured with the real runtime in phase 2b (2026-12-19): a session
+  reaches its socket, and nothing else.
 - The package tools in use honour the proxy variables and a CA bundle named by a variable (pip, npm,
-  git, cargo and Go do); a tool that does not cannot connect at all, which fails closed.
+  git, cargo and Go do); a tool that does not cannot connect at all, which fails closed. Measured in
+  phase 2b for pip, git and Python's own client; npm, cargo and Go were not run.
 
 ## 7. Left to the maintainer
 
@@ -822,6 +886,13 @@ M17 was added while phase 1 was built.
 - **R15 ACP is young.** v2 is in preview (O15) and VS Code's support comes from community extensions
   (O16). Mitigations: the ACP mode pins v1 through the protocol's own SDK and is a thin layer over
   the CLI, so a protocol change touches that layer only; the CLI and the SDK do not depend on it.
+- **R16 A sandbox escape chooses the proxy's hosts.** The sandbox service opens each session's
+  socket, with the host list that Core's admission gave it, on the proxy's control socket; a process
+  that escaped into the sandbox's container could open one for hosts of its choosing. It still gets
+  only HTTPS downloads from public addresses, within bounds, each logged, and reaches nothing of the
+  platform through the proxy, but it could carry data out in download URLs (R8). Mitigation now: the
+  first wall (gVisor) and the container's own limits; later, a grant that Core signs for each
+  session's list and the proxy checks (tasks T059).
 
 ## 9. Alternatives considered
 

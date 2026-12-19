@@ -25,12 +25,13 @@ published request and response language), `apps/core` (the services that enforce
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
-| Coding | CodingWorkspace; WorkspaceSession; ContextCondensation (phase 3, proposed) (a directory tree of the sandbox service and sandbox state whose lease is the Run's attempt; no table of their own) | `services/coding_tool.py`, `orchestration/mixins/coding_mixin.py`, `routers/workspaces_router.py`, `services/coding_workspaces.py`, the admission in `routers/sandbox_auth_router.py`, and the sandbox's `services/coding/*` and `routers/coding.py` | Customer of the harness (a session's lease is the Run's attempt) and of the execution sandbox (gVisor only); supplier of runs (two tools of an Agent Mode Run) | [016](../016-coding-agent/spec.md) |
+| Coding | CodingWorkspace; WorkspaceSession; ContextCondensation (phase 3, proposed) (a directory tree of the sandbox service and sandbox state whose lease is the Run's attempt; no table of their own) | `services/coding_tool.py`, `orchestration/mixins/coding_mixin.py`, `routers/workspaces_router.py`, `services/coding_workspaces.py`, the admission in `routers/sandbox_auth_router.py`, the egress proxy `egress/*` (phase 2b), and the sandbox's `services/coding/*` and `routers/coding.py` | Customer of the harness (a session's lease is the Run's attempt), of the execution sandbox (gVisor only) and of the outbound policy (the egress proxy's every address); supplier of runs (two tools of an Agent Mode Run) | [016](../016-coding-agent/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
 The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) entered the catalogue and
 this map with phase 2a of its plan on 2026-12-19 (016: T017): INV-COD-01 to INV-COD-11, INV-COD-18
-and PI-16; INV-COD-12 to INV-COD-17 stay allocated to phases 3 and 2b. Its phase 1 added rules to
+and PI-16, and with phase 2b the same day: INV-COD-14 to INV-COD-17; INV-COD-12 and INV-COD-13 stay
+allocated to phase 3. Its phase 1 added rules to
 existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
 it) and training (INV-TRN-03, the owner check in the row of training).
@@ -194,8 +195,12 @@ several contexts at once.
   a terminal and the file editor, opened by the attempt's first admitted coding call, admitting a
   call only while that attempt is the Run's current one, and closed with it; only the Run's own
   snapshot of an Assistant in Agent Mode offers its tools (INV-COD-01, INV-COD-02, INV-COD-05 to
-  INV-COD-11, INV-COD-18, PI-16). No new table: its record is events of the attempt with no
-  content; the model and the vocabulary are in [016](../016-coding-agent/data-model.md).
+  INV-COD-11, INV-COD-18, PI-16). Its network, when the Run's snapshot turns the allow-list on and
+  the operator permits its owner, is one socket of the platform's egress proxy, which forwards
+  HTTPS downloads from the session's listed hosts only, each address checked by principle VI's
+  policy, with no credential and within bounds (INV-COD-14 to INV-COD-17). No new table: its record
+  is events of the attempt with no content and the proxy's log lines with no path, query, header
+  value or body; the model and the vocabulary are in [016](../016-coding-agent/data-model.md).
 - **ContextCondensation**: phase 3, proposed.
 
 ### Training, distribution, SDK

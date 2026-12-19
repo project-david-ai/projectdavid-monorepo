@@ -71,7 +71,9 @@ shell)
 v1.2.0, which this work amends (see the Sync Impact Report in that file); rechecked against
 v1.6.0, which the computer shell and container work of 2026-12-18 amends, against v1.7.0,
 which adds a rule to the development workflow for controls that live in deployment configuration,
-and against v2.0.0 (2026-12-19), which names the coding session of spec 016 in principle IX.*
+against v2.0.0 (2026-12-19), which names the coding session of spec 016 in principle IX, and
+against v3.0.0 (the same day), which gives that session the egress proxy's socket and names the
+sandbox container's one way out.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -103,6 +105,16 @@ environment, no network and bounded limits; its rules are the coding context's (
 INV-COD-05, PI-16). The Code Interpreter's one-off execution and the computer shell are unchanged,
 and so are this context's invariants and mutants; the erasure drain now closes the owner's coding
 sessions first and runs beside the other owners' sessions (016 research D41).
+
+Version 3.0.0 changes IX for that session's network ([016](../016-coding-agent/contracts/egress-and-abuse.md)):
+a session whose Run turns the allow-list on gets one socket of the platform's egress proxy, its
+session's directory mounted alone and read-only at `/run/egress`, and gVisor's `--host-uds=open`,
+which only such sessions get; the runtime's own network stays off. The sandbox container gains the
+proxy's sockets volume, read-only, and one listed name (`CODING_EGRESS_RUN_DIR`), and stays on its
+internal network: its one way out is those sockets, through which only HTTPS downloads from public
+addresses pass (INV-COD-14 in the context `coding`; the search of INV-SBX-11 for compose files is
+shared with it). The Code Interpreter's one-off execution and the computer shell keep no network
+(T028), and this context's invariants and mutants are unchanged.
 
 Principle IX is new with this work and was widened when the gaps were closed (constitution
 v1.2.0): the default runtime is the isolating one, a runtime that does not isolate runs generated

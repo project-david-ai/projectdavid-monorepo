@@ -1,7 +1,8 @@
 # Contract: clients and self-hosted deployments
 
 Sections 2 and 3 (the SDK's workspace client and the coding frames) were built for phase 2a on
-2026-12-19 (tasks T022, T028); the rest of what is marked phase 2a or 2b is as proposed. Added on 2026-12-17 in the review of this design (research D29 to
+2026-12-19 (tasks T027, T028), and what section 4 marks phase 2a or 2b in those phases (tasks T029,
+T054 and T037); the rest is as proposed. Added on 2026-12-17 in the review of this design (research D29 to
 D37, M15 and M16 decided the same day): a client app (a terminal CLI, a UI or an IDE) must be able
 to drive the coding agent, on the hosted platform and on a self-hosted Core alike. Rules:
 INV-COD-18, INV-INF-13 and INV-TRN-03 ([proposed-invariants.md](proposed-invariants.md)). The
@@ -49,7 +50,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | `coding_call` | `action_id`, `tool`, `operation`, `mode`, and `command` (for `terminal`) or `path` (for `file_editor`) | `CodingCallEvent` |
 | `coding_output` | `action_id`, `content`: a piece of the command's output, terminal control sequences removed | `CodingOutputEvent` |
 | `coding_edit` | `action_id`, `path`, `operation`, `diff`: the change as a unified diff | `CodingEditEvent` |
-| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and in phase 2b `refused_hosts` | `CodingResultEvent` |
+| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call | `CodingResultEvent` |
 
 - The frames go only to the stream of the request that drives the Run, whose key is the Run's
   owner's, as every frame does today. They are never stored or logged; the record keeps only the
@@ -71,7 +72,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 |---|---|---|
 | Coding Runs (Core's agent, phases 2a and 3) | any model of the Run path that has a tool loop: a managed model, billed from the owner's credit, or a provider's model with the owner's own key (research D36, E32) | the same, plus the deployment's own open models: its vLLM deployments of Hugging Face models, its fine-tuned models (each for its owner only, INV-TRN-03) and its Ollama models (research E28, E33) |
 | Sessions | gVisor (spec 013) | the same; a host that cannot run gVisor refuses every coding call, and the sandbox's doctor command says why (research E29) |
-| Network for sessions (phase 2b) | the egress proxy | the same container, added to the self-host stack (below) |
+| Network for sessions (phase 2b) | the egress proxy | the same service, in every compose file that the platform ships (below); off until the operator turns it on |
 | The OpenAI-compatible route (phase 1) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below) |
 | Condensation (phase 3) | windows from the managed registry | windows from the deployments' records or the operator's map of model limits (below) |
 
@@ -116,17 +117,111 @@ anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
   off; the sandbox service gains the named volume `coding_workspaces` for the workspaces, in every
   compose file that the platform ships and in no other service (research D42), and needs nothing
   else beyond gVisor, which is already its default.
-- Phase 2b: the compose file gains the egress proxy on a network of its own, not the one network that
-  every service shares today (research E29), and a volume shared with the sandbox for the sessions'
-  sockets, in the root file and its packaged copy alike (a test keeps them equal, research E28). The
-  launcher (`pdavid`), which already generates the deployment's secrets into `.env`, creates the
-  egress CA files on first start and never overwrites them.
+- Phase 2b: every compose file that the platform ships (the root file, its packaged copy, the
+  generated one and the development example) gains the service `coding-egress`, which runs the
+  proxy from Core's API image on a network of its own (`coding_egress_network`), not the one network
+  that every service shares (research E29), with the volume `coding_egress` for the sessions'
+  sockets (the sandbox mounts it read-only) and the volume `coding_egress_ca` for its CA, and only
+  its own settings; the sandbox service gains that mount and the name `CODING_EGRESS_RUN_DIR`
+  (INV-COD-14 checks every such file, and finds any other compose file that starts the sandbox). The
+  proxy creates the CA in its own volume on its first start with network on and never overwrites it,
+  so the launcher (`pdavid`) needs no change (research D45). The env examples document the switches,
+  the lists and the bounds, with network off.
 - Local models: the base and fine-tuned models that the deployment's training and inference
   services deploy are found in its registry (research E33); a model of the stack's own vLLM or
   Ollama server (the overlays, research E28) is listed in `MODEL_LIMITS`; the operator turns on
   `local` in `OPENAI_COMPAT_SOURCES`.
-- A stack from before phase 2b has no proxy: its sessions have no network (they fail closed), and
-  the start-up log says so when a declaration asks for network.
+- A stack without the proxy, or whose sandbox lacks the mount, gives its sessions no network: they
+  fail closed, each `terminal` result of a session that asked for network says
+  `[network: not available]`, and the sandbox service says at start-up that no egress proxy answers.
+- An upgraded stack keeps its local copy of the compose file: the launcher's reconciliation adds the
+  new service, volumes, network and environment names in its overlay, but never an item of a list
+  of an existing service, on purpose (research E45). The operator adds the sandbox's two volume lines
+  by hand (`coding_workspaces:/app/coding_workspaces` of phase 2a and
+  `coding_egress:/run/coding-egress:ro` of phase 2b), or starts from the packaged file; until then
+  workspaces stay in the sandbox container and sessions have no network.
+
+### A deployment with a compose file of its own (phase 2b)
+
+Network stays off until the operator turns it on, so a deployment that does nothing keeps sessions
+without network. To give them the allow-list:
+
+1. **Images.** The API and sandbox images of the release that carries phase 2b (the proxy is Core's
+   code in the API image; the sandbox image's coding root has the `/run/egress` mount point).
+2. **The exact change** to the compose file (or its override), the same as the shipped files:
+
+   ```yaml
+   services:
+     sandbox:
+       volumes:
+         - coding_egress:/run/coding-egress:ro      # added
+       environment:
+         - CODING_EGRESS_RUN_DIR                    # added, where the sandbox lists its names
+     coding-egress:                                # added
+       image: <the API image of the release>
+       restart: always
+       user: "0:0"
+       entrypoint: ["python", "-m", "src.api.entities_api.egress"]
+       command: []
+       working_dir: /app
+       cap_drop: [ALL]
+       cap_add: [NET_ADMIN, CHOWN, SETUID, SETGID]
+       security_opt: ["no-new-privileges:true"]
+       read_only: true
+       tmpfs: [/tmp]
+       volumes:
+         - coding_egress:/run/coding-egress
+         - coding_egress_ca:/var/lib/coding-egress-ca
+       environment: [CODING_EGRESS_ENABLED, CODING_EGRESS_RUN_DIR, CODING_EGRESS_CA_CERT_FILE,
+         CODING_EGRESS_CA_KEY_FILE, CODING_EGRESS_REQUESTS_PER_MINUTE, CODING_EGRESS_MAX_CONNECTIONS,
+         CODING_EGRESS_BYTES_IN, CODING_EGRESS_BYTES_OUT, CODING_EGRESS_REQUEST_SECONDS]
+       dns: [1.1.1.1, 8.8.8.8]
+       networks: [coding_egress_network]
+   volumes:
+     coding_egress:
+     coding_egress_ca:
+   networks:
+     coding_egress_network:
+       driver: bridge
+   ```
+
+   No other service joins `coding_egress_network` or mounts the two volumes, and the proxy gets no
+   `env_file`. The API reads the switches and the lists (`CODING_EGRESS_ENABLED`,
+   `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS`, `CODING_EGRESS_DEFAULT_HOSTS`,
+   `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS`) from its own configuration.
+3. `docker compose up -d --no-deps sandbox coding-egress`, then, to turn network on,
+   `CODING_EGRESS_ENABLED=true` for the API and the proxy and `CODING_EGRESS_OWNERS` with the first
+   owners (the rollout of section 4 of egress-and-abuse.md), and `up -d --no-deps api coding-egress`.
+4. **Read-only checks**, which print names, never values:
+
+   ```
+   # The proxy's service and the sandbox's mounts, as the merged configuration has them.
+   docker compose config --format json | python3 -c 'import json, sys
+   s = json.load(sys.stdin)["services"]; e = s["coding-egress"]
+   print(e.get("user"), e.get("cap_drop"), sorted(e.get("cap_add") or []), e.get("read_only"), sorted(e["networks"]))
+   print(sorted(e.get("environment") or {}), "env_file" in e)
+   print(sorted(v["target"] for v in s["sandbox"].get("volumes") or []))'
+   # Its log: "ready" with network on, "off" without; never a value.
+   docker logs --tail 5 <the proxy's container>
+   # Its network has no other member.
+   docker network inspect <project>_coding_egress_network --format '{{range .Containers}}{{println .Name}}{{end}}'
+   # The sandbox sees the proxy's control socket.
+   docker exec <the sandbox's container> ls /run/coding-egress
+   ```
+
+5. **Credentials.** None to rotate: the proxy gets no credential of the platform, the sandbox gains
+   none, and the CA's key never leaves the proxy's volume. If that key may have been exposed, remove
+   the volume `coding_egress_ca` and restart the proxy, which creates a new CA; sessions opened
+   afterwards trust only the new one.
+6. **Rollback.** `CODING_EGRESS_ENABLED=false` for the API and the proxy (no session gets network,
+   and an Assistant that declares it can be updated only with `network` removed), or the compose file
+   from its copy and `docker compose up -d --no-deps sandbox` (sessions fail closed), then
+   `docker compose rm -sf coding-egress`. The two volumes may stay; removing `coding_egress_ca`
+   removes the CA.
+
+Measured: the CI job `image` runs the shipped compose file's proxy service with the real internet
+(egress-and-abuse.md, section 8). Not run: a deployment's own compose file, Docker Engine before
+28.0, rootless Docker and Docker Desktop.
 
 ## 5. The CLI (a later phase)
 

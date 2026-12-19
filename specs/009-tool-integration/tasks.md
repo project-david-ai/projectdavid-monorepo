@@ -66,3 +66,7 @@ suite itself stays offline).
 mutants, all killed (Core's own unit tests kill M-TOL-11 to M-TOL-22 as well). On the real
 browserless image, 24 WebRTC, WebTransport and popup vectors aimed at loopback, private,
 metadata and public addresses put no UDP or TCP on the wire through the production reader.
+
+## Phase 6: A new caller of the outbound policy (spec 016, phase 2b)
+
+- [X] T014 Record the egress proxy of coding sessions as a caller of the outbound policy: it resolves each listed host name with `resolve_public_destination`, forwards only when every address is public, pins the checked address for the session, and does not offer the operator's allow-list of private origins (016: T033, T058; INV-COD-15 in the context `coding`) [done 2026-12-19: spec.md, Assumptions; no rule of this context changes]

@@ -5,15 +5,16 @@
 **Created**: 2026-12-17
 
 **Status**: Approved on 2026-12-17. Phase 1 (the route) is built and merged into `dev` (2026-12-18);
-phase 2a (coding tools in gVisor sessions, no network) is built by the pull request that carries
-constitution 2.0.0 (2026-12-19); phases 2b, 3 and 4 and the later phases are design. The design
+phase 2a (coding tools in gVisor sessions, no network) and phase 2b (an allow-listed network
+through the platform's egress proxy) are built by one pull request, which carries constitution
+2.0.0 and 3.0.0 (2026-12-19); phases 3 and 4 and the later phases are design. The design
 change itself added no code, route, setting or image. The rules that the design needs are written
 as proposed invariants and two proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
 Each becomes a catalogued invariant, with its tests and required mutants, in the change that builds
 its phase (principle VIII): phase 1's in the contexts `identity`, `accounting` and `training`,
-phase 2a's in the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The
-constitution amendment that the design needs (principles IX and VI) is in [plan.md](plan.md),
-applied in two steps by the two pull requests of phase 2: step 1 is version 2.0.0. The
+phase 2a's and phase 2b's in the new context `coding` ([contracts/invariants.md](contracts/invariants.md)).
+The constitution amendment that the design needs (principles IX and VI) is in [plan.md](plan.md),
+applied in two steps by phase 2: step 1 is version 2.0.0 and step 2 version 3.0.0. The
 decisions that belong to the maintainer are M1 to M16 in [research.md](research.md); M4, network for
 sessions, was decided on 2026-12-17: an allow-list (research D17). M15 (a self-hosted route may also
 serve the open models the deployment runs itself) and M16 (an ACP mode of the CLI for editors) were
@@ -303,9 +304,11 @@ and an operator cannot prepare an environment for every project; but a session w
 would let any owner with credit mine, attack other hosts, or have their own code carried out by
 injected text.
 
-**Independent Test** (planned, phase 2b): the proxy's decisions over a table of requests, offline,
-and a real session with network on that installs a package and clones a repository while every
-probe of [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8, fails.
+**Independent Test** (phase 2b, built): the proxy's decisions over a table of requests, offline
+(`tests/invariants/test_coding_egress.py`), the session's path in real gVisor with a stand-in proxy,
+and, on a real engine with the real internet (CI job `image`), a session that downloads a package
+and clones a repository through the stack's proxy while every probe of
+[contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8, fails.
 
 **Acceptance Scenarios**:
 
@@ -711,7 +714,8 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   public repository succeed, while a raw socket, a UDP datagram, a DNS query, an IP literal, the
   metadata address, an internal service name, a host off the list, an upload, a push and a credential
   header all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
-  path, query or body.
+  path, query or body. Built in phase 2b: the CI job `image` checks it on every change with the
+  stack's proxy and the real internet (`pip download`, which fetches what `pip install` fetches).
 - **SC-011** (phase 2a): A client built only on the SDK uploads a local directory, runs a coding Run,
   shows every command, its output and every edit as they happen, and downloads the diff; the
   frames' content appears in no table, ledger event or log line.
@@ -738,7 +742,8 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   benchmarks](../013-execution-sandbox/benchmarks.md)).
 - gVisor lets a sandbox with no network connect to a host socket mounted into it when started with
   `--host-uds=open`, and the package tools in use honour the proxy variables and a CA bundle given
-  by a variable (research.md, section 6); both are measured in phase 2b.
+  by a variable (research.md, section 6); both were measured in phase 2b (for pip, git and
+  Python's own client).
 - A self-hosted deployment runs the same Core and sandbox images as the hosted platform; what
   differs is its configuration and which model providers it has.
 - Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam

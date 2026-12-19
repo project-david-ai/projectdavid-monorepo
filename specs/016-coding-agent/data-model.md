@@ -1,9 +1,9 @@
 # Data model: Coding agent
 
-A design, and since phases 1 and 2a a description of code for what they built: the route (phase 1,
-merged 2026-12-18) and the workspace, the session, the coding calls, their frames and their ledger
-events (phase 2a, 2026-12-19); condensation (phase 3) and the session's network (phase 2b) are still
-proposed. The ids of phases 1 and 2a are catalogued (`tests/invariants/invariants.yaml`, rendered
+A design, and since phases 1, 2a and 2b a description of code for what they built: the route
+(phase 1, merged 2026-12-18), the workspace, the session, the coding calls, their frames and their
+ledger events (phase 2a, 2026-12-19) and the session's network (phase 2b, 2026-12-19); condensation
+(phase 3) is still proposed. The ids of phases 1, 2a and 2b are catalogued (`tests/invariants/invariants.yaml`, rendered
 in [contracts/invariants.md](contracts/invariants.md)); the others are the proposals of
 [contracts/proposed-invariants.md](contracts/proposed-invariants.md). **The coding agent declares no
 table and no column.** A workspace is a directory tree of the sandbox service, a session is sandbox
@@ -86,7 +86,7 @@ One gVisor sandbox with one persistent shell, attached to one workspace for one 
 | run, attempt | the Agent Mode Run and its attempt (the ledger epoch that is its lease) |
 | mode | `plan` or `build`, from the Run's snapshot |
 | environment | the name of the operator's environment image whose root it mounts read-only |
-| network | its EgressPolicy (below): `none`, or `allowlist` with its host list and bounds (phase 2b) |
+| network | (phase 2b) `none`, `allowlist` (its own socket of the egress proxy) or `unavailable` (asked for and not given), with the EgressPolicy (below) that it opened with |
 | opened, last call | times for the idle and lifetime limits |
 | calls | the number of calls it served |
 | CPU seconds | the CPU time its processes used, measured on the host, against its budget |
@@ -105,6 +105,7 @@ States and transitions:
  ready ──idle limit──> closed(idle)
  ready | busy ──lifetime limit──> closed(lifetime)
  ready | busy ──memory, process, disk or CPU-time limit──> closed(limit)
+ ready ──a call's EgressPolicy differs──> closed(network_changed)  the call opens a new session
 ```
 
 `closed` is final. A newer attempt of the same Run gets a new session; its first call closes the
@@ -143,11 +144,13 @@ Run with `context_exhausted`).
 - **EnvironmentImage**: a name, a prepared read-only root filesystem, the guest path where the
   workspace is mounted (default `/workspace`) and what the toolset contains. Only the operator's
   allow-list (`CODING_ENVIRONMENTS`) names them; nothing is pulled at run time.
-- **EgressPolicy** (phase 2b): the session's network level (`none` or `allowlist`), its host list
-  (the operator's default list less the operator's deny list, plus at most 20 exact names of the
-  owner) and its bounds (requests per minute, open connections, bytes each way, time per request).
-  It is built at admission from the Run's snapshot and the operator's settings, never from a
-  request or the model ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
+- **EgressPolicy** (phase 2b): `{"network": "none"}`, or `{"network": "allowlist", "hosts": [...]}`
+  with the session's host list: the operator's default list less the operator's deny list, plus at
+  most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact names of the owner less the deny list. Core builds
+  it at each admission from the Run's snapshot and the operator's settings as they are then
+  (`egress/policy.py`, `session_policy`), never from a request or the model; the bounds (requests per
+  minute, open connections, bytes each way, time per request) are the proxy's settings, the same for
+  every session ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
 - **ToolCallOutcome**: `ok` (a command's non-zero exit code is still `ok`: it is the command's
   result), `refused` (a fixed text: outside the workspace, plan mode, not unique, and so on),
   `running` (returned at its timeout, still running), `failed` (the session failed; fixed text) and
@@ -170,25 +173,26 @@ Run with `context_exhausted`).
 ## Ledger vocabulary
 
 The coding events are built (phase 2a, `harness/vocabulary.py`; `coding_call_finished` also keeps
-the call's `turn`); the context events (phase 3) and the network details (phase 2b) are proposed.
+the call's `turn`), with their network details since phase 2b; the context events (phase 3) are
+proposed.
 Every event is an ordinary event of the Run's attempt (INV-LED-01 to INV-LED-08 and INV-HRN-10
 apply), written in the transaction that makes the step, with details from the ledger's allow-list
 only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`,
 `duration_ms`, `mode`, `environment`, `calls`, `cpu_seconds`, `boundary_message_id`,
-`summary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`; in phase 2b, `network`,
-`egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`.
+`summary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`; since phase 2b,
+`network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`.
 
 | Event type | Written when | Details |
 |---|---|---|
-| `coding_session_opened` | a session reaches `ready` | `mode`, `environment`, `network` (phase 2b) |
-| `coding_session_closed` | a session closes | `reason_code` (below), `calls`, `duration_ms`, `cpu_seconds`; in phase 2b `egress_requests`, `egress_refused`, `egress_bytes_in`, `egress_bytes_out` |
+| `coding_session_opened` | a session reaches `ready` | `mode`, `environment`; since phase 2b `network` (`none`, `allowlist` or `unavailable`) |
+| `coding_session_closed` | a session closes | `reason_code` (below), `calls`, `duration_ms`, `cpu_seconds`; since phase 2b `network`, and, for a session that had the proxy's socket, `egress_requests`, `egress_refused`, `egress_bytes_in`, `egress_bytes_out` |
 | `coding_call_finished` | a coding Action reaches a terminal status | `tool_name`, `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`, `duration_ms` |
 | `context_masked` | a mask boundary moves | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_truncated` | a failed summary leaves whole old exchanges out | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_summarised` | a summary is stored | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`, `turn`; the digest is the event's evidence digest |
 
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
-`idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`; for the Run, `context_exhausted` (an
+`idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, and since phase 2b `network_changed`; for the Run, `context_exhausted` (an
 `agent_run_failed` of spec 014 with that code). `operation` is one of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`. No event holds a command, a path, file
 content, output, a summary's text, an error text or a host name; the proxy's log lines (phase 2b)
@@ -232,7 +236,8 @@ hold the host but never a path, a query, a header value or a body.
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS` | registries and git hosts, none, 20 | egress-and-abuse |
 | `CODING_EGRESS_REQUESTS_PER_MINUTE`, `CODING_EGRESS_MAX_CONNECTIONS` | 600, 16 | egress-and-abuse |
 | `CODING_EGRESS_BYTES_IN`, `CODING_EGRESS_BYTES_OUT`, `CODING_EGRESS_REQUEST_SECONDS` | 2 GiB, 64 MiB, 300 | egress-and-abuse |
-| `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | none (required when network is on) | egress-and-abuse |
+| `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, which it creates in its volume `coding_egress_ca` (an operator's own: both or neither) | egress-and-abuse |
+| `CODING_EGRESS_RUN_DIR` | `/run/coding-egress` (the volume `coding_egress`) | egress-and-abuse |
 | `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 | coding-tools |
 | `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
@@ -256,7 +261,7 @@ hold the host but never a path, a query, a header value or a body.
 | accounting (007) | the route's attempts; the summary calls of phase 3; the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
-| distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy, its network, the socket volume and the CA files (phase 2b) |
+| distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b) |
 | sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the reference CLI and its ACP mode later |
 | sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b) |
 | harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay |

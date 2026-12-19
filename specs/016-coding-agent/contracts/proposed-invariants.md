@@ -16,10 +16,18 @@ does not cut the call short.
 `coding` under the ids proposed here (research D40), with their proofs in
 `tests/invariants/test_coding_agent.py` and their required mutants; their texts as catalogued are in
 the generated [invariants.md](invariants.md) of the context, and INV-AUT-01 and INV-AUT-02 of spec
-015 now name the coding tool's two functions. INV-COD-12 to 17 stay proposed below and keep their
-ids for phases 3 and 2b. Each later rule is catalogued, with at least one test and one required
-mutant, by the pull request that builds its phase (principle VIII); this file is removed when the
-last of them is.
+015 now name the coding tool's two functions. **Phase 2b is catalogued (2026-12-19).** INV-COD-14
+to 17 are in the context `coding` under the ids proposed here, with their proofs in
+`tests/invariants/test_coding_egress.py` (INV-COD-17 also on the session events proof of
+`test_coding_agent.py`) and their required mutants; INV-COD-01 and INV-COD-02 were restated for the
+network. The catalogued INV-COD-15 differs in one point: the operator's private origins are not
+offered to the proxy yet, so it refuses every private address (tasks T058); INV-COD-14 also says
+where the proxy runs (its own network, a volume that only it and the sandbox mount, its own
+settings, no privilege once it serves) and INV-COD-17 that an operator can set only other positive
+bounds and that the model reads which hosts were refused. INV-COD-12 and 13 stay proposed
+below and keep their ids for phase 3. Each later rule is catalogued, with at least one test and one
+required mutant, by the pull request that builds its phase (principle VIII); this file is removed
+when the last of them is.
 
 ## Phase 1: the route
 

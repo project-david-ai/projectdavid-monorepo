@@ -423,3 +423,15 @@ Ollama's chat API. GAP-51 and GAP-52 are closed with their regression tests and 
 are killed (the 6 new ones). No gap of any severity is open. The counts are 144 invariants, 783
 invariant test cases, 1246 without the mutants, 2028 collected, 782 mutants and 52 gaps (0 open,
 52 closed).
+
+## Phase 22: Network for coding sessions (phase 2b of the coding agent, from a request)
+
+- [X] T098 HIGH [US4] Catalogue INV-COD-14 to INV-COD-17 in `coding` (aggregate WorkspaceSession): a session has network only when its Run's snapshot declares the allow-list, the operator's switch is on and the owner is permitted, and then only through the platform's egress proxy, by a socket made for that session; the proxy forwards HTTPS downloads from the session's listed host names only, each address checked by principle VI's policy and pinned, with no credential, within bounds and with one content-free log line per request; restate INV-COD-01 and INV-COD-02; prove them in `tests/invariants/test_coding_egress.py` (29 test functions, 65 test cases; INV-COD-17 also on the session events proof of `test_coding_agent.py`) and add the required mutants M-COD14-01 to M-COD17-11 (46), with constitution v3.0.0 (principles VI and IX) [done in `apps/core`, `packages/sdk` and the compose files, 2026-12-19: the proxy is Core's code run from the API image by a service of its own on a network of its own, with rules in its own network namespace and no privilege once it serves (016 research D44 to D46); the shared compose helpers moved to `invariant_support.py`, so the search of INV-SBX-11 finds every compose file that starts the sandbox for INV-COD-14 too] (INV-COD-01, INV-COD-02, INV-COD-14 to INV-COD-17) [context tasks: 016: T031 to T038; 009, 011, 013: the proxy, its service and the session's socket]
+- [X] T099 LOW Bring the documents in line: the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the coding row and aggregate in `data-model.md`, the plans and specs of 009, 011, 013 and 016, and the rendered contracts [done 2026-12-19]
+
+**Checkpoint (2026-12-19, network for coding sessions)**: four invariants are added to the context
+`coding` and proved, none encoded as an expected failure; 828 of 828 mutants are killed (the 46 new
+ones). No gap is registered: the rules were designed and built together. The counts are 148
+invariants, 848 invariant test cases, 1337 without the mutants, 2165 collected, 828 mutants and 52
+gaps (0 open, 52 closed). Left for later (016 tasks): the operator's private origins for the proxy
+(T058) and a grant that Core signs for each session's host list (T059).

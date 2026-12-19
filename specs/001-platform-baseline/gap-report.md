@@ -18,15 +18,16 @@ no gap registered; erasure waits for such a call, raised in the review of that p
 GAP-50 registered and closed with PI-18, constitution v1.8.0), 2026-12-19 (phase 2a of the coding
 agent: the context `coding` with INV-COD-01 to 11, INV-COD-18 and PI-16, constitution v2.0.0, no gap
 registered; the workspaces' volume in the shipped compose files, under INV-COD-04; OpenHands
-run against phase 1: GAP-51 registered and closed with PI-17 and GAP-52 with INV-INF-11) |
-**Constitution**: v2.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (144 invariants, 52 gaps: 0 open, 52 closed)
+run against phase 1: GAP-51 registered and closed with PI-17 and GAP-52 with INV-INF-11; phase 2b
+of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered) |
+**Constitution**: v3.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (148 invariants, 52 gaps: 0 open, 52 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 782 of 782 required mutants of those guards are killed by the suite. The
+enforced in code, and 828 of 828 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1799,10 +1800,11 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
 
 ## What was verified and what was not
 
-- **Verified offline**: 783 invariant test cases against the real production code (144 invariants,
-  16 contexts), 782 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (313
-  seconds as an unprivileged user for the 1246 after the route's fixes for OpenHands on 2026-12-19,
+- **Verified offline**: 848 invariant test cases against the real production code (148 invariants,
+  16 contexts), 828 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (240
+  seconds as an unprivileged user for the 1337 after phase 2b's network on 2026-12-19, 313
+  seconds for the 1246 after the route's fixes for OpenHands the same day,
   while a model server shared the machine, 205 seconds for the 1236 after the workspaces' volume the
   same day, 208
   seconds for the 1235 after phase 2a of the coding agent the same day, 252
@@ -1813,7 +1815,8 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 18 minutes (932 seconds for the 772
+  seconds for 931 on 2026-12-15) and the kill list 11 to 21 minutes (1221 seconds for the 828
+  mutants after phase 2b's network, all killed, as an unprivileged user with three jobs; 932 seconds for the 772
   mutants after phase 2a, as an unprivileged user, which found that the image's new stage had hidden
   M-SBX10-13 from its proof; with the proof reading every stage, it and the two other mutants of that
   proof, M-SBX10-14 new, were killed in a run of their own, so 773 of 773 were killed; the three of

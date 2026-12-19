@@ -1,7 +1,7 @@
 # Contract: the coding tools (phase 2)
 
-Built for phase 2a on 2026-12-19 (tasks T017 to T029): everything here except what is marked
-phase 2b, which is still proposed. The shapes follow the OpenHands software agent SDK's `terminal`
+Built for phase 2a on 2026-12-19 (tasks T017 to T029), and what is marked phase 2b in phase 2b
+on the same day (tasks T031 to T038). The shapes follow the OpenHands software agent SDK's `terminal`
 and `file_editor` tools (MIT, research O1), because they are proven and familiar to models trained
 on agent trajectories; the semantics below are Project David's. Rules: INV-COD-01 and INV-COD-06 to
 INV-COD-11 ([proposed-invariants.md](proposed-invariants.md)). Sessions and workspaces:
@@ -22,10 +22,10 @@ An Assistant declares the coding tool in its `tools`:
 | `mode` | required: `plan` or `build`; there is no default |
 | `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
-| `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most 20 exact host names of the owner |
+| `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact host names of the owner |
 
-Refused with 422 and a fixed text when the Assistant is created or updated (as built in phase 2a,
-`services/coding_tool.py`, checked in this order):
+Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
+and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
 
 | Case | Text |
 |---|---|
@@ -33,20 +33,24 @@ Refused with 422 and a fixed text when the Assistant is created or updated (as b
 | a field other than the four above | `The coding tool has a field that it does not know.` |
 | a missing or unknown mode | `The coding tool needs a mode: plan or build.` |
 | an environment the deployment does not have | `The coding tool names an environment that this deployment does not have.` |
-| `network` other than `none`, or any `allowed_hosts` (until phase 2b) | `Network for coding sessions is not enabled.` |
+| `network` other than `none` or `allowlist`; `allowlist` while the operator's switch is off or the Assistant's owner is not permitted; `allowed_hosts` without `allowlist` | `Network for coding sessions is not enabled.` |
+| a host in `allowed_hosts` that is not an exact name (lower case, a dot, no wildcard, IP literal, port or user information), or `allowed_hosts` that is not a list | `A host in allowed_hosts is not a valid host name.` |
+| more distinct hosts than `CODING_EGRESS_MAX_OWNER_HOSTS` | `Too many hosts in allowed_hosts.` |
+| a host on the operator's deny list | `A host in allowed_hosts is not allowed.` |
 | a function of the Assistant's own named `terminal` or `file_editor` | `An Assistant that declares the coding tool cannot have a function named terminal or file_editor.` |
 | an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
 
 A Run's own `tools` may leave the coding tool out, never add it or change it
-(`A Run cannot switch on or change the coding tool.`). In phase 2b, `allowlist` is refused while
-the operator's switch is off or the owner is not permitted (`Network for coding sessions is not
-enabled.`), and so are a host that is not an exact name
-(`A host in allowed_hosts is not a valid host name.`), too many hosts
-(`Too many hosts in allowed_hosts.`) and a host on the operator's deny list
-(`A host in allowed_hosts is not allowed.`). A Run snapshots the declaration with its tools when it
-is created (research E10); the snapshot alone decides what the Run is offered. A Run without the
-declaration is offered nothing new and behaves as today. If the operator's switch or the owner's
-permission is withdrawn later, sessions start with no network and their instruction block says so.
+(`A Run cannot switch on or change the coding tool.`). The rules hold for the Assistant as an
+update leaves it, so while network is not permitted to its owner an Assistant that declares
+`allowlist` can be updated only with `network` removed. A Run snapshots the declaration with its
+tools when it is created (research E10); the snapshot alone decides what the Run is offered. A Run
+without the declaration is offered nothing new and behaves as today. Whether a session gets network
+is decided again at each call from the snapshot and the operator's settings as they are then: if
+the switch or the owner's permission is withdrawn, or a host denied, the instruction block and the
+`terminal` description say what is left, and a live session whose policy changed is closed before
+the call runs, so that the next one opens with the new policy (`network_changed`,
+workspace-session.md, section 3).
 
 The model is the one the request that drives the Run names, as for every Run: a managed model, a
 provider's model with the owner's own key, or a self-hosted deployment's own model (research D36).
@@ -129,8 +133,13 @@ In plan mode the `command` enum is `["view"]`.
   a credential.
 - When the egress proxy refused requests during the call (phase 2b), the fact line says so, with at
   most five host names and the reason, for example
-  `[network: 2 requests refused: example.org (not on the allow-list)]`, so that the model does not
-  retry blindly.
+  `[network: 2 requests refused: example.org (not on the allow-list)]` (`and others` when there were
+  more), so that the model does not retry blindly. The reasons are `not on the allow-list`,
+  `destination not permitted`, `not a download`, `credential refused`, `request not allowed`, `too
+  many requests` and `network budget spent`. A session whose Run asks for network but that has
+  none, because the deployment has no proxy or the proxy did not open its socket, says
+  `[network: not available]` after each `terminal` result. The hosts named reach the client in the
+  `coding_result` frame's `refused_hosts`.
 
 ## 4. `file_editor` semantics
 

@@ -109,11 +109,14 @@ probes in `apps/core/tests/sandbox_isolation/test_coding_sessions.py` (CI job `i
 yet: the whole path through the SDK against a running deployment (SC-011) and a coding Run with a
 local model on the self-host stack (tasks T030).
 
-### Phase 2b: let the session download (planned)
+### Phase 2b: let the session download
 
-The operator runs the egress proxy container with the deployment's CA files
-(`CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE`), sets `CODING_EGRESS_ENABLED=true` and
-names the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone). The owner then declares:
+Every compose file that the platform ships runs the egress proxy (`coding-egress`), which waits
+with network off. The operator sets `CODING_EGRESS_ENABLED=true` for the API and the proxy and names
+the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone), then restarts both; the proxy
+creates the deployment's egress CA in its own volume on that first start. A deployment with its own
+compose file adds the service first ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md),
+section 4). The owner then declares:
 
 ```json
 {"type": "coding", "mode": "build", "network": "allowlist"}
@@ -122,8 +125,11 @@ names the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone). The 
 In the session, `pip install -r requirements.txt` and `git clone https://github.com/<owner>/<repo>`
 work. A host off the list, an upload, a push or a credential gets a fixed text from the proxy, and
 the `terminal` result names the refused host. Without `network`, or with the switch off, the
-session has no network at all. The proofs: `cd tests/invariants && python -m pytest
-test_coding_egress.py`, and the network probes of the real-runtime suite
+session has no network at all; a session that asked for network on a stack without the proxy
+reads `[network: not available]`. The proofs: `cd tests/invariants && python -m pytest
+test_coding_egress.py`, the network probes of the real-runtime suite, and, with Docker and the
+internet, `cd apps/core && python tests/sandbox_isolation/coding_network.py` once the sandbox image
+exists, never on a host where the stack serves
 ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
 
 ## 4. Phase 3: long Runs (planned)

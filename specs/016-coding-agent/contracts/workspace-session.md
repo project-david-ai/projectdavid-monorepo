@@ -1,7 +1,7 @@
 # Contract: workspaces and sessions (phase 2)
 
-Built for phase 2a on 2026-12-19 (tasks T017 to T029): everything here except what is marked
-phase 2b, which is still proposed. A workspace holds a thread's coding files; a session is the
+Built for phase 2a on 2026-12-19 (tasks T017 to T029), and what is marked phase 2b in phase 2b
+on the same day (tasks T031 to T038). A workspace holds a thread's coding files; a session is the
 gVisor sandbox with a persistent shell that works on them for one attempt of one Run. Rules:
 INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
 run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
@@ -82,10 +82,14 @@ A session is opened by the first coding call of an attempt, after that call is a
   `Too many coding sessions are open for this account.`;
 - if the sandbox cannot start under gVisor, the call is refused with
   `The coding session is not available.` and no other runtime is tried (INV-COD-02);
-- with network on (phase 2b), the sandbox service asks the egress proxy to open the session's socket
-  before the sandbox starts, and removes it when the session closes. If the proxy cannot open it,
-  the session opens without network, and the fact line of each `terminal` result says
-  `[network: not available]`; nothing is sent another way.
+- with network on (phase 2b), the sandbox service asks the egress proxy, on its control socket, to
+  open the session's socket before the sandbox starts, mounts that session's directory alone at
+  `/run/egress` (read-only) and starts the session with gVisor's `--host-uds=open`; it asks the
+  proxy to close the socket when the session closes, which ends its tunnels at once. If the
+  deployment has no proxy, the environment has no `/run/egress`, or the proxy cannot open the
+  socket, the session opens without network, and the fact line of each `terminal` result says
+  `[network: not available]`; nothing is sent another way. The session's opening event says which
+  (`network`: `none`, `allowlist` or `unavailable`).
 
 ### Living
 
@@ -106,6 +110,7 @@ The session closes, and every process in it is killed, at the first of:
 | `idle` | no call for `CODING_SESSION_IDLE_SECONDS` (600) |
 | `lifetime` | open for `CODING_SESSION_LIFETIME_SECONDS` (14,400) |
 | `limit` | memory, processes, disk or CPU time over the session's limits |
+| `network_changed` | (phase 2b) the EgressPolicy of a call's admission differs from the one the session opened with (a switch, a permission or a list changed); it closes before the call runs, and the call opens a new session with the new policy (research D48) |
 | `sandbox_error` | the sandbox failed |
 
 Core asks the sandbox service to close a session when the attempt ends, once the ending has
@@ -127,9 +132,10 @@ presents it to Core's admission endpoint, which answers yes only if, under the R
 4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread.
 
 The answer carries the owner, the workspace, the mode and the environment taken from the Run's
-snapshot, and, in phase 2b, the session's EgressPolicy: the declaration's network level and hosts,
-after the operator's switch, owner gates and deny list (egress-and-abuse.md, section 4). None of it
-comes from the token or the request. A refused admission executes nothing, and closes the session
+snapshot, and, in phase 2b, the session's EgressPolicy: `{"network": "none"}`, or `allowlist`
+with the session's hosts (the operator's default list less the deny list, plus the owner's
+additions less the deny list), after the operator's switch and owner gates as they are at that
+admission (egress-and-abuse.md, section 4). None of it comes from the token or the request. A refused admission executes nothing, and closes the session
 of that attempt if one is live (INV-COD-05, PI-16).
 
 ## 5. Environments
@@ -184,7 +190,9 @@ once if the sandbox service is reachable, otherwise when it expires) and by the 
 owner: the sandbox's account drain (`services/account_drain.py`), which removes an account's
 sandbox directories from fixed roots and refuses while the sandbox is busy, gains the coding
 workspace root, so the deletion stays a later, retryable step as principle II requires. From the
-erasure's quarantine on, no session is admitted.
+erasure's quarantine on, no session is admitted. A session's network ends with it (phase 2b):
+closing a session closes its socket of the egress proxy and its tunnels at once, so no request of
+the proxy outlives the erasure's wait.
 
 ## 8. Record
 
