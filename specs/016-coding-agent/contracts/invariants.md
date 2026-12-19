@@ -11,17 +11,17 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 22 | 0 | 0 | 22 |
+| aggregate | 24 | 0 | 0 | 24 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 23 | 0 | 0 | 23 |
+| **all** | 25 | 0 | 0 | 25 |
 
-119 test functions prove them, 0 open gaps touch them and 177 mutants are required to be killed.
+128 test functions prove them, 0 open gaps touch them and 196 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_agent.py test_coding_egress.py test_coding_git.py
+python -m pytest test_coding_agent.py test_coding_condensation.py test_coding_egress.py test_coding_git.py
 python mutation/run_kill_list.py --context coding
 python -m pytest test_registry.py
 ```
@@ -118,6 +118,22 @@ A tool call in a reply that its completion budget cut off is not executed: where
 - Tests: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls`
 - Mutants: M-COD11-01
 
+### INV-COD-12: aggregate ContextCondensation, enforced
+
+A coding Run's context is built for its model's window: the input budget is the window (from the managed registry, the deployment's record, the operator's model limits, else a default, in that order) less the call's completion budget and a margin, the larger of 1,024 tokens and 2% of the window. Every context that the Run sends keeps the system message, the task and the Run's own request in full, holds only whole tool exchanges and keeps the newest exchange and what follows it as stored; its estimated size is within the budget. Past a share of the budget, the condensation first masks old tool outputs and long file contents (never in the newest exchanges that the operator keeps, ten by default), then summarises the middle, then leaves out the oldest whole exchanges; no worker cuts the context it built. Settings that could break a context are refused and keep their defaults.
+
+- Code: `apps/core/src/api/entities_api/services/coding_condensation.py::settings`, `apps/core/src/api/entities_api/services/coding_condensation.py::context_window`, `apps/core/src/api/entities_api/services/coding_condensation.py::input_budget`, `apps/core/src/api/entities_api/services/coding_condensation.py::Conversation`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`
+- Tests: `test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`, `test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults`
+- Mutants: M-COD12-01, M-COD12-02, M-COD12-03, M-COD12-04, M-COD12-05, M-COD12-06, M-COD12-07, M-COD12-08
+
+### INV-COD-13: aggregate ContextCondensation, enforced
+
+A summary replaces history only while the ledger records it: its message is a user message of the thread whose content has the digest that a `context_summarised` event of a Run of the same thread and owner recorded, after its boundary; any other message, whatever its metadata, is ordinary, and no client can write the reserved metadata key. A summary is one call to the Run's own model where the Run's calls go (the managed transport, the deployment's own server or the worker's), with no tools and the summary's own budget, and it is accounted wherever the Run's calls are: an attempt of the Run's owner under the Run's attempt, which the event names. Each step is an event of the Run's attempt with ids and sizes only. When the system message, the task, the request and the newest exchange do not fit, no call is sent and the Run fails in fixed words with the reason code `context_exhausted`, whether its worker raises the failure or reports it.
+
+- Code: `apps/core/src/api/entities_api/services/coding_condensation.py::load_state`, `apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/recorder.py::failure_code`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/utilities/safe_errors.py::CONTEXT_EXHAUSTED`
+- Tests: `test_coding_condensation.py::test_a_client_cannot_write_the_reserved_condensation_key`, `test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole`, `test_coding_condensation.py::test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary`, `test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_coding_condensation.py::test_a_summary_hides_history_only_while_an_event_of_its_thread_and_owner_records_it`, `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_ollama_coding_runs_summary_goes_to_the_runs_own_model`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`
+- Mutants: M-COD13-01, M-COD13-02, M-COD13-03, M-COD13-04, M-COD13-05, M-COD13-06, M-COD13-07, M-COD13-08, M-COD13-09, M-COD13-10, M-COD13-11
+
 ### INV-COD-14: aggregate WorkspaceSession, enforced
 
 A session has network only when its Run's snapshot declares the allow-list level, the operator's switch is on and the owner is permitted, all read when the session opens; a session whose network policy has changed by its next call is closed before that call runs. Its only path out is then the platform's egress proxy, through a Unix socket made for that session and mounted alone beside the certificate of the deployment's egress CA: the runtime's network stays off, so the guest has loopback only and no resolver of its own. A session without network gets no egress socket; its only other socket is its git socket (INV-COD-19). When the session closes, or the proxy stops, the socket is gone and the session has no network at all. The proxy listens on nothing but its sockets, on a volume that only it and the sandbox mount and only it writes, and every compose file that the platform ships runs it from the API's image on a network of its own, with its own settings only (no credential) and none of the sandbox's capabilities, as an unprivileged user once its rules are in place.
@@ -213,6 +229,14 @@ A coding command runs only while its Run's attempt is current, inside the sandbo
 - Code: `apps/core/src/api/entities_api/services/coding_tool.py::close_after_commit`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::close_run`, `apps/core/src/api/sandbox/services/coding/helper.py::default_signals`
 - Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_declared_agent_mode_run_runs_its_calls_under_its_current_attempt`, `test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session`, `test_coding_agent.py::test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored`, `test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs`, `test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_closing_a_runs_sessions_kills_their_processes_and_reports_why`, `test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits`
 - Mutants: M-PI16-01, M-PI16-02, M-PI16-03, M-PI16-04, M-PI16-05
+
+## Process invariants owned by other contexts
+
+This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
+
+| Invariant | Owner | Spans | Status | Gaps |
+|---|---|---|---|---|
+| PI-19 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation, coding | partial | GAP-53 |
 
 ## Gaps
 
@@ -401,3 +425,22 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI16-03 | PI-16 | `apps/core/src/api/sandbox/services/coding/service.py` | A closed session is forgotten, and its processes keep running. | `test_closing_a_runs_sessions_kills_their_processes_and_reports_why` |
 | M-PI16-04 | PI-16 | `apps/core/src/api/entities_api/services/runs_service.py` | The Run's status change does not ask the sandbox to close its sessions. | `test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits` |
 | M-PI16-05 | PI-16 | `apps/core/src/api/sandbox/services/coding/helper.py` | The shell inherits the signals that the helper's interpreter and the service ignored, so a job survives the hang-up of a closed session's terminal. | `test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored` |
+| M-COD12-01 | INV-COD-12 | `apps/core/src/api/entities_api/services/coding_condensation.py` | Once a summary or a truncation covers it, the task is left out of the context, as the legacy truncation leaves it out. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
+| M-COD12-02 | INV-COD-12 | `apps/core/src/api/entities_api/services/coding_condensation.py` | A tool call and its answers are separate units, so a boundary may fall between them and an answer reaches the model without its call. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
+| M-COD12-03 | INV-COD-12 | `apps/core/src/api/entities_api/services/coding_condensation.py` | The budget keeps no margin for the estimate's error, so a context that the estimate fits may pass the window. | `test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults` |
+| M-COD12-04 | INV-COD-12 | `apps/core/src/api/entities_api/services/coding_condensation.py` | Masking reaches the newest exchanges, so the model loses the outputs it is working from. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
+| M-COD12-05 | INV-COD-12 | `apps/core/src/api/entities_api/services/coding_condensation.py` | A deployment's own window is ignored for the operator's limits or the default, so a smaller deployment gets contexts it cannot hold. | `test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults` |
+| M-COD12-06 | INV-COD-12 | `apps/core/src/api/entities_api/services/coding_condensation.py` | A target that is not below the start is kept, so every call condenses again. | `test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults` |
+| M-COD12-07 | INV-COD-12 | `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py` | The context is never condensed, so a long coding Run sends contexts over its model's window. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
+| M-COD12-08 | INV-COD-12 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | The vLLM worker's local admission cuts a coding Run's condensed context again and leaves out its task. | `test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole` |
+| M-COD13-01 | INV-COD-13 | `apps/core/src/api/entities_api/services/coding_condensation.py` | An event of another owner's Run makes a message of the thread a trusted summary that hides its history. | `test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary` |
+| M-COD13-02 | INV-COD-13 | `apps/core/src/api/entities_api/services/coding_condensation.py` | An event of the owner's Run on another thread makes a message of this thread a trusted summary. | `test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary` |
+| M-COD13-03 | INV-COD-13 | `apps/core/src/api/entities_api/services/coding_condensation.py` | A summary whose content was changed after its event still hides the history. | `test_a_summary_hides_history_only_while_an_event_of_its_thread_and_owner_records_it` |
+| M-COD13-04 | INV-COD-13 | `apps/core/src/api/entities_api/services/message_service.py` | A client writes the reserved metadata key of a summary. | `test_a_client_cannot_write_the_reserved_condensation_key` |
+| M-COD13-05 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py` | A context that cannot fit is sent over budget instead of ending the Run. | `test_a_run_whose_context_cannot_fit_ends_before_any_call` |
+| M-COD13-06 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | When a worker reports the failure as a frame, the Run fails without the reason code context_exhausted. | `test_a_run_whose_context_cannot_fit_ends_before_any_call` |
+| M-COD13-07 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py` | The summary call takes the Run's completion budget instead of the summary's own. | `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools` |
+| M-COD13-08 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py` | The event of a summary does not name the accounted attempt of its call. | `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools` |
+| M-COD13-09 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | A local coding Run's summary call goes to the configured server instead of the deployment that the operator's registry resolved. | `test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole` |
+| M-COD13-10 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | The summary call is offered the Run's tools, so the model may call one instead of writing the summary. | `test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole` |
+| M-COD13-11 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py` | The Ollama worker does not tell the condensation its model, so a coding Run's summary is never made. | `test_an_ollama_coding_runs_summary_goes_to_the_runs_own_model` |

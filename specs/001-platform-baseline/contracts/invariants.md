@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 133 | 0 | 0 | 133 |
-| process | 18 | 0 | 0 | 18 |
+| aggregate | 135 | 0 | 0 | 135 |
+| process | 18 | 1 | 0 | 19 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 154 | 0 | 0 | 154 |
+| **all** | 156 | 1 | 0 | 157 |
 
-512 test functions prove them, 52 gaps are registered (0 open, 52 closed) and 904 mutants are required to be killed.
+524 test functions prove them, 54 gaps are registered (1 open, 53 closed) and 927 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -351,6 +351,15 @@ A prompt that Core writes as text itself (the vLLM worker of the Run path and th
 - Closed gaps: GAP-46 (medium), GAP-47 (medium), GAP-51 (medium)
 - Mutants: M-PI17-01, M-PI17-02, M-PI17-03, M-PI17-04, M-PI17-05, M-PI17-06, M-PI17-07, M-PI17-08, M-PI17-09, M-PI17-10
 
+### PI-19: process across runs, conversation, coding, partial
+
+Every context that a Run sends its model keeps the thread's first user message (the task) and the Run's own request in full and holds only whole tool exchanges, the newest one among them, within the model's window. A coding Run's context is condensed (INV-COD-12); an ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages first and may cut through an exchange (GAP-53).
+
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator`
+- Tests: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`
+- Gaps: GAP-53 (medium)
+- Mutants: M-PI19-01
+
 ## Execution ledger (`ledger`)
 
 Spec: [`006-execution-ledger`](../../../specs/006-execution-ledger/spec.md).
@@ -454,11 +463,12 @@ Usage evidence is never self-contradictory (total = input + output, components w
 
 ### INV-INF-02: aggregate InferenceUsageAttempt, enforced
 
-An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns.
+An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns. A call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified under the live root actor of that attempt that its accounting is bound to: the harness's actor, which the engine binds when it opens the attempt and before any call, or a supervisor that a role activates, which replaces it for its turn.
 
-- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`
-- Tests: `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`
-- Mutants: M-INF-04, M-INF-05
+- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`, `apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`
+- Closed gaps: GAP-54 (high)
+- Mutants: M-INF-04, M-INF-05, M-INF02-01, M-INF02-02, M-INF02-03
 
 ### INV-INF-03: aggregate InferenceUsageAttempt, enforced
 
@@ -1270,6 +1280,22 @@ A tool call in a reply that its completion budget cut off is not executed: where
 - Tests: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls`
 - Mutants: M-COD11-01
 
+### INV-COD-12: aggregate ContextCondensation, enforced
+
+A coding Run's context is built for its model's window: the input budget is the window (from the managed registry, the deployment's record, the operator's model limits, else a default, in that order) less the call's completion budget and a margin, the larger of 1,024 tokens and 2% of the window. Every context that the Run sends keeps the system message, the task and the Run's own request in full, holds only whole tool exchanges and keeps the newest exchange and what follows it as stored; its estimated size is within the budget. Past a share of the budget, the condensation first masks old tool outputs and long file contents (never in the newest exchanges that the operator keeps, ten by default), then summarises the middle, then leaves out the oldest whole exchanges; no worker cuts the context it built. Settings that could break a context are refused and keep their defaults.
+
+- Code: `apps/core/src/api/entities_api/services/coding_condensation.py::settings`, `apps/core/src/api/entities_api/services/coding_condensation.py::context_window`, `apps/core/src/api/entities_api/services/coding_condensation.py::input_budget`, `apps/core/src/api/entities_api/services/coding_condensation.py::Conversation`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`
+- Tests: `test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`, `test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults`
+- Mutants: M-COD12-01, M-COD12-02, M-COD12-03, M-COD12-04, M-COD12-05, M-COD12-06, M-COD12-07, M-COD12-08
+
+### INV-COD-13: aggregate ContextCondensation, enforced
+
+A summary replaces history only while the ledger records it: its message is a user message of the thread whose content has the digest that a `context_summarised` event of a Run of the same thread and owner recorded, after its boundary; any other message, whatever its metadata, is ordinary, and no client can write the reserved metadata key. A summary is one call to the Run's own model where the Run's calls go (the managed transport, the deployment's own server or the worker's), with no tools and the summary's own budget, and it is accounted wherever the Run's calls are: an attempt of the Run's owner under the Run's attempt, which the event names. Each step is an event of the Run's attempt with ids and sizes only. When the system message, the task, the request and the newest exchange do not fit, no call is sent and the Run fails in fixed words with the reason code `context_exhausted`, whether its worker raises the failure or reports it.
+
+- Code: `apps/core/src/api/entities_api/services/coding_condensation.py::load_state`, `apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/recorder.py::failure_code`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/utilities/safe_errors.py::CONTEXT_EXHAUSTED`
+- Tests: `test_coding_condensation.py::test_a_client_cannot_write_the_reserved_condensation_key`, `test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole`, `test_coding_condensation.py::test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary`, `test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_coding_condensation.py::test_a_summary_hides_history_only_while_an_event_of_its_thread_and_owner_records_it`, `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_ollama_coding_runs_summary_goes_to_the_runs_own_model`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`
+- Mutants: M-COD13-01, M-COD13-02, M-COD13-03, M-COD13-04, M-COD13-05, M-COD13-06, M-COD13-07, M-COD13-08, M-COD13-09, M-COD13-10, M-COD13-11
+
 ### INV-COD-14: aggregate WorkspaceSession, enforced
 
 A session has network only when its Run's snapshot declares the allow-list level, the operator's switch is on and the owner is permitted, all read when the session opens; a session whose network policy has changed by its next call is closed before that call runs. Its only path out is then the platform's egress proxy, through a Unix socket made for that session and mounted alone beside the certificate of the deployment's egress CA: the runtime's network stays off, so the guest has loopback only and no resolver of its own. A session without network gets no egress socket; its only other socket is its git socket (INV-COD-19). When the session closes, or the proxy stops, the socket is gone and the session has no network at all. The proxy listens on nothing but its sockets, on a volume that only it and the sandbox mount and only it writes, and every compose file that the platform ships runs it from the API's image on a network of its own, with its own settings only (no credential) and none of the sandbox's capabilities, as an unprivileged user once its rules are in place.
@@ -1402,6 +1428,7 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
+| GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 
 ### Closed gaps
 
@@ -1459,3 +1486,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-50 | medium | PI-18 | Erasure could delete the usage record of a call that had not ended | Closed 2026-12-18, raised in the review of the pull request that let managed calls run on without their reader. Erasure refuses with 409, keeping the receipt pending and deleting nothing, while an attempt of the account is reserved or streaming (`require_inference_drain`, under the user's row lock, so it holds across processes); a managed call keeps its owner counted in the request activity registry until its task ends, that is until its end is recorded and its request to settle has returned (`RequestActivityRegistry.retain_account`); the terminal observation and the recovery with proof take a fence of their own that only a missing owner refuses (`_admit_end`); and the operator command `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an account's unfinished attempts and closes one only with `--confirmed-inactive`. | `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled` |
 | GAP-51 | medium | PI-17 | An Ollama model failed the turn after every tool call | Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): the Ollama client rewrites the history before it posts (`ollama_chat_history` in `stream_ollama_raw`), so the route's local source and the Run path's Ollama worker send each call with its id, name and arguments as an object and each result with its `tool_name`. Arguments that encode no JSON object raise `OllamaHistoryError` before any request, which the route answers 400 `invalid_value` naming `messages`. | `test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named`, `test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent` |
 | GAP-52 | high | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request | Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier` are in `IGNORED`, so the route answers such a request and names them in `X-ProjectDavid-Ignored-Params`; none reaches the provider. | `test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted` |
+| GAP-54 | high | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger | Closed 2026-12-19 (spec 016 phase 3, found while the summary call was proved accounted): the engine binds the harness's actor (`bind_accounting_harness`) when it opens an Agent Mode Run's attempt; each turn's scope inherits the binding, and a supervisor that a role activates in the same attempt replaces it for its turn. The ledger accepts the live harness actor of the Run's current attempt as a root actor, as it accepts a live supervisor; an unbound call, another actor, another Run's attempt and a retired actor are still refused. | `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to` |

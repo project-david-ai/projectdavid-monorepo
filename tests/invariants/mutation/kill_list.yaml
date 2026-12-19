@@ -8266,3 +8266,213 @@ mutants:
         replace: "                os.chdir(self.config[\"workspace\"])\n"
     tests: [test_coding_agent.py::test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored]
     rationale: The shell inherits the signals that the helper's interpreter and the service ignored, so a job survives the hang-up of a closed session's terminal.
+
+  # ---------------------------------------------------------------- the coding agent (spec 016, phase 3): context condensation
+  - id: M-COD12-01
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        return sorted({p for p in (self.first, self.request) if p is not None})\n"
+        replace: "        return sorted({p for p in (self.request,) if p is not None})\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: Once a summary or a truncation covers it, the task is left out of the context, as the legacy truncation leaves it out.
+
+  - id: M-COD12-02
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        tool = item.role == \"assistant\" and bool(_tool_calls(item.payload))\n"
+        replace: "        tool = False\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: A tool call and its answers are separate units, so a boundary may fall between them and an answer reaches the model without its call.
+
+  - id: M-COD12-03
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    margin = max(MIN_MARGIN, math.ceil(window * MARGIN_SHARE))\n"
+        replace: "    margin = 0\n"
+    tests: [test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults]
+    rationale: The budget keeps no margin for the estimate's error, so a context that the estimate fits may pass the window.
+
+  - id: M-COD12-04
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        start = exchanges[-keep_recent].start\n"
+        replace: "        start = exchanges[-1].start\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: Masking reaches the newest exchanges, so the model loses the outputs it is working from.
+
+  - id: M-COD12-05
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if type(deployment_window) is int and deployment_window > 0:  # noqa: E721\n"
+        replace: "        if False:\n"
+    tests: [test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults]
+    rationale: A deployment's own window is ignored for the operator's limits or the default, so a smaller deployment gets contexts it cannot hold.
+
+  - id: M-COD12-06
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if target >= condense_at:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults]
+    rationale: A target that is not below the start is kept, so every call condenses again.
+
+  - id: M-COD12-07
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if size > config.condense_at * budget:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: The context is never condensed, so a long coding Run sends contexts over its model's window.
+
+  - id: M-COD12-08
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                if not getattr(self, \"_coding\", None):\n"
+        replace: "                if True:\n"
+    tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
+    rationale: The vLLM worker's local admission cuts a coding Run's condensed context again and leaves out its task.
+
+  - id: M-COD13-01
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    runs = select(Run.id).where(Run.thread_id == thread_id, Run.user_id == owner_id)\n"
+        replace: "    runs = select(Run.id).where(Run.thread_id == thread_id)\n"
+    tests: [test_coding_condensation.py::test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary]
+    rationale: An event of another owner's Run makes a message of the thread a trusted summary that hides its history.
+
+  - id: M-COD13-02
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    runs = select(Run.id).where(Run.thread_id == thread_id, Run.user_id == owner_id)\n"
+        replace: "    runs = select(Run.id).where(Run.user_id == owner_id)\n"
+    tests: [test_coding_condensation.py::test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary]
+    rationale: An event of the owner's Run on another thread makes a message of this thread a trusted summary.
+
+  - id: M-COD13-03
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                or digest(content) != event.evidence_sha256.lower()\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_a_summary_hides_history_only_while_an_event_of_its_thread_and_owner_records_it]
+    rationale: A summary whose content was changed after its event still hides the history.
+
+  - id: M-COD13-04
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if \"condensation\" in (message.meta_data or {}):\n            raise HTTPException(\n                status_code=422, detail=\"Reserved condensation metadata\"\n            )\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_a_client_cannot_write_the_reserved_condensation_key]
+    rationale: A client writes the reserved metadata key of a summary.
+
+  - id: M-COD13-05
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if conversation.minimal_size(system) > budget:\n"
+        replace: "        if False:\n"
+      - find: "        if cut is None:\n            self._context_exhausted = True\n"
+        replace: "        if cut is None:\n            return conversation, size\n            self._context_exhausted = True\n"
+    tests: [test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call]
+    rationale: A context that cannot fit is sent over budget instead of ending the Run.
+
+  - id: M-COD13-06
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if self._context_exhausted:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call]
+    rationale: When a worker reports the failure as a frame, the Run fails without the reason code context_exhausted.
+
+  - id: M-COD13-07
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            self._managed_request_options(model, max_tokens)\n"
+        replace: "            self._managed_request_options(\n                model, self._completion_budget(self._condensation_requested_model)\n            )\n"
+    tests: [test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
+    rationale: The summary call takes the Run's completion budget instead of the summary's own.
+
+  - id: M-COD13-08
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                **({\"usage_attempt_id\": attempt_id} if attempt_id else {}),\n"
+        replace: "                **{},\n"
+    tests: [test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
+    rationale: The event of a summary does not name the accounted attempt of its call.
+
+  - id: M-COD13-09
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                    base_url=base_url,\n                    tools=[],\n"
+        replace: "                    base_url=self.base_url,\n                    tools=[],\n"
+    tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
+    rationale: A local coding Run's summary call goes to the configured server instead of the deployment that the operator's registry resolved.
+
+  - id: M-COD13-10
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                    base_url=base_url,\n                    tools=[],\n"
+        replace: "                    base_url=base_url,\n                    tools=None,\n"
+    tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
+    rationale: The summary call is offered the Run's tools, so the model may call one instead of writing the summary.
+
+  - id: M-COD13-11
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            self._condensation_local_model = model\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_an_ollama_coding_runs_summary_goes_to_the_runs_own_model]
+    rationale: The Ollama worker does not tell the condensation its model, so a coding Run's summary is never made.
+
+  - id: M-PI19-01
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if coding and trunk and not synthesis:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: A coding Run's context goes through the legacy truncation, which leaves out the task first.
+
+  - id: M-INF02-01
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                bind_accounting_harness(\n                    run_id=run_id,\n                    owner_user_id=harness.owner_id,\n                    epoch_id=harness.epoch_id,\n                    actor_id=harness.actor_id,\n                    assistant_id=harness.assistant_id,\n                )\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt, test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
+    rationale: An Agent Mode Run's calls are claimed without the harness's actor, so the ledger refuses every managed call of the Run (GAP-54).
+
+  - id: M-INF02-02
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "                        and_(\n                            ExecutionActor.slot == harness_vocabulary.ACTOR_SLOT,\n                            ExecutionActor.execution_role\n                            == harness_vocabulary.ACTOR_ROLE,\n                        ),\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt, test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools, test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to]
+    rationale: The ledger accepts only a supervisor as a root actor, so every call of an Agent Mode Run is refused (GAP-54).
+
+  - id: M-INF02-03
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "                    or_(\n                        and_(\n                            ExecutionActor.slot == \"supervisor\",\n                            ExecutionActor.execution_role.in_(\n                                (\"research_supervisor\", \"senior_engineer\")\n                            ),\n                        ),\n                        and_(\n                            ExecutionActor.slot == harness_vocabulary.ACTOR_SLOT,\n                            ExecutionActor.execution_role\n                            == harness_vocabulary.ACTOR_ROLE,\n                        ),\n                    ),\n"
+        replace: "                    ExecutionActor.slot.is_not(None),\n"
+    tests: [test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to]
+    rationale: Any live actor of the attempt is accepted as its root actor, so a call bound to another actor is accounted as the Run's.

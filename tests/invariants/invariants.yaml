@@ -550,6 +550,22 @@ invariants:
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
+  - id: PI-19
+    kind: process
+    context: runs
+    spans: [runs, conversation, coding]
+    rule: >-
+      Every context that a Run sends its model keeps the thread's first user message (the task)
+      and the Run's own request in full and holds only whole tool exchanges, the newest one among
+      them, within the model's window. A coding Run's context is condensed (INV-COD-12); an
+      ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages
+      first and may cut through an exchange (GAP-53).
+    status: partial
+    gaps: [GAP-53]
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin
+      - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate
@@ -669,11 +685,18 @@ invariants:
     aggregate: InferenceUsageAttempt
     rule: >-
       An attempt belongs to one owner, its identity is immutable (an exact replay returns it,
-      any difference conflicts) and its lineage is verified against live rows the owner owns.
+      any difference conflicts) and its lineage is verified against live rows the owner owns. A
+      call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified
+      under the live root actor of that attempt that its accounting is bound to: the harness's
+      actor, which the engine binds when it opens the attempt and before any call, or a
+      supervisor that a role activates, which replaces it for its turn.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
       - apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage
+      - apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
   - id: INV-INF-03
     kind: aggregate
     context: accounting
@@ -2084,6 +2107,61 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+  - id: INV-COD-12
+    kind: aggregate
+    context: coding
+    aggregate: ContextCondensation
+    rule: >-
+      A coding Run's context is built for its model's window: the input budget is the window
+      (from the managed registry, the deployment's record, the operator's model limits, else a
+      default, in that order) less the call's completion budget and a margin, the larger of 1,024
+      tokens and 2% of the window. Every context that the Run sends keeps the system message,
+      the task and the Run's own request in full, holds only whole tool exchanges and keeps the
+      newest exchange and what follows it as stored; its estimated size is within the budget.
+      Past a share of the budget, the condensation first masks old tool outputs and long file
+      contents (never in the newest exchanges that the operator keeps, ten by default), then
+      summarises the middle, then leaves out the oldest whole exchanges; no worker cuts the
+      context it built. Settings that could break a context are refused and keep their
+      defaults.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::settings
+      - apps/core/src/api/entities_api/services/coding_condensation.py::context_window
+      - apps/core/src/api/entities_api/services/coding_condensation.py::input_budget
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+  - id: INV-COD-13
+    kind: aggregate
+    context: coding
+    aggregate: ContextCondensation
+    rule: >-
+      A summary replaces history only while the ledger records it: its message is a user
+      message of the thread whose content has the digest that a `context_summarised` event of a
+      Run of the same thread and owner recorded, after its boundary; any other message, whatever
+      its metadata, is ordinary, and no client can write the reserved metadata key. A summary is
+      one call to the Run's own model where the Run's calls go (the managed transport, the
+      deployment's own server or the worker's), with no tools and the summary's own budget, and
+      it is accounted wherever the Run's calls are: an attempt of the Run's owner under the
+      Run's attempt, which the event names. Each step is an event of the Run's attempt with ids
+      and sizes only. When the system message, the task, the request and the newest exchange do
+      not fit, no call is sent and the Run fails in fixed words with the reason code
+      `context_exhausted`, whether its worker raises the failure or reports it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::load_state
+      - apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::CONTEXT_EXHAUSTED
   - id: INV-COD-14
     kind: aggregate
     context: coding
@@ -3957,3 +4035,59 @@ gaps:
       reaches the provider.
     regression_tests:
       - test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted
+  - id: GAP-53
+    severity: medium
+    status: open
+    title: An ordinary Run's context loses its task first and may cut a tool exchange
+    invariants: [PI-19]
+    observed:
+      - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+    impact: >-
+      The legacy truncation, which every Run that does not declare the coding tool still goes
+      through, leaves out the oldest messages other than the system message first, so the task
+      goes first; it counts message text only (tool calls and their arguments are not counted)
+      and may cut through a tool exchange, which providers refuse; and a worker given no settings
+      truncates at 128,000 tokens times 0.8, counted with the tokenizer of another model where one
+      is available locally, whatever the model's window. A long Agent Mode Run can lose what it
+      was asked to do, or fail on a call that the provider refuses.
+    remediation: >-
+      Let ordinary Runs adopt the condensation of coding Runs (spec 016, research M11), or keep
+      the task, the request and whole exchanges in the truncation and measure with the model's
+      own window.
+    encoded_by:
+      - test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges
+  - id: GAP-54
+    severity: high
+    status: closed
+    title: Every managed call of an Agent Mode Run was refused by the usage ledger
+    invariants: [INV-INF-02]
+    observed:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage
+      - apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_supervisor
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+    impact: >-
+      The usage ledger verifies a call of a Run that executes under an attempt of its own under
+      the root actor that the Run's accounting is bound to, and only a supervisor that a role
+      activates was ever bound. The harness opens such an attempt for every Agent Mode Run, so
+      the durable claim of every managed call of an Agent Mode Run failed and the call was
+      refused before it reached the provider: the Run failed at its first model call, a coding
+      Run on a managed model among them. With durable accounting switched on for the other
+      accounted providers, their calls failed the same way.
+    remediation: >-
+      Bind the harness's actor of the attempt to the Run's accounting when the attempt opens,
+      before any call, and accept it as a root actor of the attempt.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-19 (spec 016 phase 3, found while the summary call was proved accounted):
+      the engine binds the harness's actor (`bind_accounting_harness`) when it opens an Agent
+      Mode Run's attempt; each turn's scope inherits the binding, and a supervisor that a role
+      activates in the same attempt replaces it for its turn. The ledger accepts the live
+      harness actor of the Run's current attempt as a root actor, as it accepts a live
+      supervisor; an unbound call, another actor, another Run's attempt and a retired actor are
+      still refused.
+    regression_tests:
+      - test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt
+      - test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools
+      - test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to
