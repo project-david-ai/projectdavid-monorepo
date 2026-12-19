@@ -4,6 +4,17 @@
 
 * **platform:** pin Core images to :1.74 (Core 1.74.0)
 
+## [1.51.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.50.2...platform-v1.51.0) (2026-12-19)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.76 (Core 1.76.0)
+
+
+### Features
+
+* **core:** OpenAI-compatible chat completions for managed models ([4e4250b](https://github.com/project-david-ai/projectdavid-monorepo/commit/4e4250b8dcc84fba01ebe6bfd1ed65b34fab23ef))
+
 ## [1.50.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.50.1...platform-v1.50.2) (2026-12-18)
 
 ### Core image reconciliation
