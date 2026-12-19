@@ -4,7 +4,8 @@ Sections 2 and 3 (the SDK's workspace client and the coding frames) were built f
 2026-12-19 (tasks T027, T028), and what section 4 marks phase 2a or 2b in those phases (tasks T029,
 T054 and T037), and what it marks phase 2c in that phase (task T070, 2026-12-19; research D49 to
 D62, [git-push.md](git-push.md)), and what it marks phase 3 in that phase (tasks T039 and T040,
-2026-12-19); the rest is as proposed. Added on 2026-12-17 in the
+2026-12-19), and sections 5 and 6 (the CLI and its ACP mode, tasks T044 and T046, 2026-12-19;
+research D77 and D78); the rest is as proposed. Added on 2026-12-17 in the
 review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
 terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
 a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
@@ -35,6 +36,7 @@ rest of what a coding client needs exists.
 | `client.workspaces.retrieve(thread_id)` | `GET .../workspace` | the status, or `None` |
 | `client.workspaces.export(thread_id, format="diff")` | `POST .../workspace/export` (`diff` or `archive`) | the file's id |
 | `client.workspaces.download_diff(thread_id)` | an export as a diff, then the file's content | the diff's text |
+| `client.workspaces.download_diff_bytes(thread_id)` | the same (added with the CLI, T044) | the diff's bytes, as they are, for a binary patch |
 | `client.workspaces.delete(thread_id)` | `DELETE .../workspace` | `None` |
 
 Phase 2c adds the owner's link to a GitHub account and a workspace cloned from a repository
@@ -356,7 +358,7 @@ internet (egress-and-abuse.md, section 8), and its git proxy service against Git
 section 9). Not run: a deployment's own compose file, Docker Engine before 28.0, rootless Docker and
 Docker Desktop.
 
-## 5. The CLI (a later phase)
+## 5. The CLI (built on 2026-12-19, task T044)
 
 A reference command-line client in the SDK package, a thin layer over sections 2 and 3:
 
@@ -384,24 +386,51 @@ workspace from that repository instead of uploading it, declares `git` `push`, a
 the session's branch for the user to fetch and review instead of applying a diff. The CLI itself
 still never commits or pushes.
 
-## 6. Editors
+As built (research D77):
+
+- Settings: the SDK's `ENTITIES_API_KEY` and `ENTITIES_BASE_URL`; the model from `--model`, else
+  `PROJECTDAVID_CODE_MODEL`, else the one last used with that deployment. What the CLI remembers
+  (the model, its Assistants, the thread of each directory, the diffs) is in a file of the user's
+  own under `$XDG_STATE_HOME/projectdavid-code` (`PROJECTDAVID_CODE_HOME`), kept apart per base URL
+  and key; no key is stored.
+- One Assistant for each kind of declaration (build or plan, with or without `network` and
+  `git`), created on first use and reused; a Run takes its model from its request.
+- The transcript goes to standard output: the model's text, `$ <command>` with its output,
+  `[<operation>] <path>` for a file_editor call, each edit's diff, and what is worth saying of a
+  call's end (`[exit 1]`, `[refused]`, `[output cut]`, `[network refused: <host>]`,
+  `[push pushed: <branch> <old>..<new>]`); notices and the question go to standard error.
+- `-y` (`--yes`) applies without asking. With no terminal to ask and no `--yes`, nothing is
+  applied, and the diff stays where the CLI said.
+- A thread's diff holds every change since the workspace's import, so after `--continue` the part
+  applied before is taken back first and put back if the new diff does not apply; a checkout whose
+  files changed since refuses the new diff and stays as it is.
+- `--push` takes the current branch's upstream remote (else `origin`), on GitHub, and the upstream
+  branch as the base; it needs build mode and a new thread.
+- Exit codes: 0 when the Run completed, 1 when it did not or a diff did not apply, 2 for a usage
+  error, 130 when interrupted.
+
+## 6. Editors (the ACP mode built on 2026-12-19, task T046)
 
 The step after the CLI (decided on 2026-12-17, research D35 and M16): an Agent Client Protocol mode
 of the same CLI, `projectdavid-code --acp`, which an editor starts as its agent and talks to over
-stdio (ACP v1, through the protocol's Python SDK, research O15).
+stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent-client-protocol`
+1.x, the optional dependency `projectdavid[acp]`, research O33 and D78).
 
-| ACP | The coding agent |
+| ACP | The coding agent (as built) |
 |---|---|
-| `initialize`, `session/new` | the CLI's start: pack the editor's working directory, create or continue the thread, import the workspace |
-| `session/set_mode` | `plan` or `build`, the Assistant's coding mode |
-| `session/prompt` | a message on the thread and a Run; `session/cancel` closes the stream, which cancels the Run (research E31) |
-| `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`, `read` or `edit` for `file_editor`), its `coding_output` as text content, its `coding_edit` as a diff, its `coding_result` as the call's status |
-| `session/request_permission`, then `fs/write_text_file` | at the end, the exported diff is applied to the editor's files only after the user accepts; nothing is committed or pushed |
+| `initialize`, `session/new` | the CLI's start: pack the session's directory (the repository it is in) into the workspace of a new thread; the session's id is the thread's. No `session/load`: each session starts a new thread, and `--continue` does not go with `--acp` |
+| `session/set_mode` | `build` (the first mode, or `plan` with `--plan`) or `plan`, the coding mode of the session's next Runs; `--network` declares the allow-listed network for all of them |
+| `session/prompt` | the prompt as a message on the thread (a link to a file of the session's directory becomes its path in the workspace) and a Run; `session/cancel` closes the stream, which cancels the Run (research E31), and the prompt ends as `cancelled` |
+| `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`; for `file_editor`, `read` for a view and `edit` for a change, with the file's location here), a command's `coding_output` as text content, a `coding_edit` as a diff in text content, and its `coding_result` as `completed` or `failed` (a refusal, a failure or an exit code other than 0) |
+| `session/request_permission`, then `git apply` | in build mode, the workspace's changes as one `edit` tool call with each file's text before and after; applied only after the user allows it, all of them or none, and nothing is committed or pushed. An editor that can read files is asked for the buffers of the files that would change, and nothing is applied while one has changes that are not saved |
 
 - Reach (research O16, O17): Zed and JetBrains IDEs natively, Neovim and Emacs through plugins, and
   VS Code, Cursor and Windsurf through the ACP client extensions on the Marketplace and Open VSX.
-- The work still runs in the platform's session sandbox; the editor's own terminal and file reads
-  (`terminal/*`, `fs/read_text_file`) are not used by the agent.
+- The work still runs in the platform's session sandbox; the editor's own terminal, its MCP servers
+  and its file writes (`terminal/*`, `fs/write_text_file`) are not used, and its file reads only to
+  see unsaved buffers (D78). The editor starts the command with the CLI's settings in its
+  environment (`ENTITIES_API_KEY`, `ENTITIES_BASE_URL`) and its arguments (`--acp`, `--model`); a
+  missing key or model ends it at once, with the CLI's message on standard error.
 - An agent that runs inside the editor and needs only models uses the OpenAI-compatible route
   (section 1).
 - Later, if needed: a VS Code extension over the CLI's event stream, for VS Code, Cursor and

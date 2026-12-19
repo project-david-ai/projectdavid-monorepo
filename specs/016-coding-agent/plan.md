@@ -245,8 +245,8 @@ green, never merged by its author.
 | 2c | `feat(core)`: pushes from coding sessions through a git proxy (designed and built on 2026-12-19) | the git proxy container, Core's client of the operator's GitHub App (links, access checks, tokens), the link routes, a workspace cloned from a repository and its binding, the `git` field, the per-session git socket and relay, the push checks with a bounded pack reader, the bounds, the log, the push events and frames; the proxy, its network and volumes in the self-host stack; the SDK's link and repository methods; two tables | INV-COD-19 to 24; step 3 of the amendment | phases 2a and 2b (the git socket is mounted as the egress socket is, and the proxy reuses the egress proxy's wall) |
 | 3 | `feat(core)`: context condensation for coding Runs (built on 2026-12-19, in phase 2c's pull request, which was still open) | masking, summaries, the exchange-preserving fallback, `context_exhausted`, windows from the managed registry, the deployment's record, the model limits map or a default; the harness's actor bound to an Agent Mode Run's accounting, found on the way (GAP-54) | INV-COD-12, INV-COD-13; PI-19 with PG-01 as the open gap GAP-53 of `runs`; INV-INF-02 restated | phase 2a |
 | 4 | `chore(tools)`: SWE-bench comparison (tooling built on 2026-12-19, in the same pull request; the runs are the operator's, T043) | `tools/eval/swebench/`: the instance lists, both arms' drivers, the environment roots, the outcomes and the report; tests of the pure parts in `tools/tests/test_swebench_eval.py` | nothing (a measurement) | phases 1, 2a and 3 (both arms run without network) |
-| Later | `feat(sdk)`: reference CLI | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes | nothing new (it uses the SDK surface of phase 2a) | phase 2a |
-| Later | `feat(sdk)`: the CLI's ACP mode for editors | `projectdavid-code --acp`: ACP v1 sessions, the coding events as tool-call updates, plan and build as modes, the diff applied through the editor's permission request | nothing new | the CLI |
+| Later | `feat(sdk)`: reference CLI (built on 2026-12-19, in phase 2c's pull request, still open) | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes; `workspaces.download_diff_bytes` | nothing new (it uses the SDK surface of phase 2a; tested in the SDK package) | phase 2a |
+| Later | `feat(sdk)`: the CLI's ACP mode for editors (built on 2026-12-19, in the same pull request) | `projectdavid-code --acp`: ACP v1 sessions, the coding events as tool-call updates, plan and build as modes, the diff applied with `git apply` after the editor's permission request; the `acp` extra | nothing new | the CLI |
 
 ## Project Structure
 
@@ -339,7 +339,7 @@ packages/sdk/src/projectdavid/
 ├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
 ├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent
 ├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events
-└── cli/                                     # later: the reference CLI (projectdavid-code) and its ACP mode
+└── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py)
 packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)

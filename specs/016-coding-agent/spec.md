@@ -428,9 +428,12 @@ developer confirms. It never commits or pushes.
 **Why this priority**: it is the first ready-made client and proves the SDK surface, but every part
 of it rests on User Story 9, so it comes after phase 2a.
 
-**Independent Test** (planned, later phase): the CLI against a test deployment with a scripted
-model on a small repository: the confirmation is asked before `git apply`, a refusal leaves the
-checkout unchanged, and no commit or push is ever made.
+**Independent Test** (built on 2026-12-19, tasks T044 and T046): the CLI against a scripted
+deployment over real HTTP, on a small repository: the confirmation is asked before `git apply`, a
+refusal leaves the checkout unchanged, Ctrl-C closes the stream and applies nothing, and no commit
+or push is ever made (`packages/sdk/tests/unit/test_code_cli.py`); its ACP mode, in its own process,
+driven by a scripted editor: the events arrive as tool calls, `session/cancel` cancels the Run, and
+nothing changes on disk before the editor's permission (`packages/sdk/tests/unit/test_code_acp.py`).
 
 **Acceptance Scenarios**:
 
@@ -439,6 +442,10 @@ checkout unchanged, and no commit or push is ever made.
    applied only after the developer confirms (contracts/clients-and-self-hosting.md, section 5).
 2. **Given** `--continue`, **When** the developer sends a follow-up, **Then** the same thread and
    workspace are used.
+3. **Given** an editor that speaks the Agent Client Protocol and starts `projectdavid-code --acp`,
+   **When** the developer sends a prompt in build mode, **Then** the commands and edits appear as
+   tool calls as they happen, and the workspace's changes reach the files only after the developer
+   allows them in the editor (contracts/clients-and-self-hosting.md, section 6).
 
 ---
 
@@ -790,10 +797,13 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   its settings in the env example with network off, the egress proxy on a network of its own with
   the sessions' socket volume, and CA files that the launcher creates once. No invariant: the
   platform package's tests (tasks.md).
-- **FR-038** (CLI and editors, later phases): A reference CLI MUST apply an exported diff to the
-  local checkout only after the user confirms, and MUST never commit or push; its Agent Client
+- **FR-038** (CLI and editors, built on 2026-12-19): A reference CLI MUST apply an exported diff to
+  the local checkout only after the user confirms, and MUST never commit or push; its Agent Client
   Protocol mode, the step after it for editors (decided on 2026-12-17, research D35), MUST apply the
-  diff only through the editor's permission request and file writes. No invariant: later phases.
+  diff only after the editor's permission request, all of it or none (research D78: with
+  `git apply`, not with the editor's file writes). No invariant: the SDK's own tests prove it
+  (`packages/sdk/tests/unit/test_code_cli.py` and `test_code_acp.py`), since nothing of it runs in
+  Core.
 - **FR-047** (self-host stack, phase 2c): The self-host stack MUST carry the git proxy on a network
   of its own with its two volumes, mounted as contracts/git-push.md says, git off by default, and
   the steps for an operator's own GitHub App. No invariant: the platform package's tests and the

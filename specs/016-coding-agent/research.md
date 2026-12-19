@@ -312,6 +312,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   does not parse; nothing of it runs.
   `git grep -n '"provider_finish"' -- $C/clients/delta_normalizer.py`;
   `git grep -n '_provider_finish_reason = ' -- $C/orchestration`.
+- **E53** (found while T044 was built) Two facts of the SDK that a terminal client meets. Its error
+  logs are printed to standard output (`LoggingUtility.intercept_error_log` prints
+  `Intercepted Error Log:` and the message), where a CLI's transcript goes, and where an ACP
+  agent's protocol goes. And a Run's stream that Core refused raised its error without Core's
+  text: the streaming request never read the refusal's body, so the error's response had none
+  (`stream_inference_response`). The second is fixed with T044, which reads a refusal's body
+  before it raises; the first is left as it is, and both clients keep the printed logs off
+  standard output (D77, D78).
+  `git grep -n 'print(' -- packages/common/src/projectdavid_common/utilities/logging_service.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -586,6 +595,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   astropy 22, xarray 22, pytest 19, pylint 10, requests 8, seaborn 2, flask 1). The dataset's own
   host is not reachable from where the tooling was built, so its terms were not read: only ids,
   the names of public pull requests, are stored.
+- **O33** (read 2026-12-19 in the `agent-client-protocol` 1.1.0 package from PyPI, while T046 was
+  built; Python 3.10 to 3.15, pydantic 2.7 or later) The protocol's Python SDK serves an agent
+  object on standard input and output (`run_agent`), with protocol version 1, and handles each
+  request and notification in a task of its own, so a `session/cancel` arrives while a prompt
+  runs. It looks each method up on the object by name and answers "method not found" for one that
+  the object lacks; `acp.Agent` is a protocol class whose methods have empty bodies, so a subclass
+  answers every method that it leaves out as a success (`session/load` included, with an empty
+  result). Its stdio transport writes the protocol to the process's standard output (on POSIX
+  through a pipe transport on the descriptor of `sys.stdout`, on Windows to `sys.stdout.buffer`).
+  A client answers a line that is not JSON with a parse error and carries on.
 
 ## 4. Decisions
 
@@ -1116,6 +1135,40 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the operator chose (R16). A rare race, a session that closes as idle while Core keeps its socket
   for the next call, opens that call's session without network; the call after it gets a new
   socket.
+- **D77 The CLI as built (T044).** `projectdavid-code` is a console script of the SDK
+  (`projectdavid.cli.code`), a thin layer over its clients, with no dependency of its own. It keeps
+  one Assistant for each kind of coding declaration (build or plan, with or without the network,
+  with or without pushes), created on first use and reused, since a Run takes its model from its
+  request. What it remembers (the model, those Assistants, the thread of each directory for
+  `--continue`, and per thread the last exported and the last applied diff) is in a file of the
+  user's own (mode 0600, under `$XDG_STATE_HOME/projectdavid-code`), kept apart per deployment by
+  its base URL and a hash of the key; no key is stored. It reads the Run's stream through the SDK's
+  own transport and event mapping, so Ctrl-C or a lost connection closes the stream, which cancels
+  the Run (E31). A workspace's diff holds every change since its import, so the diff of a thread
+  whose earlier diff was applied takes that one back first, and puts it back when the new one does
+  not apply; each `git apply` applies all of its patch or none, and Ctrl-C waits for the steps to
+  end. Without a terminal it applies nothing unless told `--yes`. With `--push` the workspace is a
+  clone of the checkout's GitHub remote, from its upstream branch, and the CLI prints the session's
+  branch. The SDK's printed logs (E53) go nowhere unless `--verbose` sends them to standard error.
+  The SDK gains `workspaces.download_diff_bytes` (the diff as it is, for a binary patch), and a
+  stream that Core refuses carries Core's text. Why not a package of its own: the SDK holds every
+  call already, and a console script adds nothing to install.
+- **D78 The ACP mode as built (T046), with two changes to D35.** `projectdavid-code --acp` serves ACP
+  version 1 through `agent-client-protocol` 1.x, an optional dependency (`projectdavid[acp]`). A
+  session is a new thread whose workspace is the session's directory packed; its id is the
+  thread's; there is no `session/load`, and `--continue` does not go with `--acp`. `build` and
+  `plan` are its modes, `--plan` sets the first one, and `--network` declares the network for all
+  of its Runs. The agent object has the protocol's methods that it supports and no other (O33).
+  Standard output carries the protocol alone: what the SDK prints goes to standard error with
+  `--verbose` and nowhere otherwise (E53). The first change: the workspace's changes reach the
+  files through `git apply` once the user allows them, and not through `fs/write_text_file`,
+  because the diff holds every change since the import (binary files, created and deleted files,
+  modes) and an earlier applied diff must be taken back first, which writes file by file cannot do
+  all or nothing; the editor shows each file's text before and after, worked out with the same
+  steps on copies of the files (`preview_diff`), and reloads what changes on disk. The second: an
+  editor that can read files is asked for the buffers of the files that would change, and nothing
+  is applied while one has changes that are not saved. Neither the editor's MCP servers nor its
+  terminal are used: the agent's tools run in the session sandbox.
 
 ## 5. Relation to each bounded context
 
@@ -1311,6 +1364,7 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
 - **R15 ACP is young.** v2 is in preview (O15) and VS Code's support comes from community extensions
   (O16). Mitigations: the ACP mode pins v1 through the protocol's own SDK and is a thin layer over
   the CLI, so a protocol change touches that layer only; the CLI and the SDK do not depend on it.
+  As built (T046): `agent-client-protocol>=1.1.0,<2`, only in the `acp` extra (D78).
 - **R16 A sandbox escape chooses the proxy's hosts.** Until T059, the sandbox service opened each
   session's socket, with the host list that Core's admission gave it, on the proxy's control socket;
   a process that escaped into the sandbox's container could open one for hosts of its choosing. It

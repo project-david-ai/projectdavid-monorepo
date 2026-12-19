@@ -223,11 +223,11 @@ the official harness, the report with the operator's price table), is in
 [contracts/evaluation-protocol.md](contracts/evaluation-protocol.md) and the choices made while
 building the tooling are research D68 to D72.
 
-## 6. Clients and self-hosting (planned)
+## 6. Clients and self-hosting
 
 A client app on the SDK, against the hosted platform or a self-hosted Core alike (phase 2a;
 [contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). The `workspaces`
-client and the `Coding*` events are planned; the rest exists today.
+client and the `Coding*` events came with phase 2a; the rest existed before.
 
 ```python
 from projectdavid import Entity
@@ -278,11 +278,26 @@ names it. The same SDK code runs with any of them as `model`, and external agent
 the route as in section 2. Nothing of it reaches the managed billing service, and no provider key is
 used by the route.
 
-The reference CLI (a later phase) wraps the client above in one command:
-`projectdavid-code "make the failing test pass"`, which asks before it applies the diff and never
-commits or pushes. After it, editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and
-VS Code, Cursor or Windsurf through an ACP client extension) start `projectdavid-code --acp` as
-their agent and review each edit as a diff before it is written.
+The reference CLI (built on 2026-12-19, T044) wraps the client above in one command, run in the
+repository:
+
+```bash
+export ENTITIES_API_KEY=<your key> ENTITIES_BASE_URL=<the platform's address>
+projectdavid-code "make the failing test pass" --model <model>   # the model is remembered after
+projectdavid-code "now add a test for it" --continue              # the same thread and workspace
+```
+
+It shows each command with its output and each edit as a diff, then the diff's summary, and
+applies the diff only after you answer `y`; it never commits or pushes. `--plan` changes no file,
+`--network` lets the session download from the deployment's allow-listed hosts, and `--push` works
+on a clone of the checkout's GitHub remote and prints the branch that the session pushed.
+
+Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
+through an ACP client extension) start its ACP mode (T046) as their agent: install it with
+`pip install 'projectdavid[acp]'`, and give the editor the command `projectdavid-code` with the
+arguments `--acp --model <model>` and the two settings above in its environment. Each session
+works on a new workspace of the session's repository, with build and plan as its modes, and the
+editor shows the workspace's changes file by file before they are applied.
 
 ## 7. Change the design
 

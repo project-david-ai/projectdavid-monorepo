@@ -118,3 +118,10 @@ Full model: [data-model.md](data-model.md).
   synchronous; it never sees a token, since the sign-in's code goes to Core, which keeps none.
   They reach users with the next release of the `projectdavid` package; an older SDK keeps
   working, since Core's answers and frames only gain fields.
+- The package also ships the coding agent's command-line client (016 T044 and T046, 2026-12-19):
+  the console script `projectdavid-code` (`projectdavid.cli.code`) and its Agent Client Protocol
+  mode for editors (`projectdavid.cli.acp_agent`, behind the optional `acp` extra, which also
+  joins the `dev` extra so that CI tests it). With them come `workspaces.download_diff_bytes` (a
+  diff as it is, for binary patches) and a change to `stream_inference_response`: a stream that
+  Core refuses now raises with Core's text in its response, where the response had no body before.
+  No status and no route is added, and PI-11 is unchanged.
