@@ -103,3 +103,7 @@ make the check part of the upgrade and of the doctor.
 ## Phase 2c of the coding agent (spec 016)
 
 - [X] T034 Record the coding session's git socket in this context: the session's directory of the git proxy mounted alone and read-only at `/run/git`, `--host-uds=open` for sessions with network or git only (`isolation/gvisor.py`, `isolation/base.py`), the clone of a workspace in a one-off execution through a fetch-only socket, the sandbox container's read-only mount of the git proxy's sockets volume and its one listed name (`CODING_GIT_RUN_DIR`), and the migration plan's section 11; this context's invariants and mutants are unchanged (016: T067, T070) [done 2026-12-19]
+
+## Phase 2a follow-ups of the coding agent (spec 016)
+
+- [X] T035 Let the Code Interpreter's sweepers run beside live coding sessions: the sweeps of run workspaces and of leftover executions count the processes of live coding sessions as idle (`sweep_beside_coding_sessions` in `services/run_workspaces.py`), whose sandboxes mount only coding workspaces, and still wait for any other process, a Computer shell's included; INV-SBX-07 restated and proved by `test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only` with the mutants M-SBX07-09 to M-SBX07-11 (016: T053, research D73) [done 2026-12-19]

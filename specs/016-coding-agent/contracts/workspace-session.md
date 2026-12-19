@@ -63,8 +63,11 @@ is refused as a whole with 422 and a fixed text (`The file is not a tar or zip a
 `The archive has a member that lies outside the workspace.`,
 `The archive has a device or another special file.` or
 `The archive has a link that leads outside the workspace.`). The baseline is a copy of the imported
-tree made in the same execution. Core checks the archive's recorded size against the limit before
-it reads it, and holds it in memory while it streams it to the sandbox (research E43, tasks T056).
+tree made in the same execution. Core answers an import of any file but the owner's own live one
+like a missing file (404 `File not found`) and checks the archive's recorded size against the
+limit before it reads anything; it then reads the archive into a temporary file on its own disk,
+checks its size again and streams the file to the sandbox, so it never holds the archive in memory
+(research E43 and D75, tasks T056).
 
 Export rules: a diff is `git diff --no-index --binary` between the baseline and the tree, with
 paths relative to the workspace root and every `.git` directory left out; an archive is a `.tar.gz`
@@ -134,7 +137,9 @@ committed (as built, the Run's status change asks after its commit, and the engi
 older attempt's session once a takeover has committed);
 that request is best effort, so the sandbox service also refuses and closes on the next admission
 that fails, and sweeps idle and over-age sessions on its own. The erasure drain closes the owner's
-sessions first (`erasure`, research D41). In phase 2c Core also closes a session's git socket, which
+sessions first (`erasure`, research D41). The Code Interpreter's sweeps of its own run workspaces
+run beside live sessions, whose sandboxes mount only coding workspaces, and still wait for any
+other process (research D73, tasks T053). In phase 2c Core also closes a session's git socket, which
 revokes its token, when the attempt ends and when the sandbox service reports the session's closing,
 whatever its reason; the token's hour bounds a socket whose closing was never reported.
 

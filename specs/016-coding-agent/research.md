@@ -206,7 +206,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   session is such a process for as long as it lives. The drain now closes the owner's sessions
   first and then runs beside the other owners' sessions only, whose sandboxes mount nothing of
   the owner's; the Code Interpreter's sweeps still wait while any session lives, as they already
-  wait for a Computer shell (tasks T053).
+  wait for a Computer shell (tasks T053). Resolved by D73: the sweeps now run beside the
+  processes of live coding sessions too, and still wait for any other process.
   `git grep -n 'def namespace_idle' -- apps/core/src/api/sandbox/services/account_drain.py`;
   `git grep -n 'namespace_idle()' -- apps/core/src/api/sandbox/services/run_workspaces.py`.
 - **E39** (phase 2a, on `dev` at `4e4250b`) The shipped compose files give the sandbox service one
@@ -231,12 +232,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   transport's native-only workers and the Bonsai mode of the default worker raise before the engine
   sees the calls, and the Run fails, as any Run does on that path. No call of such a reply runs, so
   INV-COD-11's first clause holds there; its fixed text for the model, which asks for smaller steps,
-  reaches the model only on the other paths (tasks T055).
+  reaches the model only on the other paths (tasks T055). Resolved by D74, which found E52.
   `git grep -n 'ended without tool_calls finish' -- $C/clients/delta_normalizer.py`.
 - **E43** (phase 2a) The Files service hands Core a stored file as one in-memory buffer
   (`get_file_as_object` returns a `BytesIO`), so Core holds an archive that it imports into a
   workspace in memory while it streams it to the sandbox: at most `CODING_WORKSPACE_BYTES` (1 GiB
   by default), which Core checks against the file's recorded size before it reads it (tasks T056).
+  Resolved by D75: the archive goes to a file on Core's disk and from there to the sandbox.
   `git grep -n 'def get_file_as_object' -- packages/services/src/projectdavid_services/services/file_service.py`.
 - **E44** (phase 2a, found by the kill list's pre-flight when it ran under `nohup`) An ignored
   signal stays ignored across exec. The Python that runs the guest helper ignores a broken pipe
@@ -298,6 +300,18 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **E51** (phase 3; seen while OpenHands was run against phase 1) Core sends Ollama no context
   length (`num_ctx`), so an Ollama server cuts a longer prompt to its own setting, silently.
   `git grep -n 'num_ctx' -- $C` (prints nothing).
+- **E52** (found while T055 was built, on the phase 3 branch) The engine learned a turn's finish
+  reason only where `_provider_deltas` kept it, which is the path of the managed transport's
+  native-only workers. The workers of vLLM and Ollama deployments, Together's default worker and
+  the Hermes, Llama, NVIDIA and ServiceNow workers read the stream normaliser themselves and pass
+  its last frame (`provider_finish`) on to the client, so on them a coding Run's cut-off reply ran
+  every call that the worker could read, and the model was never told to work in smaller steps.
+  INV-COD-11's proof set the reason itself, as `_provider_deltas` does, and never saw it.
+  Catalogued as GAP-55 of `coding` and closed with D74. Left as it is: a worker that parses calls
+  from the reply's text drops a call that the cut-off left incomplete, as it drops any text that
+  does not parse; nothing of it runs.
+  `git grep -n '"provider_finish"' -- $C/clients/delta_normalizer.py`;
+  `git grep -n '_provider_finish_reason = ' -- $C/orchestration`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1049,6 +1063,38 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Statistics in Medicine 17:2635), from the two Wilson intervals and the correlation of the paired
   outcomes; it stays within -1 and 1 and behaves at small counts, unlike the Wald interval.
   McNemar's test is the exact binomial test on the discordant pairs.
+- **D73 The Code Interpreter's sweeps run beside live coding sessions (decided while the phase 2a
+  follow-ups were built, T053).** A sweep removes a run workspace that has outlived its time or an
+  execution that was left behind; it waits while any process but the sandbox's supervisor and its
+  worker runs (`namespace_idle`), because such a process may hold a file under the directories
+  that it removes. A coding session's processes are known to the coding service, and its sandbox
+  mounts only its own coding workspace, never a run workspace, so the sweeps now count them as
+  idle (`sweep_beside_coding_sessions`), as the erasure drain already does for the sessions of
+  other owners (E38); a Computer shell, or any process that the service does not know, still makes
+  them wait. Why not wait for the sessions: a session can live for the length of an attempt, and
+  the run workspaces of every owner would outlive their time while any owner's session lives.
+- **D74 A strict stream hands a coding Run's cut-off reply to the engine (decided while the phase
+  2a follow-ups were built, T055).** On a stream that requires native tool calls (the native-only
+  workers of the managed transport, the Bonsai mode of the default worker), a reply that the
+  completion budget cut off (`length`) with calls in it is passed on, for a coding Run only, with
+  each call's arguments kept when they are a complete JSON object and `{}` otherwise, and the
+  engine's cut-off rule then answers every call of the reply with its fixed text and runs none
+  (INV-COD-11). Every other reply that ends without a `tool_calls` finish is still refused, and so
+  is a cut-off reply of every other Run, as before. The engine also keeps the finish reason of the
+  `provider_finish` frame that a worker passes on (`_note_provider_finish`), which closes GAP-55
+  (E52); the frame still reaches the client. Why not refuse the reply as before: the model could
+  never learn why its Run failed, and a coding task is long enough for a large edit to meet the
+  budget.
+- **D75 An imported archive passes through a file on Core's disk (decided while the phase 2a
+  follow-ups were built, T056).** After the route's owner check (INV-COD-04) and the recorded
+  size check, Core reads the stored archive from the Files service's share by its stored path into
+  a temporary file (`fetch_archive`), checks its size once more and streams the file to the
+  sandbox in chunks, as before; the share's client writes the file as it reads it, and the
+  temporary directory is removed when the import ends. Why not stream from the share: its client
+  downloads only to a path or into memory, and Core's image installs the services package from its
+  registry, so a new reader in that package would reach Core only with its next release. Why not a
+  lower limit: it would refuse archives that the workspace's own limit admits, for a reason of
+  Core's memory that the caller cannot see.
 
 ## 5. Relation to each bounded context
 

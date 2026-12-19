@@ -463,3 +463,15 @@ encoded as a strict expected failure, and GAP-54, found on the way, is registere
 counts are 157 invariants, 935 invariant test cases, 1487 without the mutants, 2414 collected, 927
 mutants and 54 gaps (1 open, 53 closed). Left for later (016 tasks): condensation for ordinary Runs
 (M11), and the measurement of the condensation's defaults by phase 4's evaluation.
+
+## Phase 25: The follow-ups of phase 2a of the coding agent (from a request)
+
+- [X] T104 MEDIUM [US4] Build the follow-ups that phase 2a of the coding agent left (016: T053, T055, T056) and close what they found. Restate INV-COD-11: whatever the worker, the engine learns a turn's finish reason, and a stream that requires native tool calls hands a coding Run's cut-off reply to the engine, each call's arguments kept only when they are a complete JSON object, and still refuses the cut-off reply of every other Run; register and close GAP-55 (medium, `coding`), found on the way: on the workers that read the stream normaliser themselves the engine never learned the finish reason, so the rule never fired there. Restate INV-SBX-07: the Code Interpreter's sweepers run beside the processes of live coding sessions and still wait for any other process. Restate INV-COD-04: an import of any file but the owner's own live one is answered like a missing file before anything is read; the archive then passes through a temporary file on Core's disk instead of Core's memory. Prove them in `tests/invariants/test_coding_agent.py` (five test functions, nine test cases) and add the required mutants M-COD11-02 to M-COD11-10, M-SBX07-09 to M-SBX07-11 and M-COD04-14 (13) [done in `apps/core`, 2026-12-19, with no amendment of the constitution] (INV-COD-04, INV-COD-11, INV-SBX-07) [context tasks: 016: T053, T055, T056; 013: T035]
+- [X] T105 LOW Bring the documents in line: the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the specs of 013 and 016, and the rendered contracts [done 2026-12-19]
+
+**Checkpoint (2026-12-19, the follow-ups of phase 2a)**: three invariants are restated and proved,
+none encoded as an expected failure; 940 of 940 mutants are killed (the 13 new ones). GAP-55, found
+on the way, is registered and closed. The counts are 157 invariants, 944 invariant test cases, 1503
+without the mutants, 2443 collected, 940 mutants and 55 gaps (1 open, 54 closed). Left for later
+(016 tasks): a worker that parses calls from a reply's text still drops a call that the cut-off
+left incomplete, as it drops any text that does not parse (research E52).

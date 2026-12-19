@@ -294,7 +294,9 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   strictly parsed, and a limit a runtime cannot enforce MUST be reported. Invariants: INV-SBX-05
   (GAP-24 closed), INV-SBX-06.
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
-  by the handler, the sweepers and the erasure drain alike. Invariant: INV-SBX-07.
+  by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
+  may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only
+  coding workspaces, do not make them wait (spec 016, T053). Invariant: INV-SBX-07.
 - **FR-007** (Firejail): The Firejail runtime MUST start only with options the installed Firejail
   accepts and MUST be unavailable otherwise. Invariant: INV-SBX-08 (GAP-20 closed).
 - **FR-008** (generated configuration): The configuration the platform generates MUST select an

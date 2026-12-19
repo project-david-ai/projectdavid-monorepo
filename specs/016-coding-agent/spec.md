@@ -509,9 +509,10 @@ the sandbox service, the logs, the ledger or the frames.
 - A coding Assistant leaves its maximum completion tokens on Auto: coding Runs use the model's
   completion cap (16,384 for Qwen3 Coder Next), not 2,048 (FR-021).
 - The model's reply is cut by its completion budget in the middle of a tool call: the call is not
-  executed, and the model is told to make the change in smaller steps (INV-COD-11). As built in
-  phase 2a, a stream with strict native tool calls (the managed transport's native-only workers)
-  refuses such a reply itself and the Run fails before any call runs (research E42, tasks T055).
+  executed, and the model is told to make the change in smaller steps (INV-COD-11), whatever the
+  worker: a stream with strict native tool calls (the managed transport's native-only workers)
+  hands such a reply of a coding Run to the engine instead of failing the Run, and still refuses
+  it for every other Run (research E42 and D74, tasks T055).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
   and says that the command is still running; the model may send input, send `C-c`, or read more.
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
@@ -650,9 +651,9 @@ Phase 2 (coding tools):
   tool, operation, outcome, exit code, sizes and durations, and never the command, a path, file
   content or output. Proposed invariant: INV-COD-10.
 - **FR-020** (cut-off calls): A tool call in a reply that ended because of its completion budget
-  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. As built
-  in phase 2a, the fixed text does not reach the model on a stream with strict native tool calls,
-  where the Run fails instead (research E42, tasks T055).
+  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. Phase 2a
+  failed the Run instead on a stream with strict native tool calls; since tasks T055 the fixed
+  text reaches the model on every worker (research E42, D74 and E52).
 - **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
   the model's completion cap. No invariant: a test of the request options (tasks.md).
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its

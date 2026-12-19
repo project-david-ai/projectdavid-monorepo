@@ -22,15 +22,16 @@ run against phase 1: GAP-51 registered and closed with PI-17 and GAP-52 with INV
 of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered; phase 2c of the
 coding agent: INV-COD-19 to 24, constitution v4.0.0, no gap registered; phase 3 of the coding
 agent: INV-COD-12, INV-COD-13 and PI-19, GAP-53 registered open by decision, GAP-54 registered and
-closed with INV-INF-02 restated, no amendment) |
+closed with INV-INF-02 restated, no amendment; the phase 2a follow-ups of the coding agent: GAP-55
+registered and closed with INV-COD-11 restated, INV-COD-04 and INV-SBX-07 restated) |
 **Constitution**: v4.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (157 invariants, 54 gaps: 1 open, 53 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (157 invariants, 55 gaps: 1 open, 54 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 927 of 927 required mutants of those guards are killed by the suite. The
+enforced in code, and 940 of 940 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -57,9 +58,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   refused every request of OpenHands, the client its spec names first, over a prompt cache hint
   (GAP-52), and a usage ledger that refused every managed call of a Run in Agent Mode, a coding
   Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54).
-- **26 medium** and **10 low**, all closed but one medium, GAP-53, open by decision since
+- **27 medium** and **10 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-51 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -69,8 +70,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain, a run that completed although its model had said nothing, a default token
   cap that a thinking model spent before its first word, prompts that hid a run's tool calls
-  and results from the model, a history that Ollama refused after every tool call, and an erasure
-  that could delete the usage record of a call that had not ended. The dropped
+  and results from the model, a history that Ollama refused after every tool call, an erasure
+  that could delete the usage record of a call that had not ended, and a coding Run's rule for a
+  reply cut off by its budget that never fired on half the workers. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -136,9 +138,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   refused every managed call of an Agent Mode Run (GAP-54, high, accounting context, closed in the
   same change), and catalogued the faults of the legacy truncation, which every other Run keeps,
   as GAP-53 (medium, runs context), open until the maintainer decides whether ordinary Runs adopt
-  the condensation (016 research M11).
+  the condensation (016 research M11). The follow-ups of phase 2a (2026-12-19) found, while they
+  gave a coding Run's cut-off reply its fixed text on the streams that require native tool calls,
+  that the engine learned a turn's finish reason only on the managed transport's own path, so on
+  the workers that read the stream normaliser themselves (vLLM, Ollama, Together's default and
+  four model families) a cut-off reply's calls ran and the model was never told to work in
+  smaller steps (GAP-55, medium, coding context, closed in the same change).
 
-All 54 gaps are registered: 53 are closed, and GAP-53 is open by decision, encoded as a strict
+All 55 gaps are registered: 54 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -148,7 +155,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 53 closed ones keep their entries
+catalogue is updated. The 54 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -203,6 +210,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
 | GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
+| GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -1728,6 +1736,40 @@ the legacy truncation for coding Runs only.
 - **Guard**: M-INF02-01 (no binding), M-INF02-02 (only a supervisor accepted) and M-INF02-03 (any
   live actor of the attempt accepted).
 
+## Coding agent phase 2a follow-up gap (closed on 2026-12-19)
+
+Found while the follow-ups that phase 2a left were built (016 tasks T053, T055 and T056): T055 gave
+a coding Run's cut-off reply the cut-off rule's fixed text on the streams that require native tool
+calls, where it had failed the Run, and the proof of that change showed that the rule depended on
+the worker.
+
+### GAP-55: the cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py` (`process_conversation`), which
+  learned a turn's finish reason only from `orchestration/mixins/streaming_mixin.py`
+  (`_provider_deltas`), the path of the managed transport's native-only workers; the workers of
+  `vllm_raw_worker.py`, `ollama_default_base.py`, `default_base.py` and the Hermes, Llama, NVIDIA
+  and ServiceNow bases read `clients/delta_normalizer.py` themselves and pass its last frame
+  (`provider_finish`) on.
+- **Impact**: for a coding Run on one of those workers the engine never learned that the
+  completion budget had cut a reply off: every call of the reply that the worker could read ran,
+  and the model was never told to work in smaller steps (INV-COD-11). The proof of the rule set the
+  finish reason itself, as `_provider_deltas` does, and so never saw it (016 research E52).
+- **Resolution**: the engine keeps the reason of every `provider_finish` frame that a worker passes
+  on (`_note_provider_finish`), as `_provider_deltas` keeps it for the others; the frame still
+  reaches the client. In the same change a stream that requires native tool calls hands a coding
+  Run's cut-off reply to the engine, each call's arguments kept only when they are a complete JSON
+  object, and still refuses the cut-off reply of every other Run (016 research D74). INV-COD-11 is
+  restated.
+- **Regression tests**: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker`
+  (the engine with a worker that passes the frame on) and
+  `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` (the managed transport's
+  native-only worker and the default worker's Bonsai mode), with
+  `test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run`.
+- **Guard**: M-COD11-02 to M-COD11-10 (the frame not read, the cut-off option not set on either
+  path, every reply treated as cut off, incomplete arguments kept, the refusal loosened for other
+  Runs or other finishes).
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1883,10 +1925,12 @@ the legacy truncation for coding Runs only.
 
 ## What was verified and what was not
 
-- **Verified offline**: 935 invariant test cases against the real production code (157 invariants,
-  16 contexts), 927 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 7 minutes on 4 cores (434
-  seconds as an unprivileged user for the 1487 after phase 3's condensation on 2026-12-19, 364
+- **Verified offline**: 944 invariant test cases against the real production code (157 invariants,
+  16 contexts), 940 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 7 minutes on 4 cores
+  (398 seconds as an unprivileged user for the 1503 after the phase 2a follow-ups on
+  2026-12-19, 434
+  seconds for the 1487 after phase 3's condensation the same day, 364
   seconds for the 1452 after phase 2c's git the same day, 231
   seconds for the 1338 after the fix of 016 E47 the same day, 240
   seconds for the 1337 after phase 2b's network the same day, 313
@@ -1901,7 +1945,9 @@ the legacy truncation for coding Runs only.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1680 seconds for the 927
+  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1604 seconds for
+  the 940 mutants after the phase 2a follow-ups, all killed, as an unprivileged user with three
+  jobs; 1680 seconds for the 927
   mutants after phase 3's condensation, all killed, as an unprivileged user with three jobs, its
   pre-flight in parts across the jobs' copies; 1672 seconds for the 904
   mutants after phase 2c's git, all killed, as an unprivileged user with three jobs while other

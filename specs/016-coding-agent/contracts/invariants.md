@@ -15,7 +15,7 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 | process | 1 | 0 | 0 | 1 |
 | **all** | 25 | 0 | 0 | 25 |
 
-128 test functions prove them, 0 open gaps touch them and 196 mutants are required to be killed.
+132 test functions prove them, 0 open gaps touch them (1 closed) and 206 mutants are required to be killed.
 
 ## Verify
 
@@ -56,11 +56,11 @@ File operations act only under the workspace's mount path, resolved inside the g
 
 ### INV-COD-04: aggregate CodingWorkspace, enforced
 
-A workspace belongs to its thread's owner and is kept under the owner and the thread: only a call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace routes answer a thread that the caller does not own, a participant's included, like a missing one. A workspace is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, which also closes the owner's sessions; an owner under erasure has no call admitted. Until then it outlives the sandbox's container: every compose file that the platform ships keeps the workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that volume to the user that runs the service. A workspace's binding to a repository (INV-COD-22) is deleted with the workspace, in each of these ways, and when the workspace is emptied or replaced by an import.
+A workspace belongs to its thread's owner and is kept under the owner and the thread: only a call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace routes answer a thread that the caller does not own, a participant's included, like a missing one, and an import of any file but the owner's own live one like a missing file, before anything is read from storage. A workspace is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, which also closes the owner's sessions; an owner under erasure has no call admitted. Until then it outlives the sandbox's container: every compose file that the platform ships keeps the workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that volume to the user that runs the service. A workspace's binding to a repository (INV-COD-22) is deleted with the workspace, in each of these ways, and when the workspace is emptied or replaced by an import.
 
-- Code: `apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread`, `apps/core/src/api/entities_api/routers/workspaces_router.py::_unbind`, `apps/core/src/api/entities_api/services/coding_git.py::delete_binding`, `apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts`, `apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/account_drain.py`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `apps/core/docker/sandbox/Dockerfile`
-- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`, `test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace`, `test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one`, `test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own`, `test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner`
-- Mutants: M-COD04-01, M-COD04-02, M-COD04-03, M-COD04-04, M-COD04-05, M-COD04-06, M-COD04-07, M-COD04-08, M-COD04-09, M-COD04-10, M-COD04-11, M-COD04-12, M-COD04-13
+- Code: `apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread`, `apps/core/src/api/entities_api/routers/workspaces_router.py::put_workspace`, `apps/core/src/api/entities_api/routers/workspaces_router.py::_unbind`, `apps/core/src/api/entities_api/services/coding_git.py::delete_binding`, `apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts`, `apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/account_drain.py`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `apps/core/docker/sandbox/Dockerfile`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_an_import_reads_only_a_file_of_the_threads_owner`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`, `test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace`, `test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one`, `test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own`, `test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner`
+- Mutants: M-COD04-01, M-COD04-02, M-COD04-03, M-COD04-04, M-COD04-05, M-COD04-06, M-COD04-07, M-COD04-08, M-COD04-09, M-COD04-10, M-COD04-11, M-COD04-12, M-COD04-13, M-COD04-14
 
 ### INV-COD-05: aggregate WorkspaceSession, enforced
 
@@ -112,11 +112,12 @@ Every coding call is an Action of its Run, and the harness records its end with 
 
 ### INV-COD-11: aggregate WorkspaceSession, enforced
 
-A tool call in a reply that its completion budget cut off is not executed: where the worker's stream hands the engine such a reply, each call of the reply gets the fixed text that asks for smaller steps, nothing reaches the sandbox, and the turn ends with its checkpoint (a stream that requires native tool calls refuses a cut-off reply itself, before the engine sees a call: spec 016, E42).
+A tool call in a reply that its completion budget cut off is not executed: whatever the worker, the engine learns the turn's finish reason, each call of such a reply gets the fixed text that asks for smaller steps, nothing reaches the sandbox, and the turn ends with its checkpoint. A stream that requires native tool calls hands a coding Run's cut-off reply to the engine, each call with its arguments only when they are complete, and still refuses the cut-off reply of every other Run (spec 016, E42, T055).
 
-- Code: `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls`
-- Mutants: M-COD11-01
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_note_provider_finish`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_cut_off_arguments`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream`
+- Tests: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls`, `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker`, `test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine`, `test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run`
+- Closed gaps: GAP-55 (medium)
+- Mutants: M-COD11-01, M-COD11-02, M-COD11-03, M-COD11-04, M-COD11-05, M-COD11-06, M-COD11-07, M-COD11-08, M-COD11-09, M-COD11-10
 
 ### INV-COD-12: aggregate ContextCondensation, enforced
 
@@ -240,7 +241,15 @@ This context takes part in these cross-context rules; each is specified, proved 
 
 ## Gaps
 
+Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
+
 No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-55 | medium | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves | Closed 2026-12-19 (spec 016 T055, found while the strict streams were given the rule): the engine keeps the reason of every ``provider_finish`` frame that a worker passes on (``_note_provider_finish``), as ``_provider_deltas`` keeps it for the others, so a coding Run's cut-off reply executes none of its calls on every worker. The frame still reaches the client as before. | `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker`, `test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` |
 
 ## Required mutants
 
@@ -276,6 +285,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-COD04-11 | INV-COD-04 | `apps/core/src/api/entities_api/services/threads_service.py`, `packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py` | Both the thread deletion's own delete and the table's cascade are lost, so a deleted thread's repository binding stays where foreign keys are not enforced and blocks the deletion where they are. | `test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner` |
 | M-COD04-12 | INV-COD-04 | `apps/core/src/api/entities_api/routers/workspaces_router.py` | An empty workspace that replaces a clone keeps the clone's binding. | `test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner` |
 | M-COD04-13 | INV-COD-04 | `apps/core/src/api/entities_api/routers/workspaces_router.py` | A binding outlives the workspace it described. | `test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner` |
+| M-COD04-14 | INV-COD-04 | `apps/core/src/api/entities_api/routers/workspaces_router.py` | An import reads any tenant's archive, or a deleted one, by its id alone. | `test_an_import_reads_only_a_file_of_the_threads_owner` |
 | M-COD05-01 | INV-COD-05 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | Admission skips the attempt check, so a lost worker's call runs beside the attempt that took over. | `test_a_superseded_attempt_executes_nothing_and_its_session_closes` |
 | M-COD05-02 | INV-COD-05 | `apps/core/src/api/sandbox/services/coding/service.py` | The sandbox keeps the old attempt's session after a takeover, so the newer attempt works in a shell the lost worker started. | `test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older` |
 | M-COD05-03 | INV-COD-05 | `apps/core/src/api/sandbox/services/coding/service.py` | Another Run of the owner on the thread takes over a session that a live Run still uses. | `test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older` |
@@ -300,6 +310,15 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-COD10-02 | INV-COD-10 | `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py` | The Action's result keeps the text the model was shown, with the command's output in it. | `test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only` |
 | M-COD10-03 | INV-COD-10 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The ledger keeps whatever the sandbox reports with a session's closing. | `test_the_session_events_keep_their_facts_and_drop_anything_else` |
 | M-COD11-01 | INV-COD-11 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A tool call cut off by the completion budget is executed with its truncated arguments. | `test_a_cut_off_reply_executes_none_of_its_calls` |
+| M-COD11-02 | INV-COD-11 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | On a worker that passes the normaliser's last frame on (vLLM, Ollama, Together's default worker), the calls of a cut-off reply run (GAP-55). | `test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker` |
+| M-COD11-03 | INV-COD-11 | `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py` | A coding Run on a managed model fails at its first cut-off reply instead of being told to work in smaller steps. | `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` |
+| M-COD11-04 | INV-COD-11 | `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py` | Every Run's strict stream hands over a cut-off reply, whose calls an ordinary Run then executes. | `test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run` |
+| M-COD11-05 | INV-COD-11 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | A coding Run on the default worker's native mode fails at its first cut-off reply. | `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` |
+| M-COD11-06 | INV-COD-11 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker's native mode hands every Run's cut-off reply over, and an ordinary Run executes its calls. | `test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run` |
+| M-COD11-07 | INV-COD-11 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A cut-off call keeps the part of its arguments that its budget left, which no worker can read back, so the turn fails. | `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` |
+| M-COD11-08 | INV-COD-11 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A coding Run's strict stream hands over a reply that ended for any reason, not only one that its budget cut off. | `test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run` |
+| M-COD11-09 | INV-COD-11 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A strict stream refuses a coding Run's cut-off reply as soon as its finish arrives. | `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` |
+| M-COD11-10 | INV-COD-11 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | The default worker's native mode refuses a coding Run's cut-off reply at the stream's end. | `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` |
 | M-COD14-01 | INV-COD-14 | `apps/core/src/api/entities_api/egress/policy.py` | Once the switch is on, every owner of the deployment gets network. | `test_a_declaration_asks_for_network_only_where_the_operator_permits_its_owner` |
 | M-COD14-02 | INV-COD-14 | `apps/core/src/api/entities_api/egress/policy.py` | The operator's switch is ignored: a listed owner gets network while the deployment has it off. | `test_a_declaration_asks_for_network_only_where_the_operator_permits_its_owner` |
 | M-COD14-03 | INV-COD-14 | `apps/core/src/api/entities_api/egress/policy.py` | An owner on the operator's deny list still gets network. | `test_a_declaration_asks_for_network_only_where_the_operator_permits_its_owner` |
