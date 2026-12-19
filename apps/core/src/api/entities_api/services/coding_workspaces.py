@@ -234,6 +234,7 @@ def clone(
     thread_id: str,
     *,
     socket: str,
+    host: str,
     full_name: str,
     repository_id: int,
     branch: str,
@@ -242,7 +243,8 @@ def clone(
 ) -> tuple[dict[str, Any], str]:
     """The thread's workspace cloned from its repository (phase 2c): the clone runs in a
     one-off sandbox whose only way out is the clone's own git socket. The sandbox gets names
-    and the socket, never a token. Answers the status and the commit the work starts from.
+    (the operator's git host among them) and the socket, never a token. Answers the status and
+    the commit the work starts from.
     """
     from src.api.entities_api.services import coding_git
 
@@ -256,6 +258,7 @@ def clone(
                     "owner_id": owner_id,
                     "thread_id": thread_id,
                     "socket": socket,
+                    "host": host,
                     "repository": full_name,
                     "repository_id": repository_id,
                     "branch": branch,

@@ -16,9 +16,12 @@ Tokens and never leaves this process (INV-COD-23). This module:
 - finds and opens a pull request from a workspace's branch, with a token narrowed to that
   repository and to ``pull_requests`` (write) that its caller revokes (INV-COD-25).
 
-Every call goes to ``api.github.com`` or ``github.com`` over HTTPS verified against public roots,
-without the deployment's proxy settings, and follows no redirect to another host. No token is
-stored or logged: a failure is logged by its kind, never with a header, a body or a token.
+Every call goes to the operator's git host (``gitproxy/host.py``, tasks T072: github.com, a GHE.com
+subdomain or a GitHub Enterprise Server), to its REST API or its sign-in, over HTTPS verified
+against the public roots and, for a server that has one, the operator's CA; without the
+deployment's proxy settings; and follows no redirect to another host or out of the REST API. No
+token is stored or logged: a failure is logged by its kind, never with a header, a body or a
+token.
 """
 
 from __future__ import annotations
@@ -26,20 +29,20 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import ssl
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, Union
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
 
+from src.api.entities_api.gitproxy.host import GITHUB_COM, GitHost
+
 log = logging.getLogger(__name__)
 
-HOST = "github.com"
-API = "https://api.github.com"
-WEB = "https://github.com"
 API_VERSION = "2022-11-28"
 USER_AGENT = "projectdavid-coding-git"
 #: The app's JSON Web Token lives 9 minutes, under GitHub's limit of 10, issued a minute early
@@ -52,6 +55,19 @@ TIMEOUT = httpx.Timeout(20, connect=5)
 #: The permissions of an account, as GitHub names their base levels.
 READ_LEVELS = frozenset({"read", "write", "admin"})
 WRITE_LEVELS = frozenset({"write", "admin"})
+
+
+def verified(host: GitHost) -> Union[ssl.SSLContext, bool]:
+    """TLS to the git host: the public roots, and for a server whose CA the operator gave, those
+    roots and that CA, for this host only (INV-COD-26)."""
+    if not host.ca:
+        return True
+    import certifi
+
+    context = ssl.create_default_context(cafile=certifi.where())
+    context.load_verify_locations(cadata=host.ca.decode("ascii"))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
 
 
 class GitHubUnavailable(Exception):
@@ -80,13 +96,15 @@ class PullRequestRefused(Exception):
 
 @dataclass(frozen=True)
 class App:
-    """The operator's app: its id, its client id, its slug and the two secrets' contents."""
+    """The operator's app: its id, its client id, its slug, the two secrets' contents, and the
+    git host where the operator registered it (INV-COD-26)."""
 
     app_id: str
     client_id: str
     slug: str
     private_key: str = field(repr=False)
     client_secret: str = field(repr=False)
+    host: GitHost = GITHUB_COM
 
 
 @dataclass(frozen=True)
@@ -212,6 +230,7 @@ class GitHubApp:
             timeout=TIMEOUT,
             follow_redirects=False,
             trust_env=False,
+            verify=verified(self.app.host),
             transport=self.transport,
             headers={"User-Agent": USER_AGENT},
         )
@@ -224,9 +243,10 @@ class GitHubApp:
         bearer: str,
         body: Optional[Mapping[str, Any]] = None,
     ) -> httpx.Response:
-        """One call to the REST API; a GET follows a redirect within ``api.github.com`` only
-        (a renamed or transferred repository answers its old name with one)."""
-        url = API + path
+        """One call to the host's REST API; a GET follows a redirect within that API only (a
+        renamed or transferred repository answers its old name with one)."""
+        host = self.app.host
+        url = host.api + path
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": API_VERSION,
@@ -248,7 +268,8 @@ class GitHubApp:
                     if (
                         method != "GET"
                         or target.scheme != "https"
-                        or target.hostname != "api.github.com"
+                        or target.hostname != host.api_host
+                        or not target.path.startswith(host.api_prefix + "/")
                         or target.port not in (None, 443)
                     ):
                         raise GitHubUnavailable("redirect")
@@ -439,10 +460,12 @@ class GitHubApp:
 
     # -- pull requests (tasks T074; INV-COD-25) ----------------------------------------------
 
-    @staticmethod
-    def _pull_request(value: Any, full_name: str, head: str, base: str) -> PullRequest:
+    def _pull_request(
+        self, value: Any, full_name: str, head: str, base: str
+    ) -> PullRequest:
         """GitHub's pull request, checked: of this repository, from ``head`` into ``base``,
-        with GitHub's own address for it (Core never answers a link to anywhere else).
+        with its address on the operator's git host (Core never answers a link to anywhere
+        else).
         """
         if not isinstance(value, dict):
             raise GitHubUnavailable("answer")
@@ -466,7 +489,7 @@ class GitHubApp:
             or not isinstance(number, int)
             or number <= 0
             or not isinstance(url, str)
-            or url.lower() != f"{WEB}/{full_name}/pull/{number}".lower()
+            or url.lower() != f"{self.app.host.web}/{full_name}/pull/{number}".lower()
             or head_ref != head
             or base_ref != base
             or not isinstance(draft, bool)
@@ -548,14 +571,14 @@ class GitHubApp:
                 "allow_signup": "false",
             }
         )
-        return f"{WEB}/login/oauth/authorize?{query}"
+        return f"{self.app.host.web}/login/oauth/authorize?{query}"
 
     def exchange(self, code: str, verifier: str) -> str:
         """The user access token for a sign-in's code; SignInFailed when GitHub refuses it."""
         try:
             with self._client() as client:
                 response = client.post(
-                    f"{WEB}/login/oauth/access_token",
+                    f"{self.app.host.web}/login/oauth/access_token",
                     headers={"Accept": "application/json"},
                     data={
                         "client_id": self.app.client_id,
@@ -608,7 +631,7 @@ class GitHubApp:
             with self._client() as client:
                 response = client.request(
                     "DELETE",
-                    f"{API}/applications/{self.app.client_id}/token",
+                    f"{self.app.host.api}/applications/{self.app.client_id}/token",
                     headers={
                         "Accept": "application/vnd.github+json",
                         "X-GitHub-Api-Version": API_VERSION,

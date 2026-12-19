@@ -12,9 +12,10 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-#: The path that the guest's configuration sends git to: ``/<HOST>/<owner>/<name>``.
+#: The path that the guest's configuration sends git to: ``/<host>/<owner>/<name>``, where the
+#: host is the operator's git host (``host.py``); github.com unless the operator names another.
 HOST = "github.com"
-#: The host's own API, asked one question only: a commit's ancestry (section 5, step 5).
+#: github.com's own API, asked one question only: a commit's ancestry (section 5, step 5).
 API_HOST = "api.github.com"
 
 UPLOAD_PACK = "git-upload-pack"
@@ -106,17 +107,18 @@ def same_repository(owner: str, name: str, full_name: str) -> bool:
 
 
 def classify(
-    method: str, target: str, full_name: str, *, may_push: bool
+    method: str, target: str, full_name: str, *, may_push: bool, host: str = HOST
 ) -> tuple[Optional[GitRequest], Optional[str]]:
-    """Steps 1 and 2: the repository, then the service. Returns the request or a refusal."""
+    """Steps 1 and 2: the repository on the operator's git host ``host``, then the service.
+    Returns the request or a refusal."""
     if not target.startswith("/"):
         return None, REPOSITORY
     path, _, query = target.partition("?")
     if not _SAFE_PATH.fullmatch(path) or "//" in path:
         return None, REPOSITORY
     parts = path.split("/")
-    # ['', 'github.com', owner, name, *rest]
-    if len(parts) < 4 or parts[1] != HOST:
+    # ['', <host>, owner, name, *rest]
+    if len(parts) < 4 or parts[1] != host:
         return None, REPOSITORY
     if any(part in (".", "..") for part in parts):
         return None, REPOSITORY

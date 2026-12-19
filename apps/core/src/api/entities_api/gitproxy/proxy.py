@@ -15,10 +15,11 @@ Each request is checked in the order of section 5 (``rules.py``): the repository
 no credential from the guest, then the bounds; a push is read whole and proved a creation or a
 fast-forward of the session's branch from its pack (``pack.py``) and, where the chain of parents
 leaves the pack, from the host's own answer. Only then does the proxy add the session's token,
-resolve the host through principle VI's policy, pin the address and forward over TLS verified
-against public roots; it follows no redirect. Each request is one log line without a path, a
-name, a header value or a body (INV-COD-20, INV-COD-21, INV-COD-24). The tokens live in this
-process's memory only.
+resolve the operator's git host (``host.py``) through principle VI's policy (for a server whose
+networks the operator listed, inside those networks only), pin the address and forward over TLS
+verified against the public roots, and the operator's CA for a server; it follows no redirect.
+Each request is one log line without a path, a name, a header value or a body (INV-COD-20,
+INV-COD-21, INV-COD-24, INV-COD-26). The tokens live in this process's memory only.
 """
 
 from __future__ import annotations
@@ -41,12 +42,14 @@ import h11
 
 from src.api.entities_api.egress.proxy import (
     Unresolved,
+    private_destination,
     public_destination,
     shown_method,
     upstream_context,
 )
 
 from . import pack, rules
+from .host import GITHUB_COM, GitHost
 from .settings import GitBounds
 
 log = logging.getLogger("coding.git")
@@ -94,6 +97,19 @@ REASON_PHRASES = {
 RECEIVE_RESULT = "application/x-git-receive-pack-result"
 
 Resolver = Callable[[str], Awaitable[str]]
+
+
+def host_resolver(host: GitHost) -> Resolver:
+    """Principle VI for the operator's git host (INV-COD-26): every address public, or, for a
+    server whose networks the operator listed, every address inside those networks."""
+    if not host.networks:
+        return public_destination
+    networks = host.networks
+
+    async def resolve(name: str) -> str:
+        return await private_destination(name, networks)
+
+    return resolve
 
 
 class _Cut(Exception):
@@ -202,6 +218,7 @@ class GitProxy:
         control_dir: str,
         run_dir: str,
         bounds: GitBounds,
+        host: GitHost = GITHUB_COM,
         resolve: Optional[Resolver] = None,
         upstream: Optional[ssl.SSLContext] = None,
         upstream_port: int = 443,
@@ -212,8 +229,11 @@ class GitProxy:
         self.control_dir = control_dir
         self.run_dir = run_dir
         self.bounds = bounds
-        self.resolve = resolve or public_destination
-        self.upstream = upstream or upstream_context()
+        #: The operator's git host: its name, its API and, for a server, its networks and CA.
+        self.host = host
+        self.resolve = resolve or host_resolver(host)
+        # The operator's CA counts for a server only (``host.ca`` is empty for a public host).
+        self.upstream = upstream or upstream_context(host.ca)
         #: Always 443 in a deployment; a test's stand-in host may listen elsewhere.
         self.upstream_port = upstream_port
         self.clock = clock
@@ -780,7 +800,11 @@ class GitProxy:
         # 1 and 2: the repository, then the service (INV-COD-20).
         if code is None:
             request, code = rules.classify(
-                method, target, grant.full_name, may_push=grant.level == "push"
+                method,
+                target,
+                grant.full_name,
+                may_push=grant.level == "push",
+                host=self.host.host,
             )
         # 3: never a credential from the guest.
         if code is None:
@@ -1078,7 +1102,7 @@ class GitProxy:
     ) -> list[tuple[str, str]]:
         """Only what git's protocol needs; nothing else of the guest's goes upstream."""
         out = [
-            ("host", rules.HOST),
+            ("host", self.host.host),
             ("authorization", self._authorization(session)),
             ("user-agent", rules.user_agent(headers)),
         ]
@@ -1136,7 +1160,7 @@ class GitProxy:
                 )
             )
         )
-        async for data in self._body(session, rules.HOST, upstream, entry, counted):
+        async for data in self._body(session, self.host.host, upstream, entry, counted):
             if tee is not None and len(tee) < REPORT_LIMIT:
                 tee += data[: REPORT_LIMIT - len(tee)]
             writer.write(conn.send(h11.Data(data=data)))
@@ -1162,7 +1186,7 @@ class GitProxy:
             return await self._answer(conn, writer, rules.NOT_GIT), rules.NOT_GIT
         response, entry = await self._send(
             session,
-            rules.HOST,
+            self.host.host,
             upstream,
             h11.Request(
                 method="GET",
@@ -1179,7 +1203,7 @@ class GitProxy:
             return status, "forwarded"
         # 4: the push advertisement, rewritten whole (research O26).
         body = await self._collect(
-            session, rules.HOST, upstream, entry, counted, ADVERTISEMENT_LIMIT
+            session, self.host.host, upstream, entry, counted, ADVERTISEMENT_LIMIT
         )
         try:
             if body is None:
@@ -1208,7 +1232,7 @@ class GitProxy:
             return await self._answer(conn, writer, rules.NOT_GIT), rules.NOT_GIT
         response, entry = await self._send(
             session,
-            rules.HOST,
+            self.host.host,
             upstream,
             h11.Request(
                 method="POST",
@@ -1296,7 +1320,7 @@ class GitProxy:
             return status, code, dict(record, host_result=None)
         response, entry = await self._send(
             session,
-            rules.HOST,
+            self.host.host,
             upstream,
             h11.Request(
                 method="POST",
@@ -1334,19 +1358,19 @@ class GitProxy:
         """
         for commit in leaves[:MAX_QUESTIONS]:
             target = (
-                f"/repos/{session.grant.upstream_name}/compare/{old}...{commit}"
-                "?per_page=1"
+                f"{self.host.api_prefix}/repos/{session.grant.upstream_name}"
+                f"/compare/{old}...{commit}?per_page=1"
             )
             try:
                 response, entry = await self._send(
                     session,
-                    rules.API_HOST,
+                    self.host.api_host,
                     upstream,
                     h11.Request(
                         method="GET",
                         target=target,
                         headers=[
-                            ("host", rules.API_HOST),
+                            ("host", self.host.api_host),
                             ("authorization", f"Bearer {session.grant.token}"),
                             ("accept", "application/vnd.github+json"),
                             ("x-github-api-version", "2022-11-28"),
@@ -1357,7 +1381,12 @@ class GitProxy:
                     counted,
                 )
                 body = await self._collect(
-                    session, rules.API_HOST, upstream, entry, counted, COMPARE_LIMIT
+                    session,
+                    self.host.api_host,
+                    upstream,
+                    entry,
+                    counted,
+                    COMPARE_LIMIT,
                 )
             except (
                 _Unreachable,

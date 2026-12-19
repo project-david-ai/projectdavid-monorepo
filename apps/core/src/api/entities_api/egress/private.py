@@ -21,7 +21,7 @@ from __future__ import annotations
 import ipaddress
 import json
 from dataclasses import dataclass
-from typing import Union
+from typing import Optional, Union
 from urllib.parse import urlsplit
 
 from .hosts import exact_name
@@ -167,3 +167,20 @@ def parse_private_origins(raw: str | None) -> PrivateOrigins:
     if len(parsed.networks()) > MAX_NETWORKS:
         raise PrivateOriginsError(TEXT_COUNT)
     return parsed
+
+
+def origin_host(origin: object) -> Optional[str]:
+    """The exact host name of an origin as this setting reads one, or None. The git host's
+    setting (``gitproxy/host.py``, tasks T072) reads its origin the same way."""
+    try:
+        return _host(origin)
+    except PrivateOriginsError:
+        return None
+
+
+def private_network(value: object) -> Optional[IPNetwork]:
+    """A network inside the private and shared ranges as this setting reads one, or None."""
+    try:
+        return _network(value)
+    except PrivateOriginsError:
+        return None

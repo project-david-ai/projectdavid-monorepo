@@ -1,7 +1,8 @@
 """The git proxy's own settings (spec 016 phase 2c, contracts/git-push.md, section 6).
 
-The proxy reads its switch, its two directories and its bounds, nothing else: never the
-deployment's configuration file, the operator's app or a credential. Every bound starts from a
+The proxy reads its switch, its two directories, its bounds and the operator's git host
+(``host.py``, tasks T072), nothing else: never the deployment's configuration file, the operator's
+app or a credential. Every bound starts from a
 bounded default; ``0`` does not mean unlimited, and a value that is not a positive integer is a
 configuration error that stops the proxy, so that no session ever pushes without its bounds.
 """
@@ -10,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
+
+from .host import GITHUB_COM, GitHost, GitHostError, host_from_env
 
 KIB = 1024
 MIB = 1024 * KIB
@@ -57,6 +60,8 @@ class GitProxySettings:
     control_dir: str = DEFAULT_CONTROL_DIR
     run_dir: str = DEFAULT_RUN_DIR
     bounds: GitBounds = DEFAULT_BOUNDS
+    #: The operator's git host; a server's CA is read by ``__main__`` while it is root.
+    host: GitHost = GITHUB_COM
 
 
 def switch_from_env(environ: Mapping[str, str]) -> bool:
@@ -106,11 +111,16 @@ def bounds_from_env(environ: Mapping[str, str]) -> GitBounds:
 
 def proxy_settings_from_env(environ: Mapping[str, str]) -> GitProxySettings:
     """Raises ``GitConfigError``; its text names the setting, never a value."""
+    try:
+        host = host_from_env(environ)
+    except GitHostError as error:
+        raise GitConfigError(str(error)) from None
     settings = GitProxySettings(
         enabled=switch_from_env(environ),
         control_dir=control_dir_from_env(environ),
         run_dir=run_dir_from_env(environ),
         bounds=bounds_from_env(environ),
+        host=host,
     )
     if settings.control_dir == settings.run_dir:
         raise GitConfigError(

@@ -16,7 +16,10 @@ from, through the platform's git proxy, which holds the credential outside the s
   (INV-COD-23). A token never reaches the database, a log, the admission's answer or a client;
 - opens a pull request from a workspace's own branch at its owner's request, with a token minted
   for that request alone, narrowed to the repository's pull requests and revoked before the
-  answer; no session and no proxy ever holds it (tasks T074; INV-COD-25).
+  answer; no session and no proxy ever holds it (tasks T074; INV-COD-25);
+- serves the one git host that the operator names (``gitproxy/host.py``, tasks T072): links and
+  bindings record the host they were made for and count only for the deployment's host
+  (INV-COD-26).
 """
 
 from __future__ import annotations
@@ -37,6 +40,14 @@ from typing import Any, Iterable, Mapping, Optional
 from sqlalchemy import delete as sql_delete
 from sqlalchemy import select
 
+from src.api.entities_api.egress.hosts import exact_name
+from src.api.entities_api.gitproxy.host import (
+    GITHUB_COM,
+    GitHost,
+    GitHostError,
+    host_from_env,
+    read_ca,
+)
 from src.api.entities_api.services import github_app
 from src.api.entities_api.services.github_app import (
     App,
@@ -56,7 +67,6 @@ except ImportError:  # pragma: no cover - an ORM release without the tables of p
 
 log = logging.getLogger(__name__)
 
-HOST = github_app.HOST
 NONE, FETCH, PUSH, UNAVAILABLE = "none", "fetch", "push", "unavailable"
 DECLARED_LEVELS = (NONE, FETCH, PUSH)
 #: What a session's git is: what the Run asked for and was given, or asked for and not given.
@@ -82,6 +92,7 @@ TEXT_SIGN_IN = "The sign-in could not be completed; start it again."
 TEXT_LINK_FIRST = "Link a GitHub account first."
 TEXT_LINK_MISSING = "Git account link not found"
 TEXT_INVALID = "The repository or branch name is not valid."
+TEXT_OTHER_HOST = "The repository is not on this deployment's git host."
 TEXT_DEFAULT_BRANCH = "The session's branch cannot be the repository's default branch."
 TEXT_REPOSITORY = (
     "The repository is not available: install the app on it and check that your linked "
@@ -123,7 +134,7 @@ PULL_REFUSALS = {
 # -- names (section 2) ---------------------------------------------------------------------------
 
 REPOSITORY = re.compile(
-    r"github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})"
+    r"([A-Za-z0-9.-]{3,253})/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})"
 )
 _REF_CHARACTERS = re.compile(r"[A-Za-z0-9._/-]+")
 MAX_BRANCH_CHARS = 100
@@ -162,17 +173,19 @@ def valid_ref_name(name: Any, limit: int = MAX_BRANCH_CHARS) -> bool:
     )
 
 
-def parse_repository(value: Any) -> Optional[tuple[str, str]]:
-    """``github.com/<owner>/<name>`` as GitHub spells names; None for anything else."""
+def parse_repository(value: Any) -> Optional[tuple[str, str, str]]:
+    """``<host>/<owner>/<name>`` as GitHub spells names: the host's exact name (in lower case),
+    the owner and the name; None for anything else. Whether the host is the deployment's is
+    the caller's check (INV-COD-26)."""
     if not isinstance(value, str):
         return None
     match = REPOSITORY.fullmatch(value)
     if match is None:
         return None
-    owner, name = match.group(1), match.group(2)
-    if name in (".", "..") or name.lower().endswith(".git"):
+    host, owner, name = match.group(1).lower(), match.group(2), match.group(3)
+    if not exact_name(host) or name in (".", "..") or name.lower().endswith(".git"):
         return None
-    return owner, name
+    return host, owner, name
 
 
 def default_branch_name(thread_id: str) -> str:
@@ -226,6 +239,8 @@ class GitConfig:
     link_seconds: int = DEFAULT_LINK_SECONDS
     refresh_seconds: int = DEFAULT_REFRESH_SECONDS
     clone_seconds: int = DEFAULT_CLONE_SECONDS
+    #: The operator's git host (INV-COD-26); the app's own, with its CA, when git is on.
+    host: GitHost = GITHUB_COM
 
 
 OFF = GitConfig()
@@ -275,8 +290,26 @@ def _secret_file(environ: Mapping[str, str], setting: str) -> str:
     return value
 
 
+def _git_host(environ: Mapping[str, str]) -> GitHost:
+    try:
+        return host_from_env(environ)
+    except GitHostError as error:
+        raise GitConfigError(str(error)) from None
+
+
+def configured_host(environ: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """The name of the deployment's git host, as links and bindings record it; None when the
+    setting is not valid (git is off then, and no link or binding counts, INV-COD-26).
+    """
+    try:
+        return host_from_env(os.environ if environ is None else environ).host
+    except GitHostError:
+        return None
+
+
 def app_from_env(environ: Mapping[str, str]) -> App:
-    """The operator's app; its key and its client secret are read from their files."""
+    """The operator's app on the operator's git host; its key, its client secret and a server's
+    CA are read from their files."""
     app_id = (environ.get("CODING_GIT_GITHUB_APP_ID") or "").strip()
     if not app_id.isdecimal():
         raise GitConfigError("CODING_GIT_GITHUB_APP_ID must be the app's numeric id.")
@@ -292,18 +325,24 @@ def app_from_env(environ: Mapping[str, str]) -> App:
             "CODING_GIT_GITHUB_PRIVATE_KEY_FILE does not hold a private key."
         )
     client_secret = _secret_file(environ, "CODING_GIT_GITHUB_CLIENT_SECRET_FILE")
+    try:
+        host = read_ca(_git_host(environ))
+    except GitHostError as error:
+        raise GitConfigError(str(error)) from None
     return App(
         app_id=app_id,
         client_id=client_id,
         slug=slug,
         private_key=private_key,
         client_secret=client_secret,
+        host=host,
     )
 
 
 def git_config_from_env(environ: Mapping[str, str]) -> GitConfig:
     """The settings, each read by its own name. Raises ``GitConfigError``."""
     enabled = switch_from_env(environ)
+    host = _git_host(environ)
     owners, every_owner = _owners(environ.get("CODING_GIT_OWNERS"), "CODING_GIT_OWNERS")
     denied, _every = _owners(
         environ.get("CODING_GIT_DENIED_OWNERS"), "CODING_GIT_DENIED_OWNERS"
@@ -358,6 +397,7 @@ def git_config_from_env(environ: Mapping[str, str]) -> GitConfig:
         link_seconds=link_seconds,
         refresh_seconds=refresh_seconds,
         clone_seconds=clone_seconds,
+        host=app.host if app is not None else host,
     )
 
 
@@ -416,22 +456,27 @@ def declared_level(entry: Mapping[str, Any]) -> str:
 # -- the facts: links and bindings (INV-COD-22) ---------------------------------------------------
 
 
-def link_of(db: Any, owner_id: str) -> Any:
-    if not tables_present() or not owner_id:
+def link_of(db: Any, owner_id: str, host: Optional[str]) -> Any:
+    """The owner's link on the git host ``host`` (the deployment's), or None (INV-COD-26)."""
+    if not tables_present() or not owner_id or not host:
         return None
     return db.execute(
         select(CodingGitLink).where(
-            CodingGitLink.owner_id == owner_id, CodingGitLink.host == HOST
+            CodingGitLink.owner_id == owner_id, CodingGitLink.host == host
         )
     ).scalar_one_or_none()
 
 
-def binding_of(db: Any, thread_id: str, owner_id: str) -> Any:
-    """The thread's binding, only for its owner: another owner gets None (principle I)."""
-    if not tables_present() or not thread_id or not owner_id:
+def binding_of(db: Any, thread_id: str, owner_id: str, host: Optional[str]) -> Any:
+    """The thread's binding, only for its owner: another owner gets None (principle I), and so
+    does a binding made for another git host than ``host``, the deployment's (INV-COD-26).
+    """
+    if not tables_present() or not thread_id or not owner_id or not host:
         return None
     binding = db.get(CodingWorkspaceRepository, thread_id)
     if binding is None or binding.owner_id != owner_id:
+        return None
+    if binding.host != host:
         return None
     return binding
 
@@ -692,8 +737,8 @@ def admission_want(
         return {"git": NONE}
     if not owner_permitted(config, owner_id):
         return {"git": UNAVAILABLE}
-    binding = binding_of(db, thread_id, owner_id)
-    link = link_of(db, owner_id)
+    binding = binding_of(db, thread_id, owner_id, config.host.host)
+    link = link_of(db, owner_id, config.host.host)
     if binding is None or link is None:
         return {"git": UNAVAILABLE}
     return {
@@ -731,6 +776,7 @@ def _session_answer(
 ) -> dict[str, Any]:
     return {
         "level": want["git"],
+        "host": config.host.host,
         "repository": want["full_name"],
         "repository_id": want["repository_id"],
         "branch": want["branch"],
@@ -842,10 +888,10 @@ def instruction_access(
     config = git_config()
     if not owner_permitted(config, owner_id):
         return {"git": UNAVAILABLE}
-    binding = binding_of(db, thread_id, owner_id)
+    binding = binding_of(db, thread_id, owner_id, config.host.host)
     if binding is None:
         return {"git": UNAVAILABLE, "bound": False}
-    if link_of(db, owner_id) is None:
+    if link_of(db, owner_id, config.host.host) is None:
         return {"git": UNAVAILABLE}
     return {
         "git": level,
@@ -934,16 +980,17 @@ def complete_link(
         raise GitFailure(503, TEXT_UNAVAILABLE) from None
     finally:
         client.delete_user_token(user_token)
-    replaced = link_of(db, owner_id) is not None
+    host = config.host.host
+    replaced = link_of(db, owner_id, host) is not None
     db.execute(
         sql_delete(CodingGitLink).where(
-            CodingGitLink.owner_id == owner_id, CodingGitLink.host == HOST
+            CodingGitLink.owner_id == owner_id, CodingGitLink.host == host
         )
     )
     link = CodingGitLink(
         id="gitlink_" + secrets.token_hex(12),
         owner_id=owner_id,
-        host=HOST,
+        host=host,
         account_id=account_id,
         login=login,
         linked_at=int(time.time()),
@@ -957,22 +1004,19 @@ def complete_link(
 
 
 def read_link(db: Any, owner_id: str) -> dict[str, Any]:
-    link = link_of(db, owner_id)
+    link = link_of(db, owner_id, configured_host())
     if link is None:
         raise GitFailure(404, TEXT_LINK_MISSING)
     return link_answer(link)
 
 
 def delete_link(db: Any, owner_id: str) -> None:
-    """The owner's link goes, and the git sockets of their sessions close at once, which
-    revokes their tokens. The bindings stay, unusable until a new link. Deleting a link
-    that does not exist changes nothing and is not an error."""
+    """The owner's link goes, with any link of theirs to an earlier git host of the
+    deployment, and the git sockets of their sessions close at once, which revokes their
+    tokens. The bindings stay, unusable until a new link. Deleting a link that does not exist
+    changes nothing and is not an error."""
     if tables_present():
-        db.execute(
-            sql_delete(CodingGitLink).where(
-                CodingGitLink.owner_id == owner_id, CodingGitLink.host == HOST
-            )
-        )
+        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))
         db.commit()
     close_owner(owner_id)
 
@@ -1002,11 +1046,13 @@ def prepare_binding(
         or (base is not None and not valid_ref_name(base, MAX_REF_CHARS))
     ):
         raise GitFailure(422, TEXT_INVALID)
-    link = link_of(db, owner_id)
+    if parsed[0] != config.host.host:
+        raise GitFailure(422, TEXT_OTHER_HOST)
+    link = link_of(db, owner_id, config.host.host)
     if link is None:
         raise GitFailure(409, TEXT_LINK_FIRST)
     client = client or GitHubApp(config.app)
-    full_name = f"{parsed[0]}/{parsed[1]}"
+    full_name = f"{parsed[1]}/{parsed[2]}"
     try:
         installation = client.installation_id(full_name)
         access = client.access(installation, link.login, full_name=full_name)
@@ -1077,12 +1123,14 @@ def store_binding(
     repository: github_app.Repository,
     branch: str,
     base_commit: str,
+    *,
+    host: str,
 ) -> Any:
     delete_binding(db, thread_id)
     binding = CodingWorkspaceRepository(
         thread_id=thread_id,
         owner_id=owner_id,
-        host=HOST,
+        host=host,
         repository_id=repository.id,
         full_name=repository.full_name,
         branch=branch,
@@ -1135,10 +1183,10 @@ def open_pull_request(
         raise GitFailure(422, TEXT_TITLE)
     if base is not None and not valid_ref_name(base, MAX_REF_CHARS):
         raise GitFailure(422, TEXT_INVALID)
-    binding = binding_of(db, thread_id, owner_id)
+    binding = binding_of(db, thread_id, owner_id, config.host.host)
     if binding is None:
         raise GitFailure(409, TEXT_NOT_BOUND)
-    link = link_of(db, owner_id)
+    link = link_of(db, owner_id, config.host.host)
     if link is None:
         raise GitFailure(409, TEXT_LINK_FIRST)
     client = client or GitHubApp(config.app)

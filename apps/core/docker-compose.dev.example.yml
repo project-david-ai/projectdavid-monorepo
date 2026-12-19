@@ -360,6 +360,11 @@ services:
       - CODING_GIT_PUSH_BYTES
       - CODING_GIT_PUSHES_PER_SESSION
       - CODING_GIT_REQUEST_SECONDS
+      # The operator's git host (spec 016, tasks T072): github.com unless it names a GHE.com
+      # subdomain or a GitHub Enterprise Server, with a server's private networks and CA file.
+      - CODING_GIT_GITHUB_URL
+      - CODING_GIT_GITHUB_NETWORKS
+      - CODING_GIT_GITHUB_CA_FILE
     # Public resolvers, as for the egress proxy: its rules refuse private addresses.
     dns:
       - 1.1.1.1

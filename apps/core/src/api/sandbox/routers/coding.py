@@ -21,8 +21,9 @@ from typing import Any, AsyncIterator, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sandbox.services.account_drain import activity
+from sandbox.services.coding import git as session_git
 from sandbox.services.coding.installed import service
 from sandbox.services.coding.service import CallAdmission, CodingService
 from sandbox.services.coding.session import TEXT_UNAVAILABLE
@@ -146,11 +147,20 @@ class CloneRequest(WorkspaceRef):
     """A clone (phase 2c): the names and the socket that Core opened for it, never a token."""
 
     socket: str = Field(pattern=r"^[0-9a-f]{32}$")
+    #: The operator's git host (tasks T072), an exact name as Core's setting allows it.
+    host: str = Field(default=session_git.DEFAULT_HOST, min_length=3, max_length=64)
     repository: str = Field(pattern=r"^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$")
     repository_id: int = Field(gt=0)
     branch: str = Field(pattern=r"^[A-Za-z0-9._/-]{1,255}$")
     base: str = Field(pattern=r"^[A-Za-z0-9._/-]{1,255}$")
     seconds: int = Field(gt=0, le=3600)
+
+    @field_validator("host")
+    @classmethod
+    def _exact_host(cls, value: str) -> str:
+        if not session_git.valid_host(value):
+            raise ValueError("not an exact host name")
+        return value
 
 
 class CloseRequest(BaseModel):
@@ -266,6 +276,7 @@ async def workspace_clone(request: CloneRequest, x_api_key: str = Header(default
             branch=request.branch,
             base=request.base,
             seconds=request.seconds,
+            host=request.host,
         )
     except WorkspaceError as error:
         raise _workspace_error(error) from None

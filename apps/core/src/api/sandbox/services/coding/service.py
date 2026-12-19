@@ -98,6 +98,7 @@ class CallAdmission:
     hosts: tuple[str, ...] = ()
     egress_socket: str = ""
     git: str = "none"
+    git_host: str = session_git.DEFAULT_HOST
     git_repository: str = ""
     git_repository_id: int = 0
     git_branch: str = ""
@@ -427,6 +428,7 @@ class CodingService:
                 admission.git_repository,
                 admission.git_author_name,
                 admission.git_author_email,
+                admission.git_host,
             ),
         )
 
@@ -1003,6 +1005,7 @@ class CodingService:
         branch: str,
         base: str,
         seconds: int,
+        host: str = session_git.DEFAULT_HOST,
     ) -> dict[str, Any]:
         """Replace the workspace with a clone of its repository (phase 2c), made in a sandbox
         of its own whose only way out is the clone's git socket: the whole history, the
@@ -1035,6 +1038,7 @@ class CodingService:
                         read_only=False,
                         config={
                             "action": "clone",
+                            "host": host,
                             "repository": repository,
                             "branch": branch,
                             "start": base,

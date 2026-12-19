@@ -1,15 +1,18 @@
 """``python -m src.api.entities_api.gitproxy``: the git proxy of coding sessions (spec 016 2c).
 
-It starts as root in a container of its own, puts the egress proxy's network rules in place in its
-own namespace (``egress/wall.py``: no private, link-local or metadata address), gives its two
-volumes to the unprivileged user, gives up every privilege and only then listens, on Unix sockets
-only. With git off (``CODING_GIT_ENABLED``) it serves nothing and waits. A setting or a rule that
-is not right stops it with a fixed message, and then no session can push (it fails closed).
+It starts as root in a container of its own, reads the operator's CA for a GitHub Enterprise
+Server that has one (``host.py``), puts the egress proxy's network rules in place in its own
+namespace (``egress/wall.py``: no private, link-local or metadata address, with an exception for
+exactly the networks that the operator listed for a server), gives its two volumes to the
+unprivileged user, gives up every privilege and only then listens, on Unix sockets only. With
+git off (``CODING_GIT_ENABLED``) it serves nothing and waits. A setting or a rule that is not
+right stops it with a fixed message, and then no session can push (it fails closed).
 """
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import os
 import signal
@@ -23,6 +26,7 @@ from src.api.entities_api.egress.wall import (
     verify,
 )
 
+from .host import GitHostError, read_ca
 from .proxy import GitProxy
 from .settings import GitConfigError, GitProxySettings, proxy_settings_from_env
 
@@ -42,6 +46,7 @@ async def serve(settings: GitProxySettings) -> None:
         control_dir=settings.control_dir,
         run_dir=settings.run_dir,
         bounds=settings.bounds,
+        host=settings.host,
     )
     await proxy.start()
     log.info("The git proxy of coding sessions is ready.")
@@ -80,14 +85,27 @@ def main() -> int:
         )
         return 2
     try:
-        install()
-        verify()
+        # The operator's CA file may be readable by root alone.
+        host = read_ca(settings.host)
+    except GitHostError as error:
+        log.error("The git proxy does not start: %s", error)
+        return 2
+    settings = dataclasses.replace(settings, host=host)
+    exceptions = host.exceptions()
+    try:
+        install(exceptions=exceptions)
+        verify(exceptions=exceptions)
         prepare_dir(settings.control_dir, *UNPRIVILEGED)
         prepare_dir(settings.run_dir, *UNPRIVILEGED)
         drop_privileges(*UNPRIVILEGED)
     except (WallError, OSError) as error:
         log.error("The git proxy does not start: %s", error)
         return 2
+    if exceptions:
+        log.info(
+            "The git proxy reaches %d private network(s) of the operator's git host.",
+            len(exceptions),
+        )
     asyncio.run(serve(settings))
     return 0
 

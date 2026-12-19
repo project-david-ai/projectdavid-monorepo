@@ -145,6 +145,7 @@ def _from_repository(
             owner_id,
             thread_id,
             socket=socket,
+            host=config.host.host,
             full_name=repository.full_name,
             repository_id=repository.id,
             branch=branch,
@@ -154,7 +155,7 @@ def _from_repository(
     finally:
         coding_git.close_clone_socket(config, key)
     binding = coding_git.store_binding(
-        db, owner_id, thread_id, repository, branch, base_commit
+        db, owner_id, thread_id, repository, branch, base_commit, host=config.host.host
     )
     logging_utility.info("Workspace of thread %s cloned from its repository", thread_id)
     return _answer(cloned, binding)
@@ -226,7 +227,9 @@ def get_workspace(
         found = coding_workspaces.status(auth_key.user_id, thread_id)
     except WorkspaceFailure as failure:
         raise _refused(failure) from None
-    binding = coding_git.binding_of(db, thread_id, auth_key.user_id)
+    binding = coding_git.binding_of(
+        db, thread_id, auth_key.user_id, coding_git.configured_host()
+    )
     if binding is not None and (
         found is None or found.get("repository_id") != binding.repository_id
     ):

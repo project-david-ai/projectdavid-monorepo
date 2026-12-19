@@ -532,9 +532,11 @@ def do_clone(config):
     limit = int(config["limit_bytes"])
     deadline = time.monotonic() + float(config["seconds"])
     repository, branch, start = config["repository"], config["branch"], config["start"]
+    host = config.get("host") or "github.com"
     start_relay(int(config["relay_port"]), config["socket"])
-    relayed = "http://127.0.0.1:%d/github.com/%s" % (
+    relayed = "http://127.0.0.1:%d/%s/%s" % (
         int(config["relay_port"]),
+        host,
         repository,
     )
     env = dict(os.environ)
@@ -562,7 +564,7 @@ def do_clone(config):
             raise Refusal("clone_failed")
         # The session's own configuration sends this address through its git socket.
         git(
-            ["remote", "set-url", "origin", "https://github.com/" + repository],
+            ["remote", "set-url", "origin", "https://%s/%s" % (host, repository)],
             tree,
             env,
             deadline,
