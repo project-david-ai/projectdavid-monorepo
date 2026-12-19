@@ -110,7 +110,11 @@ against v3.0.0, which the same pull request carries (2b joined 2a's pull request
 the rule of one open pull request into `dev`): step 2 is applied, so principles VI and IX pass for
 2b. Re-checked on 2026-12-19 for phase 2c against v4.0.0, which its pull request carries: step 3 is
 applied, so principles VI and IX pass for 2c; I, II, IV, V and XI pass as they stand, and the
-invariants lines of I and V name INV-COD-22 and INV-COD-23.*
+invariants lines of I and V name INV-COD-22 and INV-COD-23. Re-checked on 2026-12-19 for phase 3
+against v4.0.0: it passes as the constitution stands, with no amendment; its summary message and
+its events record what the platform did, never what was said (IV), its summary call is accounted
+like the Run's calls (III), and a Run that cannot continue ends with a fixed text and a reason
+code (X).*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -239,8 +243,8 @@ green, never merged by its author.
 | 2a | `feat(core)`: coding tools in gVisor sessions | the `coding` tool type, `terminal`, `file_editor`, sessions with a CPU-time budget, workspaces and their routes, admission by attempt, the environment image, the coding frames of the stream, the SDK's workspace methods and coding events, the coding settings in the self-host env example | context `coding` (this spec), INV-COD-01 to 11, INV-COD-18, PI-16; step 1 of the amendment | spec 014 (merged); spec 015 if it lands first |
 | 2b | `feat(core)`: allow-listed network for coding sessions | the egress proxy container, the per-session socket and the guest relay, the `network` and `allowed_hosts` fields, the default and deny lists, the bounds, the log and the session's totals; the proxy, its network, the socket volume and the CA files in the self-host stack | INV-COD-14 to 17; step 2 of the amendment | phase 2a |
 | 2c | `feat(core)`: pushes from coding sessions through a git proxy (designed and built on 2026-12-19) | the git proxy container, Core's client of the operator's GitHub App (links, access checks, tokens), the link routes, a workspace cloned from a repository and its binding, the `git` field, the per-session git socket and relay, the push checks with a bounded pack reader, the bounds, the log, the push events and frames; the proxy, its network and volumes in the self-host stack; the SDK's link and repository methods; two tables | INV-COD-19 to 24; step 3 of the amendment | phases 2a and 2b (the git socket is mounted as the egress socket is, and the proxy reuses the egress proxy's wall) |
-| 3 | `feat(core)`: context condensation for coding Runs | masking, summaries, the exchange-preserving fallback, `context_exhausted`, windows from the managed registry or the model limits map | INV-COD-12, INV-COD-13; PG-01 as an open gap of `runs` | phase 2a |
-| 4 | `chore(tools)`: SWE-bench comparison | `tools/eval/swebench/`, the instance lists, the report | nothing (a measurement) | phases 1, 2a and 3 (both arms run without network) |
+| 3 | `feat(core)`: context condensation for coding Runs (built on 2026-12-19, in phase 2c's pull request, which was still open) | masking, summaries, the exchange-preserving fallback, `context_exhausted`, windows from the managed registry, the deployment's record, the model limits map or a default; the harness's actor bound to an Agent Mode Run's accounting, found on the way (GAP-54) | INV-COD-12, INV-COD-13; PI-19 with PG-01 as the open gap GAP-53 of `runs`; INV-INF-02 restated | phase 2a |
+| 4 | `chore(tools)`: SWE-bench comparison (tooling built on 2026-12-19, in the same pull request; the runs are the operator's, T043) | `tools/eval/swebench/`: the instance lists, both arms' drivers, the environment roots, the outcomes and the report; tests of the pure parts in `tools/tests/test_swebench_eval.py` | nothing (a measurement) | phases 1, 2a and 3 (both arms run without network) |
 | Later | `feat(sdk)`: reference CLI | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes | nothing new (it uses the SDK surface of phase 2a) | phase 2a |
 | Later | `feat(sdk)`: the CLI's ACP mode for editors | `projectdavid-code --acp`: ACP v1 sessions, the coding events as tool-call updates, plan and build as modes, the diff applied through the editor's permission request | nothing new | the CLI |
 
@@ -270,7 +274,7 @@ specs/016-coding-agent/
 └── tasks.md                       # phase 0 (this design, done) and phases 1 to 4
 ```
 
-### Source Code (repository root; phases 1 and 2a as built, the rest proposed)
+### Source Code (repository root; phases 1 to 3 as built, the rest proposed)
 
 ```text
 apps/core/src/api/entities_api/
@@ -288,7 +292,11 @@ apps/core/src/api/entities_api/
 ├── routers/sandbox_auth_router.py           # 2a: admission by attempt for coding tokens; session events from the sandbox
 ├── services/runs_service.py                 # 2a: closes an attempt's session after the commit that ends it (with harness/hooks.py)
 ├── daemons/coding_tool_names_audit.py       # 2a: the read-only audit of functions named terminal or file_editor (M3)
-└── orchestration/context/condensation.py    # phase 3: masking, summaries, fallback
+├── services/coding_condensation.py          # phase 3: the window, the budget, the settings, the conversation's units, masking, the trusted summary
+├── orchestration/mixins/condensation_mixin.py # phase 3: measure, mask, summarise, leave out, the summary call and its records, context_exhausted
+├── orchestration/mixins/context_mixin.py    # phase 3: hands a coding Run's context to the condensation
+├── clients/inference_accounting_context.py  # phase 3: the harness's actor bound to an Agent Mode Run's accounting (GAP-54)
+└── harness/session.py                       # phase 3: a summary message and its event in one transaction (record_context)
 apps/core/src/api/sandbox/
 ├── services/isolation/base.py               # 2a: a session launch kind beside the one-script launch; only gVisor has one
 ├── services/isolation/gvisor.py             # 2a: a long-lived container whose first process is the guest helper; 2b: --host-uds=open for sessions with network
@@ -336,12 +344,13 @@ packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
 tests/invariants/test_openai_compat.py       # phase 1
-tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); phase 3 adds 12 and 13
+tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
+tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host
 apps/core/tests/sandbox_isolation/coding_network.py       # 2b: the CI job `image`'s check with the real internet, and the measurement
 apps/core/tests/unit/test_coding_tool.py, test_sandbox_coding_route.py  # 2a: unit tests of Core's coding tool and the sandbox's route
-tools/eval/swebench/                         # phase 4
+tools/eval/swebench/                         # phase 4: instance lists, both arms, environment roots, outcomes, report
 ```
 
 **Structure Decision**: the route is a router and a service in Core beside the inference router,
@@ -353,7 +362,8 @@ The egress proxy is a container of its own (research D26) that runs Core's code 
 image (research D44): the sandbox image does not hold Core's outbound policy (research E23), and a
 proxy with no route to the platform's networks, with rules of its own namespace and no privilege,
 is a second wall behind the address check. Condensation sits in the engine's context building, where the
-legacy truncation is called today. The client side is the SDK because it is the platform's published
+legacy truncation is called for every other Run: a mixin of the engine beside the context mixin,
+with its rules and reads in a service module that imports nothing of the engine. The client side is the SDK because it is the platform's published
 client (spec 012) and works against the hosted platform and a self-hosted Core alike; the CLI is a
 layer over it, so that no client reaches Core in a way the SDK cannot.
 

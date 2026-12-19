@@ -39,7 +39,7 @@ usage is summarised only from the owner's own attempts.
 billing errors that cannot be explained afterwards.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_inference_accounting.py -k
-"self_contradictory or inconsistent or belongs or lineage or summarised"`.
+"self_contradictory or inconsistent or belongs or lineage or summarised or bound_to"`.
 
 **Acceptance Scenarios**:
 
@@ -55,6 +55,12 @@ billing errors that cannot be explained afterwards.
 4. **Given** attempts of two tenants naming the same run, and a conflicted attempt, **When** the
    owner's run usage is summarised, **Then** only the owner's unconflicted attempts count and
    the run row is not written (INV-INF-03).
+5. **Given** a call of an Agent Mode Run, which executes under an attempt of its own, **When** its
+   usage attempt is reserved and claimed, **Then** it is verified under the live root actor that
+   the run's accounting is bound to: the harness's actor, which the engine binds when it opens the
+   attempt and before any call, or a supervisor that a role activates for its turn; an unbound
+   call, another actor, another run's attempt and a retired actor are refused (INV-INF-02; GAP-54,
+   high, every managed call of an Agent Mode Run was refused, closed 2026-12-19).
 
 ---
 
@@ -222,7 +228,9 @@ settles it at once at the price of the reply, within its budget.
   and in the database. Invariant: INV-INF-01.
 - **FR-002** (attempt identity): An attempt MUST belong to one owner, its identity MUST be
   immutable (an exact replay returns it, any difference conflicts) and its lineage MUST be
-  verified against live rows the owner owns. Invariant: INV-INF-02.
+  verified against live rows the owner owns; a call of a run that executes under an attempt of its
+  own MUST be verified under the live root actor of that attempt that its accounting is bound to,
+  which the engine binds before the run's first call. Invariant: INV-INF-02.
 - **FR-003** (run usage): Run usage MUST be summarised only from the owner's attempt ledger,
   conflicted attempts MUST be excluded, and the summary MUST NOT write the run.
   Invariant: INV-INF-03.
@@ -293,13 +301,14 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 17 invariants of this context (14 aggregate, 3 process) are proved by at least
-  one test (40 test functions: 8 in `test_inference_accounting.py`, 6 in `test_credentials.py` and
-  26 in `test_openai_compat.py`); checked by `test_registry.py`.
-- **SC-002**: All 44 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
-  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01 and M-INF14-02); checked
-  by `python mutation/run_kill_list.py --context accounting`.
+  one test (43 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 26
+  in `test_openai_compat.py` and 2 in `test_coding_condensation.py`); checked by `test_registry.py`.
+- **SC-002**: All 47 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
+  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01, M-INF14-02 and
+  M-INF02-01 to M-INF02-03); checked by `python mutation/run_kill_list.py --context accounting`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
-  catalogued with a test.
+  catalogued with a test. GAP-52 (2026-12-19, the route) and GAP-54 (2026-12-19, an Agent Mode
+  Run's calls refused by the usage ledger) were found and closed the same day.
 
 ## Assumptions
 

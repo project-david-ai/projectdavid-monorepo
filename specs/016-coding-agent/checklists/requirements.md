@@ -39,7 +39,7 @@ or for a later phase.
 - [x] CHK011 Every proposed invariant has a planned proof and example required mutants
 - [x] CHK012 The proposed ids are marked as proposals; the catalogue, the tests and the kill list are untouched, and the registry test passes unchanged
 - [x] CHK013 The amendment of principles IX and VI and its versions are accepted (research M7: accepted on 2026-12-17, two steps, each a MAJOR version)
-- [ ] CHK014 The proposed defaults (session limits, network bounds, retention, condensation thresholds, completions in flight) are confirmed by measurement in phases 1 to 3
+- [ ] CHK014 The proposed defaults (session limits, network bounds, retention, condensation thresholds, completions in flight) are confirmed by measurement in phases 1 to 3 (phase 3 built the condensation with the proposed thresholds, which the replayed transcripts prove safe but do not tune; phase 4's evaluation reports the condensations of each task)
 - [x] CHK015 Ordinary chat and every existing route are unchanged by design (FR-001, FR-010, FR-030), and each phase's success criteria require the existing suites to pass
 
 ## Safety of the text

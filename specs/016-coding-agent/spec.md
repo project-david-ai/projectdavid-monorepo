@@ -9,7 +9,9 @@ phase 2a (coding tools in gVisor sessions, no network) and phase 2b (an allow-li
 the platform's egress proxy) are built by one pull request, which carries constitution 2.0.0 and
 3.0.0 and was merged into `dev` on 2026-12-19; phase 2c (pushes from sessions through a git proxy of
 the platform, decided on 2026-12-19) is built by the next pull request, which carries constitution
-4.0.0; phases 3 and 4 and the later phases are design. The design changes themselves added no code,
+4.0.0, and phase 3 (condensation for coding Runs) and phase 4's tooling (the SWE-bench comparison,
+whose runs are the operator's) joined that pull request the same day and need no amendment; the
+later phases are design. The design changes themselves added no code,
 route, setting or image. The rules that the design needs are written as proposed invariants and two
 proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
 a catalogued invariant, with its tests and required mutants, in the change that builds its phase
@@ -23,7 +25,8 @@ and M16 (an ACP mode of the CLI for editors) were decided the same day (research
 review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
 parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
 M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M19, added since, are open too:
-phase 2c is built with the proposed answers of M18 and M19, which the maintainer may still change.
+phase 2c is built with the proposed answers of M18 and M19, which the maintainer may still change,
+and phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided.
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -80,8 +83,10 @@ for the new context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `acco
 for the legacy truncation and `PG-02` for fine-tuned models, which Core's inference path resolves
 without checking their owner. The catalogued rules keep the proposed ids: phase 1's, phase 2a's
 `INV-COD-01` to `INV-COD-11`, `INV-COD-18` and `PI-16`, and phase 2b's `INV-COD-14` to
-`INV-COD-17`, and phase 2c's `INV-COD-19` to `INV-COD-24`; `INV-COD-12` and `INV-COD-13` stay
-with phase 3 (research D40).
+`INV-COD-17`, phase 2c's `INV-COD-19` to `INV-COD-24` and phase 3's `INV-COD-12` and
+`INV-COD-13` (research D40); phase 3 catalogued `PG-01` as the open gap `GAP-53` of `runs`, under
+the process invariant `PI-19`, and `PG-02` was catalogued by phase 1 as `GAP-45` of `training`,
+closed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -256,10 +261,12 @@ with its result stay whole.
 **Why this priority**: coding Runs routinely exceed the window; the legacy truncation drops the task
 first, which makes a long Run work on the wrong problem.
 
-**Independent Test** (planned, phase 3): a scripted 300-turn transcript is replayed through the
-context builder with a small window; every built context is within budget, starts with the system
-message and the task, contains no tool result without its call and no call without its result, and
-uses a summary only when the ledger records it.
+**Independent Test** (phase 3, built on 2026-12-19): a scripted 300-turn transcript is replayed
+through the real engine's context builder, with a managed model's window and with a window from the
+operator's model limits, over two Runs of one thread and a summary model that fails now and then;
+every built context is within budget, starts with the system message and the task, contains no tool
+result without its call and no call without its result, and uses a summary only when the ledger
+records it (`tests/invariants/test_coding_condensation.py`).
 
 **Acceptance Scenarios**:
 
@@ -285,8 +292,11 @@ both, and a report gives resolve rates, tokens and cost per resolved task.
 **Why this priority**: the product path (Core's own loop) is only worth its cost if it is not worse
 than adopting an existing agent; this measures it instead of assuming it.
 
-**Independent Test** (planned, phase 4): a dry run over three instances with the harness's `gold`
-predictions and one instance per arm produces the report's every column.
+**Independent Test** (phase 4, tooling built 2026-12-19): the tooling's pure parts are tested in CI
+(`tools/tests/test_swebench_eval.py`: the lists against their recorded draw, the outcome rule, the
+statistics, both arms' drivers against scripted inputs, and a report with every column); a dry run
+over three instances with the harness's `gold` predictions and one instance per arm is the
+operator's first step of T043.
 
 **Acceptance Scenarios**:
 
@@ -726,12 +736,15 @@ Phase 3 (condensation):
 
 - **FR-028** (what stays): The context of every model call of a coding Run MUST keep the system
   message, the thread's first user message, the Run's own request and every tool exchange whole;
-  the thread MUST keep every stored message unchanged. Proposed invariant: INV-COD-12.
+  the thread MUST keep every stored message unchanged. Invariant: INV-COD-12 (catalogued with
+  phase 3).
 - **FR-029** (trust and cost): A summary MUST be used only if an engine ledger event records its
   message and digest; each summary call MUST be an accounted attempt of the Run's owner; when nothing
-  fits, the Run MUST end with a fixed text and `context_exhausted`. Proposed invariant: INV-COD-13.
+  fits, the Run MUST end with a fixed text and `context_exhausted`. Invariant: INV-COD-13
+  (catalogued with phase 3).
 - **FR-030** (ordinary Runs): Runs without the coding tool MUST keep the legacy truncation until the
-  maintainer decides otherwise (M11); its faults are the proposed gap PG-01.
+  maintainer decides otherwise (M11); its faults are the proposed gap PG-01, catalogued with phase
+  3 as the open gap GAP-53 of `runs` (PI-19), encoded as a strict expected failure.
 
 Phase 4 (evaluation):
 

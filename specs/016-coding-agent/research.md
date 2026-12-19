@@ -280,6 +280,24 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n -i -e 'api.github.com' -e 'x-access-token' -e 'access_tokens' -- apps/core/src packages/orm/src` (prints nothing);
   `git grep -n 'GIT_PUSH = ' -- apps/core/src/api/entities_api/egress/rules.py`;
   `git grep -n -i 'coding' -- packages/orm/src/projectdavid_orm/projectdavid_orm/models.py` (prints nothing).
+- **E49** (phase 3, found on `dev` at `c094082` while the summary call was proved accounted) Every
+  managed call of an Agent Mode Run was refused by the usage ledger. The ledger verifies a call of
+  a Run that executes under an attempt of its own (the harness opens one for every Agent Mode Run)
+  under the root actor that the Run's accounting scope is bound to, and only a supervisor that a
+  role activates was ever bound; the durable claim of a managed call therefore failed with
+  `Root execution requires its bound actor`, before the provider was called, and the Run failed at
+  its first model call. A coding Run on a managed model is an Agent Mode Run, so none could run.
+  Catalogued as GAP-54 of `accounting` and closed in phase 3 (D67).
+  `git grep -n 'Root execution requires its bound actor' -- $C/services/inference_usage_service.py`;
+  `git grep -n 'bind_accounting_supervisor(' -- $C/orchestration/engine/orchestrator_core.py` (one call, in the supervisor's identity swap, before phase 3).
+- **E50** (phase 3) The vLLM worker admits a deployment's context once more after the context
+  builder: it keeps the system message and the newest user message with what follows it, and
+  leaves out the oldest earlier turns until its estimate fits, an estimate that counts the
+  characters of an image's data. A task with a screenshot would lose the task.
+  `git grep -n 'def _admit_local_context' -- $C/orchestration/workers/base_workers/vllm_raw_worker.py`.
+- **E51** (phase 3; seen while OpenHands was run against phase 1) Core sends Ollama no context
+  length (`num_ctx`), so an Ollama server cuts a longer prompt to its own setting, silently.
+  `git grep -n 'num_ctx' -- $C` (prints nothing).
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -525,6 +543,35 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   one in any form (INV-COD-23).
   Sources: https://github.blog/changelog/2026-04-24-notice-about-upcoming-new-format-for-github-app-installation-tokens/,
   https://github.blog/changelog/2026-10-02-stateless-github-app-installation-tokens-rolled-out/.
+- **O30** (read 2026-12-19, while phase 4 was built) OpenHands' evaluations moved to their own
+  repository (`OpenHands/benchmarks`, on the OpenHands agent SDK). SWE-bench runs with
+  `uv run swebench-infer <llm config> --dataset ... --split test --workspace docker
+  --max-iterations N --select <ids file> --output-dir ...`; its defaults are not one attempt: an
+  iterative mode with 3 critic runs (`--n-critic-runs 3`, critic `finish_with_patch`) and 3 retries
+  of a task that raises (`--max-retries 3`, attempts = retries + 1). `--n-critic-runs 1 --critic pass
+  --max-retries 0` gives one attempt. The task's patch is `git add -A`, a commit and `git diff
+  <base> HEAD` in a copy of `/testbed`; the output line holds `test_result.git_patch`, the history
+  with timestamps and the metrics (`accumulated_token_usage` with prompt, completion and cache-read
+  tokens, one `token_usages` entry a call). A task's own time limit is a field of the evaluation
+  (4 hours by default), not an option, and a task that passes it is written as an error with no
+  patch. Sources: https://raw.githubusercontent.com/OpenHands/benchmarks/main/benchmarks/swebench/README.md,
+  `benchmarks/utils/args_parser.py`, `critics.py` and `evaluation.py` there.
+- **O31** (read 2026-12-19) The harness's dataset names moved with the project to the `SWE-bench`
+  organisation (`SWE-bench/SWE-bench_Verified`; `princeton-nlp/...` is the old name, which
+  OpenHands' documentation still uses). Its run report (`results.json`, schema 2) lists
+  `resolved_ids`, `unresolved_ids`, `empty_patch_ids`, `error_ids` and `incomplete_ids`, and sorts
+  failures of its own environment into `infra_failure_ids`. The instance images are named
+  `sweb.eval.x86_64.<id>` with `__` written `_1776_` (on Docker Hub under `swebench`). Sources:
+  https://raw.githubusercontent.com/SWE-bench/SWE-bench/main/swebench/harness/run_evaluation.py
+  and `reporting.py` there.
+- **O32** (read 2026-12-19) The 500 ids of SWE-bench Verified, from the SWE-bench project's own
+  leaderboard data (`SWE-bench/experiments`, `evaluation/verified`, commit `40f164d`): the ids that a
+  2023 submission (`20231010_rag_claude2`, generated plus not generated) and a 2026 one
+  (`20260901_mini-v2.4.2_gemini-3-5-flash`, its per-task details plus not generated) list are the
+  same 500, in 12 repositories (django 231, sympy 75, sphinx 44, matplotlib 34, scikit-learn 32,
+  astropy 22, xarray 22, pytest 19, pylint 10, requests 8, seaborn 2, flask 1). The dataset's own
+  host is not reachable from where the tooling was built, so its terms were not read: only ids,
+  the names of public pull requests, are stored.
 
 ## 4. Decisions
 
@@ -611,7 +658,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   deterministic, free and as good as summarisation on the evidence (O5); a summary is made only when
   masking is not enough, is billed to the Run's owner, is stored as a thread message and is trusted
   only when the engine's ledger event records it. Ordinary Runs keep the legacy truncation (PG-01,
-  M11).
+  catalogued in phase 3 as GAP-53; M11).
 - **D20 A cut-off tool call is never executed.** A reply that ended at its completion budget may hold
   an incomplete call; executing a truncated `create` writes half a file.
 - **D21 Coding Runs ask for the model's completion cap when the Assistant leaves it unset.** 2,048
@@ -938,6 +985,70 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   offline with real git against the real proxy, and in real gVisor with `git http-backend` behind
   the session's socket; a push to GitHub needs a registered app and stays the operator's step
   before the switch is offered (T071).
+- **D63 The newest exchange is the newest tool exchange and everything after it (decided while
+  phase 3 was built).** It is always sent whole and as stored: never masked, summarised or left out,
+  and a summary's tail and a truncation start before it. Why: a Run's next step depends on the
+  result it has just read, and in a Run that follows another on the same thread the newest exchange
+  is followed by the new request, which must stay after it. The contract's "the head, the request
+  and the newest exchange alone do not fit" is checked before any step, so a context that cannot
+  fit costs no summary call (INV-COD-13).
+- **D64 The provider's reported size comes from the usage ledger (decided while phase 3 was
+  built).** The correction of section 1 of contracts/context-condensation.md reads the input tokens
+  of the Run's newest accounted call made since the previous context was built (an attempt of the
+  Run's owner), never a model's stream: the ledger holds the provider's final usage for every
+  accounted call, and a worker that takes the Run over reads the same rows. Where the calls are not
+  accounted (a deployment's own models), the estimate alone is used.
+- **D65 A condensed context is merged and admitted as before (decided while phase 3 was built).**
+  Back-to-back plain messages of one role are merged as the legacy path merges them (the task, a
+  summary and a request are three user messages in a row), never a tool exchange; a managed vision
+  model's context stays unmerged with its images read for the Run's own owner, as before. The vLLM
+  worker's local admission (E50) is skipped for a coding Run, because the condensation has fitted
+  the context to the same deployment's window and keeps what the admission would leave out
+  (INV-COD-12).
+- **D66 A summary is stored with its event in one transaction (decided while phase 3 was built).**
+  The harness writes the summary's message and its `context_summarised` event together or not at
+  all, under the attempt's fence, and the metadata names the boundary only (the message's own id
+  is its id). A summary call that fails, says nothing, or whose attempt is over leaves nothing
+  behind, and the fallback applies.
+- **D67 An Agent Mode Run's calls are claimed under the harness's actor (decided while phase 3 was
+  built, for E49).** The engine binds the harness's actor of the attempt to the Run's accounting
+  scope when it opens the attempt, before any call; each turn's scope inherits the binding; a
+  supervisor that a role activates in the same attempt replaces it for its turn, as before; and the
+  ledger accepts the live harness actor of the Run's current attempt (slot `agent`, role
+  `agent_harness`) as a root actor, as it accepts a live supervisor. Why: the actor is the one the
+  ledger already records for the attempt, so no new identity is made, and a call stays refused when
+  it is unbound, bound to another actor, to another Run's attempt or to a retired actor
+  (INV-INF-02 restated, GAP-54).
+
+- **D68 The instance lists are drawn without a random generator (decided while phase 4 was
+  built).** Each repository's ids are ordered by the SHA-256 of the seed and the id; each list
+  takes its share of every repository from the front of that order, the development list first;
+  shares are proportional to the population, rounded by the largest remainder with ties to the
+  repository whose name sorts first. Why: the draw is the same on any Python, and
+  `instance_lists.py check` (run by the tooling tests in CI) proves the committed lists are the
+  recorded draw. The shares leave seaborn and flask (3 tasks of 500) out of both lists.
+- **D69 Both arms get one attempt, 100 calls and 60 minutes, enforced where each arm allows it
+  (decided while phase 4 was built).** Arm A: `--max-iterations 100 --n-critic-runs 1 --critic pass
+  --max-retries 0` (O30), and its wall time read from its history. Arm B: the engine's own ceiling
+  is 200 turns (E18), so the driver reads the Run's turn from its harness progress every few seconds
+  and cancels it at 100 or at 60 minutes. A summary call of the condensation is not a turn, as
+  OpenHands' condenser calls are not iterations. In both arms a task over 60 minutes is `timeout`
+  and not graded as solved, because OpenHands discards a task that passes its own limit.
+- **D70 Arm B's prediction is read back with git, as arm A's (decided while phase 4 was built).**
+  The workspace is the task's `/testbed` with its build outputs (compiled extensions live in the
+  tree) and without `.git`; its exported diff is applied to the task's `/testbed` copy, `git add
+  -A` and `git diff --cached <base>` give the patch. Why: the repository's ignore rules then leave
+  out caches that the agent's commands made, as they do for OpenHands, so a difference between the
+  arms is not a difference in what each patch carries.
+- **D71 One outcome a task, by a fixed order (decided while phase 4 was built).** Over the time
+  limit: `timeout`; else a resolved patch: `resolved`; else a run that ended early keeps its
+  reason; else `empty_patch`, `patch_failed` (the harness's `error_ids`), `unresolved`; a failure of
+  the harness's own environment is `error`, to be graded again (outcomes.py).
+- **D72 The paired interval is Newcombe's hybrid score interval (decided while phase 4 was
+  built).** For the difference of resolve rates on the same tasks: method 10 of Newcombe (1998,
+  Statistics in Medicine 17:2635), from the two Wilson intervals and the correlation of the paired
+  outcomes; it stays within -1 and 1 and behaves at small counts, unlike the Wald interval.
+  McNemar's test is the exact binomial test on the discordant pairs.
 
 ## 5. Relation to each bounded context
 
@@ -1035,7 +1146,8 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
 - **M10** The evaluation's size, cost ceiling and acceptance margin. Accepted on 2026-12-17 as
   contracts/evaluation-protocol.md proposes: 50 development and 100 held-out instances and its
   starting margin; whether a result is good enough stays the maintainer's call.
-- **M11** Whether ordinary Runs adopt the condensation, which would close PG-01 for all Runs.
+- **M11** Whether ordinary Runs adopt the condensation, which would close PG-01 (GAP-53) for all
+  Runs.
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs

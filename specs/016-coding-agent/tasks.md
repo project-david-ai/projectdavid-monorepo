@@ -10,9 +10,10 @@ required mutant when it is catalogued).
 **Organization**: Phase 0 is the design, done (T001 to T005, and T060 for phase 2c on 2026-12-19).
 Phases 1 to 4 are the pull requests of [plan.md](plan.md) (phase 2 is three: 2a, 2b and 2c), each
 into `dev`, each green, none merged by its author; phase 2b joined phase 2a's pull request, which
-was still open, under the rule of one open pull request into `dev`. The reference CLI is a later
+was still open, under the rule of one open pull request into `dev`, and phase 3 joined phase 2c's
+the same way. The reference CLI is a later
 phase. The context `coding` entered the catalogue with phase
-2a (T017, 2026-12-19); phase 2b (T031), phase 2c (T061) and phase 3 (T041) add their rules to it,
+2a (T017, 2026-12-19); phase 2b (T031), phase 2c (T061) and phase 3 (T041, 2026-12-19) add their rules to it,
 and the phase 1
 rules entered the contexts `identity`, `accounting` and `training` (T015). The
 cross-context order in [001 tasks](../001-platform-baseline/tasks.md) is updated by the phase that
@@ -117,16 +118,25 @@ pin the ORM release with the two tables (T073). Six invariants are catalogued an
 restated, and no gap is opened. Before git is offered, the operator pushes once through a test app
 (T071, SC-013).
 
-## Phase 3: condensation for coding Runs (US6, US10; one pull request)
+## Phase 3: condensation for coding Runs (US6, US10; one pull request, phase 2c's)
 
-- [ ] T039 [US6] The budget from the managed registry's window, or `MODEL_LIMITS`, or `CODING_DEFAULT_CONTEXT_WINDOW`; the measured size from the provider's reported prompt size and an estimate; the trigger and the target (contracts/context-condensation.md, section 1)
-- [ ] T040 [US6] Masking with a recorded boundary; the summary call (accounted, linked to the Run), the summary message with the reserved metadata key and its `context_summarised` event; the trust check; the fallback; `context_exhausted` (INV-COD-12, 13)
-- [ ] T041 Catalogue INV-COD-12, INV-COD-13 and PG-01 (an open gap of `runs` with a strict expected failure for ordinary Runs); tests over a replayed 300-turn transcript, with a managed model's window and with a window from `MODEL_LIMITS`; required mutants
+- [X] T039 [US6] The budget from the managed registry's window, or `MODEL_LIMITS`, or `CODING_DEFAULT_CONTEXT_WINDOW`; the measured size from the provider's reported prompt size and an estimate; the trigger and the target (contracts/context-condensation.md, section 1) [done 2026-12-19: `services/coding_condensation.py` (`settings`, `context_window`, `input_budget`, `estimate`); a deployment's own window comes first for its models, as the vLLM worker resolves it for the call; the reported size is the input tokens of the Run's newest accounted call in the usage ledger (research D64); the five settings refuse values that could break a context]
+- [X] T040 [US6] Masking with a recorded boundary; the summary call (accounted, linked to the Run), the summary message with the reserved metadata key and its `context_summarised` event; the trust check; the fallback; `context_exhausted` (INV-COD-12, 13) [done 2026-12-19: `orchestration/mixins/condensation_mixin.py` behind the context builder for coding Runs; the summary call through the worker's own client (managed), the deployment's server (vLLM) or the worker's (Ollama), with no tools; the message and its event in one transaction of the harness (research D66); the reserved key refused with 422 on messages and tool outputs; `context_exhausted` before any call, also when a worker reports the failure as a frame; the vLLM worker's local admission skipped for coding Runs (research D65). Found and fixed on the way: every managed call of an Agent Mode Run was refused by the usage ledger (research E49, D67; GAP-54 of `accounting`, 007: T012; 001: T102)]
+- [X] T041 Catalogue INV-COD-12, INV-COD-13 and PG-01 (an open gap of `runs` with a strict expected failure for ordinary Runs); tests over a replayed 300-turn transcript, with a managed model's window and with a window from `MODEL_LIMITS`; required mutants [done 2026-12-19: INV-COD-12 and INV-COD-13 of `coding`, PI-19 of `runs` (partial) with PG-01 as the open GAP-53 (005: T049 and T050; 001: T102); `tests/invariants/test_coding_condensation.py`: two Runs on one thread replayed over 300 turns with each window, a summary model that fails now and then, trust, the reserved key, the explicit end with both kinds of worker, the summary call through the real managed transport, durable ledger and billing client, the local workers' summary calls, and the strict expected failure of an ordinary Run; 23 required mutants (M-COD12-01 to M-COD13-11, M-PI19-01, M-INF02-01 to M-INF02-03), all killed]
 
-## Phase 4: the comparison (US7; one pull request)
+**Checkpoint (2026-12-19, phase 3 built)**: a coding Run's context is condensed instead of truncated,
+with the settings' defaults and nothing to switch on. Three invariants are catalogued (INV-COD-12,
+INV-COD-13, PI-19) and INV-INF-02 is restated; GAP-53 stays open for ordinary Runs until the
+maintainers decide M11, and GAP-54, found on the way, is closed. An Ollama server must hold the
+model's window itself (research E51).
 
-- [ ] T042 [US7] `tools/eval/swebench/`: the seeded, stratified instance lists, a driver per arm, the predictions writer, the usage collector and the report; unit tests of the pure parts under `tools/tests/`
-- [ ] T043 [US7] Run the development list, tune arm B on it only, run the held-out list once, and commit the numbers-only report under `specs/016-coding-agent/evaluation/` (M10)
+## Phase 4: the comparison (US7; its tooling joined phase 2c's pull request)
+
+- [X] T042 [US7] `tools/eval/swebench/`: the seeded, stratified instance lists, a driver per arm, the predictions writer, the usage collector and the report; unit tests of the pure parts under `tools/tests/` [done 2026-12-19: `instance_lists.py` (the 500 Verified ids of research O32, 50 development and 100 held-out ids drawn by D68, `check` re-draws them), `arm_openhands.py` (OpenHands' configuration and one-attempt command, O30, and the conversion of its output), `environment_roots.py` (each task's image as an environment root and `CODING_ENVIRONMENTS`), `arm_core.py` (each task as a coding Run through the SDK, stopped at 100 turns or 60 minutes, D69, its tokens from the usage route and its condensations from the ledger, its patch read back with git, D70), `outcomes.py` (records, predictions, the harness's report and the outcome rule, D71), `comparison_report.py` (Wilson intervals, McNemar's exact test and Newcombe's paired interval, D72, tokens and cost with the operator's prices); `tools/tests/test_swebench_eval.py`, 27 tests, among them the arm B driver against a scripted deployment and the patch read back by real git]
+- [ ] T043 [US7] Run the development list, tune arm B on it only, run the held-out list once, and commit the numbers-only report under `specs/016-coding-agent/evaluation/` (M10) [the operator's step: it needs the evaluation account, Docker, about 120 GB of disk and money; steps in `tools/eval/swebench/README.md`]
+
+**Checkpoint (2026-12-19, phase 4's tooling built)**: the lists, both arms' drivers and the report
+exist and their pure parts are tested in CI; no number exists until the operator runs T043.
 
 ## Later phases (not planned in detail)
 
@@ -153,6 +163,7 @@ restated, and no gap is opened. Before git is offered, the operator pushes once 
 - Inside phase 2c: T061 first; T062 and T063, then T064 and T065; T066; T067 and T068 after T063 and
   T066; T069; T070 in parallel; T071 closes the pull request. T073 follows the ORM release that the
   pull request starts.
+- Inside phase 3: T039, then T040; T041 closes the pull request (phase 2c's, which it joined).
 
 ## Follow-ups for the maintainer (research.md, section 7)
 
@@ -171,7 +182,7 @@ restated, and no gap is opened. Before git is offered, the operator pushes once 
   still rounded and the caps for coding agents (research M8).
 - Open: M1 tenant provider keys on the hosted platform's route; M5 retention and size; M6 session
   limits (measured in phase 2a, research section 10); M9 reasoning text on the route (built as proposed, behind one constant); M11 condensation
-  for ordinary Runs; M12 the allow-listed environments; M13 the later phases; M17 metering calls to
+  for ordinary Runs (GAP-53 stays open until it is decided); M12 the allow-listed environments; M13 the later phases; M17 metering calls to
   the deployment's own models (found while building phase 1); M18 the credential for pushes and
   M19 forced updates of a session's own branch (both with the design of phase 2c, 2026-12-19;
   built as proposed: installation tokens of the operator's app, and no forced update).

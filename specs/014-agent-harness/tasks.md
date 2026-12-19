@@ -69,6 +69,10 @@ dependency. The follow-ups T017 to T024 are the maintainer's: three decisions ab
 retention question (T022), one repository clean-up (T023) and the one proof that this suite
 cannot give (T024).
 
+## Phase 4: What the coding agent's phase 3 added (spec 016)
+
+- [X] T025 Record two additions of 016's phase 3 to the harness: the actor of an attempt is bound to the Run's accounting when the attempt opens, before any model call (`bind_accounting_harness`), so the usage ledger accounts an Agent Mode Run's calls under it (GAP-54 of 007, INV-INF-02; 007: T012); and `HarnessSession.record_context` writes the condensation's events, with a summary's message in the same transaction, under the attempt's fence, while `context_exhausted` joins the reason codes (016: INV-COD-12, INV-COD-13; T040) [done 2026-12-19; the harness's own invariants are unchanged]
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task

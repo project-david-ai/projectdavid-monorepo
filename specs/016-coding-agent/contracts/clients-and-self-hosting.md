@@ -3,7 +3,8 @@
 Sections 2 and 3 (the SDK's workspace client and the coding frames) were built for phase 2a on
 2026-12-19 (tasks T027, T028), and what section 4 marks phase 2a or 2b in those phases (tasks T029,
 T054 and T037), and what it marks phase 2c in that phase (task T070, 2026-12-19; research D49 to
-D62, [git-push.md](git-push.md)); the rest is as proposed. Added on 2026-12-17 in the
+D62, [git-push.md](git-push.md)), and what it marks phase 3 in that phase (tasks T039 and T040,
+2026-12-19); the rest is as proposed. Added on 2026-12-17 in the
 review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
 terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
 a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
@@ -92,7 +93,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | Network for sessions (phase 2b) | the egress proxy | the same service, in every compose file that the platform ships (below); off until the operator turns it on |
 | Pushes from sessions (phase 2c) | the git proxy, with the platform's GitHub App | the same service, in every compose file that the platform ships; off until the operator turns it on, with a GitHub App that the operator registers for the deployment (below) |
 | The OpenAI-compatible route (phase 1) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below) |
-| Condensation (phase 3) | windows from the managed registry | windows from the deployments' records or the operator's map of model limits (below) |
+| Condensation (phase 3, built 2026-12-19) | windows from the managed registry | windows from the record of the deployment that serves the call, then the operator's map of model limits, else a default (below); the summary call goes to the same server as the Run's calls |
 
 A Run that declares the coding tool with a chat-only route (today the direct DeepSeek Flash route,
 research E32) is refused when its stream is requested, with a fixed text (INV-COD-01).
@@ -126,8 +127,11 @@ deployment takes its window from its deployment's record (`max_model_len`, resea
 map names it; a model that the map does not cap gets 4,096 completion tokens, the cap of Core's
 stateless mode today (research E3). The route lists models and caps completions by these values; a
 coding Run whose Assistant leaves the maximum on Auto asks for the completion cap (FR-021);
-condensation takes the window (context-condensation.md, section 1). A model that has no window
-anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
+condensation takes the window (context-condensation.md, section 1): for a coding Run, the window
+of the deployment that serves the call comes first, as the vLLM worker resolves it, then the map. A
+model that has no window anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation,
+and the env example documents it with the other settings of condensation (phase 3). An Ollama
+server must hold the model's window itself, because Core sends it none (research E51).
 
 ### The self-host stack (`packages/platform`)
 
@@ -161,6 +165,10 @@ anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
   The env examples document the switches, the app's settings and the bounds, with git off. As for
   the egress proxy, the launcher needs no change, and an upgraded stack's local compose copy needs
   the API's and the sandbox's new mounts by hand (research E45).
+- Phase 3: no service, volume, mount or network. The env examples document the five settings of
+  condensation with their defaults, which the API reads from `.env`; nothing needs to be set. The
+  shipped Ollama overlay sets no context length, so an operator who runs coding Runs on its models
+  sets Ollama's own `OLLAMA_CONTEXT_LENGTH` to at least the model's window (research E51).
 - An upgraded stack keeps its local copy of the compose file: the launcher's reconciliation adds the
   new service, volumes, network and environment names in its overlay, but never an item of a list
   of an existing service, on purpose (research E45). The operator adds the sandbox's two volume lines

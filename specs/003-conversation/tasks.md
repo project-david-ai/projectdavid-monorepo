@@ -107,3 +107,7 @@ invariants proved by 20 test functions and 29 required mutants.
 ## Phase 7: The workspace's repository goes with its thread (spec 016, phase 2c)
 
 - [X] T026 Record that deleting a thread deletes its workspace's repository binding, in the same transaction and by a foreign key that cascades; the rules are INV-COD-04 and INV-COD-22 in the context `coding`, and M-COD04-11 removes both layers together (016: T062) [done 2026-12-19]
+
+## Phase 8: A coding Run's summaries are messages of its thread (spec 016, phase 3)
+
+- [X] T027 Record that a coding Run's summary is a `user` message of its thread, written by the engine with its ledger event in one transaction and carrying the reserved metadata key `condensation`, which `create_message` and `submit_tool_output_internal` refuse with 422 before anything is stored; the rule is INV-COD-13 in the context `coding`, proved in `tests/invariants/test_coding_condensation.py` (016: T040) [done 2026-12-19]

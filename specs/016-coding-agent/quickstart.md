@@ -181,27 +181,46 @@ the stack serves (contracts/git-push.md, section 9). Before offering git to owne
 pushes once to a test repository through the deployment's own app, and checks that a change to a
 workflow file is refused (spec.md, SC-013).
 
-## 4. Phase 3: long Runs (planned)
+## 4. Phase 3: long Runs (built on 2026-12-19)
 
 Nothing to switch on: a coding Run condenses when its context reaches 80% of the model's input
 budget. The `context_masked`, `context_summarised` and `context_truncated` events of its attempt say
-when and by how much; a summary also appears as a message of the thread, starting with
-`Summary of the earlier part of this conversation (made by the platform):`. A Run that no longer
-fits ends with the reason code `context_exhausted`.
+when and by how much; a summary also appears as a message of the thread, role `user`, starting with
+`Summary of the earlier part of this conversation (made by the platform):` and carrying the metadata
+key `condensation`, which no client may send (422). A Run that no longer fits ends with the reason
+code `context_exhausted`. Every other Run keeps the legacy truncation (GAP-53, research M11).
 
-## 5. Phase 4: the comparison (planned)
+The operator's settings, read by the API for each call; a value that is not valid is refused, its
+default used and the setting named in the log (contracts/context-condensation.md, section 1):
 
 ```bash
-cd tools/eval/swebench
-python run_arm.py --arm openhands --list dev --base-url https://<core-host>/v1
-python run_arm.py --arm core --list dev --base-url https://<core-host>
-python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified \
-  --predictions_path predictions/openhands.jsonl --max_workers 8 --run_id openhands-dev
-python report.py --prices <operator price table> --out ../../../specs/016-coding-agent/evaluation/
+CODING_CONDENSE_AT=0.8              # condense past this share of the input budget
+CODING_CONDENSE_TARGET=0.5          # and aim at this share
+CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that are never masked
+CODING_SUMMARY_MAX_TOKENS=4096      # the completion budget of a summary call
+CODING_DEFAULT_CONTEXT_WINDOW=32768 # a model with no window in the registry, its deployment or MODEL_LIMITS
 ```
 
-The command names are placeholders for the tool phase 4 builds; the protocol is
-[contracts/evaluation-protocol.md](contracts/evaluation-protocol.md).
+An Ollama server must hold at least the model's window itself (`OLLAMA_CONTEXT_LENGTH`, or the
+model's `num_ctx`), because Core sends it none (research E51).
+
+The proofs: `cd tests/invariants && python -m pytest test_coding_condensation.py` (two Runs of one
+thread replayed over 300 turns with a managed model's window and with a window from `MODEL_LIMITS`,
+the summary call through the real managed transport, usage ledger and billing client, the local
+workers' summary calls, and the strict expected failure of an ordinary Run, GAP-53).
+
+## 5. Phase 4: the comparison (tooling built on 2026-12-19; the runs are the operator's)
+
+```bash
+python tools/eval/swebench/instance_lists.py check        # the lists are the recorded draw
+python -m unittest discover -s tools/tests -t tools/tests -p test_swebench_eval.py
+```
+
+A run, step by step (arm A through OpenHands, arm B's environment roots in batches, grading with
+the official harness, the report with the operator's price table), is in
+[tools/eval/swebench/README.md](../../tools/eval/swebench/README.md); the protocol is
+[contracts/evaluation-protocol.md](contracts/evaluation-protocol.md) and the choices made while
+building the tooling are research D68 to D72.
 
 ## 6. Clients and self-hosting (planned)
 

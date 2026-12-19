@@ -1,10 +1,10 @@
 # Data model: Coding agent
 
-A design, and since phases 1 to 2c a description of code for what they built: the route (phase
+A design, and since phases 1 to 3 a description of code for what they built: the route (phase
 1, merged 2026-12-18), the workspace, the session, the coding calls, their frames and their ledger
-events (phase 2a, 2026-12-19), the session's network (phase 2b, 2026-12-19) and pushes through the
-git proxy (phase 2c, 2026-12-19); condensation (phase 3) is still proposed. The ids of phases 1 to
-2c are catalogued (`tests/invariants/invariants.yaml`, rendered in
+events (phase 2a, 2026-12-19), the session's network (phase 2b, 2026-12-19), pushes through the
+git proxy (phase 2c, 2026-12-19) and the condensation of a coding Run's context (phase 3,
+2026-12-19). The ids of phases 1 to 3 are catalogued (`tests/invariants/invariants.yaml`, rendered in
 [contracts/invariants.md](contracts/invariants.md)); the others are the proposals of
 [contracts/proposed-invariants.md](contracts/proposed-invariants.md). **Phases 1 to 2b declare no
 table and no column; phase 2c adds two** (section "Tables of phase 2c"). A workspace is a
@@ -28,7 +28,7 @@ Phases 2 and 3 (an Agent Mode Run whose snapshot declares {"type": "coding", "mo
   client (SDK, CLI, UI) ──workspace routes, Run, its stream──> Core
      the stream carries coding_call, coding_output, coding_edit, coding_result (never stored)
   OrchestratorCore.process_conversation (the one loop, inside the harness of spec 014)
-     │ context building: legacy truncation replaced by condensation for coding Runs (phase 3)
+     │ context building: condensation for coding Runs (phase 3); legacy truncation for the others
      │ tool call terminal / file_editor ──> Action (harness records it)
      ▼
   coding mixin ──token: run, attempt, action──> sandbox service ──admission──> Core (Run row lock:
@@ -144,11 +144,14 @@ Core close the git sockets of the owner's sessions, which revokes their tokens. 
 
 ### ContextCondensation
 
-One recorded change to what a coding Run's model calls see. The thread itself never changes.
+One recorded change to what a coding Run's model calls see (built in phase 3). The thread itself
+never changes; a summary is added to it as a message, and every change is an event of the Run's
+attempt, so it needs no table of its own
+([contracts/context-condensation.md](contracts/context-condensation.md)).
 
 | Field | Meaning |
 |---|---|
-| kind | `mask` (old tool outputs replaced by placeholders up to a boundary), `summary` (the middle of the history replaced by one summary message) or `truncation` (old whole exchanges left out after a summary failed) |
+| kind | `mask` (old tool outputs replaced by placeholders up to a boundary), `summary` (the middle of the history replaced by one summary message) or `truncation` (old whole exchanges left out when no summary was made, or the context is still over its budget after it) |
 | run, attempt, turn | where it was made |
 | boundary | the id of the last message that it covers |
 | summary message | for `summary`: the id of the thread message that holds the summary |
@@ -207,7 +210,7 @@ Run with `context_exhausted`).
 
 The coding events are built (phase 2a, `harness/vocabulary.py`; `coding_call_finished` also keeps
 the call's `turn`), with their network details since phase 2b and their git details and
-`coding_push_finished` since phase 2c; the context events (phase 3) are proposed.
+`coding_push_finished` since phase 2c, and the context events since phase 3.
 Every event is an ordinary event of the Run's attempt (INV-LED-01 to INV-LED-08 and INV-HRN-10
 apply), written in the transaction that makes the step, with details from the ledger's allow-list
 only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`,
@@ -224,8 +227,8 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 | `coding_call_finished` | a coding Action reaches a terminal status | `tool_name`, `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`, `duration_ms` |
 | `coding_push_finished` (phase 2c) | Core reads, at the end of a coding call, a push that the session made during it; one event per push, with the call's Action | `outcome` (`pushed`, `refused`, `rejected`, `failed`), `refusal_code` when refused, `old_commit`, `new_commit` (40 hexadecimal digits each), `pack_bytes`, `duration_ms` |
 | `context_masked` | a mask boundary moves | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
-| `context_truncated` | a failed summary leaves whole old exchanges out | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
-| `context_summarised` | a summary is stored | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`, `turn`; the digest is the event's evidence digest |
+| `context_truncated` | whole old exchanges are left out (no summary was made, or the context is still over its budget after it) | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
+| `context_summarised` | a summary is stored, in the same transaction | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `turn`, and `usage_attempt_id` where the Run's calls are accounted; the digest is the event's evidence digest |
 
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
 `idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` (an
@@ -320,12 +323,12 @@ No column holds a token or a secret. A read of either answers another owner like
 | identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens |
 | conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c) |
 | agent (004) | the Assistant declares `coding` with its mode and must be in Agent Mode |
-| runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here |
+| runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here as the open GAP-53 (PI-19) |
 | ledger (006) | the events above, `coding_push_finished` in phase 2c; their detail keys join the allow-list |
-| accounting (007) | the route's attempts; the summary calls of phase 3; the context window of each model; the route's sources and the model limits map (INV-INF-13) |
+| accounting (007) | the route's attempts; the summary calls of phase 3, under the Run's attempt and the harness's actor that the engine binds to an Agent Mode Run's accounting (INV-INF-02, GAP-54); the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
 | distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b); the git proxy's service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
 | sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode later |
 | sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
-| harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay |
+| harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay; a summary message and its event are written in one transaction of the harness, and `context_exhausted` is one of its reason codes (phase 3) |

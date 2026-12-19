@@ -231,7 +231,13 @@ Full model: [data-model.md](data-model.md).
   of its git (`git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `git_bytes_out`,
   and a push's `refusal_code`, `old_commit`, `new_commit` and `pack_bytes`, phase 2c): commit ids
   and sizes, never a repository's or a branch's name, a command, a path, content or a token
-  (016: INV-COD-10, INV-COD-17, INV-COD-24).
+  (016: INV-COD-10, INV-COD-17, INV-COD-24). Since 016's phase 3 a coding Run's context is
+  condensed with events of the same chains (`context_masked`, `context_truncated`,
+  `context_summarised`), whose details gained the keys `boundary_message_id`,
+  `summary_message_id`, `tokens_before`, `tokens_after` and `usage_attempt_id`: message ids,
+  token counts and the summary call's usage attempt, never a text; a summary's SHA-256 is the
+  event's evidence digest, which is what makes the engine trust the summary (016: INV-COD-12,
+  INV-COD-13).
 - The delegation links, the epochs that sit under a root and the owner-scoped lineage are the
   controls that keep a delegated Run inside its parent's owner ([015](../015-execution-authority/spec.md),
   research row 7); that context changes none of them. The keys that name a child Run's parent and

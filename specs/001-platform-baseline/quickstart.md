@@ -12,16 +12,18 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 2 min)
-python -m pytest                       # everything, including the 904 required mutants (about 20 min on 4 cores)
+python -m pytest                       # everything, including the 927 required mutants (about 20 min on 4 cores)
 ```
 
 Run it as a normal user, as CI does: the sandbox proofs include directories without permission
 bits and files that another user owns, which root ignores, so a sandbox mutant can survive as root.
 
-Expected: every test passes and every mutant is killed; no test is an expected failure, because
-every gap is closed (GAP-21 to GAP-24 of the execution sandbox were closed on 2026-12-14, see
-[013](../013-execution-sandbox/tasks.md)). A gap that is registered and not yet fixed is a strict
-expected failure; an `XPASS(strict)` failure means that a gap was fixed: update the invariant's
+Expected: every test passes and every mutant is killed, and one test is an expected failure:
+GAP-53 (an ordinary Run's context, cut by the legacy truncation, loses its task first), open by
+decision since 2026-12-19 until the maintainer decides whether ordinary Runs adopt the
+condensation of coding Runs (see [005](../005-run-execution/tasks.md) and
+[016](../016-coding-agent/research.md), M11); every other gap is closed. A gap that is registered
+and not yet fixed is a strict expected failure; an `XPASS(strict)` failure means that a gap was fixed: update the invariant's
 `status` and the gap entry in `invariants.yaml`, then re-render the contracts.
 
 ## Work with the kill list

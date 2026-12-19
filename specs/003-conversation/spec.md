@@ -151,6 +151,12 @@ that thread's owner.
   deleting the thread deletes the binding in the same transaction, and its foreign key to the
   thread cascades as well, so the binding never outlives its thread (016: INV-COD-04, INV-COD-22;
   the kill list removes both layers together, M-COD04-11).
+- A coding Run's summary ([016](../016-coding-agent/spec.md), phase 3) is a message of its thread,
+  role `user`, that the engine writes with its `context_summarised` event in one transaction, with
+  the metadata key `condensation`. That key is reserved like the web media metadata of INV-CNV-06:
+  a message or a tool output that carries it is refused with 422 and nothing is stored. A thread's
+  message list shows a summary like any other message, and only the ledger's event, never the
+  key, makes the engine trust it (016: INV-COD-13; M-COD13-04 removes the refusal).
 
 ## Requirements *(mandatory)*
 
@@ -174,7 +180,8 @@ that thread's owner.
 - **FR-005** (attachments): A message MUST attach only live files owned by its author.
   Invariant: INV-CNV-05.
 - **FR-006** (reserved metadata): Clients MUST NOT write the server-owned web media metadata.
-  Invariant: INV-CNV-06.
+  Invariant: INV-CNV-06. Since 016's phase 3 they MUST NOT write the `condensation` key either,
+  which only the engine writes on a coding Run's summary (016: INV-COD-13).
 - **FR-007** (attribution): A message that arrives over HTTP (a user message, an assistant
   message or a tool output) MUST be attributed to the authenticated principal, never to a body
   field; only the run engine, which has no principal, records an assistant as the sender of its

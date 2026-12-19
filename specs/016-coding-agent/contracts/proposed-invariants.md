@@ -1,6 +1,6 @@
 # Proposed invariants and gap: coding agent
 
-**Phase 1 is catalogued (2026-12-17); the later phases are proposed, not catalogued.** The phase 1
+**Phase 1 is catalogued (2026-12-17); each later phase was catalogued when it was built.** The phase 1
 rules are in `tests/invariants/invariants.yaml` under the ids proposed here, with their proofs in
 `tests/invariants/test_openai_compat.py` and their required mutants, and their texts as catalogued
 are in the generated contracts of `identity`
@@ -38,10 +38,22 @@ no token, because the sign-in's user token is deleted once the account is read (
 check uses a token that is revoked at once, a token wider than asked is revoked unused, the proxy
 uses a token for an hour at most (research D60), a token is kept until it expires while GitHub
 cannot be reached, and GitHub is reached on its own hosts only, with no redirect and no proxy
-setting (23); and an operator can set only other positive bounds (24). INV-COD-12 and 13 stay
-proposed below and keep their ids for phase 3. Each later rule is catalogued, with at least one
-test and one required mutant, by the pull request that builds its phase (principle VIII); this file
-is removed when the last of them is.
+setting (23); and an operator can set only other positive bounds (24). **Phase 3 is catalogued
+(2026-12-19).** INV-COD-12 and 13 are in the context `coding` under the ids proposed here, with
+their proofs in `tests/invariants/test_coding_condensation.py` and their required mutants, and PG-01
+is catalogued as GAP-53 of `runs`, open, under the new process invariant PI-19 (every context that a
+Run sends keeps the task, the request and whole exchanges), with a strict expected failure for
+ordinary Runs. The catalogued rules say more than the proposals in a few points, each found while
+building: the window of a deployment's own model comes from its deployment's record before
+`MODEL_LIMITS`, settings that could break a context are refused, the newest exchange and what
+follows it always stay, and no worker cuts the context again (12); a summary is trusted only when
+its event belongs to a Run of the same thread and owner and its boundary is a message before it,
+the summary call goes where the Run's calls go, with no tools, and is accounted wherever they are,
+and the exhaustion is checked before any call, also when a worker reports it as a frame (13).
+Building phase 3 also restated INV-INF-02 of `accounting` (the harness's actor is bound to an
+Agent Mode Run's accounting), which closed GAP-54 (research E49, D67). With phase 3 every rule and
+gap proposed here is catalogued; this file stays as the record of the proposals, and the generated
+contract of each context is the authority.
 
 ## Phase 1: the route
 
@@ -143,6 +155,6 @@ Phase 1 closes PG-02 with INV-TRN-03: the owner check is added once, to the reso
 route, the Run path and the stateless mode share (research D37), and the gap is catalogued as
 closed in `training`.
 
-Phase 3 closes PG-01 for coding Runs. It is catalogued in phase 3 as an open gap of `runs`, with a
-strict expected failure for ordinary Runs, until the maintainer decides whether they adopt the
-condensation (research M11). When catalogued it takes the next free `GAP-NN` number.
+Phase 3 closes PG-01 for coding Runs. It is catalogued as GAP-53, an open gap of `runs` under
+PI-19, with a strict expected failure for ordinary Runs, until the maintainer decides whether they
+adopt the condensation (research M11).
