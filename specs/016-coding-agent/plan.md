@@ -127,7 +127,11 @@ allow-list for its exact origin, which principle VI already admits, and only by 
 Core's API, never by a session (VI, IX); the credential stays an installation token of the
 operator's app, narrowed to the repository and its contents for at most an hour (IX); a link and a
 binding of another host count for nothing (I); INV-COD-26 is catalogued under the aggregate
-GitAccountLink.*
+GitAccountLink. Re-checked on 2026-12-19 for OpenAI's Responses API on the route (tasks T048)
+against v5.0.0: it passes as the constitution stands, with no amendment; the dialect runs the
+route's own completion, so each call is one accounted attempt of the key's owner (III), the route
+keeps no response and runs no tool (I, IV), and nothing of a request or a reply is logged (IV);
+INV-INF-15 is catalogued under the aggregate InferenceUsageAttempt.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -277,6 +281,7 @@ green, never merged by its author.
 | Later | `feat(sdk)`: reference CLI (built on 2026-12-19, in phase 2c's pull request, still open) | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes; `workspaces.download_diff_bytes` | nothing new (it uses the SDK surface of phase 2a; tested in the SDK package) | phase 2a |
 | Later | `feat(sdk)`: the CLI's ACP mode for editors (built on 2026-12-19, in the same pull request) | `projectdavid-code --acp`: ACP v1 sessions, the coding events as tool-call updates, plan and build as modes, the diff applied with `git apply` after the editor's permission request; the `acp` extra | nothing new | the CLI |
 | Later | `feat(core)`: pull requests from a session's branch (built on 2026-12-19, in the same pull request; tasks T074) | Core's owner-only route that opens a pull request on GitHub from the workspace's branch with a token for that request alone, the check of GitHub's answer, the SDK's `workspaces.open_pull_request` and the CLI's `--pull-request` | INV-COD-25 | phase 2c |
+| Later | `feat(core)`: OpenAI's Responses API on the route (built on 2026-12-19, in the same pull request; tasks T048) | `POST /v1/responses`: the request checked into the route's own, namespaces flattened and restored, the Response object and its stream; Chat Completions and it share one beginning (`_begin`). The Anthropic Messages API (T076) and provider keys on the route (T077, M1) follow | INV-INF-15 (007) | phase 1 |
 | Later | `feat(core)`: the operator's git host (built on 2026-12-19, in the same pull request; tasks T072) | `CODING_GIT_GITHUB_URL` for a GHE.com subdomain or a GitHub Enterprise Server, with a server's networks and CA file; Core's client and the git proxy at the host's own addresses, links and bindings that count on that host only, the host carried to the session's git configuration and the clone; the CLI's remotes on that host. GitLab and Bitbucket wait for M20 (T075) | INV-COD-26 | phase 2c and T074 |
 
 ## Project Structure
@@ -309,8 +314,9 @@ specs/016-coding-agent/
 
 ```text
 apps/core/src/api/entities_api/
-├── routers/openai_compat_router.py          # phase 1: POST /v1/chat/completions, GET /v1/models[/{model}]
+├── routers/openai_compat_router.py          # phase 1: POST /v1/chat/completions, GET /v1/models[/{model}]; T048: POST /v1/responses
 ├── services/openai_compat_service.py        # phase 1: validation, normalisation, the accounted call, stream translation
+├── services/openai_responses_service.py     # T048: the Responses request checked into the route's own, and the Response written back
 ├── services/inflight_limit.py               # phase 1: per-owner completions in flight (Redis)
 ├── dependencies.py                          # phase 1: the key from Authorization: Bearer or X-API-Key, one check
 ├── clients/bedrock_models.py                # phase 1: context_window per model
@@ -375,7 +381,7 @@ packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding`
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
-tests/invariants/test_openai_compat.py       # phase 1
+tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API
 tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b

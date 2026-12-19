@@ -661,6 +661,27 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   of https://github.com/github/docs; `doc/api/project_access_tokens.md` and `doc/api/oauth2.md` of
   https://gitlab.com/gitlab-org/gitlab.
 
+- **O36** (read 2026-12-19 while T048 was built: the requests of Codex CLI 0.179.0, the npm package
+  `@openai/codex`, captured against a local stand-in; its provider settings in the
+  `codex-rs/model-provider-info` sources of https://github.com/openai/codex at the tag
+  `rust-v0.179.0`, and its reader of the stream in the `codex-rs/codex-api` sources on `main` the
+  same day; the Responses API's types in the official Python client 3.74.1 from PyPI) Codex speaks
+  only OpenAI's Responses API to a model provider: `wire_api = "responses"` is the one value of a
+  provider's setting, and `"chat"` is refused as "no longer supported". Each turn is one
+  `POST <base_url>/responses` with `stream` true, `store` false, `include`
+  `["reasoning.encrypted_content"]`, `reasoning` `{"summary": "auto"}`, `tool_choice` `auto`,
+  `parallel_tool_calls` true, its conversation id as `prompt_cache_key` and a `client_metadata`
+  object; it sends no `instructions` and no `max_output_tokens`. Its input holds `developer` and
+  `user` message items, each with an `id` and `input_text` parts, and on later turns the
+  `function_call` items of the model's earlier turns (with their `id` and `status`) and its own
+  `function_call_output` items, whose output is a string. Its tools are `function` tools (`strict`
+  false), `namespace` tools that group functions under one name and description (its agent tools
+  under `multi_agent_v1`, `goals` and `message_user`), and the hosted `web_search` with
+  `external_web_access` false. It reads each finished item (a message, a reasoning item, a function
+  call) from `response.output_item.done`, text and reasoning from their deltas, and ends a turn on
+  `response.completed`, `response.incomplete` or `response.failed`; it retries a failure whose code
+  it does not know. Its context window is a setting of its own (`model_context_window`, O18).
+
 ## 4. Decisions
 
 - **D1 Build on Core's loop, harness and authorisation; use OpenHands from outside.** The coding
@@ -674,7 +695,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the tools owners already use) and the instrument of phase 4.
 - **D3 Chat Completions only.** It is what OpenHands (through LiteLLM), OpenCode, Aider and most
   agents speak. The Responses API and the Anthropic Messages API are later adapters over the same
-  core.
+  core. (The Responses API was added on 2026-12-19, since Codex speaks nothing else: O36, D82.)
 - **D4 Managed public models only.** The route sells managed inference; tenant provider keys on the
   route would add a second credential path for no new capability (M1). On a self-hosted deployment
   the operator may add its own sources (D31).
@@ -1304,6 +1325,43 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   contents, for at most an hour), so the constitution stays at 5.0.0 (INV-COD-26). GitLab and
   Bitbucket are not built: neither mints a credential that principle IX allows (O35), so serving
   them needs the maintainer's choice of a credential and an amendment (M20, tasks T075).
+- **D82 OpenAI's Responses API as a second dialect of the route (decided while T048 was built).**
+  `POST /v1/responses`, behind the route's switch, key and limits, checks a request into the
+  request that Chat Completions makes and runs it as the same completion: the same checks before
+  anything is spent, the same slot, one accounted attempt through the managed transport (or a call
+  to the deployment's own inference, unbilled), and the terminal event or the body only after the
+  final usage and settlement; its events are written back as a Response object, or as the Responses
+  stream (named events with sequence numbers). It was built before T045 and T047 because Codex
+  speaks nothing else (O36), so the route could not serve it at all. Stateless as the route is
+  (D6): `previous_response_id`, `conversation`, `prompt`, `background` and stored items
+  (`item_reference`, an image's `file_id`, files) are refused by name instead of being read from a
+  store that the route does not keep, and `store` is never applied (named when true). The
+  caller's items reach the model in their order: `instructions` as the first system message,
+  `developer` as `system`, the model's earlier function calls under the caller's call ids, and each
+  output only when it answers a call of the closest preceding turn of the model, as a tool message
+  must on Chat Completions. Functions in a namespace (Codex groups its agent tools so) are offered
+  to the model under the flat name `<namespace>__<name>`, with the namespace's description before
+  the function's, and each call comes back under its own name with its namespace; a flat name that
+  matches another is refused. Hosted web search, which Codex declares with every request, is
+  accepted and not applied: the model is never offered it, Codex's own tools still work, and the
+  header names it as `tools.<type>`. Every other hosted tool, custom tools and hosted tools' calls
+  are refused, since Core runs no tool for a caller (INV-INF-10). Reasoning items in the input are
+  dropped and named (`input.reasoning`): the managed models are not sent their earlier reasoning,
+  as on Chat Completions; the reply's reasoning text is returned as a `reasoning` item (M9) and no
+  summary is written (`reasoning.summary` named), and `include` returns nothing extra (named).
+  Images in a function's output are refused, since a tool message carries text only; `truncation`
+  `auto` and structured output (`text.format`) are refused, as `response_format` is. Text and
+  reasoning are streamed as they arrive; each function call is written whole when the model's turn
+  ends, since a provider's deltas of several calls may interleave. A finish by the completion
+  budget or by the content filter ends `incomplete` (`max_output_tokens`, `content_filter`), and a
+  failure after the stream began is one `response.failed` event with the fixed text and code of
+  Chat Completions. Rules: INV-INF-15 (accounting) beside INV-INF-08 to INV-INF-14, which hold for
+  both dialects. No principle changes: the route keeps no state and runs no tool, so the
+  constitution stays at 5.0.0. Alternatives: a proxy that keeps responses so that
+  `previous_response_id` works (state in Core for a route that D6 keeps stateless; Codex sends its
+  whole input with every turn and needs none); offering hosted web search to the model as a
+  function (Core would run a tool for the caller); refusing the request that declares web search
+  (Codex declares it with every request, so it could never run).
 
 ## 5. Relation to each bounded context
 
@@ -1314,7 +1372,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c) |
-| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
+| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
@@ -1571,7 +1629,7 @@ M20 while the operator's git host was built the same day (T072).
   detail; masking alone cannot shrink a history whose recent part is already too large. The hybrid
   is what the evidence supports (O5).
 - **The Responses API first**: fewer agents speak it today than Chat Completions; it can be added as
-  an adapter later (D3).
+  an adapter later (D3). Added as that adapter on 2026-12-19 (D82).
 - **No network until a policy-gated mirror** (the first proposal for M4): the safest, but no install
   or clone works until a mirror exists, and a mirror covers only what it mirrors. Replaced by D17 on
   2026-12-17; a mirror can later sit behind the same proxy as a cache.

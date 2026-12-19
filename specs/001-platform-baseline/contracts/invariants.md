@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 137 | 0 | 0 | 137 |
+| aggregate | 138 | 0 | 0 | 138 |
 | process | 18 | 1 | 0 | 19 |
 | architecture | 3 | 0 | 0 | 3 |
-| **all** | 158 | 1 | 0 | 159 |
+| **all** | 159 | 1 | 0 | 160 |
 
-548 test functions prove them, 55 gaps are registered (1 open, 54 closed) and 1038 mutants are required to be killed.
+558 test functions prove them, 55 gaps are registered (1 open, 54 closed) and 1060 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -515,7 +515,7 @@ A provider secret is write-only; no read model, log representation or listing ca
 With its default source the OpenAI-compatible route serves only the managed models that are public or commissioned for the key's owner (INV-INF-13 adds the operator's other source); it accepts no provider credential in a request; a model that is unknown, private, outside the sources turned on or not served for the owner is answered `model_not_found` in the same words, without saying which.
 
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::_managed_entries`, `apps/core/src/api/entities_api/services/openai_compat_service.py::find_model`, `apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request`
-- Tests: `test_openai_compat.py::test_a_provider_credential_in_a_request_is_refused`, `test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models`, `test_openai_compat.py::test_unknown_private_and_unlisted_models_get_the_same_answer`
+- Tests: `test_openai_compat.py::test_a_provider_credential_in_a_request_is_refused`, `test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models`, `test_openai_compat.py::test_unknown_private_and_unlisted_models_get_the_same_answer`
 - Mutants: M-INF08-01, M-INF08-02
 
 ### INV-INF-09: aggregate InferenceUsageAttempt, enforced
@@ -523,7 +523,7 @@ With its default source the OpenAI-compatible route serves only the managed mode
 Each completion of a managed model through the route is exactly one accounted attempt of the key's owner through the managed transport: nothing is dispatched without the billing service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after the provider's final usage and an acknowledged settlement, never when either is missing. A request that the provider confirms invalid (a value it refuses, or an input longer than the model's context window) releases its hold; a refusal of any other shape keeps it for reconciliation. A caller who leaves never cuts the call short: it runs to its end like any other (INV-INF-14) and keeps the owner's in-flight slot until then.
 
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection`
-- Tests: `test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_a_stream_ends_with_usage_and_done_only_after_settlement`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged`
+- Tests: `test_openai_compat.py::test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short`, `test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_a_response_cut_off_or_left_unfinished_is_never_completed`, `test_openai_compat.py::test_a_response_is_one_accounted_attempt_whose_end_follows_settlement`, `test_openai_compat.py::test_a_responses_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_a_stream_ends_with_usage_and_done_only_after_settlement`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged`
 - Mutants: M-INF09-01, M-INF09-02, M-INF09-03, M-INF09-04, M-INF09-05, M-INF09-06, M-INF09-07
 
 ### INV-INF-10: aggregate InferenceUsageAttempt, enforced
@@ -531,15 +531,15 @@ Each completion of a managed model through the route is exactly one accounted at
 The route is stateless and runs nothing: it creates no Thread, Message, Run or Action, executes no tool (a model's tool calls are returned to the caller), and stores or logs no text of the request or the reply; its one log line per request carries ids, the model, token counts, the status and the duration.
 
 - Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::_Line`
-- Tests: `test_openai_compat.py::test_the_route_runs_nothing_and_stores_or_logs_no_text`
-- Mutants: M-INF10-01
+- Tests: `test_openai_compat.py::test_stored_state_is_refused_by_name_and_nothing_is_stored`, `test_openai_compat.py::test_the_responses_route_runs_nothing_and_stores_or_logs_no_text`, `test_openai_compat.py::test_the_route_runs_nothing_and_stores_or_logs_no_text`
+- Mutants: M-INF10-01, M-INF10-02
 
 ### INV-INF-11: aggregate InferenceUsageAttempt, enforced
 
 The route refuses an unknown parameter and a parameter it cannot honour for the model (such as `stop` for a model that does not honour it), naming it, before anything is spent; it names in a header every parameter it accepts without applying; every error is an OpenAI error object with a fixed text, and no text of a provider or a local server and no internal detail reaches the caller.
 
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError`, `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames`, `apps/core/src/api/entities_api/services/openai_compat_service.py::local_events`
-- Tests: `test_openai_compat.py::test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header`, `test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent`, `test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it`, `test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted`
+- Tests: `test_openai_compat.py::test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_a_responses_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header`, `test_openai_compat.py::test_everything_a_response_accepts_without_applying_is_named`, `test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent`, `test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it`, `test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted`
 - Closed gaps: GAP-52 (high)
 - Mutants: M-INF11-01, M-INF11-02, M-INF11-03, M-INF11-04, M-INF11-05, M-INF11-06, M-INF11-07, M-INF11-08
 
@@ -548,7 +548,7 @@ The route refuses an unknown parameter and a parameter it cannot honour for the 
 The body size, the message and tool counts, the completion budget (at most the model's cap) and the owner's completions in flight are checked before the attempt is claimed; a request refused by any of them spends nothing, and a completion gives its slot back when it ends (a slot left by a process that died expires).
 
 - Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::_read_body`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/services/inflight_limit.py::InFlightLimiter`
-- Tests: `test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed`, `test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back`
+- Tests: `test_openai_compat.py::test_a_responses_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed`, `test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back`
 - Mutants: M-INF12-01, M-INF12-02, M-INF12-03, M-INF12-04
 
 ### INV-INF-13: aggregate InferenceUsageAttempt, enforced
@@ -556,7 +556,7 @@ The body size, the message and tool counts, the completion budget (at most the m
 The route serves the deployment's own open models only when the operator turns `local` on: base models with an active deployment, fine-tuned models with an active deployment (to their owner only, INV-TRN-03) and models of the deployment's own servers that `MODEL_LIMITS` names. Such a call goes only to the deployment's own inference, never to an address the caller names; it is accounted as the Run path accounts a call to the deployment's own inference (nothing is recorded) and never reaches the managed billing service. A provider that the owner's keys reach is never a source of the route.
 
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries`, `apps/core/src/api/entities_api/services/openai_compat_service.py::local_events`, `apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits`
-- Tests: `test_openai_compat.py::test_a_local_models_tool_call_is_returned_to_the_caller`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_openai_compat.py::test_the_default_source_serves_no_local_model`
+- Tests: `test_openai_compat.py::test_a_local_models_response_is_served_without_billing`, `test_openai_compat.py::test_a_local_models_tool_call_is_returned_to_the_caller`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_openai_compat.py::test_the_default_source_serves_no_local_model`
 - Mutants: M-INF13-01, M-INF13-02, M-INF13-03, M-INF13-04
 
 ### INV-INF-14: aggregate InferenceUsageAttempt, enforced
@@ -564,8 +564,16 @@ The route serves the deployment's own open models only when the operator turns `
 A managed call is never cut short by whoever reads it. When its reader goes away (a Run stopped or cancelled while the model answers, a stream closed when a page is left, a turn that ends without reading on, a client that leaves the OpenAI-compatible route), the call runs to its end in a task of its own: its attempt is finalised with what the provider reported and its hold settles, or is released when the provider confirms the request invalid, exactly as if it had been read to the end, also after its Run was cancelled. Nothing more reaches the reader that left, and only a shutdown of the process cancels the call.
 
 - Code: `apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall`, `apps/core/src/api/entities_api/clients/unified_async_client.py::stream_chat_completion`
-- Tests: `test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles`
+- Tests: `test_openai_compat.py::test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short`, `test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles`
 - Mutants: M-INF14-01, M-INF14-02
+
+### INV-INF-15: aggregate InferenceUsageAttempt, enforced
+
+The route's Responses API is the same completion as its Chat Completions in another dialect: each response goes through the same key check, catalogue, checks before anything is spent, owner's slot and accounted attempt, and keeps no state, so a request that names stored state (a previous response, a conversation, a stored prompt, an item reference, a response in the background) is refused by name and `store` is never applied. The caller's items reach the model in their order, each call answered by its output under the caller's own call id; the model's calls come back whole under the caller's own names, a function of a namespace with its namespace; nothing else is left out unless the header names it (the earlier reasoning, the hosted web search that Codex offers). The terminal event (`response.completed` or `response.incomplete`) and the body that is not streamed follow the final usage and the settlement; a failure after the stream began is one `response.failed` event with a fixed text.
+
+- Code: `apps/core/src/api/entities_api/services/openai_responses_service.py::parse_responses_request`, `apps/core/src/api/entities_api/services/openai_responses_service.py::_input`, `apps/core/src/api/entities_api/services/openai_responses_service.py::_tools`, `apps/core/src/api/entities_api/services/openai_responses_service.py::ResponseReply`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::create_response`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::_begin`
+- Tests: `test_openai_compat.py::test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short`, `test_openai_compat.py::test_a_local_models_response_is_served_without_billing`, `test_openai_compat.py::test_a_response_cut_off_or_left_unfinished_is_never_completed`, `test_openai_compat.py::test_a_response_is_one_accounted_attempt_whose_end_follows_settlement`, `test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_a_responses_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_everything_a_response_accepts_without_applying_is_named`, `test_openai_compat.py::test_stored_state_is_refused_by_name_and_nothing_is_stored`, `test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole`, `test_openai_compat.py::test_the_responses_route_runs_nothing_and_stores_or_logs_no_text`
+- Mutants: M-INF15-01, M-INF15-02, M-INF15-03, M-INF15-04, M-INF15-05, M-INF15-06, M-INF15-07, M-INF15-08, M-INF15-09, M-INF15-10, M-INF15-11, M-INF15-12, M-INF15-13, M-INF15-14, M-INF15-15, M-INF15-16, M-INF15-17, M-INF15-18, M-INF15-19, M-INF15-20, M-INF15-21
 
 ### PI-03: process across identity, runs, accounting, enforced
 

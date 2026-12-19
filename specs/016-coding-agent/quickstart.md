@@ -9,7 +9,7 @@ built, so that the design can be judged against real use.
 
 ```bash
 cd tests/invariants
-python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03)
+python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03) and T048 (INV-INF-15)
 python -m pytest test_coding_agent.py               # the proofs of phase 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
 python -m pytest test_coding_egress.py              # the proofs of phase 2b (INV-COD-14 to 17)
 python mutation/run_kill_list.py --context accounting --context identity --context training
@@ -50,6 +50,35 @@ OpenHands: in its LLM settings, custom model `openai/bedrock/qwen.qwen3-coder-ne
 `https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
 call, and shows in `GET /v1/usage` (where the operator has turned usage persistence on) without a
 Run id.
+
+Codex speaks only OpenAI's Responses API (research O36), which the route serves at
+`POST /v1/responses` since T048 ([contracts/responses-api.md](contracts/responses-api.md)). In
+`~/.codex/config.toml`:
+
+```toml
+model = "bedrock/qwen.qwen3-coder-next"
+model_provider = "projectdavid"
+model_context_window = 262144
+
+[model_providers.projectdavid]
+name = "Project David"
+base_url = "https://<core-host>/v1"
+env_key = "PROJECTDAVID_API_KEY"
+wire_api = "responses"
+```
+
+Then `PROJECTDAVID_API_KEY=$PD_KEY codex`. The response header `X-ProjectDavid-Ignored-Params` names
+what Codex sends and the route does not apply, among them the hosted web search, which the model is
+never offered. The same route from the OpenAI client:
+
+```python
+reply = client.responses.create(
+    model="bedrock/qwen.qwen3-coder-next",
+    instructions="Answer briefly.",
+    input="Explain what a race condition is.",
+)
+print(reply.output_text)
+```
 
 The proofs: `cd tests/invariants && python -m pytest test_openai_compat.py`.
 

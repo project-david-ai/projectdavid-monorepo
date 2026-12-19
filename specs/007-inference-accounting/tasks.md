@@ -61,3 +61,8 @@ accounting mutants killed; GAP-52 is closed.
 
 **Checkpoint (2026-12-19, an Agent Mode Run's calls)**: 17 invariants proved by 43 test functions
 and 47 of 47 accounting mutants killed; GAP-54 is closed and the context has no open gap.
+
+- [X] T013 [US4] OpenAI's Responses API on the route (016: T048, research O36 and D82): `POST /v1/responses` checks a request into the route's own request (`services/openai_responses_service.py`) and runs the same completion through the beginning that Chat Completions now shares (`_begin` in `routers/openai_compat_router.py`), so its one accounted attempt, its slot and its end after settlement are those of INV-INF-08 to INV-INF-14; catalogue INV-INF-15 (the caller's items reach the model in their order with each call's id, name and namespace kept, stored state is refused by name, nothing is stored, every field accepted without being applied is named), prove it in `tests/invariants/test_openai_compat.py` (10 new test functions; the refused credentials and the read-only key's 403 are also checked on the new path) and add the required mutants M-INF15-01 to M-INF15-21 and M-INF10-02 (the Responses body logged); the finds of M-INF09-07, M-INF11-03, M-INF11-08, M-INF12-01 and M-INF13-03 follow the code [done 2026-12-19] (001: T114)
+
+**Checkpoint (2026-12-19, the Responses API)**: 18 invariants proved by 53 test functions and 69 of
+69 accounting mutants killed; no gap.

@@ -7,18 +7,20 @@ the key's owner. A self-hosted deployment may also serve its own open models thr
 "The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
 Rules: INV-IAM-10, INV-INF-08 to INV-INF-14 and INV-TRN-03
 ([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, E28,
-E33, E34, O2, O12.
+E33, E34, O2, O12. OpenAI's Responses API is the same completion in a second dialect, added by
+tasks T048 on 2026-12-19 ([responses-api.md](responses-api.md), INV-INF-15).
 
 ## 1. Routes and switches
 
 | Method and path | Purpose |
 |---|---|
 | `POST /v1/chat/completions` | one completion, streamed or not |
+| `POST /v1/responses` | the same completion in the Responses API's terms ([responses-api.md](responses-api.md); T048) |
 | `GET /v1/models` | the models the key's owner may use through the route |
 | `GET /v1/models/{model}` | one of them (the id may contain `/`) |
 
-- `OPENAI_COMPAT_ENABLED` (default `false`). When it is not `true` the three paths are not mounted
-  and answer like any unknown path.
+- `OPENAI_COMPAT_ENABLED` (default `false`). When it is not `true` the route's paths are not
+  mounted and answer like any unknown path.
 - When it is `true` but the managed path is off (`BEDROCK_ENABLED`,
   `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` not all `true`),
   completions of managed models answer 503 `service_unavailable` and the list holds no managed

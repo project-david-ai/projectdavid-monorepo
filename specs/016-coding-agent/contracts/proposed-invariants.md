@@ -11,7 +11,8 @@ catalogued INV-INF-13 differs in one point: a local call is accounted as the Run
 which records no usage attempt today (research E35, M17). PG-02 is catalogued as GAP-45, closed.
 INV-INF-14 (a managed call runs to its end whoever stops reading it, research D38) was added on
 2026-12-18 while phase 1 was built, and the catalogued INV-INF-09 says that a caller who leaves
-does not cut the call short.
+does not cut the call short. INV-INF-15 (OpenAI's Responses API as the route's second dialect,
+research D82) was added on 2026-12-19 with tasks T048; it was not proposed here.
 **Phase 2a is catalogued (2026-12-19).** INV-COD-01 to 11, INV-COD-18 and PI-16 are in the context
 `coding` under the ids proposed here (research D40), with their proofs in
 `tests/invariants/test_coding_agent.py` and their required mutants; their texts as catalogued are in

@@ -12,8 +12,9 @@ the platform, decided on 2026-12-19) is built by the next pull request, which ca
 4.0.0, and phase 3 (condensation for coding Runs) and phase 4's tooling (the SWE-bench comparison,
 whose runs are the operator's) joined that pull request the same day and need no amendment, as did
 the operator's private origins for the egress proxy (tasks T058), which carry 5.0.0, and pull
-requests from a session's branch that Core opens at the owner's request (tasks T074), which need
-none; the later phases are design. The design changes themselves added no code,
+requests from a session's branch that Core opens at the owner's request (tasks T074), the
+deployment's own GitHub host (tasks T072) and OpenAI's Responses API on the route (tasks T048),
+which need none; the later phases are design. The design changes themselves added no code,
 route, setting or image. The rules that the design needs are written as proposed invariants and two
 proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
 a catalogued invariant, with its tests and required mutants, in the change that builds its phase
@@ -97,7 +98,8 @@ closed.
 ### User Story 1 - An external coding agent uses the managed models through an OpenAI-compatible route (Priority: P1, phase 1)
 
 An owner who runs a coding agent on their own machine (OpenHands, OpenCode, Aider or any client
-that speaks OpenAI Chat Completions) points it at Core with a Project David key and a managed model.
+that speaks OpenAI Chat Completions, and since T048 Codex or any client that speaks OpenAI's
+Responses API) points it at Core with a Project David key and a managed model.
 The agent works as it does against any OpenAI-compatible service: streamed and not streamed
 replies, native tool calls, usage figures. Its files never leave the owner's machine except as
 prompts.
@@ -130,6 +132,16 @@ request, research O23).
    managed models the owner may use (the public ones, and any commissioned for the owner), each
    with its context window and completion cap; when the managed path is off the list is empty and
    completions answer 503.
+5. **Given** a client that speaks only OpenAI's Responses API, as Codex does (research O36),
+   **When** it sends `POST /v1/responses` with its instructions, its message items, its function
+   and namespace tools and the hosted web search that it declares with every request, **Then** the
+   request is the same accounted completion as on Chat Completions, the model receives the items
+   in their order with each namespace's functions under flat names, the reply's function calls come
+   back whole under their own names and namespaces, the web search is named in
+   `X-ProjectDavid-Ignored-Params` and never offered to the model, `response.completed` comes only
+   after settlement, and a request that names stored state (`previous_response_id`,
+   `conversation`) is refused by name before anything is spent (contracts/responses-api.md;
+   INV-INF-15, tasks T048).
 
 ---
 
@@ -642,6 +654,17 @@ Phase 1 (the route):
   published documentation, a rounded figure as its lower bound, or from a live check of the
   provider's endpoint; the model list MUST show the window and the completion cap, and a model
   whose window none of these gives is listed without it (research.md, M8, O18 and O22).
+- **FR-050** (the Responses API; tasks T048, built on 2026-12-19): Core MUST offer
+  `POST /v1/responses` behind the route's switch and key, as the same completion as Chat
+  Completions (FR-002 to FR-008 hold for it): it MUST check the request whole before anything is
+  spent, send the caller's items to the model in their order, keep each function call's id, name
+  and namespace, send an output only when it answers a call of the model's closest preceding turn,
+  and end with `response.completed` or `response.incomplete` (or the body) only after settlement;
+  it MUST refuse stored state (`previous_response_id`, `conversation`, `prompt`, `background`,
+  stored items) by name and store nothing whatever `store` says; it MUST refuse every hosted tool
+  but web search, which it MAY accept without offering it to the model, and MUST then name it in
+  the response header with every other field it accepts and does not apply. Contract:
+  contracts/responses-api.md. Invariant: INV-INF-15.
 
 Phase 2 (coding tools):
 
@@ -939,6 +962,10 @@ the sandbox service nor a client can change (research D52). Full model:
   App confirms the token's narrowing and the refusal of a workflow file. The same clone, push and
   proof hold over a stand-in GitHub Enterprise Server whose certificate only the operator's CA
   vouches for (tasks T072).
+- **SC-014** (tasks T048): Codex, configured with a provider whose wire API is `responses`, the
+  route's base URL and a key, completes a task that runs a command and writes a file through the
+  route, and the official OpenAI client completes a function round trip through
+  `POST /v1/responses`, streamed and not streamed, with every call admitted and settled once.
 
 ## Assumptions
 
@@ -996,8 +1023,9 @@ the sandbox service nor a client can change (research D52). Full model:
   2c), added by the egress proxy to requests for the hosts they belong to (like Claude Code's
   network secrets, research O13), and a caching mirror in front of the default registries (research
   R10).
-- The OpenAI Responses API and the Anthropic Messages API on the route; provider keys on the route,
-  on the hosted platform and on self-hosted deployments (M1, M15).
+- The Anthropic Messages API on the route (tasks T076; OpenAI's Responses API is built, T048,
+  FR-050); provider keys on the route, on the hosted platform and on self-hosted deployments (M1,
+  M15, tasks T077).
 - A TypeScript SDK, a VS Code extension (after the ACP mode, if needed), and tools that run on the
   user's own machine (M16).
 - Adopting condensation for Runs that do not use the coding tool (M11).

@@ -524,3 +524,15 @@ registered: other git hosts were a later step of the coding agent's plan (016 T0
 The counts are 159 invariants, 964 invariant test cases, 1547 without the mutants, 2585 collected,
 1038 mutants and 55 gaps (1 open, 54 closed). Left for later (016 tasks): GitLab and Bitbucket,
 once the maintainer decides M20 (T075).
+
+## Phase 30: OpenAI's Responses API on the coding agent's route (a follow-up of phase 1 of the coding agent)
+
+- [X] T114 MEDIUM [US3] Let the OpenAI-compatible route serve OpenAI's Responses API, which Codex speaks alone (016: T048, research O36 and D82). Catalogue INV-INF-15 in `accounting` (aggregate InferenceUsageAttempt): `POST /v1/responses` is the route's own completion in a second dialect, checked whole before anything is spent and run through the same beginning as Chat Completions (`_begin`), so the one accounted attempt, the slot and the end after settlement of INV-INF-08 to INV-INF-14 hold for it; the caller's items reach the model in their order, each output only when it answers a call of the model's closest preceding turn, and each call keeps its id, its name and its namespace; a field that names stored state (`previous_response_id`, `conversation`, `prompt`, `background`, stored items) is refused by name and nothing is stored whatever `store` says; no tool is run, so every hosted tool is refused except web search, which is never offered to the model; and every field accepted without being applied is named in `X-ProjectDavid-Ignored-Params`. Prove it in `tests/invariants/test_openai_compat.py` (10 new test functions, 28 cases; the refused credentials and the read-only key's 403 are also checked on the new path) and add the required mutants M-INF15-01 to M-INF15-21 and M-INF10-02 (22); the finds of M-INF09-07, M-INF11-03, M-INF11-08, M-INF12-01 and M-INF13-03 follow the code [done in `apps/core`, 2026-12-19, with no amendment of the constitution: the route keeps no state and runs no tool; the real Codex CLI and the official client were run against the route (016 SC-014)] (INV-INF-15) [context tasks: 016: T048; 007: T013]
+- [X] T115 LOW Bring the documents in line: the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the accounting row in `data-model.md`, the specs of 007 and 016, and the rendered contracts [done 2026-12-19]
+
+**Checkpoint (2026-12-19, the Responses API)**: one invariant is catalogued and proved, none encoded
+as an expected failure; 1060 of 1060 mutants are killed (the 22 new ones). No gap is registered: the
+Responses API was a later step of the coding agent's plan (016 D3, T048), not a flaw. The counts are
+160 invariants, 992 invariant test cases, 1581 without the mutants, 2641 collected, 1060 mutants
+and 55 gaps (1 open, 54 closed). Left for later (016 tasks): the Anthropic Messages API (T076) and
+provider keys on the route, once the maintainer decides M1 (T077).
