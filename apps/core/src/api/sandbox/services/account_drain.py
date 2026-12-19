@@ -49,12 +49,18 @@ class SandboxActivity:
 
 activity = SandboxActivity()
 
+#: The directories under which a drain finds an owner's files, unless the caller names others.
+DEFAULT_ROOTS = (Path("/app/account_executions"), Path("/app/sessions"))
 
-def namespace_idle(proc_root=Path("/proc")):
+
+def namespace_idle(proc_root=Path("/proc"), allowed=frozenset()):
     """Only accept the verified deployment shape: supervisor + one worker.
 
     Any extra PID, unreadable procfs, or different supervisor layout blocks
     erasure. This is not proof of isolation against a compromised host.
+    ``allowed`` names the processes of other owners' live coding sessions
+    (spec 016): their sandboxes mount only their own workspaces, so they need
+    not end before another account is drained.
     """
     try:
         pid = os.getpid()
@@ -65,7 +71,7 @@ def namespace_idle(proc_root=Path("/proc")):
         pids = {
             int(entry.name) for entry in proc_root.iterdir() if entry.name.isdecimal()
         }
-        return pids == {1, pid}
+        return pids - set(allowed) == {1, pid}
     except (OSError, ValueError):
         return False
 
@@ -80,13 +86,13 @@ def _directory(path):
     return True
 
 
-def drain_account(owner_id, *, rooms_busy=False, roots=None):
+def drain_account(owner_id, *, rooms_busy=False, roots=None, allowed_pids=frozenset()):
     if not isinstance(owner_id, str) or not owner_id:
         raise DrainBlocked("Missing account owner.")
-    if activity.is_busy() or rooms_busy or not namespace_idle():
+    if activity.is_busy() or rooms_busy or not namespace_idle(allowed=allowed_pids):
         raise DrainBlocked("Sandbox is not quiescent.")
     if roots is None:
-        roots = (Path("/app/account_executions"), Path("/app/sessions"))
+        roots = DEFAULT_ROOTS
     if not shutil.rmtree.avoids_symlink_attacks:
         raise DrainBlocked("Safe workspace removal is unavailable.")
     digest = hashlib.sha256(owner_id.encode("utf-8")).hexdigest()
@@ -105,5 +111,5 @@ def drain_account(owner_id, *, rooms_busy=False, roots=None):
         remove_tree(str(target))
         if _directory(target):
             raise DrainBlocked("Workspace removal is incomplete.")
-    if not namespace_idle():
+    if not namespace_idle(allowed=allowed_pids):
         raise DrainBlocked("Sandbox quiescence changed during cleanup.")

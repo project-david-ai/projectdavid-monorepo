@@ -14,7 +14,7 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 22 | 0 | 0 | 22 |
 | **all** | 22 | 0 | 0 | 22 |
 
-47 test functions prove them, 0 open gaps touch them (13 closed) and 107 mutants are required to be killed.
+47 test functions prove them, 0 open gaps touch them (13 closed) and 108 mutants are required to be killed.
 
 ## Verify
 
@@ -31,7 +31,7 @@ The first command runs the modules that hold this context's proofs, the second a
 
 ### INV-AUT-01: aggregate ToolAuthority, enforced
 
-A model's request is never an authorisation. A tool call that names a tool the dispatcher routes to a platform handler (the sandboxed and outbound tools, file search, the scratchpad and the delegation tools) runs only if the Assistant's own declaration authorises that name: a platform tool type authorises the functions that type provides, and a function definition authorises only the orchestration tools that may be declared that way. A call that is not authorised is refused with a message to the model and no handler runs, in every execution mode. The decision fails closed: an Assistant whose declaration cannot be read authorises nothing, and a malformed declaration authorises nothing.
+A model's request is never an authorisation. A tool call that names a tool the dispatcher routes to a platform handler (the sandboxed and outbound tools, file search, the scratchpad and the delegation tools) runs only if the Assistant's own declaration authorises that name: a platform tool type authorises the functions that type provides, and a function definition authorises only the orchestration tools that may be declared that way. The coding tool's two functions are authorised by neither: only by the snapshot of an Agent Mode Run that declares the coding tool (INV-COD-01). A call that is not authorised is refused with a message to the model and no handler runs, in every execution mode. The decision fails closed: an Assistant whose declaration cannot be read authorises nothing, and a malformed declaration authorises nothing.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py::authorised_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls`
 - Tests: `test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides`, `test_execution_authority.py::test_a_function_declaration_authorises_only_the_orchestration_tools`, `test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare`, `test_execution_authority.py::test_only_the_assistants_own_declaration_is_read_to_decide`, `test_execution_authority.py::test_the_platforms_own_ephemeral_assistants_keep_the_tools_they_were_built_to_use`
@@ -40,12 +40,12 @@ A model's request is never an authorisation. A tool call that names a tool the d
 
 ### INV-AUT-02: aggregate ToolAuthority, enforced
 
-There is one list of routed tools. The names the dispatcher sends to a platform handler, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide and the platform's tool lists are the same set (a research worker is offered a subset), so a handler cannot be added to the dispatcher without the decision covering it.
+There is one list of routed tools. The names the dispatcher sends to a platform handler, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset), so a handler cannot be added to the dispatcher without the decision covering it.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin`
 - Tests: `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
 - Closed gaps: GAP-31 (medium)
-- Mutants: M-AUT02-01, M-AUT02-02, M-AUT02-03
+- Mutants: M-AUT02-01, M-AUT02-02, M-AUT02-03, M-AUT02-04
 
 ### INV-AUT-03: aggregate RunBookkeeping, enforced
 
@@ -259,6 +259,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT02-01 | INV-AUT-02 | `apps/core/src/api/entities_api/services/tool_authority.py` | The delegation tools drop out of the registry, so the dispatcher routes names that the decision does not know. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names` |
 | M-AUT02-02 | INV-AUT-02 | `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py` | An MCP alias may take the name of a routed platform tool, so a tool a tenant registers shadows the platform's. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names` |
 | M-AUT02-03 | INV-AUT-02 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | The gate goes back to a list of its own that leaves out the scratchpad and the delegation tools, so those run without a declaration. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names` |
+| M-AUT02-04 | INV-AUT-02 | `apps/core/src/api/entities_api/services/tool_authority.py` | The coding tool's names drop out of the registry, so the dispatcher routes names that the MCP alias check does not reserve. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names` |
 | M-AUT03-01 | INV-AUT-03 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | The owner a delegation acts for is no longer reserved, so a client writes it into a Run. | `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` |
 | M-AUT03-02 | INV-AUT-03 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | The place of a Run in a delegation tree is no longer reserved, so a client attaches its Run to someone else's tree. | `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` |
 | M-AUT03-03 | INV-AUT-03 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | The policy names the reserved keys and never refuses a write. | `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` |

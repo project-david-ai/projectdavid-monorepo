@@ -13,7 +13,9 @@ name: Sandbox isolation
 #           the start-up check is ready and the probes pass inside the container. The container
 #           holds only the settings that the sandbox reads and reaches only its own network,
 #           which only the API shares (INV-SBX-11), under the dev compose file and under the one
-#           that the platform package starts.
+#           that the platform package starts. A coding session whose Run declares an allow-list
+#           downloads from PyPI and GitHub through the compose file's egress proxy, and nothing
+#           else leaves (spec 016, phase 2b).
 #
 # Isolation is REQUIRED here: a runner that cannot run a runtime fails the job instead of skipping
 # its tests (SANDBOX_ISOLATION_REQUIRED), so this check cannot pass by doing nothing. It is a
@@ -29,6 +31,8 @@ on:
     branches: [main, dev]
     paths:
       - apps/core/src/api/sandbox/**
+      - apps/core/src/api/entities_api/egress/**
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**
       - apps/core/docker-compose.dev.example.yml
@@ -41,6 +45,8 @@ on:
     branches: [dev]
     paths:
       - apps/core/src/api/sandbox/**
+      - apps/core/src/api/entities_api/egress/**
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**
       - apps/core/docker-compose.dev.example.yml
@@ -138,6 +144,21 @@ jobs:
           for runtime in firejail gvisor; do
             python -m sandbox.cli.doctor --runtime "$runtime" || true
           done
+
+      # Coding sessions (spec 016) run in a root filesystem of their own: the image's `standard`
+      # environment, built from the same Dockerfile stage and unpacked here, owned by root and
+      # read-only for the user that runs the probes.
+      - name: Prepare the coding environment root
+        run: |
+          set -euo pipefail
+          docker build --quiet --target coding-standard -t coding-standard-probe \
+            -f apps/core/docker/sandbox/Dockerfile apps/core
+          container="$(docker create coding-standard-probe)"
+          sudo mkdir -p /srv/coding-root/standard
+          docker export "$container" | sudo tar -x -C /srv/coding-root/standard
+          docker rm "$container" >/dev/null
+          sudo chmod 0755 /srv/coding-root /srv/coding-root/standard
+          echo 'CODING_ENVIRONMENTS={"standard": {"root": "/srv/coding-root/standard", "workspace_path": "/workspace"}}' >> "$GITHUB_ENV"
 
       # --confcutdir keeps apps/core/tests/conftest.py (database and Redis stubs for Core's unit
       # tests) out of this run: the probes need neither.
@@ -239,6 +260,74 @@ jobs:
           assert state["state"] == "ready" and state["runtime"] == "gvisor", state
           assert state["unsafe"] is False, state
           '
+
+      # Coding sessions (spec 016) start in the real image: gVisor and the image's own `standard`
+      # environment, which the service checks the way it does at start-up.
+      - name: Coding sessions are ready in the image
+        working-directory: apps/core
+        run: |
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python sandbox -c '
+          import os
+          from sandbox.services.coding.service import CodingService
+          from sandbox.services.isolation import startup_check
+          from sandbox.services.isolation.selection import create_runtime
+          assert startup_check()["state"] == "ready"
+          service = CodingService.from_env(os.environ, create_runtime(os.environ))
+          print(service.status())
+          assert service.ready and service.status()["environments"] == ["standard"], service.status()
+          '
+
+      # Coding workspaces outlive the sandbox container (spec 016, T054): the compose file keeps
+      # them on a named volume, which the image's own directory gives to the service user. A
+      # session in one container writes a file to its workspace; a session of a later Run, in a
+      # new container, reads it back.
+      - name: Coding workspaces outlive the sandbox container
+        working-directory: apps/core
+        run: |
+          probe='
+          import asyncio, os, sys
+          from sandbox.services.coding.service import CallAdmission, CodingService
+          from sandbox.services.isolation.selection import create_runtime
+          run, command, expected = sys.argv[1:4]
+          service = CodingService.from_env(os.environ, create_runtime(os.environ))
+          assert service.ready, service.status()
+          admission = CallAdmission(
+              owner_id="owner_volume_probe", thread_id="thread_volume_probe",
+              run_id="run_" + run, attempt_id="ep_" + run, action_id="act_volume_probe",
+              mode="build", environment="standard",
+          )
+          async def main():
+              try:
+                  return await service.call(admission, "terminal", {"command": command})
+              finally:
+                  await service.close_all()
+          result = asyncio.run(main())
+          print(result["text"])
+          lines = [
+              line.strip() for line in result["text"].splitlines()
+              if line.strip() and not line.startswith("[exit code:")
+          ]
+          assert lines and lines[-1] == expected, result
+          '
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python sandbox \
+            -c "$probe" first 'echo kept-by-the-volume > kept.txt && cat kept.txt' kept-by-the-volume
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python sandbox \
+            -c "$probe" second 'cat kept.txt' kept-by-the-volume
+
+      # Network for coding sessions (spec 016, phase 2b), on the real internet: the compose file's
+      # egress proxy is started with network on, and a session in the sandbox container installs
+      # from PyPI with pip and clones from GitHub with git through it, while an off-list host, an
+      # address, the metadata address, a name of the stack, an upload, a credential and a push are
+      # refused, and nothing goes around the proxy. The proxy runs as an unprivileged user with
+      # no capability, on its own network, behind its own rules, and logs no path or header. The
+      # sandbox image stands in for the API image that the proxy runs from in a deployment (that
+      # image is not built here), with Core's source mounted read-only; every other setting of
+      # the service is the compose file's.
+      - name: Coding sessions download through the egress proxy, and nothing else leaves
+        working-directory: apps/core
+        run: >-
+          python tests/sandbox_isolation/coding_network.py
+          --egress-image "${COMPOSE_PROJECT_NAME}-sandbox"
 
       # The retired switch chooses nothing, and an unsafe runtime is refused without the
       # acknowledgement, in the real image and with the generated configuration.

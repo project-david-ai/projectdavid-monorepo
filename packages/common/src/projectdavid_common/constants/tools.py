@@ -8,6 +8,8 @@ PLATFORM_TOOLS = [
     "perform_web_search",
     "vector_store_search",
     "computer",
+    # The coding tool's type (spec 016); its functions are terminal and file_editor.
+    "coding",
     # "delegate_research_task",
     # "delegate_engineer_task",
     # "read_scratchpad",

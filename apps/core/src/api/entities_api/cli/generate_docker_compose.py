@@ -389,6 +389,12 @@ services:
     volumes:
       - ./src/api/sandbox:/app/sandbox
       - /tmp/sandbox_logs:/app/logs
+      # The coding workspaces (spec 016) live on a volume of their own, so that they outlive the
+      # container until their retention ends; only the sandbox mounts it.
+      - coding_workspaces:/app/coding_workspaces
+      # The egress proxy's sockets (phase 2b), read-only: a session whose Run has network gets
+      # its own socket from here, and the service asks the proxy for it.
+      - coding_egress:/run/coding-egress:ro
     # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
     # with no value takes it from .env or the shell, and stays unset when neither has it.
     # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
@@ -413,9 +419,82 @@ services:
       - SANDBOX_LIMIT_TMP_MB
       - SANDBOX_LIMIT_WORKSPACE_MB
       - SANDBOX_LIMIT_OUTPUT_MB
+      # Coding sessions (spec 016): every one has a bounded default.
+      - CODING_ENVIRONMENTS
+      - CODING_WORKSPACE_ROOT
+      - CODING_WORKSPACE_BYTES
+      - CODING_WORKSPACE_RETENTION_SECONDS
+      - CODING_SESSIONS_PER_OWNER
+      - CODING_SESSION_IDLE_SECONDS
+      - CODING_SESSION_LIFETIME_SECONDS
+      - CODING_SESSION_MEMORY_BYTES
+      - CODING_SESSION_PROCESSES
+      - CODING_SESSION_TMP_BYTES
+      - CODING_SESSION_CPUS
+      - CODING_SESSION_CPU_SECONDS
+      - CODING_CALL_TIMEOUT_SECONDS
+      - CODING_CALL_MAX_TIMEOUT_SECONDS
+      - CODING_NO_OUTPUT_SECONDS
+      - CODING_MAX_OUTPUT_CHARS
+      - CODING_MAX_EDIT_BYTES
+      - CODING_UNDO_DEPTH
+      - CODING_EGRESS_RUN_DIR
     # A network of its own that only the API shares, with no route out (INV-SBX-11).
     networks:
       - sandbox_network
+
+  # The egress proxy of coding sessions (spec 016, phase 2b): a session whose Run declares an
+  # allow-list reaches out through it and nothing else. It runs Core's API image with an entry
+  # point of its own, on a network that no other service joins, and shares with the sandbox only
+  # the volume of its sockets. It serves no session until CODING_EGRESS_ENABLED is true; then it
+  # creates the deployment's egress CA, once, in a volume that only it mounts.
+  coding-egress:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+    container_name: coding_egress
+    restart: always
+    # Root only to put its network rules in place (NET_ADMIN) and to give its sockets' volume to
+    # the unprivileged user that it becomes before it serves anything (CHOWN, SETUID, SETGID);
+    # by then it holds no capability at all (INV-COD-15).
+    user: "0:0"
+    entrypoint: ["python", "-m", "src.api.entities_api.egress"]
+    command: []
+    working_dir: /app
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - coding_egress:/run/coding-egress
+      - coding_egress_ca:/var/lib/coding-egress-ca
+    # Only the proxy's own settings, never the whole .env: it holds no credential.
+    environment:
+      - CODING_EGRESS_ENABLED
+      - CODING_EGRESS_RUN_DIR
+      - CODING_EGRESS_CA_CERT_FILE
+      - CODING_EGRESS_CA_KEY_FILE
+      - CODING_EGRESS_REQUESTS_PER_MINUTE
+      - CODING_EGRESS_MAX_CONNECTIONS
+      - CODING_EGRESS_BYTES_IN
+      - CODING_EGRESS_BYTES_OUT
+      - CODING_EGRESS_REQUEST_SECONDS
+    # Public resolvers: its rules refuse the private addresses that a host's own resolver often
+    # has, and a resolver inside a private network could answer a public name with an internal
+    # address.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    networks:
+      - coding_egress_network
 
   samba:
     image: dperson/samba
@@ -455,6 +534,9 @@ volumes:
   qdrant_storage:
   redis_data:
   ollama_data:
+  coding_workspaces:
+  coding_egress:
+  coding_egress_ca:
 
 networks:
   my_custom_network:
@@ -469,6 +551,12 @@ networks:
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated
       com.docker.network.bridge.gateway_mode_ipv6: isolated
+
+  # The egress proxy's network (spec 016, phase 2b): a way out to the internet and nothing else
+  # of the stack; no other service joins it. Inside its own namespace the proxy also refuses
+  # private, link-local and metadata addresses (INV-COD-15).
+  coding_egress_network:
+    driver: bridge
 """
 
     output_path.write_text(compose_yaml, encoding="utf-8")

@@ -1,6 +1,7 @@
 import hmac
 import json
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import (
@@ -13,8 +14,14 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel
-from sandbox.services.account_drain import DrainBlocked, activity, drain_account
+from sandbox.services.account_drain import (
+    DEFAULT_ROOTS,
+    DrainBlocked,
+    activity,
+    drain_account,
+)
 from sandbox.services.code_execution_service import StreamingCodeExecutionHandler
+from sandbox.services.coding import installed as coding_installed
 from sandbox.services.core_artifacts import (
     admit_session,
     admit_session_context,
@@ -196,10 +203,24 @@ async def account_drain_endpoint(
         raise HTTPException(
             status_code=503, detail="Cannot verify pending erasure."
         ) from None
+    # The owner's coding sessions end first (reason ``erasure``), and the coding
+    # workspaces are drained with the owner's other sandbox directories; other owners'
+    # live sessions are the only processes the drain runs beside (spec 016, INV-COD-04).
+    # Without a coding service the drain is the one it always was.
+    coding = coding_installed.service()
+    beside = {}
+    if coding is not None:
+        await coding.close_owner(request.owner_id, "erasure")
+        beside["allowed_pids"] = frozenset(
+            coding.session_pids(except_owner=request.owner_id)
+        )
+        if coding.settings is not None:
+            beside["roots"] = (*DEFAULT_ROOTS, Path(coding.settings.workspace_root))
     try:
         drain_account(
             request.owner_id,
             rooms_busy=bool(room_manager.sessions or room_manager.connections),
+            **beside,
         )
     except (DrainBlocked, OSError):
         raise HTTPException(status_code=409, detail="Sandbox drain pending.") from None

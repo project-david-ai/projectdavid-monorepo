@@ -50,6 +50,8 @@ HANDLERS = {
     "read_scratchpad": "handle_read_scratchpad",
     "update_scratchpad": "handle_update_scratchpad",
     "append_scratchpad": "handle_append_scratchpad",
+    "terminal": "handle_terminal",
+    "file_editor": "handle_file_editor",
 }
 
 
@@ -71,6 +73,9 @@ ORCHESTRATION_BY_FUNCTION = {
     "scratchpad": {"read_scratchpad", "update_scratchpad", "append_scratchpad"},
     "delegation": {"delegate_research_task", "delegate_engineer_task"},
 }
+# The coding tool's two functions: no Assistant declaration authorises them, only the coding
+# declaration of the Run's own snapshot (spec 016, INV-COD-01; tests in test_coding_agent.py).
+CODING = {"terminal", "file_editor"}
 
 
 # --- the real dispatcher ---------------------------------------------------------------------
@@ -215,10 +220,13 @@ def test_a_declared_tool_type_authorises_exactly_the_functions_it_provides(db, m
         assert len(refusals) == len(names) - len(provided), tool_type
 
     # all five types together authorise every name that a platform type provides, and still not
-    # the delegation tools, which no platform type provides
+    # the delegation tools, which no platform type provides, nor the coding tool's functions,
+    # which only a Run's coding declaration authorises
     every_type = [{"type": tool_type} for tool_type in PROVIDED_BY_TYPE]
     ran, _ = _dispatch(db, make, every_type, names)
-    assert sorted(ran) == sorted(set(names) - ORCHESTRATION_BY_FUNCTION["delegation"])
+    assert sorted(ran) == sorted(
+        set(names) - ORCHESTRATION_BY_FUNCTION["delegation"] - CODING
+    )
 
 
 @pytest.mark.invariant("INV-AUT-01")
@@ -244,6 +252,8 @@ def test_a_function_declaration_authorises_only_the_orchestration_tools(db, make
         "scroll_web_page",
         "search_web_page",
         "perform_web_search",
+        "terminal",
+        "file_editor",
     }
 
 
@@ -381,6 +391,8 @@ def test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names(
     assert set(ROUTED_TOOL_NAMES) - provided == {
         "delegate_research_task",
         "delegate_engineer_task",
+        "terminal",
+        "file_editor",
     }
     assert set(PLATFORM_TOOL_MAP) == set(PLATFORM_TYPE_TOOL_NAMES)
     # an assistant can declare a function with these names only for the orchestration tools

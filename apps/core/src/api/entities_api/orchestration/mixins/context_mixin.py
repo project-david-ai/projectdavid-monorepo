@@ -20,6 +20,7 @@ from src.api.entities_api.orchestration.instructions.include_lists import (
 from src.api.entities_api.platform_tools.definitions.record_tool_decision import (
     record_tool_decision,
 )
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.utilities.safe_errors import SafeError
 
@@ -201,6 +202,11 @@ class ContextMixin:
                 continue
 
             tool_type = tool.get("type")
+
+            if tool_type == "coding":
+                # The coding tool's definitions depend on the Run's snapshot and mode; they
+                # are added for a coding Run only (spec 016), never passed on as they are.
+                continue
 
             if (
                 tool_type in PLATFORM_TOOL_MAP
@@ -846,6 +852,21 @@ class ContextMixin:
                 agent_mode=agent_mode,
                 web_access=web_access,
             )
+
+        # 1b. A coding Run (spec 016): the Run's own snapshot adds the coding tool's two
+        # definitions and its instruction block; a route that cannot call tools cannot drive
+        # it (INV-COD-01).
+        coding = getattr(self, "_coding", None)
+        if coding:
+            if tools_enabled is False:
+                raise SafeError(coding_tool.TEXT_CHAT_ONLY)
+            if not synthesis:
+                system_msg = {
+                    **system_msg,
+                    "content": coding_tool.extend_system_message(
+                        system_msg.get("content") or "", coding
+                    ),
+                }
 
         # 2. Retrieve message history. The private managed vision candidate
         # requires an authoritative owner and durable image/tool history.

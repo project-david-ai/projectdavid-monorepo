@@ -17,6 +17,8 @@ PLATFORM_TOOLS = [
     "read_scratchpad",
     "update_scratchpad",
     "append_scratchpad",
+    "terminal",
+    "file_editor",
 ]
 
 

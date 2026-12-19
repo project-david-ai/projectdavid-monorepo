@@ -25,7 +25,7 @@ def pages():
 
 
 def test_reference_is_complete_and_ordered(pages):
-    assert len(pages) == 16
+    assert len(pages) == 17
     orders = [int(p.split("nav_order: ")[1].splitlines()[0]) for p in pages.values()]
     assert len(orders) == len(set(orders))
     assert all(generator.MARKER in p for p in pages.values())

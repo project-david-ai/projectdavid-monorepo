@@ -158,6 +158,9 @@ def worker_factory(monkeypatch):
             "stream": stream,
             "_update_stream_state": update_stream_state,
             "_flag_empty_turn": flag_empty_turn,
+            "_completion_budget": load_method(
+                "mixins/coding_mixin.py", "CodingMixin", "_completion_budget", {}
+            ),
         },
     )
 

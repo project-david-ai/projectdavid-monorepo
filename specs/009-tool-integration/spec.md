@@ -169,8 +169,17 @@ Full model: [data-model.md](data-model.md).
 - Search providers and other outbound integrations that take no tenant- or model-chosen URL are
   out of scope.
 - The code interpreter is not an outbound fetch of the platform: code that a model wrote has no
-  network under an isolating runtime, so it is governed by principle IX and the execution sandbox
-  ([013](../013-execution-sandbox/spec.md)), not by the outbound policy of this context.
+  network of its own under an isolating runtime, so it is governed by principle IX and the
+  execution sandbox ([013](../013-execution-sandbox/spec.md)), not by the outbound policy of this
+  context. Since constitution v3.0.0 (2026-12-19) the requests that a coding session makes through
+  the platform's egress proxy ([016](../016-coding-agent/contracts/egress-and-abuse.md)) are
+  outbound fetches of the platform: the proxy resolves each listed host name with this context's
+  `resolve_public_destination`, forwards only when every address is public and pins the checked
+  address for the session (INV-COD-15, in the context `coding`). It does not offer the operator's
+  allow-list of private origins (016 T058), so it refuses every private address. A name that does
+  not resolve raises `DestinationUnresolved`, a kind of the policy's error, so that the proxy tells
+  the guest that the host cannot be reached instead of refused (016 research E47); every other
+  caller still treats it as a refusal.
 - The agent harness ([014](../014-agent-harness/spec.md)) changes no tool rule: the opt-in gate of
   platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
   ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent

@@ -53,6 +53,9 @@ PLANNED_FAILURES = {
     "JSONDecodeError",
     "ValidationError",
     "UsageValidationError",
+    # The coding helper's refusals (sandbox/services/coding/helper.py): every raise passes one
+    # of that module's fixed texts, whose placeholders take numbers only.
+    "EditRefused",
 }
 LOG_METHODS = {
     "debug",

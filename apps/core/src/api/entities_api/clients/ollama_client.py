@@ -134,6 +134,67 @@ def _strip_data_uri(uri: str) -> str:
     return uri
 
 
+# ── Tool exchanges ────────────────────────────────────────────────────────────
+
+
+class OllamaHistoryError(ValueError):
+    """A tool call whose arguments are not a JSON object, which Ollama's chat API refuses."""
+
+
+def _call_arguments(arguments: Any) -> Dict[str, Any]:
+    if arguments is None or arguments == "":
+        return {}
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            raise OllamaHistoryError("Tool call arguments are not JSON.") from None
+    if not isinstance(arguments, dict):
+        raise OllamaHistoryError("Tool call arguments are not a JSON object.")
+    return arguments
+
+
+def ollama_chat_history(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The messages with every tool exchange in the shape that Ollama's /api/chat reads.
+
+    OpenAI clients, and the history that Core saves, carry a call's arguments as a JSON
+    string. Ollama's chat API takes them only as an object and refuses the whole request
+    otherwise (HTTP 400), so the turn after any tool call failed. As Ollama's own
+    OpenAI-compatible endpoint does, each call keeps its id and name and gets its arguments as
+    the object they encode, and each result keeps its ``tool_call_id`` and gets the
+    ``tool_name`` of the call it answers. Other messages pass unchanged. Arguments that are not
+    a JSON object raise ``OllamaHistoryError``, as Ollama's own endpoint refuses them.
+    """
+    names: Dict[str, str] = {}
+    out: List[Dict[str, Any]] = []
+    for message in messages:
+        calls = message.get("tool_calls")
+        if message.get("role") == "assistant" and calls:
+            converted = []
+            for call in calls:
+                function = call.get("function") or {}
+                name = function.get("name")
+                entry: Dict[str, Any] = {
+                    "function": {
+                        "name": name,
+                        "arguments": _call_arguments(function.get("arguments")),
+                    }
+                }
+                call_id = call.get("id")
+                if isinstance(call_id, str) and call_id:
+                    entry["id"] = call_id
+                    if isinstance(name, str):
+                        names[call_id] = name
+                converted.append(entry)
+            message = {**message, "tool_calls": converted}
+        elif message.get("role") == "tool" and not message.get("tool_name"):
+            name = message.get("name") or names.get(message.get("tool_call_id") or "")
+            if name:
+                message = {**message, "tool_name": name}
+        out.append(message)
+    return out
+
+
 # ── Core streaming function ───────────────────────────────────────────────────
 
 
@@ -146,8 +207,12 @@ async def stream_ollama_raw(
     max_tokens: int = 10_000,
     think: bool = False,
     tools: List[Dict] | None = None,
+    top_p: float | None = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     url = f"{base_url}/api/chat"
+
+    # Tool exchanges as Ollama's chat API reads them (arguments as objects, results named)
+    messages = ollama_chat_history(messages)
 
     # Normalise multimodal messages before dispatch
     if _is_multimodal(messages):
@@ -166,6 +231,9 @@ async def stream_ollama_raw(
             "num_predict": max_tokens,
         },
     }
+    # An Assistant's top_p (1.0 unless set otherwise) is one of Ollama's own options.
+    if top_p is not None:
+        payload["options"]["top_p"] = top_p
 
     if tools:
         payload["tools"] = tools
@@ -210,6 +278,7 @@ class OllamaNativeStream:
         think: bool = False,
         tools: List[Dict] | None = None,
         base_url: str | None = None,
+        top_p: float | None = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
 
         resolved_base_url = base_url or getattr(
@@ -224,6 +293,7 @@ class OllamaNativeStream:
             max_tokens=max_tokens,
             think=think,
             tools=tools,
+            top_p=top_p,
         ):
             yield chunk
 

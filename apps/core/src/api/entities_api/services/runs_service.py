@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.models.models import Assistant, Run, Thread
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.run_metadata_policy import (
@@ -268,6 +269,13 @@ class RunService:
 
             # Resolve tools: explicit Run override or Assistant defaults.
             tools_override = getattr(run_data, "tools", None)
+            # A Run may leave the Assistant's coding tool out, never add it or change it
+            # (spec 016, INV-COD-01): the mode and the environment are the Assistant's.
+            refusal = coding_tool.run_tools_refusal(
+                tools_override, assistant.tool_configs
+            )
+            if refusal is not None:
+                raise HTTPException(status_code=422, detail=refusal)
             effective_tools = (
                 tools_override
                 if tools_override is not None
@@ -456,6 +464,12 @@ class RunService:
             # Spec 014: an Agent Mode Run ends its ledger attempt in this transaction, so the
             # Run's status and its recorded outcome cannot differ, whoever ends the Run.
             harness_hooks.run_transitioned(db, run, status.value)
+            # Spec 016: its coding sessions close once that transaction commits (PI-16).
+            coding_tool.close_after_commit(
+                db,
+                run,
+                "cancelled" if status == StatusEnum.cancelled else "run_ended",
+            )
 
     @staticmethod
     def _lock_thread_for_status_write(db: Session, thread_id: Optional[str]) -> None:

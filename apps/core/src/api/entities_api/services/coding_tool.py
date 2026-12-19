@@ -1,0 +1,594 @@
+"""The coding tool of Agent Mode Runs (spec 016, phase 2a; contracts/coding-tools.md).
+
+An Assistant declares ``{"type": "coding", "mode": "plan" | "build"}`` (and optionally an
+``environment``). A Run snapshots its tools when it is created, and that snapshot alone decides
+what the Run is offered (INV-COD-01): the two tools ``terminal`` and ``file_editor``, the
+instruction block, and the mode. Nothing in a request switches them on or widens the mode, and
+a Run without the declaration is offered nothing new.
+
+This module holds the parts that do not depend on the engine: the declaration's rules and fixed
+texts, the definitions the model sees, the short-lived token of each call, Core's admission of a
+call under the Run's row lock (INV-COD-05, PI-16), and the best-effort notice that closes a
+Run's sessions when its attempt ends.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from typing import Any, AsyncIterator, Iterable, Mapping, Optional
+
+import httpx
+import jwt
+
+from src.api.entities_api.egress import policy as egress_policy
+from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
+
+log = logging.getLogger(__name__)
+
+CODING_TYPE = "coding"
+TERMINAL = "terminal"
+FILE_EDITOR = "file_editor"
+CODING_TOOL_NAMES: frozenset[str] = frozenset({TERMINAL, FILE_EDITOR})
+MODES = ("plan", "build")
+DEFAULT_ENVIRONMENT = "standard"
+EDITOR_COMMANDS = {
+    "build": ["view", "create", "str_replace", "insert", "undo_edit"],
+    "plan": ["view"],
+}
+DECLARATION_FIELDS = frozenset(
+    {"type", "mode", "environment", "network", "allowed_hosts"}
+)
+TOKEN_SECONDS = 60
+TOKEN_TYPE = "coding"  # nosec B105 - a token type, not a secret
+TOKEN_SCOPE = "coding"  # nosec B105 - a scope name, not a secret
+
+# Fixed texts (contracts/coding-tools.md, sections 1, 5 and 6).
+TEXT_NEEDS_AGENT_MODE = "The coding tool needs Agent Mode."
+TEXT_MODE = "The coding tool needs a mode: plan or build."
+TEXT_ENVIRONMENT = (
+    "The coding tool names an environment that this deployment does not have."
+)
+TEXT_ONCE = "An Assistant can declare the coding tool only once."
+TEXT_FIELD = "The coding tool has a field that it does not know."
+TEXT_NETWORK = egress_policy.TEXT_NETWORK
+TEXT_HOST_INVALID = egress_policy.TEXT_HOST_INVALID
+TEXT_HOST_COUNT = egress_policy.TEXT_HOST_COUNT
+TEXT_HOST_DENIED = egress_policy.TEXT_HOST_DENIED
+TEXT_RUN_OVERRIDE = "A Run cannot switch on or change the coding tool."
+TEXT_CHAT_ONLY = "The coding tool needs a model that can call tools."
+TEXT_CUT_OFF = (
+    "Your last reply was cut off before its tool call was complete. "
+    "Make the change in smaller steps."
+)
+TEXT_UNAVAILABLE = "The coding session is not available."
+TEXT_ENDED = "The coding session ended."
+TEXT_PLAN = "This Run is in plan mode: the workspace is read-only."
+TEXT_PARAMETER = "A parameter that this command needs is missing or not valid."
+TEXT_NAME_TAKEN = (
+    "An Assistant that declares the coding tool cannot have a function named terminal or "
+    "file_editor."
+)
+
+#: The most output a call shows a client, as the model's view is capped (contracts,
+#: coding-tools.md section 3): the sandbox's ``CODING_MAX_OUTPUT_CHARS`` by default.
+DEFAULT_MAX_OUTPUT_CHARS = 30_000
+#: How long a call may be silent before Core gives up on the sandbox's answer: the longest
+#: call timeout, the session's start and a margin.
+CALL_READ_SECONDS = 720
+
+#: Routes that answer with text only (research E32): a coding Run cannot be driven by them.
+CHAT_ONLY_MODELS = frozenset({"deepseek-ai/deepseek-flash"})
+
+
+def is_chat_only(model: Any) -> bool:
+    return isinstance(model, str) and model.strip().lower() in CHAT_ONLY_MODELS
+
+
+def completion_cap(model: Any) -> Optional[int]:
+    """What a coding Run asks for when its Assistant leaves the maximum on Auto (FR-021).
+
+    A managed model's completion cap from the registry; for the deployment's own models
+    (``vllm/`` and ``ollama/``), the cap in the operator's ``MODEL_LIMITS`` or 4,096; for any
+    other model, nothing: the request leaves the maximum to the provider, as it does today.
+    """
+    if not isinstance(model, str) or not model.strip():
+        return None
+    from src.api.entities_api.clients.bedrock_models import MODELS
+    from src.api.entities_api.services.model_limits import (
+        LOCAL_DEFAULT_COMPLETION_CAP,
+        LOCAL_PROVIDERS,
+        load_model_limits,
+    )
+
+    name = model.strip()
+    spec = MODELS.get(name.removeprefix("bedrock/"))
+    if spec is not None:
+        return spec.completion_cap
+    if name.split("/", 1)[0] in LOCAL_PROVIDERS:
+        limits = load_model_limits().get(name)
+        if limits is not None and limits.max_completion_tokens:
+            return limits.max_completion_tokens
+        return LOCAL_DEFAULT_COMPLETION_CAP
+    return None
+
+
+# -- the declaration ------------------------------------------------------------------------
+
+
+def environment_names(environ: Mapping[str, str] | None = None) -> frozenset[str]:
+    """The names of the operator's environments (``CODING_ENVIRONMENTS``), as the sandbox
+    reads them; unset, the coding toolset of the sandbox image (``standard``)."""
+    environ = os.environ if environ is None else environ
+    raw = (environ.get("CODING_ENVIRONMENTS") or "").strip()
+    if not raw:
+        return frozenset({DEFAULT_ENVIRONMENT})
+    try:
+        document = json.loads(raw)
+    except ValueError:
+        return frozenset()
+    if not isinstance(document, dict):
+        return frozenset()
+    return frozenset(name for name in document if isinstance(name, str))
+
+
+def coding_entries(tools: Any) -> list[dict[str, Any]]:
+    return [
+        tool
+        for tool in (tools if isinstance(tools, (list, tuple)) else ())
+        if isinstance(tool, dict) and tool.get("type") == CODING_TYPE
+    ]
+
+
+def declaration_refusal(
+    tools: Any,
+    *,
+    agent_mode: Any,
+    environ: Mapping[str, str] | None = None,
+    owner_id: Any = None,
+) -> Optional[str]:
+    """The fixed text that refuses a declaration the rules do not allow (422 at the
+    Assistant's routes), or None when ``tools`` may be stored. ``owner_id`` is the owner
+    of the Assistant: only a permitted owner may declare network (phase 2b)."""
+    entries = coding_entries(tools)
+    if not entries:
+        return None
+    if len(entries) > 1:
+        return TEXT_ONCE
+    entry = entries[0]
+    if set(entry) - DECLARATION_FIELDS:
+        return TEXT_FIELD
+    if entry.get("mode") not in MODES:
+        return TEXT_MODE
+    environment = entry.get("environment", DEFAULT_ENVIRONMENT)
+    if not isinstance(environment, str) or environment not in environment_names(
+        environ
+    ):
+        return TEXT_ENVIRONMENT
+    # The allow-listed network (phase 2b): the operator's switch, the owner's permission,
+    # exact names, their number and the deny list (contracts/egress-and-abuse.md, 1).
+    refusal = egress_policy.declaration_refusal(
+        entry, owner_id=owner_id, config=egress_policy.egress_config(environ)
+    )
+    if refusal is not None:
+        return refusal
+    if CODING_TOOL_NAMES & set(function_names(tools)):
+        return TEXT_NAME_TAKEN
+    if not is_agent_mode(agent_mode):
+        return TEXT_NEEDS_AGENT_MODE
+    return None
+
+
+def function_names(tools: Any) -> list[str]:
+    """The names of the function definitions in an Assistant's ``tools``."""
+    names = []
+    for tool in tools if isinstance(tools, (list, tuple)) else ():
+        if not isinstance(tool, dict) or tool.get("type") != "function":
+            continue
+        function = tool.get("function")
+        name = function.get("name") if isinstance(function, dict) else None
+        if isinstance(name, str):
+            names.append(name)
+    return names
+
+
+def declaration(tools: Any) -> Optional[dict[str, Any]]:
+    """The one valid declaration in ``tools``, normalised; None for anything else.
+
+    ``network`` is ``none`` or ``allowlist``; with ``allowlist``, ``allowed_hosts`` holds the
+    owner's valid additions. Whether a session gets network is the EgressPolicy's decision,
+    taken when the session opens (``egress``).
+    """
+    entries = coding_entries(tools)
+    if len(entries) != 1:
+        return None
+    entry = entries[0]
+    mode = entry.get("mode")
+    environment = entry.get("environment", DEFAULT_ENVIRONMENT)
+    if mode not in MODES or not isinstance(environment, str) or not environment:
+        return None
+    network = entry.get("network", egress_policy.NONE)
+    result: dict[str, Any] = {"mode": mode, "environment": environment}
+    if network == egress_policy.ALLOWLIST:
+        result["network"] = network
+        result["allowed_hosts"] = egress_policy.normalised_hosts(
+            entry.get("allowed_hosts")
+        )
+    else:
+        result["network"] = egress_policy.NONE
+    return result
+
+
+def run_declaration(run: Any) -> Optional[dict[str, Any]]:
+    """What the Run's own snapshot declares: the only source of the coding tool's offer."""
+    if run is None or not run_is_agent_mode(run):
+        return None
+    return declaration(getattr(run, "tools", None))
+
+
+def egress(
+    coding: Optional[Mapping[str, Any]],
+    owner_id: Any,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """The session's EgressPolicy (phase 2b): ``{"network": "none"}``, or ``allowlist`` with
+    its hosts, from the Run's snapshot and the operator's settings as they are now."""
+    return egress_policy.session_policy(
+        coding, owner_id=owner_id, config=egress_policy.egress_config(environ)
+    )
+
+
+def load_run_declaration(run_id: str) -> Optional[dict[str, Any]]:
+    """``run_declaration`` of the stored Run with its EgressPolicy (the engine reads it once
+    per call): the instruction block and the terminal's description say what it allows.
+    """
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.models.models import Run
+
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        coding = run_declaration(run)
+        if coding is None:
+            return None
+        return {**coding, "egress": egress(coding, getattr(run, "user_id", None))}
+
+
+def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
+    """A Run's tools may leave the coding tool out, never add it or change it: the fixed
+    text that refuses them, or None."""
+    requested = coding_entries(run_tools)
+    if not requested:
+        return None
+    declared = coding_entries(assistant_tools)
+    if len(requested) != 1 or len(declared) != 1 or requested[0] != declared[0]:
+        return TEXT_RUN_OVERRIDE
+    return None
+
+
+# -- what the model is offered ---------------------------------------------------------------
+
+
+#: The terminal description's ``{network}`` sentence (contracts/coding-tools.md, 2).
+NETWORK_NONE = "There is no network."
+NETWORK_ALLOWLIST = (
+    "Downloads over HTTPS from the allowed hosts work through the configured proxy; "
+    "nothing else on the network does."
+)
+
+
+def has_network(coding: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the session's EgressPolicy (``coding["egress"]``) is the allow-list."""
+    policy = coding.get("egress") if coding else None
+    return (
+        isinstance(policy, Mapping)
+        and policy.get("network") == egress_policy.ALLOWLIST
+        and bool(policy.get("hosts"))
+    )
+
+
+def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]]:
+    commands = EDITOR_COMMANDS["build" if mode == "build" else "plan"]
+    terminal = {
+        "type": "function",
+        "function": {
+            "name": TERMINAL,
+            "description": (
+                "Run a command in a persistent bash shell inside the workspace sandbox. "
+                "The working directory and environment persist between calls. "
+                f"{NETWORK_ALLOWLIST if network else NETWORK_NONE} "
+                "A call returns when the command finishes, after 30 seconds without "
+                "new output, or at its timeout; a command that is still running keeps "
+                "running. With is_input, the text is typed into the running program (C-c "
+                "interrupts it); an empty command reads more output. Long output keeps its "
+                "head and tail."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "is_input": {"type": "boolean", "default": False},
+                    "timeout": {"type": "number", "minimum": 1, "maximum": 600},
+                    "reset": {"type": "boolean", "default": False},
+                },
+                "required": ["command"],
+            },
+        },
+    }
+    editor = {
+        "type": "function",
+        "function": {
+            "name": FILE_EDITOR,
+            "description": (
+                "View, create and edit files inside the workspace. Paths are absolute. "
+                "str_replace changes a text that occurs exactly once. create never "
+                "overwrites. undo_edit reverts the last change this tool made to a file."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "enum": list(commands)},
+                    "path": {"type": "string"},
+                    "file_text": {"type": "string"},
+                    "old_str": {"type": "string"},
+                    "new_str": {"type": "string"},
+                    "insert_line": {"type": "integer", "minimum": 0},
+                    "view_range": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "minItems": 2,
+                        "maxItems": 2,
+                    },
+                },
+                "required": ["command", "path"],
+            },
+        },
+    }
+    return [terminal, editor]
+
+
+def network_line(coding: Mapping[str, Any]) -> str:
+    """What the instruction block says of the network: none, or the hosts and the rules."""
+    if not has_network(coding):
+        return "There is no network: nothing can be downloaded or uploaded."
+    hosts = [str(host) for host in coding["egress"]["hosts"]]
+    return (
+        "Downloads over HTTPS work through the configured proxy from these hosts only: "
+        + ", ".join(hosts)
+        + ". Nothing can be uploaded or pushed, no credential can be sent, and every other "
+        "host, address or protocol is refused."
+    )
+
+
+def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") -> str:
+    """The instruction block of the coding tool (the include list of the ``coding`` type)."""
+    mode = coding.get("mode")
+    if mode == "build":
+        mode_line = "You are in build mode: you may change files in the workspace and run commands."
+    else:
+        mode_line = (
+            "You are in plan mode: the workspace is read-only. Read, search and run "
+            "commands to understand the code, and describe the change; do not try to "
+            "write files."
+        )
+    return "\n".join(
+        [
+            "### CODING WORKSPACE",
+            f"The workspace is at {workspace_path}. {network_line(coding)}",
+            mode_line,
+            (
+                "The environment has bash, the core utilities, git, rg (ripgrep), diff, "
+                "patch, Python 3 and build tools."
+                if coding.get("environment", DEFAULT_ENVIRONMENT) == DEFAULT_ENVIRONMENT
+                else "The environment is one that the operator prepared; check what it "
+                "contains with the terminal."
+            ),
+            "Habits: view a file before editing it; keep each edit small; run the tests "
+            "after a change; search with rg.",
+        ]
+    )
+
+
+def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
+    """A system message with the coding tool's definitions and its instruction block.
+
+    The builders end the message with ``tools:`` and a JSON list on one line (the workers that
+    call tools natively take the list from there). The two definitions join that list, in place
+    of any entry with the same names, and the instruction block goes before it.
+    """
+    marker = "tools:\n"
+    at = content.rfind(marker)
+    tools: list[Any] = []
+    tail = ""
+    head = content
+    if at != -1:
+        listed, _, tail = content[at + len(marker) :].partition("\n")
+        head = content[:at]
+        try:
+            parsed = json.loads(listed)
+        except ValueError:
+            parsed = []
+        tools = [
+            tool
+            for tool in (parsed if isinstance(parsed, list) else [])
+            if not (
+                isinstance(tool, dict)
+                and isinstance(tool.get("function"), dict)
+                and tool["function"].get("name") in CODING_TOOL_NAMES
+            )
+        ]
+    tools.extend(
+        tool_definitions(coding.get("mode", "plan"), network=has_network(coding))
+    )
+    block = instructions(coding)
+    head = head.rstrip()
+    heading = "### AVAILABLE TOOLS"
+    if head.endswith(heading):
+        head = head[: -len(heading)].rstrip()
+        head = f"{head}\n\n{block}\n\n{heading}" if head else f"{block}\n\n{heading}"
+    else:
+        head = f"{head}\n\n{block}" if head else block
+    message = f"{head}\n\n{marker}{json.dumps(tools)}"
+    return f"{message}\n{tail}" if tail else message
+
+
+def operation(tool: str, arguments: Mapping[str, Any]) -> str:
+    """The operation of a call, as the record names it (never its content)."""
+    if tool == TERMINAL:
+        if arguments.get("reset") is True:
+            return "reset"
+        return "input" if arguments.get("is_input") is True else "command"
+    command = arguments.get("command")
+    return command if command in EDITOR_COMMANDS["build"] else "view"
+
+
+def stored_arguments(tool: str, arguments: Mapping[str, Any]) -> dict[str, str]:
+    """What the Action keeps of a call: the operation, never a command, a path or content."""
+    return {"operation": operation(tool, arguments)}
+
+
+# -- the token of one call --------------------------------------------------------------------
+
+
+def mint_token(*, run_id: str, attempt_id: str, action_id: str) -> str:
+    """A token for one call: the Run, its attempt, the Action and the scope, for 60 s."""
+    secret = os.getenv("SANDBOX_AUTH_SECRET")
+    if not secret:
+        raise RuntimeError("Sandbox secret missing.")
+    now = int(time.time())
+    return jwt.encode(
+        {
+            "sub": f"run_{run_id}",
+            "type": TOKEN_TYPE,
+            "scopes": [TOKEN_SCOPE],
+            "attempt_id": attempt_id,
+            "action_id": action_id,
+            "iat": now,
+            "exp": now + TOKEN_SECONDS,
+        },
+        secret,
+        algorithm="HS256",
+    )
+
+
+# -- the sandbox service --------------------------------------------------------------------
+
+
+def sandbox_base_url() -> Optional[str]:
+    url = os.getenv("SANDBOX_SERVER_URL")
+    return url.rstrip("/") if url else None
+
+
+def coding_call_url() -> Optional[str]:
+    base = sandbox_base_url()
+    return f"{base}/ws/coding/call" if base else None
+
+
+def max_output_chars(environ: Mapping[str, str] | None = None) -> int:
+    """The cap of what a client is shown of one call (the sandbox's setting, same default)."""
+    environ = os.environ if environ is None else environ
+    try:
+        value = int((environ.get("CODING_MAX_OUTPUT_CHARS") or "").strip())
+    except ValueError:
+        return DEFAULT_MAX_OUTPUT_CHARS
+    return value if value > 0 else DEFAULT_MAX_OUTPUT_CHARS
+
+
+async def stream_call(
+    token: str, tool: str, arguments: Mapping[str, Any]
+) -> AsyncIterator[dict[str, Any]]:
+    """The sandbox's answer to one call, as it comes: output lines, then the result.
+
+    Raises ``httpx.HTTPError`` or ``ValueError`` when the sandbox cannot be reached or refuses
+    the call; the caller turns that into a fixed text.
+    """
+    url = coding_call_url()
+    if not url:
+        raise ValueError("The sandbox service is not configured.")
+    timeout = httpx.Timeout(CALL_READ_SECONDS, connect=5, write=30, pool=5)
+    async with httpx.AsyncClient(
+        timeout=timeout, follow_redirects=False, trust_env=False
+    ) as client:
+        async with client.stream(
+            "POST",
+            url,
+            json={"token": token, "tool": tool, "arguments": dict(arguments)},
+        ) as response:
+            if response.status_code != 200:
+                raise ValueError("The sandbox refused the call.")
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                message = json.loads(line)
+                if isinstance(message, dict):
+                    yield message
+
+
+def _post_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
+    base, key = sandbox_base_url(), os.getenv("ADMIN_API_KEY")
+    if not base or not key:
+        return
+    try:
+        with httpx.Client(
+            timeout=httpx.Timeout(10, connect=3),
+            follow_redirects=False,
+            trust_env=False,
+        ) as client:
+            client.post(
+                base + "/ws/internal/coding/sessions/close",
+                headers={"X-API-Key": key},
+                json={"run_id": run_id, "attempt_id": attempt_id, "reason": reason},
+            )
+    except httpx.HTTPError:
+        # Best effort: the sandbox refuses the next call of that attempt and closes the
+        # session then, and sweeps idle sessions on its own (contracts, section 3).
+        log.warning("The sandbox was not told that a coding attempt ended.")
+
+
+def notify_sessions_closed(
+    run_id: str, reason: str, *, attempt_id: Optional[str] = None
+) -> None:
+    """Ask the sandbox to close a Run's sessions, without waiting for it."""
+    thread = threading.Thread(
+        target=_post_close, args=(run_id, reason, attempt_id), daemon=True
+    )
+    thread.start()
+
+
+def close_after_commit(
+    db: Any, run: Any, reason: str, *, attempt_id: Optional[str] = None
+) -> None:
+    """Close the Run's coding sessions once the transaction that ended the attempt commits.
+
+    Nothing is sent when that transaction rolls back, and nothing at all for a Run that does
+    not declare the coding tool.
+    """
+    if run_declaration(run) is None:
+        return
+    from sqlalchemy import event
+
+    run_id = run.id
+    decided = {"done": False}
+
+    def after_commit(_session: Any) -> None:
+        if not decided["done"]:
+            decided["done"] = True
+            notify_sessions_closed(run_id, reason, attempt_id=attempt_id)
+
+    def after_rollback(_session: Any) -> None:
+        decided["done"] = True
+
+    event.listen(db, "after_commit", after_commit, once=True)
+    event.listen(db, "after_rollback", after_rollback, once=True)
+
+
+def iter_names(tools: Iterable[Any]) -> list[str]:
+    names = []
+    for tool in tools:
+        try:
+            names.append(tool["function"]["name"])
+        except (KeyError, TypeError):
+            continue
+    return names

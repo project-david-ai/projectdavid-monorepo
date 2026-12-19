@@ -32,6 +32,7 @@ from projectdavid_orm.projectdavid_orm.models import (
     Thread,
 )
 
+from src.api.entities_api.clients import ollama_client
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.clients.unified_async_client import (
     AsyncUnifiedInferenceClient,
@@ -906,7 +907,9 @@ def test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_eviden
         assert erase(owner_id) == ACTIVE
         with monkeypatch.context() as elsewhere:
             # As another process sees it: no activity of this account at all.
-            elsewhere.setattr(erase.module, "request_activity", RequestActivityRegistry())
+            elsewhere.setattr(
+                erase.module, "request_activity", RequestActivityRegistry()
+            )
             assert erase(owner_id) == UNFINISHED
         assert [a.transport_status for a in _attempts(world)] == ["streaming"]
         assert world.billing.count("settle") == 0
@@ -1177,6 +1180,33 @@ def test_every_parameter_accepted_and_not_applied_is_named_in_a_header(world):
     assert "temperature" not in sent and "seed" not in sent and "user" not in sent
 
 
+@pytest.mark.invariant("INV-INF-11")
+def test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted(world):
+    # GAP-52 (closed): OpenHands sends its conversation id as `prompt_cache_key` with every
+    # request to an `openai/` model, so the route refused every request of the client that
+    # spec 016 names (research O23). The hints that replace `user` in OpenAI's API are
+    # accepted, not applied and named, as `user` is.
+    response = _complete(
+        world,
+        prompt_cache_key="conv-1",
+        prompt_cache_retention="24h",
+        safety_identifier="user-hash",
+        max_completion_tokens=16384,
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == (
+        "prompt_cache_key,prompt_cache_retention,safety_identifier"
+    )
+    sent = world.provider.calls[0]
+    assert not {
+        "prompt_cache_key",
+        "prompt_cache_retention",
+        "safety_identifier",
+    } & set(sent)
+
+
 # --------------------------------------------------------------------------- INV-INF-12
 @pytest.mark.invariant("INV-INF-12")
 def test_every_limit_is_checked_before_the_attempt_is_claimed(world, monkeypatch):
@@ -1363,6 +1393,50 @@ def test_a_local_models_tool_call_is_returned_to_the_caller(world, monkeypatch):
     assert call["function"] == {"name": "terminal", "arguments": '{"command": "ls"}'}
     assert body["choices"][0]["finish_reason"] == "tool_calls"
     assert world.local.calls[0]["tools"] == tools
+
+
+@pytest.mark.invariant("INV-INF-11")
+def test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages(
+    world, monkeypatch
+):
+    # Ollama's chat API takes a call's arguments only as a JSON object (GAP-51). A history
+    # whose call carries anything else is refused before Ollama is called, naming `messages`,
+    # as Ollama's own OpenAI-compatible endpoint refuses it; nothing is sent with arguments
+    # dropped or made up, and no upstream error hides the reason.
+    monkeypatch.setenv("OPENAI_COMPAT_SOURCES", "local")
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps({"ollama/qwen3:8b": {}}))
+    sent = []
+
+    def client(**kwargs):
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda request: sent.append(request)),
+            **kwargs,
+        )
+
+    monkeypatch.setattr(ollama_client, "httpx", SimpleNamespace(AsyncClient=client))
+    monkeypatch.setattr(
+        world.service,
+        "_local_worker",
+        lambda model: (ollama_client.OllamaNativeStream(), model.split("/", 1)[1]),
+    )
+    call = {
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "terminal", "arguments": "not json"},
+    }
+    messages = [
+        {"role": "user", "content": "List the files."},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "c1", "content": "Invalid arguments."},
+    ]
+    tools = [{"type": "function", "function": {"name": "terminal", "parameters": {}}}]
+
+    response = _complete(world, model="ollama/qwen3:8b", messages=messages, tools=tools)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_value"
+    assert response.json()["error"]["param"] == "messages"
+    assert sent == []
 
 
 # --------------------------------------------------------------------------- INV-TRN-03

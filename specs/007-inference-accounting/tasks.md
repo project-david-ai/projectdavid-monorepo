@@ -51,3 +51,8 @@ killed, no gap.
 **Checkpoint (2026-12-18, erasure)**: still 17 invariants proved by 38 test functions and 42 of 42
 accounting mutants killed; PI-18 is listed in this context's contract as a process invariant of
 identity.
+
+- [X] T011 [US4] GAP-52: the OpenAI-compatible route accepts `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier`, applies none of them and names each one that was sent in `X-ProjectDavid-Ignored-Params`, as it does `user`; OpenHands sends `prompt_cache_key` with every request, so the route refused all of them (016 research O23 and D43; 001: T095). The route also answers a history that Ollama's chat API cannot read with 400 `invalid_value` naming `messages` (GAP-51, owned by runs). INV-INF-11 gains two proofs in `tests/invariants/test_openai_compat.py` and the required mutants M-INF11-07 and M-INF11-08 [done 2026-12-19]
+
+**Checkpoint (2026-12-19, OpenHands)**: 17 invariants proved by 40 test functions and 44 of 44
+accounting mutants killed; GAP-52 is closed.

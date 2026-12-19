@@ -23,7 +23,7 @@ def load(relative, name):
 @pytest.fixture
 def drain(monkeypatch):
     mod = load("src/api/sandbox/services/account_drain.py", "sandbox_drain_test")
-    monkeypatch.setattr(mod, "namespace_idle", lambda: True)
+    monkeypatch.setattr(mod, "namespace_idle", lambda **_: True)
     # Windows host tests exercise policy; Linux runtime checks the real flag.
     monkeypatch.setattr(mod.shutil.rmtree, "avoids_symlink_attacks", True)
     return mod
@@ -54,7 +54,7 @@ def test_busy_drain_does_not_remove_data(drain, tmp_path, monkeypatch, reason):
     elif reason == "task":
         drain.activity.tasks.add(object())
     elif reason == "process":
-        monkeypatch.setattr(drain, "namespace_idle", lambda: False)
+        monkeypatch.setattr(drain, "namespace_idle", lambda **_: False)
     with pytest.raises(drain.DrainBlocked):
         drain.drain_account("owner", roots=[tmp_path], rooms_busy=reason == "room")
     assert target.exists()
@@ -220,3 +220,47 @@ def test_drain_route_authorization_and_ack(route_harness, drain, case, expected)
         h.remove.assert_called_once_with("owner", rooms_busy=False)
     if case == "success":
         assert response.json() == {"owner_id": "owner", "drained": True}
+
+
+def test_drain_route_closes_the_owners_coding_sessions_first(
+    route_harness, monkeypatch
+):
+    """Spec 016: the owner's coding sessions end before the drain, the coding workspaces are
+    drained with the owner's other directories, and only other owners' sessions may run
+    beside it."""
+    from pathlib import Path
+
+    from sandbox.services.coding import installed
+
+    order = []
+
+    class Coding:
+        settings = SimpleNamespace(workspace_root="/srv/coding-workspaces")
+
+        async def close_owner(self, owner_id, reason):
+            order.append(("close_owner", owner_id, reason))
+            return 1
+
+        def session_pids(self, *, except_owner=None):
+            order.append(("session_pids", except_owner))
+            return {41, 42}
+
+    monkeypatch.setitem(installed.state, "service", Coding())
+    h = route_harness
+    h.remove.side_effect = lambda *a, **k: order.append(("drain", a, k))
+    response = h.client.post(
+        "/ws/internal/account-drain",
+        json={"owner_id": "owner"},
+        headers={"X-API-Key": "test-only-key"},
+    )
+    assert response.status_code == 200
+    assert order[:2] == [("close_owner", "owner", "erasure"), ("session_pids", "owner")]
+    (_, args, kwargs) = order[2]
+    assert args == ("owner",)
+    assert kwargs["rooms_busy"] is False
+    assert kwargs["allowed_pids"] == frozenset({41, 42})
+    assert kwargs["roots"] == (
+        Path("/app/account_executions"),
+        Path("/app/sessions"),
+        Path("/srv/coding-workspaces"),
+    )

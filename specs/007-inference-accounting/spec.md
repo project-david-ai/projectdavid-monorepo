@@ -293,9 +293,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 17 invariants of this context (14 aggregate, 3 process) are proved by at least
-  one test (38 test functions: 8 in `test_inference_accounting.py`, 6 in `test_credentials.py` and
-  24 in `test_openai_compat.py`); checked by `test_registry.py`.
-- **SC-002**: All 42 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
+  one test (40 test functions: 8 in `test_inference_accounting.py`, 6 in `test_credentials.py` and
+  26 in `test_openai_compat.py`); checked by `test_registry.py`.
+- **SC-002**: All 44 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
   M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01 and M-INF14-02); checked
   by `python mutation/run_kill_list.py --context accounting`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
