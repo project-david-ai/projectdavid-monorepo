@@ -34,7 +34,8 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
   required check wherever `ci-gate` is.
 - The required kill list runs every night against `dev` and on demand
   (`.github/workflows/invariants-nightly.yml`, "Run workflow"). A surviving mutant fails the run
-  and is named in its annotations and summary.
+  and is named in its annotations and summary. The job may run 60 minutes; the list took about
+  31 minutes for 719 mutants on a standard runner.
 - Both call `.github/workflows/_invariants.yml`, which installs Core's locked API requirements the
   way Core's own test job does, on Python 3.11 (the Core API image's version). To reproduce a
   failure, follow `specs/001-platform-baseline/quickstart.md` with that Python.
