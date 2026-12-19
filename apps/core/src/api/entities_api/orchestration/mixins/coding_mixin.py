@@ -1,0 +1,355 @@
+"""The coding tool's two functions, ``terminal`` and ``file_editor`` (spec 016, phase 2a).
+
+The dispatcher reaches these handlers only for a Run whose own snapshot declares the coding tool
+(``self._coding``, read once per call from the Run; INV-COD-01). Each call:
+
+1. is an Action of the Run whose stored arguments name the operation only, never a command, a
+   path or content (INV-COD-10);
+2. gets a token of its own, which names the Run, the attempt that executes it and the Action,
+   and lives for 60 seconds; the sandbox service presents it to Core's admission, which decides
+   under the Run's row lock (INV-COD-05, PI-16);
+3. runs in the attempt's gVisor session of the thread's workspace, never anywhere else
+   (INV-COD-02, INV-COD-03): this module never opens a path, starts a process or falls back to
+   another tool;
+4. sends the client of the request that drives the Run four kinds of frames, capped like the
+   model's view and never stored or logged (INV-COD-18), and gives the model the text of the
+   result (a capped output with its fact line, a numbered excerpt or a fixed refusal).
+
+A call that the sandbox cannot answer gets a fixed text and is not tried again (INV-COD-07).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
+
+import httpx
+from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services.logging_service import LoggingUtility
+
+LOG = LoggingUtility()
+
+#: The facts of a call that its Action keeps (``result``) and the ledger records.
+_FACTS = (
+    "operation",
+    "outcome",
+    "exit_code",
+    "output_chars",
+    "truncated",
+    "duration_ms",
+)
+
+
+def _capped(text: str, limit: int) -> str:
+    """At most ``limit`` characters, head and tail kept, like the model's view of output."""
+    if len(text) <= limit:
+        return text
+    head = limit // 2
+    tail = limit - head
+    omitted = len(text) - head - tail
+    return f"{text[:head]}\n[... {omitted:,} characters omitted ...]\n{text[-tail:]}"
+
+
+class _Budget:
+    """What one call may still show a client of its output (INV-COD-18)."""
+
+    def __init__(self, limit: int) -> None:
+        self.left = limit
+        self.cut = False
+
+    def take(self, text: str) -> str:
+        if self.left <= 0:
+            self.cut = self.cut or bool(text)
+            return ""
+        part = text[: self.left]
+        self.left -= len(part)
+        if len(part) < len(text):
+            self.cut = True
+        return part
+
+
+class CodingMixin:
+    """Handlers of the coding tool's functions; ``self._coding`` is the Run's declaration."""
+
+    _coding: Optional[Dict[str, str]] = None
+
+    def _completion_budget(self, model: Any) -> Optional[int]:
+        """The completion budget of a model call of this Run.
+
+        The Assistant's maximum when it sets one; for a coding Run that leaves it on Auto, the
+        model's completion cap (FR-021), because the worker's default is too small to write a
+        file; otherwise Auto, as before.
+        """
+        configured = self.assistant_config.get("max_tokens", None)
+        if configured is not None or not getattr(self, "_coding", None):
+            return configured
+        return coding_tool.completion_cap(model)
+
+    async def _refuse_cut_off_calls(
+        self,
+        *,
+        thread_id: str,
+        run_id: str,
+        turn: int,
+        batch: List[Dict[str, Any]],
+        harness: Any,
+    ) -> None:
+        """A reply that its completion budget cut off executes none of its tool calls.
+
+        Each call gets the fixed text that asks for smaller steps, as its tool answer, so the
+        thread stays whole; nothing reaches the sandbox (INV-COD-11). The turn ends with its
+        checkpoint like any other (INV-HRN-04).
+        """
+        LOG.warning(
+            "CODING ▸ [Run: %s] Turn %s was cut off by its completion budget; its %d tool "
+            "call(s) are not executed",
+            run_id,
+            turn,
+            len(batch),
+        )
+        for call in batch:
+            call_id = call.get("id") or self._current_tool_call_id
+            if not call_id:
+                continue
+            await self._native_exec.submit_tool_output(
+                thread_id=thread_id,
+                assistant_id=self.assistant_id,
+                tool_call_id=call_id,
+                content=coding_tool.TEXT_CUT_OFF,
+                is_error=True,
+            )
+        if harness is not None:
+            await harness.checkpoint(turn, "continue")
+
+    @staticmethod
+    def _coding_frame(
+        kind: str, run_id: str, action_id: Optional[str], **fields
+    ) -> str:
+        return json.dumps(
+            {"type": kind, "run_id": run_id, "action_id": action_id, **fields}
+        )
+
+    async def handle_terminal(
+        self,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        arguments_dict: Any,
+        tool_call_id: Optional[str] = None,
+        decision: Optional[Dict] = None,
+    ) -> AsyncGenerator[str, None]:
+        async for chunk in self._handle_coding_call(
+            coding_tool.TERMINAL,
+            thread_id=thread_id,
+            run_id=run_id,
+            assistant_id=assistant_id,
+            arguments_dict=arguments_dict,
+            tool_call_id=tool_call_id,
+            decision=decision,
+        ):
+            yield chunk
+
+    async def handle_file_editor(
+        self,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        arguments_dict: Any,
+        tool_call_id: Optional[str] = None,
+        decision: Optional[Dict] = None,
+    ) -> AsyncGenerator[str, None]:
+        async for chunk in self._handle_coding_call(
+            coding_tool.FILE_EDITOR,
+            thread_id=thread_id,
+            run_id=run_id,
+            assistant_id=assistant_id,
+            arguments_dict=arguments_dict,
+            tool_call_id=tool_call_id,
+            decision=decision,
+        ):
+            yield chunk
+
+    async def _handle_coding_call(
+        self,
+        tool: str,
+        *,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        arguments_dict: Any,
+        tool_call_id: Optional[str],
+        decision: Optional[Dict],
+    ) -> AsyncGenerator[str, None]:
+        arguments = self._coding_arguments(arguments_dict)
+        operation = coding_tool.operation(tool, arguments)
+        stored = coding_tool.stored_arguments(tool, arguments)
+        coding = getattr(self, "_coding", None)
+        harness = getattr(self._native_exec, "harness", None)
+
+        if coding is None or harness is None:
+            # The gate refuses these names for any other Run; this is the second lock.
+            await self._native_exec.submit_failed_tool_execution(
+                tool_name=tool,
+                run_id=run_id,
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                error_message=coding_tool.TEXT_UNAVAILABLE,
+                function_args=stored,
+                decision=decision,
+            )
+            return
+
+        action = await self._native_exec.create_action(
+            tool_name=tool,
+            run_id=run_id,
+            tool_call_id=tool_call_id,
+            function_args=stored,
+            decision=decision,
+        )
+        action_id = getattr(action, "id", None)
+        limit = coding_tool.max_output_chars()
+
+        call_fields: Dict[str, Any] = {
+            "tool": tool,
+            "operation": operation,
+            "mode": coding.get("mode"),
+        }
+        if tool == coding_tool.TERMINAL:
+            command = arguments.get("command")
+            call_fields["command"] = _capped(
+                command if isinstance(command, str) else "", limit
+            )
+        else:
+            path = arguments.get("path")
+            call_fields["path"] = _capped(path if isinstance(path, str) else "", 4096)
+        yield self._coding_frame("coding_call", run_id, action_id, **call_fields)
+
+        result: Optional[Dict[str, Any]] = None
+        budget = _Budget(limit)
+        try:
+            if not action_id:
+                raise ValueError("The call has no Action.")
+            token = coding_tool.mint_token(
+                run_id=run_id, attempt_id=harness.epoch_id, action_id=action_id
+            )
+            async for message in coding_tool.stream_call(token, tool, arguments):
+                kind = message.get("type")
+                if kind == "output":
+                    data = message.get("data")
+                    piece = budget.take(data if isinstance(data, str) else "")
+                    if piece:
+                        yield self._coding_frame(
+                            "coding_output", run_id, action_id, content=piece
+                        )
+                elif kind == "result":
+                    result = message
+                    break
+        except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+            # Only the kind of failure is logged: never the call, its output or its path.
+            LOG.warning(
+                "CODING ▸ call of run %s failed: %s", run_id, type(exc).__name__
+            )
+            result = None
+
+        if result is None:
+            result = {
+                "outcome": "failed",
+                "text": coding_tool.TEXT_UNAVAILABLE,
+                "rest": "",
+                "exit_code": None,
+                "output_chars": 0,
+                "truncated": False,
+                "duration_ms": 0,
+                "still_running": False,
+                "edit": None,
+            }
+
+        rest = result.get("rest")
+        if isinstance(rest, str) and rest:
+            piece = budget.take(rest)
+            if piece:
+                yield self._coding_frame(
+                    "coding_output", run_id, action_id, content=piece
+                )
+
+        edit = result.get("edit")
+        if isinstance(edit, Mapping) and isinstance(edit.get("diff"), str):
+            yield self._coding_frame(
+                "coding_edit",
+                run_id,
+                action_id,
+                path=_capped(str(edit.get("path") or ""), 4096),
+                operation=operation,
+                diff=_capped(edit["diff"], limit),
+            )
+
+        facts = self._coding_facts(result, operation)
+        yield self._coding_frame(
+            "coding_result",
+            run_id,
+            action_id,
+            outcome=facts["outcome"],
+            exit_code=facts.get("exit_code"),
+            duration_ms=facts["duration_ms"],
+            truncated=facts["truncated"] or budget.cut,
+        )
+
+        text = result.get("text")
+        if not isinstance(text, str) or not text:
+            text = coding_tool.TEXT_UNAVAILABLE
+        failed = facts["outcome"] == "failed"
+        await self._native_exec.submit_tool_output(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            content=text,
+            action_id=action_id,
+            is_error=facts["outcome"] in ("failed", "refused"),
+        )
+        if action_id:
+            await self._native_exec.update_action_status(
+                action_id,
+                StatusEnum.failed.value if failed else StatusEnum.completed.value,
+                result=facts,
+            )
+
+    @staticmethod
+    def _coding_arguments(arguments_dict: Any) -> Dict[str, Any]:
+        if isinstance(arguments_dict, dict):
+            return arguments_dict
+        if isinstance(arguments_dict, str):
+            try:
+                parsed = json.loads(arguments_dict)
+            except ValueError:
+                return {}
+            return parsed if isinstance(parsed, dict) else {}
+        return {}
+
+    @staticmethod
+    def _coding_facts(result: Mapping[str, Any], operation: str) -> Dict[str, Any]:
+        """The content-free facts of a call: what its Action and the ledger keep."""
+
+        def count(value: Any) -> int:
+            if isinstance(value, bool) or not isinstance(value, int):
+                return 0
+            return max(value, 0)
+
+        outcome = result.get("outcome")
+        if outcome not in ("ok", "refused", "failed"):
+            outcome = "failed"
+        if outcome == "ok" and result.get("still_running") is True:
+            outcome = "running"
+        facts: Dict[str, Any] = {
+            "operation": operation,
+            "outcome": outcome,
+            "output_chars": count(result.get("output_chars")),
+            "truncated": result.get("truncated") is True,
+            "duration_ms": count(result.get("duration_ms")),
+        }
+        exit_code = result.get("exit_code")
+        if isinstance(exit_code, int) and not isinstance(exit_code, bool):
+            facts["exit_code"] = exit_code
+        return {key: facts[key] for key in _FACTS if key in facts}

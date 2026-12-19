@@ -71,6 +71,8 @@ class Opened:
     session: "HarnessSession"
     kind: str
     unresolved: List[Unresolved]
+    # The attempt this one took over from (a recovery only): what that attempt held ends with it.
+    superseded_attempt_id: Optional[str] = None
 
 
 class HarnessSession:
@@ -367,6 +369,7 @@ def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
     epoch = recorder.lock_epoch(db, _reserve(db, run).id)
     actor_id = recorder.harness_actor_id(db, epoch.id)
     unresolved: List[Unresolved] = []
+    superseded: Optional[str] = None
 
     if actor_id is None:
         kind = STARTED
@@ -390,6 +393,7 @@ def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
             )
             _LEDGER.retire_actor(db, actor_id=actor_id)
             _LEDGER.complete_epoch(db, epoch_id=epoch.id, terminal_status="failed")
+            superseded = epoch.id
             epoch = recorder.lock_epoch(db, _reserve(db, run, new_attempt=True).id)
             actor_id = None
 
@@ -435,7 +439,12 @@ def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
         turn=int(run.current_turn or 0),
         budget=int(budget),
     )
-    return Opened(session=session, kind=kind, unresolved=unresolved)
+    return Opened(
+        session=session,
+        kind=kind,
+        unresolved=unresolved,
+        superseded_attempt_id=superseded,
+    )
 
 
 async def open_session(run_id: str, *, budget: int) -> Optional[Opened]:

@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Assistant, User, VectorStore
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_tool_config import (
@@ -675,6 +676,14 @@ class AssistantService:
                     )
                     .all()
                 )
+
+            # The coding tool's rules hold for the Assistant as it will be (spec 016,
+            # INV-COD-01): an update cannot leave it declared without Agent Mode.
+            refusal = coding_tool.declaration_refusal(
+                db_asst.tool_configs, agent_mode=db_asst.agent_mode
+            )
+            if refusal is not None:
+                raise HTTPException(status_code=422, detail=refusal)
 
             db.commit()
 

@@ -153,6 +153,16 @@ class ExecutionLedgerService:
             "attempt",
             "turn",
             "turn_budget",
+            # The coding tool (spec 016, INV-COD-10): facts of a call and of a session, never
+            # a command, a path, content, output or an error text.
+            "operation",
+            "exit_code",
+            "output_chars",
+            "truncated",
+            "mode",
+            "environment",
+            "calls",
+            "cpu_seconds",
         }
     )
 

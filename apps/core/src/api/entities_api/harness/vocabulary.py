@@ -54,3 +54,38 @@ REASON_WORKER_LOST = "worker_lost"
 REASON_RUN_FAILED = "run_failed"
 REASON_CANCELLED = "cancelled"
 REASON_EXPIRED = "expired"
+
+# The coding tool (spec 016, data-model.md "Proposed ledger vocabulary"). A coding Action's facts
+# are recorded in the transaction that gives it its terminal status; a session's opening and
+# closing are reported by the sandbox service. No detail holds a command, a path, file content,
+# output or an error text (INV-COD-10).
+CODING_TOOL_NAMES = frozenset({"terminal", "file_editor"})
+CODING_CALL_FINISHED = "coding_call_finished"
+CODING_SESSION_OPENED = "coding_session_opened"
+CODING_SESSION_CLOSED = "coding_session_closed"
+CODING_OPERATIONS = frozenset(
+    {
+        "command",
+        "input",
+        "reset",
+        "view",
+        "create",
+        "str_replace",
+        "insert",
+        "undo_edit",
+    }
+)
+CODING_OUTCOMES = frozenset({"ok", "refused", "running", "failed"})
+CODING_MODES = frozenset({"plan", "build"})
+CODING_CLOSE_REASONS = frozenset(
+    {
+        "run_ended",
+        "attempt_superseded",
+        "cancelled",
+        "erasure",
+        "idle",
+        "lifetime",
+        "limit",
+        "sandbox_error",
+    }
+)

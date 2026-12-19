@@ -350,7 +350,7 @@ class ErgoBaseWorker(
                 "messages": ctx,
                 "model": model,
                 "max_completion_tokens": self.completion_limit(
-                    self.assistant_config.get("max_tokens")
+                    self._completion_budget(model)
                 ),
                 "reasoning_effort": "medium",
             }

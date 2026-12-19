@@ -4,13 +4,19 @@ from typing import Literal
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_api_key, get_db
+from src.api.entities_api.harness import lease, recorder
+from src.api.entities_api.harness import vocabulary as harness_vocabulary
+from src.api.entities_api.models.models import Action
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run, Thread, User
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.erasure_state import PENDING, erasure_state
 from src.api.entities_api.services.generated_artifact_registration import (
     ArtifactExecution,
@@ -111,7 +117,7 @@ def get_sandbox_connection_ticket(
 
 class SandboxAdmissionRequest(BaseModel):
     token: str
-    mode: Literal["execute", "computer"]
+    mode: Literal["execute", "computer", "coding"]
     room: str | None = None
     role: Literal["viewer", "executor"] = "executor"
 
@@ -151,6 +157,9 @@ def _resolve_sandbox_owner(
     if not isinstance(scopes, list):
         _deny_sandbox()
     kind = claims.get("type")
+    if request.mode == "coding":
+        # A coding call has an admission of its own (``_admit_coding_call``).
+        _deny_sandbox()
     if request.mode == "computer":
         if not request.room or claims.get("room") != request.room:
             _deny_sandbox()
@@ -211,6 +220,10 @@ def admit_sandbox_session(
     if admin is None or not admin.is_admin:
         _deny_sandbox()
     claims = _decode_admission_claims(request)
+    if request.mode == "coding":
+        if request.room is not None or request.role != "executor":
+            _deny_sandbox()
+        return _admit_coding_call(claims)
     owner = _resolve_sandbox_owner(db, request, claims=claims)
     track_authenticated_request(owner)
     with SessionLocal() as admission_db:
@@ -241,6 +254,183 @@ def admit_sandbox_session(
         validate_artifact_execution(db, execution)
         response["artifact_upload_token"] = mint_artifact_upload_token(execution)
     return response
+
+
+# --- the coding tool (spec 016) ---------------------------------------------------------------
+
+
+def _bounded_id(value) -> str | None:
+    if isinstance(value, str) and 0 < len(value) <= 64 and value.isprintable():
+        return value
+    return None
+
+
+def _close_session(run_id: str, attempt_id: str | None, reason: str) -> JSONResponse:
+    """Refuse a coding call and tell the sandbox which sessions end with it (INV-COD-05)."""
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": "Coding call refused.",
+            "close": {"run_id": run_id, "attempt_id": attempt_id, "reason": reason},
+        },
+    )
+
+
+def _admit_coding_call(claims: dict):
+    """Admit one coding call, under the Run's row lock (contracts/workspace-session.md, 4).
+
+    Yes only when the Run is in progress and its owner is not under erasure, the attempt the
+    token names is the Run's newest and its lease is held, the Action belongs to the Run and is
+    open, the Run's own snapshot declares the coding tool and the Run's owner owns the thread.
+    The answer's values come from the Run, never from the token or the request. A refusal
+    executes nothing; when the attempt is over, it also closes that attempt's session.
+    """
+    if claims.get("type") != coding_tool.TOKEN_TYPE or claims.get("scopes") != [
+        coding_tool.TOKEN_SCOPE
+    ]:
+        _deny_sandbox()
+    subject = claims.get("sub")
+    attempt_id = _bounded_id(claims.get("attempt_id"))
+    action_id = _bounded_id(claims.get("action_id"))
+    if not isinstance(subject, str) or not subject.startswith("run_"):
+        _deny_sandbox()
+    run_id = _bounded_id(subject.removeprefix("run_"))
+    if run_id is None or attempt_id is None or action_id is None:
+        _deny_sandbox()
+
+    with SessionLocal() as db:
+        # Lock order: Run, then the Action, then the attempt (spec 014).
+        run = db.execute(
+            select(Run)
+            .where(Run.id == run_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if run is None or not run.user_id:
+            _deny_sandbox()
+        coding = coding_tool.run_declaration(run)
+        if coding is None:
+            _deny_sandbox()
+        status = recorder.status_text(run.status)
+        if status in ("cancelled", "cancelling"):
+            return _close_session(run.id, None, "cancelled")
+        if status in harness_vocabulary.TERMINAL_RUN_STATUSES:
+            return _close_session(run.id, None, "run_ended")
+        if status != "in_progress":
+            # Handed to its client or not started: the session may live on (a hand-over
+            # keeps the attempt), but nothing runs now.
+            _deny_sandbox()
+        if (
+            erasure_state(db, run.user_id) is not None
+            or db.get(User, run.user_id) is None
+        ):
+            return _close_session(run.id, None, "erasure")
+        action = db.execute(
+            select(Action)
+            .where(Action.id == action_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        newest = recorder.latest_epoch(db, run.id, lock=True)
+        if newest is None:
+            _deny_sandbox()
+        if newest.id != attempt_id:
+            return _close_session(run.id, attempt_id, "attempt_superseded")
+        state = lease.lease_state(db, newest)
+        if state == lease.ENDED:
+            return _close_session(run.id, attempt_id, "run_ended")
+        if state != lease.HELD:
+            _deny_sandbox()
+        if (
+            action is None
+            or action.run_id != run.id
+            or recorder.status_text(action.status)
+            in harness_vocabulary.TERMINAL_ACTION_STATUSES
+        ):
+            _deny_sandbox()
+        thread = db.get(Thread, run.thread_id)
+        if thread is None or thread.owner_id != run.user_id:
+            _deny_sandbox()
+        answer = {
+            "owner_id": run.user_id,
+            "thread_id": run.thread_id,
+            "run_id": run.id,
+            "attempt_id": newest.id,
+            "action_id": action.id,
+            "mode": coding["mode"],
+            "environment": coding["environment"],
+        }
+        db.rollback()
+    track_authenticated_request(answer["owner_id"])
+    return answer
+
+
+class CodingEventReport(BaseModel):
+    run_id: str = Field(min_length=1, max_length=64)
+    attempt_id: str = Field(min_length=1, max_length=64)
+    event_type: Literal["coding_session_opened", "coding_session_closed"]
+    details: dict
+
+
+def _session_details(event_type: str, details: dict) -> dict | None:
+    """The details of a session event, checked one by one (INV-COD-10); None if invalid."""
+    if event_type == harness_vocabulary.CODING_SESSION_OPENED:
+        mode, environment = details.get("mode"), details.get("environment")
+        if (
+            mode not in harness_vocabulary.CODING_MODES
+            or _bounded_id(environment) is None
+        ):
+            return None
+        if environment not in coding_tool.environment_names():
+            return None
+        return {"mode": mode, "environment": environment}
+    reason = details.get("reason_code")
+    if reason not in harness_vocabulary.CODING_CLOSE_REASONS:
+        return None
+    clean = {"reason_code": reason}
+    for key in ("calls", "duration_ms", "cpu_seconds"):
+        value = details.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value != value or value < 0 or value > 10**12:  # NaN or out of range
+            continue
+        clean[key] = int(value) if key != "cpu_seconds" else round(float(value), 3)
+    return clean
+
+
+@router.post("/internal/sandbox/coding-events", include_in_schema=False)
+def record_coding_session_event(
+    report: CodingEventReport,
+    db: Session = Depends(get_db),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    """A coding session's opening or closing, reported by the sandbox service.
+
+    It goes into the attempt it belongs to, after the attempt has ended too (a session closes
+    because its attempt ended): the session's last facts belong to that attempt. A report is not
+    the worker's heartbeat: it never renews the lease of an attempt that is still active.
+    """
+    admin = db.get(User, auth_key.user_id)
+    if admin is None or not admin.is_admin:
+        _deny_sandbox()
+    details = _session_details(report.event_type, report.details)
+    if details is None:
+        raise HTTPException(status_code=422, detail="Invalid coding event.")
+    with SessionLocal.begin() as ledger_db:
+        run = ledger_db.get(Run, report.run_id)
+        if run is None or coding_tool.run_declaration(run) is None:
+            raise HTTPException(status_code=404, detail="Attempt not found.")
+        epoch = recorder.lock_epoch(ledger_db, report.attempt_id)
+        if epoch is None or epoch.run_id != run.id or epoch.root_run_id != run.id:
+            raise HTTPException(status_code=404, detail="Attempt not found.")
+        active = epoch.state in harness_vocabulary.ACTIVE_EPOCH_STATES
+        if report.event_type == harness_vocabulary.CODING_SESSION_OPENED and not active:
+            raise HTTPException(status_code=409, detail="The attempt has ended.")
+        seen = epoch.last_seen_at
+        recorder.record(ledger_db, epoch.id, report.event_type, details=details)
+        if active:
+            epoch.last_seen_at = seen
+    return {"recorded": True}
 
 
 class SandboxErasureRequest(BaseModel):
