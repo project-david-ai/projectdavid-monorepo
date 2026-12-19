@@ -438,6 +438,10 @@ def host(arguments: argparse.Namespace) -> int:
             "sandboxuser",
             "--volume",
             f"{tests}:/app/tests:ro",
+            # The sandbox service imports its code from /app, its working directory; a script
+            # run by path has its own directory on the path instead.
+            "--env",
+            "PYTHONPATH=/app",
             "--entrypoint",
             "python",
             SANDBOX,
