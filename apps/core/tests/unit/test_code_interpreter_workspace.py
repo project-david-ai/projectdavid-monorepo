@@ -215,7 +215,7 @@ def test_retention_sweep_respects_activity_and_age(
     os.utime(stale, (100, 100))
     now = 100 + workspaces.RETENTION_SECONDS + 1
     os.utime(fresh, (now, now))
-    monkeypatch.setattr(workspaces, "namespace_idle", lambda: True)
+    monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: True)
     monkeypatch.setattr(workspaces.activity, "sockets", 1)
     assert workspaces.sweep_idle_workspaces(base, now=now) == 0
     assert stale.exists()
