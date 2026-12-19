@@ -272,9 +272,19 @@ def inside() -> int:
             result = await service.call(
                 session, "terminal", {"command": command, "timeout": 600}, quiet
             )
+            last = (output(result) or [""])[-1]
+            # The terminal returns after 30 s without new output, as it does to a model; like a
+            # model, the measurement then reads on until the command ends (10 minutes at most).
+            while (
+                last.startswith("[still running") and time.monotonic() - started < 600
+            ):
+                result = await service.call(
+                    session, "terminal", {"command": "", "timeout": 600}, quiet
+                )
+                last = (output(result) or [""])[-1]
             steps[name] = {
                 "seconds": round(time.monotonic() - started, 1),
-                "result": (output(result) or [""])[-1],
+                "result": last,
             }
         await service.close_run(session.run_id, "run_ended")
         return steps
@@ -358,8 +368,8 @@ for name, tries in (("pypi.org", 5), ("api", 1), ("sandbox", 1), ("db", 1), ("re
         except OSError as error:
             names[name] = f"unresolved ({error})"
             if attempt < tries:
+                result.setdefault("failed_tries", {}).setdefault(name, []).append(str(error))
                 time.sleep(1)
-    result.setdefault("tries", {})[name] = attempt
 result["names"] = names
 if names["pypi.org"] != "resolved":
     result["resolver"] = [
