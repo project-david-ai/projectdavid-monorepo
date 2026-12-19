@@ -248,14 +248,14 @@ def provider_rejected() -> CompatError:
     )
 
 
-def context_length_exceeded() -> CompatError:
+def context_length_exceeded(param: str = "messages") -> CompatError:
     return CompatError(
         400,
         "invalid_request_error",
         "context_length_exceeded",
         "The messages and the requested completion exceed the model's maximum"
         " context length.",
-        param="messages",
+        param=param,
     )
 
 
@@ -360,8 +360,11 @@ class ChatRequest:
     budget_param: str = "max_completion_tokens"
     reasoning_effort: Optional[str] = None
     stop: tuple = ()
-    image_message: Optional[int] = None
+    image_param: Optional[str] = None
     ignored: tuple = ()
+    # The names of the dialect that the caller speaks, for the errors that name a field.
+    effort_param: str = "reasoning_effort"
+    input_param: str = "messages"
 
     def text_messages(self) -> list:
         """The messages with every list of parts joined into text (no image parts)."""
@@ -671,7 +674,7 @@ def parse_request(body: bytes) -> ChatRequest:
         budget_param=budget_param,
         reasoning_effort=effort,
         stop=stop,
-        image_message=first_image,
+        image_param=None if first_image is None else f"messages[{first_image}].content",
         ignored=tuple(sorted(ignored)),
     )
 
@@ -834,11 +837,11 @@ def check_for_model(request: ChatRequest, entry: CatalogueEntry) -> int:
     if budget > entry.cap:
         raise invalid(request.budget_param)
     if request.reasoning_effort is not None and entry.reasoning_effort is None:
-        raise unsupported("reasoning_effort")
+        raise unsupported(request.effort_param)
     if request.stop and not entry.stop:
         raise unsupported("stop")
-    if request.image_message is not None and not entry.vision:
-        raise unsupported(f"messages[{request.image_message}].content")
+    if request.image_param is not None and not entry.vision:
+        raise unsupported(request.image_param)
     if request.tools and not entry.tools:
         raise unsupported("tools")
     return budget
@@ -1153,7 +1156,7 @@ async def managed_events(entry, request, budget, owner_user_id, observation):
     except InsufficientManagedCredit:
         raise insufficient_quota() from None
     except ManagedContextLengthExceeded:
-        raise context_length_exceeded() from None
+        raise context_length_exceeded(request.input_param) from None
     except ManagedRequestRejected:
         raise provider_rejected() from None
     except CompatError:
@@ -1207,7 +1210,7 @@ async def local_events(entry, request, budget, owner_user_id, request_id, db_fac
     except OllamaHistoryError:
         # Ollama's chat API takes a call's arguments only as a JSON object, and refuses the
         # request before the model runs; so does Ollama's own OpenAI-compatible endpoint.
-        raise invalid("messages") from None
+        raise invalid(request.input_param) from None
     except Exception:
         raise upstream_error() from None
 
