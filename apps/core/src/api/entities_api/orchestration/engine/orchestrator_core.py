@@ -47,6 +47,7 @@ from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients.inference_accounting_context import (
+    bind_accounting_harness,
     bind_accounting_supervisor,
     inference_accounting_turn,
 )
@@ -847,6 +848,16 @@ class OrchestratorCore(
                 harness = opened.session
                 self._native_exec.harness = harness
                 harness.start_heartbeat()
+                # The attempt's model calls are claimed under its harness actor: the usage
+                # ledger verifies a root Run's calls under the actor its scope is bound to
+                # (INV-INF-02; a supervisor that a role activates replaces the binding).
+                bind_accounting_harness(
+                    run_id=run_id,
+                    owner_user_id=harness.owner_id,
+                    epoch_id=harness.epoch_id,
+                    actor_id=harness.actor_id,
+                    assistant_id=harness.assistant_id,
+                )
                 # The coding tool exists only for an Agent Mode Run whose own snapshot
                 # declares it (INV-COD-01): read from the Run, never from a request.
                 self._coding = await run_tracked_sync(

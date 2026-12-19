@@ -88,6 +88,8 @@ class HarnessSession:
         generation: int,
         turn: int,
         budget: int,
+        actor_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
     ) -> None:
         self.run_id = run_id
         self.thread_id = thread_id
@@ -96,6 +98,10 @@ class HarnessSession:
         self.generation = generation
         self.turn = turn
         self.budget = budget
+        # The harness's actor of the attempt and the Run's owner: the engine binds them to the
+        # Run's accounting scope, so that the attempt's model calls are claimed under them.
+        self.actor_id = actor_id
+        self.owner_id = owner_id
         self.fenced = False
         self._stop: Optional[asyncio.Event] = None
         self._beat: Optional["asyncio.Future[None]"] = None
@@ -411,6 +417,7 @@ def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
             assistant_id=run.assistant_id,
             model=run.model or None,
         )
+        actor_id = actor.id
 
     details = {
         "status": recorder.clean_text(status),
@@ -438,6 +445,8 @@ def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
         generation=epoch.epoch_number,
         turn=int(run.current_turn or 0),
         budget=int(budget),
+        actor_id=actor_id,
+        owner_id=run.user_id,
     )
     return Opened(
         session=session,
