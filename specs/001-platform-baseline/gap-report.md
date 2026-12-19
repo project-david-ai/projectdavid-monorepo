@@ -1637,11 +1637,10 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   request captured) and `test_arguments_that_ollama_cannot_read_are_never_sent`; the route's answer
   is proved by `test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages` (INV-INF-11).
 - **Guard**: M-PI17-07 to M-PI17-10, and M-INF11-08 for the route's answer.
-- **What it does not do**: the Run path's Ollama worker passes `top_p` to a client method that does
-  not take it, so a Run whose Assistant sets `top_p` fails before it reaches Ollama (the call raises
-  `TypeError`; checked by calling the method, not by a Run); it is left as it is. The window that
-  `MODEL_LIMITS` gives an Ollama model is not sent to Ollama (`num_ctx`), so the server's own
-  context size applies.
+- **What it does not do**: the window that `MODEL_LIMITS` gives an Ollama model is not sent to
+  Ollama (`num_ctx`), so the server's own context size applies. The Run path's Ollama worker also
+  failed on an Assistant's `top_p`; that is not an invariant violation, and its fix is under
+  "Other observations".
 
 ### GAP-52: the route refused the prompt cache key that OpenHands sends with every request (closed)
 
@@ -1797,6 +1796,18 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   `apps/core/SECURITY.md` said that there is no unauthenticated surface and that keys can be
   scoped; it now lists the eight routes that do not authenticate and says what a key can be made
   to do.
+- The Run path's Ollama worker passed an Assistant's `top_p` to the Ollama client, whose method
+  took no such parameter, so every Run on a model that Ollama serves failed with the fixed stream
+  error before Ollama was called when its Assistant set `top_p`. The Assistant schemas default it
+  to 1.0, so that is nearly every Assistant; the `TypeError` reached only the server log. No
+  invariant says how an Assistant's sampling settings reach a model, so it is not a gap. Found
+  while closing GAP-51 and fixed on 2026-12-19 (005: T048): the client sends `top_p` among
+  Ollama's options, and nothing when the Assistant sets none. Core's unit tests
+  (`apps/core/tests/unit/test_ollama_run_sampling.py`) run the worker's own stream through the real
+  client with only Ollama's answer scripted; against a real Ollama 0.20.2, the worker's Runs with
+  `top_p` 1.0 and 0.3 failed before the fix and completed after it. The vLLM worker's client takes
+  `top_p` and drops it without a word, so a model that vLLM serves samples with its server's own
+  value; that is left as it is.
 
 ## What was verified and what was not
 

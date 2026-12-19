@@ -207,6 +207,7 @@ async def stream_ollama_raw(
     max_tokens: int = 10_000,
     think: bool = False,
     tools: List[Dict] | None = None,
+    top_p: float | None = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     url = f"{base_url}/api/chat"
 
@@ -230,6 +231,9 @@ async def stream_ollama_raw(
             "num_predict": max_tokens,
         },
     }
+    # An Assistant's top_p (1.0 unless set otherwise) is one of Ollama's own options.
+    if top_p is not None:
+        payload["options"]["top_p"] = top_p
 
     if tools:
         payload["tools"] = tools
@@ -274,6 +278,7 @@ class OllamaNativeStream:
         think: bool = False,
         tools: List[Dict] | None = None,
         base_url: str | None = None,
+        top_p: float | None = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
 
         resolved_base_url = base_url or getattr(
@@ -288,6 +293,7 @@ class OllamaNativeStream:
             max_tokens=max_tokens,
             think=think,
             tools=tools,
+            top_p=top_p,
         ):
             yield chunk
 
