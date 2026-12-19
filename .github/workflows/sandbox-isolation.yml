@@ -139,6 +139,21 @@ jobs:
             python -m sandbox.cli.doctor --runtime "$runtime" || true
           done
 
+      # Coding sessions (spec 016) run in a root filesystem of their own: the image's `standard`
+      # environment, built from the same Dockerfile stage and unpacked here, owned by root and
+      # read-only for the user that runs the probes.
+      - name: Prepare the coding environment root
+        run: |
+          set -euo pipefail
+          docker build --quiet --target coding-standard -t coding-standard-probe \
+            -f apps/core/docker/sandbox/Dockerfile apps/core
+          container="$(docker create coding-standard-probe)"
+          sudo mkdir -p /srv/coding-root/standard
+          docker export "$container" | sudo tar -x -C /srv/coding-root/standard
+          docker rm "$container" >/dev/null
+          sudo chmod 0755 /srv/coding-root /srv/coding-root/standard
+          echo 'CODING_ENVIRONMENTS={"standard": {"root": "/srv/coding-root/standard", "workspace_path": "/workspace"}}' >> "$GITHUB_ENV"
+
       # --confcutdir keeps apps/core/tests/conftest.py (database and Redis stubs for Core's unit
       # tests) out of this run: the probes need neither.
       - name: Run the probes against the real runtimes
@@ -238,6 +253,22 @@ jobs:
           print(json.dumps(state))
           assert state["state"] == "ready" and state["runtime"] == "gvisor", state
           assert state["unsafe"] is False, state
+          '
+
+      # Coding sessions (spec 016) start in the real image: gVisor and the image's own `standard`
+      # environment, which the service checks the way it does at start-up.
+      - name: Coding sessions are ready in the image
+        working-directory: apps/core
+        run: |
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python sandbox -c '
+          import os
+          from sandbox.services.coding.service import CodingService
+          from sandbox.services.isolation import startup_check
+          from sandbox.services.isolation.selection import create_runtime
+          assert startup_check()["state"] == "ready"
+          service = CodingService.from_env(os.environ, create_runtime(os.environ))
+          print(service.status())
+          assert service.ready and service.status()["environments"] == ["standard"], service.status()
           '
 
       # The retired switch chooses nothing, and an unsafe runtime is refused without the

@@ -1,0 +1,805 @@
+"""The coding service of the sandbox: sessions, their limits and the workspaces' transfers.
+
+A session belongs to one attempt of one Run and mounts its thread's workspace (INV-COD-05):
+
+- one live session per workspace; a newer attempt's first call closes the older session first
+  (``attempt_superseded``); another Run's call is refused while a session holds the workspace;
+- at most ``CODING_SESSIONS_PER_OWNER`` live sessions per owner;
+- a session closes at the first of: its Run ends or is cancelled (Core asks, best effort), its
+  attempt is superseded, its owner is erased, it is idle or old past its limits, it passes its
+  memory, disk or CPU-time limit, or its sandbox fails. Closing kills every process in it.
+
+Sessions start only under gVisor (INV-COD-02): a runtime that does not separate tenants and hide
+the host gets no session, and nothing falls back. Every call has been admitted by Core for the
+attempt it names before it reaches this service (``routers/coding.py``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import tempfile
+import time
+from dataclasses import dataclass, replace
+from typing import Any, Awaitable, Callable, Mapping
+
+from sandbox.services.isolation import (
+    HARDENED_LIMITS,
+    IsolationError,
+    ResourceWatchdog,
+    SandboxRuntime,
+    SessionLaunchRequest,
+    terminate_process,
+)
+
+from . import helper, transfer_guest
+from .environments import CodingEnvironment, check_environment, parse_environments
+from .session import (
+    TEXT_ENDED,
+    TEXT_IN_USE,
+    TEXT_NO_UNDO,
+    TEXT_PARAMETER,
+    TEXT_PLAN,
+    TEXT_TOO_MANY,
+    TEXT_UNAVAILABLE,
+    CodingSession,
+    HelperChannel,
+    SessionFailed,
+    guest_environment,
+    helper_config,
+)
+from .settings import CodingConfigError, CodingSettings, coding_settings_from_env
+from .workspaces import WorkspaceError, WorkspaceStore
+
+log = logging.getLogger("sandbox.coding")
+
+TRANSFER_SOURCE = open(transfer_guest.__file__, encoding="utf-8").read()
+TRANSFER_SECONDS = 600
+EDITOR_COMMANDS = ("view", "create", "str_replace", "insert", "undo_edit")
+#: How often the watchdog of a live session measures its memory and its workspace.
+WATCH_SECONDS = 5.0
+
+EventSink = Callable[[str, "CodingSession", dict[str, Any]], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class CallAdmission:
+    """What Core's admission answered for one call: none of it comes from the caller."""
+
+    owner_id: str
+    thread_id: str
+    run_id: str
+    attempt_id: str
+    action_id: str
+    mode: str
+    environment: str
+
+
+def refused(text: str, operation: str, outcome: str = "refused") -> dict[str, Any]:
+    return {
+        "outcome": outcome,
+        "operation": operation,
+        "text": text,
+        "exit_code": None,
+        "output_chars": 0,
+        "truncated": False,
+        "duration_ms": 0,
+        "still_running": False,
+        "edit": None,
+        "rest": "",
+    }
+
+
+def operation_of(tool: str, arguments: Mapping[str, Any]) -> str:
+    if tool == "terminal":
+        if arguments.get("reset"):
+            return "reset"
+        return "input" if arguments.get("is_input") else "command"
+    command = arguments.get("command")
+    return command if command in EDITOR_COMMANDS else "view"
+
+
+class CodingService:
+    def __init__(
+        self,
+        *,
+        settings: CodingSettings | None,
+        environments: Mapping[str, CodingEnvironment],
+        runtime: SandboxRuntime | None,
+        reason: str | None = None,
+        events: EventSink | None = None,
+    ):
+        self.settings = settings
+        self.environments = dict(environments)
+        self.runtime = runtime
+        self.reason = reason
+        self.events = events
+        self.store = WorkspaceStore(settings) if settings is not None else None
+        self.sessions: dict[tuple[str, str], CodingSession] = {}
+        self.busy: set[tuple[str, str]] = set()
+        self._locks: dict[tuple[str, str], asyncio.Lock] = {}
+
+    # -- start-up ---------------------------------------------------------------------------
+
+    @classmethod
+    def from_env(
+        cls,
+        environ: Mapping[str, str],
+        runtime: SandboxRuntime | None,
+        *,
+        events: EventSink | None = None,
+        euid: int | None = None,
+    ) -> "CodingService":
+        """The service as the deployment configures it; a refusal is in fixed words."""
+        try:
+            settings = coding_settings_from_env(environ)
+            declared = parse_environments(environ)
+        except CodingConfigError as error:
+            log.error("Coding sessions are off: %s", error)
+            return cls(
+                settings=None,
+                environments={},
+                runtime=None,
+                reason="the coding settings are not valid",
+                events=events,
+            )
+        if runtime is None or not (runtime.tenant_isolated and runtime.host_isolated):
+            return cls(
+                settings=settings,
+                environments={},
+                runtime=None,
+                reason="coding sessions need the gVisor runtime",
+                events=events,
+            )
+        ready: dict[str, CodingEnvironment] = {}
+        for name, environment in declared.items():
+            checked, refusal = check_environment(environment, euid=euid)
+            if checked is None:
+                log.error("Coding environment %s refused: %s", name, refusal)
+                continue
+            ready[name] = checked
+        reason = None if ready else "no coding environment is usable"
+        return cls(
+            settings=settings,
+            environments=ready,
+            runtime=runtime,
+            reason=reason,
+            events=events,
+        )
+
+    @property
+    def ready(self) -> bool:
+        return (
+            self.settings is not None
+            and self.runtime is not None
+            and bool(self.environments)
+        )
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "state": "ready" if self.ready else "unavailable",
+            "reason": None if self.ready else self.reason,
+            "environments": sorted(self.environments),
+            "live_sessions": len(self.live_sessions()),
+        }
+
+    # -- sessions ---------------------------------------------------------------------------
+
+    def live_sessions(self) -> list[CodingSession]:
+        return [s for s in self.sessions.values() if s.closed_reason is None]
+
+    def live_count(self, owner_id: str) -> int:
+        return sum(1 for s in self.live_sessions() if s.owner_id == owner_id)
+
+    def session_live(self, owner_id: str, thread_id: str) -> bool:
+        session = self.sessions.get((owner_id, thread_id))
+        return session is not None and session.closed_reason is None
+
+    def _lock(self, key: tuple[str, str]) -> asyncio.Lock:
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = self._locks[key] = asyncio.Lock()
+        return lock
+
+    def session_pids(self, *, except_owner: str | None = None) -> set[int]:
+        """The host processes of the live sessions, for the account drain's check."""
+        from sandbox.services.isolation.watchdog import process_tree
+
+        pids: set[int] = set()
+        for session in self.live_sessions():
+            if session.owner_id == except_owner:
+                continue
+            pid = session.launched.accounting_pid
+            if pid:
+                pids.update(process_tree(pid))
+        return pids
+
+    async def _emit(
+        self, kind: str, session: CodingSession, details: dict[str, Any]
+    ) -> None:
+        if self.events is None:
+            return
+        try:
+            await self.events(kind, session, details)
+        except Exception:  # the record is best effort; the session goes on
+            log.warning("Coding event %s was not recorded.", kind)
+
+    async def _open(
+        self, admission: CallAdmission, environment: CodingEnvironment
+    ) -> CodingSession:
+        assert self.settings is not None and self.runtime is not None
+        assert self.store is not None
+        settings = self.settings
+        self.store.ensure(admission.owner_id, admission.thread_id)
+        tree = self.store.tree(admission.owner_id, admission.thread_id)
+        limits = replace(
+            HARDENED_LIMITS,
+            wall_seconds=None,
+            cpu_seconds=None,
+            memory_bytes=settings.memory_bytes,
+            processes=settings.processes,
+            open_files=settings.open_files,
+            file_size_bytes=settings.workspace_bytes,
+            tmp_bytes=settings.tmp_bytes,
+            workspace_bytes=settings.workspace_bytes,
+            output_bytes=None,
+        )
+        request = SessionLaunchRequest(
+            root=environment.root,
+            workspace=tree,
+            workspace_path=environment.workspace_path,
+            read_only=admission.mode != "build",
+            command=(environment.python, "-u", "-c", helper.BOOTSTRAP),
+            env=guest_environment(environment),
+            limits=limits,
+            cpus=settings.cpus,
+        )
+        launched = await self.runtime.launch_session(request)
+        session = CodingSession(
+            owner_id=admission.owner_id,
+            thread_id=admission.thread_id,
+            run_id=admission.run_id,
+            attempt_id=admission.attempt_id,
+            mode=admission.mode,
+            environment=environment.name,
+            workspace_dir=tree,
+            launched=launched,
+            channel=HelperChannel(launched.process),
+        )
+        try:
+            await session.channel.start(
+                helper_config(environment, settings, admission.mode)
+            )
+        except SessionFailed:
+            session.closed_reason = "sandbox_error"
+            await session.kill()
+            raise
+        if launched.accounting_pid:
+            session.watchdog = ResourceWatchdog(
+                pid=launched.accounting_pid,
+                memory_bytes=settings.memory_bytes,
+                workspace=tree,
+                workspace_bytes=settings.workspace_bytes,
+                interval=WATCH_SECONDS,
+                on_violation=lambda _violation, s=session: asyncio.ensure_future(
+                    self.close(s, "limit")
+                ),
+            )
+            session.watchdog.start()
+        await self._emit(
+            "coding_session_opened",
+            session,
+            {"mode": session.mode, "environment": session.environment},
+        )
+        return session
+
+    async def close(self, session: CodingSession, reason: str) -> None:
+        if session.closed_reason is not None:
+            return
+        session.closed_reason = reason
+        session.measure_cpu()
+        await session.kill()
+        if self.sessions.get((session.owner_id, session.thread_id)) is session:
+            del self.sessions[(session.owner_id, session.thread_id)]
+        if self.store is not None:
+            try:
+                self.store.touch(session.owner_id, session.thread_id)
+            except (OSError, WorkspaceError):
+                pass
+        await self._emit(
+            "coding_session_closed",
+            session,
+            {
+                "reason_code": reason,
+                "calls": session.calls,
+                "duration_ms": int((time.monotonic() - session.opened_at) * 1000),
+                "cpu_seconds": int(round(session.cpu_seconds)),
+            },
+        )
+
+    async def close_run(
+        self, run_id: str, reason: str, *, attempt_id: str | None = None
+    ) -> int:
+        """Close the sessions of a Run (of one of its attempts, when one is named)."""
+        closed = 0
+        for session in list(self.live_sessions()):
+            if session.run_id != run_id:
+                continue
+            if attempt_id is not None and session.attempt_id != attempt_id:
+                continue
+            await self.close(session, reason)
+            closed += 1
+        return closed
+
+    async def close_owner(self, owner_id: str, reason: str = "erasure") -> int:
+        closed = 0
+        for session in list(self.live_sessions()):
+            if session.owner_id == owner_id:
+                await self.close(session, reason)
+                closed += 1
+        return closed
+
+    async def close_all(self) -> None:
+        for session in list(self.live_sessions()):
+            await self.close(session, "sandbox_error")
+
+    async def sweep(self, now: float | None = None) -> None:
+        """Idle and over-age sessions, CPU time past the budget, expired workspaces."""
+        if self.settings is None:
+            return
+        settings = self.settings
+        now = time.monotonic() if now is None else now
+        loop = asyncio.get_running_loop()
+        for session in list(self.live_sessions()):
+            if session.lock.locked():
+                if now - session.opened_at >= settings.lifetime_seconds:
+                    await self.close(session, "lifetime")
+                continue
+            if now - session.last_call_at >= settings.idle_seconds:
+                await self.close(session, "idle")
+            elif now - session.opened_at >= settings.lifetime_seconds:
+                await self.close(session, "lifetime")
+            else:
+                used = await loop.run_in_executor(None, session.measure_cpu)
+                if used > settings.cpu_seconds:
+                    await self.close(session, "limit")
+        if self.store is not None:
+            for _account, directory in await loop.run_in_executor(
+                None, self.store.expired
+            ):
+                if any(
+                    s.workspace_dir.startswith(directory + os.sep)
+                    for s in self.live_sessions()
+                ):
+                    continue
+                await loop.run_in_executor(None, _remove, directory)
+
+    # -- calls --------------------------------------------------------------------------------
+
+    async def call(
+        self,
+        admission: CallAdmission,
+        tool: str,
+        arguments: Mapping[str, Any],
+        on_output: Callable[[str], Awaitable[None]] | None = None,
+    ) -> dict[str, Any]:
+        """One coding call of an admitted attempt. Every outcome is a result, never a raise."""
+        operation = operation_of(tool, arguments)
+        if not self.ready:
+            return refused(TEXT_UNAVAILABLE, operation, "failed")
+        assert self.settings is not None and self.store is not None
+        environment = self.environments.get(admission.environment)
+        if environment is None or admission.mode not in ("plan", "build"):
+            return refused(TEXT_UNAVAILABLE, operation, "failed")
+        request = self._request(tool, arguments, admission)
+        if "text" in request:  # refused before the guest is involved
+            return request
+        key = (admission.owner_id, admission.thread_id)
+        if key in self.busy:
+            return refused(TEXT_IN_USE, operation)
+        async with self._lock(key):
+            session = self.sessions.get(key)
+            if session is not None and not session.alive:
+                await self.close(session, "sandbox_error")
+                session = None
+            if session is not None and session.run_id != admission.run_id:
+                return refused(TEXT_IN_USE, operation)
+            if session is not None and session.attempt_id != admission.attempt_id:
+                await self.close(session, "attempt_superseded")
+                session = None
+            opened = False
+            if session is None:
+                if (
+                    self.live_count(admission.owner_id)
+                    >= self.settings.sessions_per_owner
+                ):
+                    return refused(TEXT_TOO_MANY, operation)
+                try:
+                    session = await self._open(admission, environment)
+                except (
+                    IsolationError,
+                    SessionFailed,
+                    WorkspaceError,
+                    OSError,
+                ) as error:
+                    log.warning(
+                        "Coding session did not start: %s", type(error).__name__
+                    )
+                    return refused(TEXT_UNAVAILABLE, operation, "failed")
+                self.sessions[key] = session
+                opened = True
+        result = await self._run(session, tool, request, operation, on_output)
+        result["session_opened"] = opened
+        return result
+
+    def _request(
+        self, tool: str, arguments: Mapping[str, Any], admission: CallAdmission
+    ) -> dict[str, Any]:
+        operation = operation_of(tool, arguments)
+        if tool == "terminal":
+            command = arguments.get("command")
+            if not isinstance(command, str):
+                return refused(TEXT_PARAMETER, operation)
+            request: dict[str, Any] = {"op": "terminal", "command": command}
+            for name in ("is_input", "reset"):
+                value = arguments.get(name, False)
+                if not isinstance(value, bool):
+                    return refused(TEXT_PARAMETER, operation)
+                request[name] = value
+            timeout = arguments.get("timeout")
+            if timeout is not None:
+                if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+                    return refused(TEXT_PARAMETER, operation)
+                request["timeout"] = timeout
+            return request
+        if tool != "file_editor":
+            return refused(TEXT_PARAMETER, operation)
+        command = arguments.get("command")
+        if command not in EDITOR_COMMANDS or not isinstance(arguments.get("path"), str):
+            return refused(TEXT_PARAMETER, operation)
+        if command != "view" and admission.mode != "build":
+            return refused(TEXT_PLAN, operation)
+        request = {"op": "file_editor"}
+        for name in (
+            "command",
+            "path",
+            "file_text",
+            "old_str",
+            "new_str",
+            "insert_line",
+            "view_range",
+        ):
+            if name in arguments:
+                request[name] = arguments[name]
+        return request
+
+    async def _run(
+        self,
+        session: CodingSession,
+        tool: str,
+        request: dict[str, Any],
+        operation: str,
+        on_output: Callable[[str], Awaitable[None]] | None,
+    ) -> dict[str, Any]:
+        assert self.settings is not None and self.store is not None
+        settings = self.settings
+        async with session.lock:
+            if session.closed_reason is not None:
+                return refused(TEXT_ENDED, operation, "failed")
+            undo_path = None
+            if request.get("command") == "undo_edit":
+                undo_path = request["path"]
+                previous = self.store.peek_undo(
+                    session.owner_id, session.thread_id, undo_path
+                )
+                if previous is None:
+                    return refused(TEXT_NO_UNDO, operation)
+                request = {
+                    "op": "file_editor",
+                    "command": "restore",
+                    "path": undo_path,
+                    "previous": previous,
+                }
+            timeout = float(
+                min(
+                    max(
+                        float(request.get("timeout") or settings.call_timeout_seconds),
+                        1,
+                    ),
+                    settings.max_call_timeout_seconds,
+                )
+            )
+            session.last_call_at = time.monotonic()
+            try:
+                result = await session.channel.call(
+                    request,
+                    timeout=timeout,
+                    limit=settings.max_output_chars,
+                    on_output=on_output,
+                )
+            except SessionFailed:
+                ended = session.closed_reason is not None
+                await self.close(session, session.closed_reason or "sandbox_error")
+                return refused(
+                    TEXT_ENDED if ended else TEXT_UNAVAILABLE, operation, "failed"
+                )
+            finally:
+                session.last_call_at = time.monotonic()
+            session.calls += 1
+        normal = self._normalise(result, operation)
+        if normal["outcome"] == "ok":
+            previous = result.get("previous")
+            if undo_path is not None:
+                self.store.pop_undo(session.owner_id, session.thread_id, undo_path)
+            elif isinstance(previous, dict) and isinstance(request.get("path"), str):
+                self.store.push_undo(
+                    session.owner_id, session.thread_id, request["path"], previous
+                )
+        return normal
+
+    def _normalise(self, result: Mapping[str, Any], operation: str) -> dict[str, Any]:
+        """The guest's answer, checked and bounded: it is data, never trusted."""
+        assert self.settings is not None
+        limit = 2 * self.settings.max_output_chars + 4096
+
+        def text_of(value: Any) -> str:
+            return value[:limit] if isinstance(value, str) else ""
+
+        def number(value: Any) -> int | None:
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None
+            return value
+
+        outcome = result.get("outcome")
+        edit = result.get("edit")
+        if isinstance(edit, dict) and isinstance(edit.get("diff"), str):
+            edit = {
+                "path": text_of(edit.get("path"))[:4096],
+                "diff": text_of(edit["diff"]),
+            }
+        else:
+            edit = None
+        return {
+            "outcome": outcome if outcome in ("ok", "refused") else "failed",
+            "operation": operation,
+            "text": text_of(result.get("text")),
+            "rest": text_of(result.get("rest")),
+            "exit_code": number(result.get("exit_code")),
+            "output_chars": max(number(result.get("output_chars")) or 0, 0),
+            "truncated": result.get("truncated") is True,
+            "duration_ms": max(number(result.get("duration_ms")) or 0, 0),
+            "still_running": result.get("still_running") is True,
+            "edit": edit,
+        }
+
+    # -- workspace transfers ----------------------------------------------------------------
+
+    def transfer_environment(self) -> CodingEnvironment | None:
+        return self.environments.get("standard") or next(
+            iter(self.environments.values()), None
+        )
+
+    async def _transfer(
+        self,
+        environment: CodingEnvironment,
+        workspace: str,
+        *,
+        read_only: bool,
+        config: dict[str, Any],
+        output_limit: int,
+        sink: Any,
+    ) -> int:
+        """Run the transfer program in a sandbox of its own; its output goes to ``sink``."""
+        assert self.settings is not None and self.runtime is not None
+        limits = replace(
+            HARDENED_LIMITS,
+            wall_seconds=None,
+            cpu_seconds=None,
+            memory_bytes=self.settings.memory_bytes,
+            processes=64,
+            file_size_bytes=self.settings.workspace_bytes,
+            tmp_bytes=64 * 1024 * 1024,
+            output_bytes=None,
+        )
+        launched = await self.runtime.launch_session(
+            SessionLaunchRequest(
+                root=environment.root,
+                workspace=workspace,
+                workspace_path=environment.workspace_path,
+                read_only=read_only,
+                command=(environment.python, "-u", "-c", helper.BOOTSTRAP),
+                env=guest_environment(environment),
+                limits=limits,
+                cpus=self.settings.cpus,
+            )
+        )
+        process = launched.process
+        try:
+            config = dict(config, base=environment.workspace_path)
+            process.stdin.write(helper.bootstrap_message(TRANSFER_SOURCE, config))
+            await process.stdin.drain()
+            process.stdin.close()
+            written = 0
+            deadline = time.monotonic() + TRANSFER_SECONDS
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise SessionFailed("timeout")
+                chunk = await asyncio.wait_for(process.stdout.read(1 << 16), remaining)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > output_limit:
+                    raise WorkspaceError("too_large")
+                sink.write(chunk)
+            return await asyncio.wait_for(process.wait(), 30)
+        except asyncio.TimeoutError as error:
+            raise SessionFailed("timeout") from error
+        finally:
+            terminate_process(process)
+            try:
+                await asyncio.wait_for(process.wait(), 15)
+            except (asyncio.TimeoutError, ProcessLookupError):
+                pass
+            if launched.cleanup is not None:
+                await launched.cleanup()
+
+    async def import_archive(
+        self, owner_id: str, thread_id: str, archive: Any, size: int
+    ) -> dict[str, Any]:
+        """Replace the workspace with an archive, unpacked in a sandbox (INV-COD-03)."""
+        if not self.ready:
+            raise WorkspaceError("unavailable")
+        assert self.settings is not None and self.store is not None
+        key = (owner_id, thread_id)
+        if size > self.settings.workspace_bytes:
+            raise WorkspaceError("too_large")
+        environment = self.transfer_environment()
+        assert environment is not None
+        async with self._lock(key):
+            if self.session_live(owner_id, thread_id) or key in self.busy:
+                raise WorkspaceError("busy")
+            self.busy.add(key)
+            staging = None
+            try:
+                staging = self.store.staging(owner_id, thread_id)
+                digest = hashlib.sha256()
+                descriptor = os.open(
+                    os.path.join(staging, "archive"),
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                )
+                with os.fdopen(descriptor, "wb") as handle:
+                    archive.seek(0)
+                    while True:
+                        chunk = archive.read(1 << 20)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        handle.write(chunk)
+                output = tempfile.SpooledTemporaryFile(max_size=65536)
+                with output:
+                    status = await self._transfer(
+                        environment,
+                        staging,
+                        read_only=False,
+                        config={
+                            "action": "import",
+                            "limit_bytes": self.settings.workspace_bytes,
+                        },
+                        output_limit=65536,
+                        sink=output,
+                    )
+                    output.seek(0)
+                    answer = _last_json(output.read())
+                if status != 0 or answer is None:
+                    raise WorkspaceError("unavailable")
+                if answer.get("outcome") != "ok":
+                    code = answer.get("code")
+                    raise WorkspaceError(
+                        code if code in _IMPORT_CODES else "not_an_archive"
+                    )
+                os.unlink(os.path.join(staging, "archive"))
+                files = answer.get("files")
+                status_answer = self.store.install_import(
+                    owner_id,
+                    thread_id,
+                    staging,
+                    source_sha256=digest.hexdigest(),
+                    files=files if isinstance(files, int) and files >= 0 else 0,
+                )
+                staging = None
+                return status_answer
+            except (IsolationError, SessionFailed) as error:
+                raise WorkspaceError("unavailable") from error
+            finally:
+                self.busy.discard(key)
+                if staging is not None:
+                    _remove(staging)
+
+    async def export(self, owner_id: str, thread_id: str, fmt: str, sink: Any) -> None:
+        """A diff or an archive of the workspace, made in a sandbox of its own."""
+        if not self.ready:
+            raise WorkspaceError("unavailable")
+        assert self.settings is not None and self.store is not None
+        if fmt not in ("diff", "archive"):
+            raise WorkspaceError("format")
+        key = (owner_id, thread_id)
+        environment = self.transfer_environment()
+        assert environment is not None
+        async with self._lock(key):
+            if self.session_live(owner_id, thread_id) or key in self.busy:
+                raise WorkspaceError("busy")
+            self.store.tree(owner_id, thread_id)  # exists and is ready
+            directory = self.store.paths(owner_id, thread_id).directory
+            self.busy.add(key)
+            try:
+                status = await self._transfer(
+                    environment,
+                    directory,
+                    read_only=True,
+                    config={
+                        "action": "export",
+                        "format": fmt,
+                        "limit_bytes": self.settings.workspace_bytes,
+                    },
+                    output_limit=self.settings.workspace_bytes,
+                    sink=sink,
+                )
+            except (IsolationError, SessionFailed) as error:
+                raise WorkspaceError("unavailable") from error
+            finally:
+                self.busy.discard(key)
+            if status == transfer_guest.EXIT_TOO_LARGE:
+                raise WorkspaceError("too_large")
+            if status != 0:
+                raise WorkspaceError("unavailable")
+            self.store.touch(owner_id, thread_id, measure=False)
+
+    async def create(self, owner_id: str, thread_id: str) -> dict[str, Any]:
+        """An empty workspace for the thread, in place of the one it had."""
+        if not self.ready or self.store is None:
+            raise WorkspaceError("unavailable")
+        key = (owner_id, thread_id)
+        async with self._lock(key):
+            if self.session_live(owner_id, thread_id) or key in self.busy:
+                raise WorkspaceError("busy")
+            return await asyncio.get_running_loop().run_in_executor(
+                None, self.store.create_empty, owner_id, thread_id
+            )
+
+    async def delete(self, owner_id: str, thread_id: str) -> bool:
+        if self.store is None:
+            raise WorkspaceError("unavailable")
+        key = (owner_id, thread_id)
+        async with self._lock(key):
+            if self.session_live(owner_id, thread_id) or key in self.busy:
+                raise WorkspaceError("busy")
+            return await asyncio.get_running_loop().run_in_executor(
+                None, self.store.delete, owner_id, thread_id
+            )
+
+
+_IMPORT_CODES = frozenset(
+    {"not_an_archive", "member_outside", "special_member", "link_outside", "too_large"}
+)
+
+
+def _last_json(data: bytes) -> dict[str, Any] | None:
+    import json
+
+    for line in reversed(data.splitlines()):
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        return value if isinstance(value, dict) else None
+    return None
+
+
+def _remove(path: str) -> None:
+    from sandbox.services.isolation.workspace import remove_tree
+
+    remove_tree(path)

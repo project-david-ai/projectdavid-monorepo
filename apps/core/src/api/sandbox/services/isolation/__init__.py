@@ -11,6 +11,7 @@ from .base import (
     Launched,
     LaunchRequest,
     SandboxRuntime,
+    SessionLaunchRequest,
     terminate_process,
 )
 from .environment import CHILD_ENV_ALLOWLIST, build_child_env
@@ -54,6 +55,7 @@ __all__ = [
     "ResourceWatchdog",
     "SHELL_COMMAND",
     "SandboxRuntime",
+    "SessionLaunchRequest",
     "UNSAFE_ACKNOWLEDGEMENT",
     "UNSAFE_ACKNOWLEDGEMENT_VARIABLE",
     "UNSAFE_RUNTIMES",

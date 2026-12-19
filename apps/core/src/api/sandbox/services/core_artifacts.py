@@ -142,3 +142,77 @@ async def verify_pending_erasure(owner_id: str) -> None:
             or ack.get("pending") is not True
         ):
             raise RuntimeError("Pending erasure not confirmed.")
+
+
+@dataclass(frozen=True)
+class CodingRefusal:
+    """Core refused a coding call. ``close`` names the sessions it ends, if any."""
+
+    run_id: str | None = None
+    attempt_id: str | None = None
+    reason: str | None = None
+
+
+#: The values Core's admission of a coding call must answer, and nothing from the caller.
+CODING_ADMISSION_FIELDS = (
+    "owner_id",
+    "thread_id",
+    "run_id",
+    "attempt_id",
+    "action_id",
+    "mode",
+    "environment",
+)
+CODING_CLOSE_REASONS = frozenset(
+    {"run_ended", "attempt_superseded", "cancelled", "erasure"}
+)
+
+
+async def admit_coding_call(token: str) -> dict | CodingRefusal:
+    """Core's answer for one coding call (spec 016, contracts/workspace-session.md, 4)."""
+    async with _connection() as client:
+        response = await client.post(
+            "/v1/internal/sandbox/admission",
+            json={"token": token, "mode": "coding"},
+        )
+    if response.status_code == 409:
+        try:
+            close = response.json().get("close") or {}
+        except ValueError:
+            close = {}
+        reason = close.get("reason")
+        run_id, attempt_id = close.get("run_id"), close.get("attempt_id")
+        if (
+            reason in CODING_CLOSE_REASONS
+            and isinstance(run_id, str)
+            and run_id
+            and (attempt_id is None or isinstance(attempt_id, str))
+        ):
+            return CodingRefusal(run_id=run_id, attempt_id=attempt_id, reason=reason)
+        return CodingRefusal()
+    if response.status_code != 200:
+        return CodingRefusal()
+    result = response.json()
+    if not isinstance(result, dict) or result.get("mode") not in ("plan", "build"):
+        raise RuntimeError("Invalid coding admission.")
+    for name in CODING_ADMISSION_FIELDS:
+        if not isinstance(result.get(name), str) or not result[name]:
+            raise RuntimeError("Invalid coding admission.")
+    return {name: result[name] for name in CODING_ADMISSION_FIELDS}
+
+
+async def report_coding_event(
+    run_id: str, attempt_id: str, event_type: str, details: dict
+) -> None:
+    """A session's opening or closing, for the Run's ledger. Best effort."""
+    async with _connection() as client:
+        response = await client.post(
+            "/v1/internal/sandbox/coding-events",
+            json={
+                "run_id": run_id,
+                "attempt_id": attempt_id,
+                "event_type": event_type,
+                "details": details,
+            },
+        )
+        response.raise_for_status()

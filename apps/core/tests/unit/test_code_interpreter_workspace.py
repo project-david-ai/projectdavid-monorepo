@@ -235,7 +235,7 @@ def test_account_drain_removes_retained_run_and_manifest(
     other = Path(service.create_workspace(str(base), "tenant_b", run_id="run_1"))
     (owned / "essay.md").write_text("private")
     workspaces.save_uploads(owned, {"essay.md": "digest"})
-    monkeypatch.setattr(drain, "namespace_idle", lambda: True)
+    monkeypatch.setattr(drain, "namespace_idle", lambda **_: True)
     drain.drain_account("tenant_a", roots=(base,))
     assert not owned.parent.parent.exists()
     assert other.exists()

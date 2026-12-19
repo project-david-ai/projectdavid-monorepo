@@ -37,9 +37,15 @@ import subprocess  # nosec B404
 import tempfile
 import time
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
-from .base import SHELL_COMMAND, Launched, LaunchRequest, SandboxRuntime
+from .base import (
+    SHELL_COMMAND,
+    Launched,
+    LaunchRequest,
+    SandboxRuntime,
+    SessionLaunchRequest,
+)
 from .policy import (
     IsolationConfigError,
     IsolationUnavailable,
@@ -51,8 +57,13 @@ from .workspace import remove_tree
 PLATFORMS = ("systrap", "ptrace", "kvm")
 GUEST_WORKSPACE = "/workspace"
 GUEST_TMP = "/tmp"  # nosec B108
+#: The namespaces of every guest, an execution's or a coding session's: its own network
+#: namespace with no interface but loopback (and ``--network=none`` on the command line).
+GUEST_NAMESPACES = ("pid", "ipc", "uts", "mount", "network")
 DEFAULT_TMP_BYTES = 256 * 1024 * 1024
 SHM_BYTES = 64 * 1024 * 1024
+#: The longest line a coding session's first process may write (an editor result).
+SESSION_LINE_BYTES = 16 * 1024 * 1024
 SKELETON_VERSION = 1
 
 #: Host paths that must never be mounted into the guest, whatever the
@@ -267,26 +278,12 @@ def read_only_binds(
     return unique
 
 
-def build_oci_spec(
-    *,
-    rootfs: str,
-    workspace: str,
-    script_name: str,
-    python: str,
-    guest_env: Mapping[str, str],
-    limits: ResourceLimits,
-    binds: Sequence[Bind],
-    use_cgroups: bool = False,
-    command: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    """The OCI runtime spec for one execution. Pure: no filesystem access.
-
-    The guest runs ``python -u <script>`` from the workspace, or ``command``
-    when one is given (the computer shell), with its errors on its output.
+def guest_mounts(limits: ResourceLimits) -> list[dict[str, Any]]:
+    """What every guest has of its own and never shares with the host: ``/proc``, ``/dev``,
+    ``/dev/shm`` and a private ``/tmp`` of bounded size (an execution's and a session's).
     """
     tmp_bytes = limits.tmp_bytes if limits.tmp_bytes is not None else DEFAULT_TMP_BYTES
-    read_only = ["rbind", "ro", "nosuid", "nodev"]
-    mounts: list[dict[str, Any]] = [
+    return [
         {"destination": "/proc", "type": "proc", "source": "proc"},
         {
             "destination": "/dev",
@@ -307,6 +304,73 @@ def build_oci_spec(
             "options": ["nosuid", "nodev", f"size={tmp_bytes}", "mode=1777"],
         },
     ]
+
+
+def guest_rlimits(
+    limits: ResourceLimits, *extra: tuple[str, int | None]
+) -> list[dict[str, Any]]:
+    """No core dumps, and the limits of every guest process (``extra`` adds an execution's)."""
+    rlimits = [{"type": "RLIMIT_CORE", "hard": 0, "soft": 0}]
+    for rlimit, value in (
+        ("RLIMIT_NOFILE", limits.open_files),
+        ("RLIMIT_NPROC", limits.processes),
+        ("RLIMIT_FSIZE", limits.file_size_bytes),
+        *extra,
+    ):
+        if value is not None:
+            rlimits.append({"type": rlimit, "hard": value, "soft": value})
+    return rlimits
+
+
+def guest_process(
+    *,
+    args: Sequence[str],
+    env: Mapping[str, str],
+    cwd: str,
+    rlimits: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """The guest's first process: root of its own user namespace, with no capability and
+    no way to gain a privilege."""
+    return {
+        "terminal": False,
+        "user": {"uid": 0, "gid": 0},
+        "args": list(args),
+        "env": [f"{key}={value}" for key, value in env.items()],
+        "cwd": cwd,
+        "rlimits": rlimits,
+        "noNewPrivileges": True,
+        "capabilities": {
+            kind: []
+            for kind in (
+                "bounding",
+                "effective",
+                "inheritable",
+                "permitted",
+                "ambient",
+            )
+        },
+    }
+
+
+def build_oci_spec(
+    *,
+    rootfs: str,
+    workspace: str,
+    script_name: str,
+    python: str,
+    guest_env: Mapping[str, str],
+    limits: ResourceLimits,
+    binds: Sequence[Bind],
+    use_cgroups: bool = False,
+    command: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """The OCI runtime spec for one execution. Pure: no filesystem access.
+
+    The guest runs ``python -u <script>`` from the workspace, or ``command``
+    when one is given (the computer shell), with its errors on its output.
+    """
+    read_only = ["rbind", "ro", "nosuid", "nodev"]
+    mounts = guest_mounts(limits)
     for bind in binds:
         mounts.append(
             {
@@ -325,23 +389,14 @@ def build_oci_spec(
         }
     )
 
-    rlimits = [
-        {"type": "RLIMIT_CORE", "hard": 0, "soft": 0},
-    ]
-    for rlimit, value in (
-        ("RLIMIT_NOFILE", limits.open_files),
-        ("RLIMIT_NPROC", limits.processes),
-        ("RLIMIT_FSIZE", limits.file_size_bytes),
+    rlimits = guest_rlimits(
+        limits,
         ("RLIMIT_CPU", limits.cpu_seconds),
         ("RLIMIT_AS", address_space_bytes(limits)),
-    ):
-        if value is not None:
-            rlimits.append({"type": rlimit, "hard": value, "soft": value})
+    )
 
     linux: dict[str, Any] = {
-        "namespaces": [
-            {"type": kind} for kind in ("pid", "ipc", "uts", "mount", "network")
-        ]
+        "namespaces": [{"type": kind} for kind in GUEST_NAMESPACES]
     }
     if use_cgroups and limits.memory_bytes is not None:
         # A hard backstop above the watchdog's soft limit; the sentry itself
@@ -354,26 +409,69 @@ def build_oci_spec(
 
     return {
         "ociVersion": "1.0.0",
-        "process": {
-            "terminal": False,
-            "user": {"uid": 0, "gid": 0},
-            "args": ["/bin/sh", "-c", 'exec "$@" 2>&1', "sh", *command],
-            "env": [f"{key}={value}" for key, value in guest_env.items()],
-            "cwd": GUEST_WORKSPACE,
-            "rlimits": rlimits,
-            "noNewPrivileges": True,
-            "capabilities": {
-                kind: []
-                for kind in (
-                    "bounding",
-                    "effective",
-                    "inheritable",
-                    "permitted",
-                    "ambient",
-                )
-            },
-        },
+        "process": guest_process(
+            args=["/bin/sh", "-c", 'exec "$@" 2>&1', "sh", *command],
+            env=guest_env,
+            cwd=GUEST_WORKSPACE,
+            rlimits=rlimits,
+        ),
         "root": {"path": rootfs, "readonly": True},
+        "hostname": "sandbox",
+        "mounts": mounts,
+        "linux": linux,
+    }
+
+
+def build_session_spec(
+    *,
+    request: SessionLaunchRequest,
+    use_cgroups: bool = False,
+) -> dict[str, Any]:
+    """The OCI runtime spec of a coding session (spec 016). Pure: no filesystem access.
+
+    The root is the environment's prepared root, read-only; the guest sees it, its workspace
+    (read-only in plan mode), a private ``/tmp`` and its own ``/proc`` and ``/dev``, and
+    nothing else of the host. No capability, no new privilege and, with ``--network=none``
+    on the command line, no network.
+    """
+    limits = request.limits
+    mounts = guest_mounts(limits)
+    mounts.append(
+        {
+            "destination": request.workspace_path,
+            "type": "bind",
+            "source": request.workspace,
+            "options": [
+                "rbind",
+                "ro" if request.read_only else "rw",
+                "nosuid",
+                "nodev",
+            ],
+        }
+    )
+    linux: dict[str, Any] = {
+        "namespaces": [{"type": kind} for kind in GUEST_NAMESPACES]
+    }
+    if use_cgroups:
+        resources: dict[str, Any] = {}
+        if limits.memory_bytes is not None:
+            ceiling = limits.memory_bytes + limits.memory_bytes // 4
+            resources["memory"] = {"limit": ceiling, "swap": ceiling}
+        if request.cpus:
+            resources["cpu"] = {"quota": 100_000 * request.cpus, "period": 100_000}
+        if limits.processes is not None:
+            resources["pids"] = {"limit": limits.processes}
+        if resources:
+            linux["resources"] = resources
+    return {
+        "ociVersion": "1.0.0",
+        "process": guest_process(
+            args=request.command,
+            env=request.env,
+            cwd=request.workspace_path,
+            rlimits=guest_rlimits(limits),
+        ),
+        "root": {"path": request.root, "readonly": True},
         "hostname": "sandbox",
         "mounts": mounts,
         "linux": linux,
@@ -567,11 +665,9 @@ class GVisorRuntime(SandboxRuntime):
             if os.path.dirname(script) != workspace:
                 raise IsolationUnavailable("The script must be inside the workspace.")
             script_name, guest_command = os.path.basename(script), None
-        container_id = "sbx-" + secrets.token_hex(8)
-        bundle = os.path.join(settings.state_dir, "bundles", container_id)
-        os.makedirs(bundle, mode=0o700)
-        try:
-            spec = build_oci_spec(
+        return self._bundle(
+            "sbx-",
+            lambda: build_oci_spec(
                 rootfs=rootfs,
                 workspace=workspace,
                 script_name=script_name,
@@ -583,7 +679,18 @@ class GVisorRuntime(SandboxRuntime):
                 binds=binds,
                 use_cgroups=settings.use_cgroups,
                 command=guest_command,
-            )
+            ),
+        )
+
+    def _bundle(
+        self, prefix: str, build: Callable[[], dict[str, Any]]
+    ) -> tuple[str, str, list[str]]:
+        """A private bundle holding the spec that ``build`` returns, and its runsc command."""
+        container_id = prefix + secrets.token_hex(8)
+        bundle = os.path.join(self.settings.state_dir, "bundles", container_id)
+        os.makedirs(bundle, mode=0o700)
+        try:
+            spec = build()
             config = os.path.join(bundle, "config.json")
             descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "w") as handle:
@@ -610,29 +717,38 @@ class GVisorRuntime(SandboxRuntime):
             pass
 
     async def launch(self, request: LaunchRequest) -> Launched:
-        (
-            container_id,
-            bundle,
-            command,
-        ) = await asyncio.get_running_loop().run_in_executor(
+        prepared = await asyncio.get_running_loop().run_in_executor(
             None, self._prepare, request
         )
+        # runsc hands its standard input to the guest: the shell's commands.
+        return await self._start(
+            prepared,
+            stdin=(
+                asyncio.subprocess.PIPE if request.shell else asyncio.subprocess.DEVNULL
+            ),
+        )
+
+    async def _start(
+        self,
+        prepared: tuple[str, str, list[str]],
+        *,
+        stdin: int,
+        **options: Any,
+    ) -> Launched:
+        """Start runsc on a prepared bundle; ``cleanup`` deletes the container and bundle."""
+        container_id, bundle, command = prepared
         stderr_path = os.path.join(bundle, "runsc.stderr")
         try:
             with open(stderr_path, "wb") as stderr_file:
                 process = await asyncio.create_subprocess_exec(
                     *command,
-                    # runsc hands its standard input to the guest: the shell's commands.
-                    stdin=(
-                        asyncio.subprocess.PIPE
-                        if request.shell
-                        else asyncio.subprocess.DEVNULL
-                    ),
+                    stdin=stdin,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=stderr_file,
                     cwd=bundle,
                     env=host_environment(self.settings),
                     start_new_session=True,
+                    **options,
                 )
         except BaseException:
             remove_tree(bundle)
@@ -651,6 +767,38 @@ class GVisorRuntime(SandboxRuntime):
                 "container_id": container_id,
                 "runsc_stderr": lambda: _tail(stderr_path),
             },
+        )
+
+    def _prepare_session(
+        self, request: SessionLaunchRequest
+    ) -> tuple[str, str, list[str]]:
+        settings = self.settings
+        prepare_state_dir(settings.state_dir)
+        prepare_debug_log(settings)
+        return self._bundle(
+            "cod-",
+            lambda: build_session_spec(
+                request=SessionLaunchRequest(
+                    root=os.path.realpath(request.root),
+                    workspace=os.path.realpath(request.workspace),
+                    workspace_path=request.workspace_path,
+                    read_only=request.read_only,
+                    command=tuple(request.command),
+                    env=dict(request.env),
+                    limits=request.limits,
+                    cpus=request.cpus,
+                ),
+                use_cgroups=settings.use_cgroups,
+            ),
+        )
+
+    async def launch_session(self, request: SessionLaunchRequest) -> Launched:
+        """Start a coding session: the sentry lives until the session is closed."""
+        prepared = await asyncio.get_running_loop().run_in_executor(
+            None, self._prepare_session, request
+        )
+        return await self._start(
+            prepared, stdin=asyncio.subprocess.PIPE, limit=SESSION_LINE_BYTES
         )
 
     # -- startup check --
