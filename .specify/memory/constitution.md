@@ -1,4 +1,47 @@
 <!--
+Sync Impact Report (2.0.0)
+- Version change: 1.8.0 -> 2.0.0 (MAJOR: principle IX weakened in one point, the life of a
+  sandbox; principle X extended by one sentence; nothing removed). It takes effect when the pull
+  request that carries it merges: phase 2a of the coding agent (spec 016). This is step 1 of the
+  amendment that the plan of 016 proposed; step 2 (a coding session's network through the egress
+  proxy) comes with phase 2b and is not part of this version.
+- Principle modified: IX's first sentence names the coding session among the runtimes it governs
+  and says what its one execution is: one attempt of one Agent Mode Run. Its sandbox is created at
+  the attempt's first coding call, admits a call only while that attempt is the Run's current one,
+  and is disposed of when the attempt ends, is superseded or is cancelled, or when it has been idle
+  or alive longer than its limits, whichever comes first; its workspace outlives it, holds only its
+  owner's files and is never mounted into a sandbox of another owner. Every other clause of IX
+  holds for a session unchanged: no credential of the platform, no network, no other tenant's
+  files, nothing of the host, bounded, refused rather than bypassed, and only the runtime that
+  separates tenants and hides the host. The invariants line gains INV-COD-02, INV-COD-05 and PI-16.
+  Why: a coding agent works in a shell whose state (the working directory, a process it started,
+  a package it installed) carries from one call to the next, and one sandbox per call would lose it
+  (spec 016, research D15). A sandbox that lives longer is a weaker guarantee than one that lives
+  for one execution, so the change is MAJOR, as accepted on 2026-12-17 (spec 016, research M7).
+- Principle modified: X gains one sentence: a coding session lives inside one attempt and is
+  closed with it. Its invariants line gains PI-16, which proves that sentence.
+- Invariants: the context `coding` is new (spec 016; aggregates CodingWorkspace,
+  WorkspaceSession, ContextCondensation) with INV-COD-01 to INV-COD-11, INV-COD-18 and PI-16
+  (process, spanning `coding`, `harness` and `sandbox`), all enforced, with 38 proofs
+  (tests/invariants/test_coding_agent.py, 54 cases) and 52 required mutants (M-COD01-01 to
+  M-COD18-04, M-PI16-01 to M-PI16-05). They keep the ids that the design allocated in one block
+  (spec 016, contracts/proposed-invariants.md); INV-COD-12 to INV-COD-17 stay allocated to phases 3
+  and 2b. INV-AUT-01 and INV-AUT-02 are restated: the coding tool's two functions are authorised by
+  no declaration of an Assistant, only by the snapshot of an Agent Mode Run that declares the tool,
+  and they belong to the one set of routed names (one more required mutant, M-AUT02-04). INV-SBX-10's
+  proof now reads every stage of the sandbox image, which gains the root that coding sessions see
+  (one more required mutant, M-SBX10-14). No gap is registered or closed (50 closed, none open).
+- Sections unchanged: principles I to VIII and XI; Domain model and invariant catalogue;
+  Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013, 014 and 016 and the gap report of 001 name the
+  version; spec 016 carries the session's rules (tasks T017 to T030), spec 013 the session beside
+  the one-off execution, spec 014 the hook that closes a session with its attempt, spec 015 the
+  routed names, and 001 the summary.
+-->
+
+<!--
 Sync Impact Report (1.8.0)
 - Version change: 1.7.0 -> 1.8.0 (MINOR: principle II materially extended; nothing removed or
   weakened). It takes effect when the pull request that carries it merges, which is the pull
@@ -401,9 +444,14 @@ rule.
 
 ### IX. Untrusted code runs only in a disposable, least-privilege sandbox
 
-Code that a model wrote or a tenant supplied (the Code Interpreter and any runtime of the same
-kind) MUST run in a sandbox that is created for that one execution and disposed of when it ends,
-whichever way it ends. The sandbox MUST give the code no credential of the platform (it receives
+Code that a model wrote or a tenant supplied (the Code Interpreter, a coding session and any
+runtime of the same kind) MUST run in a sandbox that is created for that one execution and
+disposed of when it ends, whichever way it ends. For a coding session the execution is one attempt
+of one Agent Mode Run (principle X): its sandbox is created at the attempt's first coding call,
+admits a call only while that attempt is the Run's current one, and is disposed of when the attempt
+ends, is superseded or is cancelled, or when it has been idle or alive longer than its limits,
+whichever comes first. Its workspace outlives it, holds only its owner's files and is never mounted
+into a sandbox of another owner. The sandbox MUST give the code no credential of the platform (it receives
 an allowlisted environment, never the service's), no view of another tenant's files and no
 network, and none of the host's files or processes; MUST bound what it can use (time, memory,
 processes, disk, output) by default, whichever runtime is selected; and MUST be refused, not
@@ -423,7 +471,7 @@ holds the sandbox service MUST hold only the configuration that the service read
 platform's whole configuration, and MUST share a network only with the service that calls it, with
 no way to the platform's other services, the host or the internet; it is the second wall, for when
 the first one fails.
-Invariants: INV-SBX-01 to 11, PI-14.
+Invariants: INV-SBX-01 to 11, PI-14, INV-COD-02, INV-COD-05, PI-16.
 
 ### X. Agent execution is explicit, bounded and durable
 
@@ -445,11 +493,12 @@ record states what happened and never what was said (no prompt, tool argument, t
 reasoning or error text). An Agent Mode Run never ends silently: it is terminal with a fixed text
 and a machine-readable reason code, or it waits for its client; its Actions and its attempt end
 in the transaction that ends the Run, whichever process ends it; its turn budget is the Run's and
-not the call's; and a cancel is honoured from any process and is final. Rationale: a Run that
+not the call's; and a cancel is honoured from any process and is final. A coding session
+(principle IX) lives inside one attempt and is closed with it. Rationale: a Run that
 loops for hundreds of turns, calls tools with side effects and can outlive the process that began
 it is where a lost process, a second worker or a silent stop does the most damage; these rules
 make it stoppable, attributable and recoverable without repeating anything.
-Invariants: INV-HRN-01 to 10, PI-15.
+Invariants: INV-HRN-01 to 10, PI-15, PI-16.
 
 ### XI. Authority is decided by the platform, never by the model or by a field a client can write
 
@@ -537,4 +586,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.8.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18
+**Version**: 2.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18

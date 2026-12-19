@@ -1,6 +1,10 @@
 # Data model: Coding agent
 
-A design, not a description of code: nothing below exists yet. Invariant ids are the proposals of
+A design, and since phases 1 and 2a a description of code for what they built: the route (phase 1,
+merged 2026-12-18) and the workspace, the session, the coding calls, their frames and their ledger
+events (phase 2a, 2026-12-19); condensation (phase 3) and the session's network (phase 2b) are still
+proposed. The ids of phases 1 and 2a are catalogued (`tests/invariants/invariants.yaml`, rendered
+in [contracts/invariants.md](contracts/invariants.md)); the others are the proposals of
 [contracts/proposed-invariants.md](contracts/proposed-invariants.md). **The coding agent declares no
 table and no column.** A workspace is a directory tree of the sandbox service, a session is sandbox
 state whose lease is the Run's attempt ([014](../014-agent-harness/data-model.md)), every coding call
@@ -163,8 +167,10 @@ Run with `context_exhausted`).
 - **InFlightSlot** (in `accounting`): one of an owner's completions in flight, a Redis counter with
   an expiry so that a crashed process cannot hold a slot for ever.
 
-## Proposed ledger vocabulary
+## Ledger vocabulary
 
+The coding events are built (phase 2a, `harness/vocabulary.py`; `coding_call_finished` also keeps
+the call's `turn`); the context events (phase 3) and the network details (phase 2b) are proposed.
 Every event is an ordinary event of the Run's attempt (INV-LED-01 to INV-LED-08 and INV-HRN-10
 apply), written in the transaction that makes the step, with details from the ledger's allow-list
 only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`,

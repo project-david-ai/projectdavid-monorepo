@@ -1,6 +1,7 @@
 # Contract: clients and self-hosted deployments
 
-Proposed; nothing here exists yet. Added on 2026-12-17 in the review of this design (research D29 to
+Sections 2 and 3 (the SDK's workspace client and the coding frames) were built for phase 2a on
+2026-12-19 (tasks T022, T028); the rest of what is marked phase 2a or 2b is as proposed. Added on 2026-12-17 in the review of this design (research D29 to
 D37, M15 and M16 decided the same day): a client app (a terminal CLI, a UI or an IDE) must be able
 to drive the coding agent, on the hosted platform and on a self-hosted Core alike. Rules:
 INV-COD-18, INV-INF-13 and INV-TRN-03 ([proposed-invariants.md](proposed-invariants.md)). The
@@ -41,7 +42,7 @@ Used as they are: `client.assistants.create_assistant(..., tools=[{"type": "codi
 
 Core sends four new frame types in the Run's stream, beside the ones that the code interpreter and
 the computer shell send today (`code_status`, `shell_status`, `hot_code_output`, research E26), and
-the SDK maps each to a typed event:
+the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 
 | Frame `type` | Fields | SDK event |
 |---|---|---|

@@ -1,6 +1,7 @@
 # Contract: the coding tools (phase 2)
 
-Proposed; nothing here exists yet. The shapes follow the OpenHands software agent SDK's `terminal`
+Built for phase 2a on 2026-12-19 (tasks T017 to T029): everything here except what is marked
+phase 2b, which is still proposed. The shapes follow the OpenHands software agent SDK's `terminal`
 and `file_editor` tools (MIT, research O1), because they are proven and familiar to models trained
 on agent trajectories; the semantics below are Project David's. Rules: INV-COD-01 and INV-COD-06 to
 INV-COD-11 ([proposed-invariants.md](proposed-invariants.md)). Sessions and workspaces:
@@ -23,12 +24,25 @@ An Assistant declares the coding tool in its `tools`:
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
 | `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most 20 exact host names of the owner |
 
-Refused with 422 and a fixed text when the Assistant is created or updated: a missing or unknown
-mode, an unknown environment, more than one `coding` entry, or an Assistant that is not in Agent Mode
-(`The coding tool needs Agent Mode.`); in phase 2b, `allowlist` while the operator's switch is off or
-the owner is not permitted (`Network for coding sessions is not enabled.`), a host that is not an
-exact name (`A host in allowed_hosts is not a valid host name.`), too many hosts
-(`Too many hosts in allowed_hosts.`) or a host on the operator's deny list
+Refused with 422 and a fixed text when the Assistant is created or updated (as built in phase 2a,
+`services/coding_tool.py`, checked in this order):
+
+| Case | Text |
+|---|---|
+| more than one `coding` entry | `An Assistant can declare the coding tool only once.` |
+| a field other than the four above | `The coding tool has a field that it does not know.` |
+| a missing or unknown mode | `The coding tool needs a mode: plan or build.` |
+| an environment the deployment does not have | `The coding tool names an environment that this deployment does not have.` |
+| `network` other than `none`, or any `allowed_hosts` (until phase 2b) | `Network for coding sessions is not enabled.` |
+| a function of the Assistant's own named `terminal` or `file_editor` | `An Assistant that declares the coding tool cannot have a function named terminal or file_editor.` |
+| an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
+
+A Run's own `tools` may leave the coding tool out, never add it or change it
+(`A Run cannot switch on or change the coding tool.`). In phase 2b, `allowlist` is refused while
+the operator's switch is off or the owner is not permitted (`Network for coding sessions is not
+enabled.`), and so are a host that is not an exact name
+(`A host in allowed_hosts is not a valid host name.`), too many hosts
+(`Too many hosts in allowed_hosts.`) and a host on the operator's deny list
 (`A host in allowed_hosts is not allowed.`). A Run snapshots the declaration with its tools when it
 is created (research E10); the snapshot alone decides what the Run is offered. A Run without the
 declaration is offered nothing new and behaves as today. If the operator's switch or the owner's
@@ -92,7 +106,9 @@ In plan mode the `command` enum is `["view"]`.
 ## 3. `terminal` semantics
 
 - One bash process per session, attached to a terminal inside the guest so that interactive
-  programs work. The working directory starts at the workspace path.
+  programs work. The working directory starts at the workspace path. The shell starts with every
+  signal at its default and none blocked, whatever the process that started the session ignored
+  (research E44).
 - A call returns at the first of: the command finishes; no new output for
   `CODING_NO_OUTPUT_SECONDS` (30); `timeout` (default 120, at most 600). If the command is still
   running, it keeps running and the result says so; the model may then send input (`is_input`),
@@ -101,7 +117,8 @@ In plan mode the `command` enum is `["view"]`.
 - `reset` kills the shell and every process it started and starts a new shell; the workspace stays.
 - The result text is the combined output, then one line of facts:
   `[exit code: 0] [working directory: /workspace/src] [duration: 3.4 s]`, or
-  `[still running after 30 s without new output]`.
+  `[still running after 30 s without new output]` (`[still running after the call's timeout of
+  120 s]` at the timeout), followed by what the model can do next.
 - Output to the model is at most `CODING_MAX_OUTPUT_CHARS` (30,000) characters: when longer, the
   first and last 15,000 are kept with a line `[... 48,210 characters omitted ...]` between them.
   Terminal control sequences are removed.
@@ -161,18 +178,22 @@ outcome only (INV-COD-10).
 
 - **Cut-off calls (INV-COD-11).** If the provider ended the reply because of its completion budget
   (`finish_reason` `length`) and the reply carries a tool call, no call of that reply is executed;
-  the model gets the fixed text above and the turn counts against the budget.
+  the model gets the fixed text above and the turn counts against the budget. A stream that
+  requires native tool calls refuses such a reply itself, before the engine sees a call, and the
+  Run fails (research E42, tasks T055).
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
-  (research E8, D21); for a model outside the managed registry, the cap in the operator's
-  `MODEL_LIMITS` (research D32).
+  (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the
+  operator's `MODEL_LIMITS`, or 4,096 when it names none (research D32); for any other model,
+  nothing, as before.
 - **Unknown outcomes (INV-COD-07).** A call whose worker was lost is closed by the harness as an
   unknown outcome and told to the model once (INV-HRN-09); it is never executed again, and the
   session it ran in is closed with its attempt.
-- **Names (research D12, M3).** `terminal` and `file_editor` join the platform tool names (today
-  `_PLATFORM_TOOL_NAMES`; the authority registry of spec 015 when it lands). A Run that does not
-  declare the coding tool and calls either name is refused by the gate that exists. Before the
-  names are activated, a read-only audit lists Assistants whose own functions use either name.
+- **Names (research D12, M3).** `terminal` and `file_editor` join the routed names of spec 015
+  (`services/tool_authority.py`), and `coding` joins Core's platform tool types (research E41). A
+  Run that does not declare the coding tool and calls either name is refused by the gate that
+  exists. Before the names are activated, a read-only audit lists Assistants whose own functions
+  use either name (`python -m src.api.entities_api.daemons.coding_tool_names_audit`).
 - **No git credential, no push.** The platform gives a session no credential of any kind, and the
   egress proxy refuses a push and any credential sent from the guest (phase 2b); the owner takes
   the result as an exported diff (workspace-session.md, section 2) and pushes it from their side.

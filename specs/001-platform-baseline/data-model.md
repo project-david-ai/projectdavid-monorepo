@@ -25,12 +25,13 @@ published request and response language), `apps/core` (the services that enforce
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
+| Coding | CodingWorkspace; WorkspaceSession; ContextCondensation (phase 3, proposed) (a directory tree of the sandbox service and sandbox state whose lease is the Run's attempt; no table of their own) | `services/coding_tool.py`, `orchestration/mixins/coding_mixin.py`, `routers/workspaces_router.py`, `services/coding_workspaces.py`, the admission in `routers/sandbox_auth_router.py`, and the sandbox's `services/coding/*` and `routers/coding.py` | Customer of the harness (a session's lease is the Run's attempt) and of the execution sandbox (gVisor only); supplier of runs (two tools of an Agent Mode Run) | [016](../016-coding-agent/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
-The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) is proposed and not
-catalogued yet, so it has no row: its rules (INV-COD-01 to INV-COD-18) enter the catalogue, and the
-context this map, in phase 2a of its plan (016: T017). Its phase 1 added rules to existing contexts
-only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
+The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) entered the catalogue and
+this map with phase 2a of its plan on 2026-12-19 (016: T017): INV-COD-01 to INV-COD-11, INV-COD-18
+and PI-16; INV-COD-12 to INV-COD-17 stay allocated to phases 3 and 2b. Its phase 1 added rules to
+existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
 it) and training (INV-TRN-03, the owner check in the row of training).
 
@@ -165,7 +166,8 @@ several contexts at once.
 
 - **ToolAuthority** (root): what an Assistant has authorised a model to call. It is the
   Assistant's `tools` array read by one decision (`authorised_tool_names`) against one registry of
-  the twelve names that the dispatcher routes; a model's request is never a grant, and a refused
+  the names that the dispatcher routes (fourteen since the coding tool's two, which only a coding
+  Run's own snapshot authorises); a model's request is never a grant, and a refused
   call runs nothing and creates no Action (INV-AUT-01, INV-AUT-02, INV-AUT-09).
 - **RunBookkeeping** (entity of the Run): the keys that the engine keeps in a Run's metadata and
   the turn counter are reserved, so a client write that names one is refused, the user that a
@@ -180,6 +182,21 @@ several contexts at once.
   import nothing that executes (INV-AUT-05 to INV-AUT-08, INV-AUT-10 to INV-AUT-12, INV-AUT-15,
   INV-AUT-16, INV-AUT-18, INV-AUT-19, INV-AUT-21). No new table; the model, the reserved keys and
   the kinds of key are in [015](../015-execution-authority/data-model.md).
+
+### Coding
+
+- **CodingWorkspace** (root): a thread's coding files, a directory tree that the sandbox service
+  keeps for the thread's owner beside a baseline and an undo history that no guest sees; imported
+  from an archive and exported as a diff or an archive in one-off sandboxes, stored through the
+  Files service, and deleted with its thread, by its retention or by its owner's erasure
+  (INV-COD-03, INV-COD-04).
+- **WorkspaceSession** (entity whose lease is the Run's attempt): one gVisor sandbox with a shell on
+  a terminal and the file editor, opened by the attempt's first admitted coding call, admitting a
+  call only while that attempt is the Run's current one, and closed with it; only the Run's own
+  snapshot of an Assistant in Agent Mode offers its tools (INV-COD-01, INV-COD-02, INV-COD-05 to
+  INV-COD-11, INV-COD-18, PI-16). No new table: its record is events of the attempt with no
+  content; the model and the vocabulary are in [016](../016-coding-agent/data-model.md).
+- **ContextCondensation**: phase 3, proposed.
 
 ### Training, distribution, SDK
 
@@ -209,6 +226,7 @@ several contexts at once.
 | PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
 | PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 to GAP-25 closed) |
 | PI-15 | Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery program) its status, its open Actions, its outcome event, its actor and its attempt change in one transaction; a Run is never terminal while its attempt is running or an Action of it is open, and an attempt is never ended while its Run is not | runs, ledger | enforced (GAP-29 closed) |
+| PI-16 | A coding command runs only while its Run's attempt is current, in the sandbox made for that attempt, and has no effect after the attempt ends: whichever way the attempt ends, Core asks the sandbox, once the ending has committed, to close the attempt's session, whose processes are killed; a later call is refused at admission and closes what is left | coding, harness, sandbox | enforced |
 | PI-17 | A prompt that Core writes as text itself carries each tool call in its assistant turn, as the `<fc>` block of Core's protocol, and each result in a user turn named after its tool, for every model family; the end of each call closes its block | runs, conversation, accounting | enforced (GAP-46 and GAP-47 closed) |
 | PI-18 | Erasure deletes nothing while an inference call admitted before the quarantine has not ended (an attempt reserved or streaming in any process; a managed call until it has recorded its end and its request to settle has returned); the end of such a call is recorded while erasure is pending, and only proof that it cannot run closes it in its place | identity, accounting | enforced (GAP-50 closed) |
 
@@ -232,6 +250,9 @@ of a Run and a client's tool output take the locks in that order, so a cancel an
 that meet cannot wait for each other. The suite proves that a write of an old generation is
 refused and in which order the writes happen; that the refusal is linearisable on MySQL is read,
 not run ([014 research](../014-agent-harness/research.md), M6).
+
+The coding context adds no order of its own: its admission locks the Run, then the Action, then
+the attempt, the harness's order, and answers from the Run's own rows.
 
 The execution authority context adds no lock: its checks are set membership, prefix and string
 comparison over data that is already in memory, which the suite measured as the same number of

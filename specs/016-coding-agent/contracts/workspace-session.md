@@ -1,6 +1,7 @@
 # Contract: workspaces and sessions (phase 2)
 
-Proposed; nothing here exists yet. A workspace holds a thread's coding files; a session is the
+Built for phase 2a on 2026-12-19 (tasks T017 to T029): everything here except what is marked
+phase 2b, which is still proposed. A workspace holds a thread's coding files; a session is the
 gVisor sandbox with a persistent shell that works on them for one attempt of one Run. Rules:
 INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
 run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
@@ -23,14 +24,18 @@ it created.
 
 ## 2. Workspace routes (Core API, owner-scoped)
 
-Every route answers a thread that is not the caller's like a missing one (404), and refuses import,
-export and delete with 409 while a session is live.
+Every route answers a thread that is not the caller's like a missing one (404, `Thread not
+found`), and refuses import, export and delete with 409 (`The workspace is in use.`) while a session
+is live. As built (`routers/workspaces_router.py`, `services/coding_workspaces.py`): a workspace
+that does not exist is 404 `Workspace not found`, a workspace or an archive over the limit is 413
+`The workspace would be larger than this deployment allows.`, and a sandbox that cannot be reached
+is 503 `Coding workspaces are not available.`
 
 | Route | Body | Answer |
 |---|---|---|
 | `PUT /v1/threads/{thread_id}/workspace` | `{"source_file_id": "<id>"}` to import an archive, or `{}` for an empty workspace | the status below; replaces an existing workspace |
 | `GET /v1/threads/{thread_id}/workspace` | none | the status below, or 404 when there is none |
-| `POST /v1/threads/{thread_id}/workspace/export` | `{"format": "diff"}` or `{"format": "archive"}` | `{"file_id": "<id>"}`: a file of the owner in the Files service |
+| `POST /v1/threads/{thread_id}/workspace/export` | `{"format": "diff"}` or `{"format": "archive"}` | 201 `{"file_id": "<id>"}`: a file of the owner in the Files service |
 | `DELETE /v1/threads/{thread_id}/workspace` | none | 204 |
 
 Status: `{"thread_id", "state", "bytes", "files", "created_at", "last_used_at", "expires_at",
@@ -39,13 +44,19 @@ Status: `{"thread_id", "state", "bytes", "files", "created_at", "last_used_at", 
 Import rules: the source must be a file of the caller (checked by the Files service), a `.tar`,
 `.tar.gz`, `.tgz` or `.zip` of at most `CODING_WORKSPACE_BYTES` unpacked; an archive with an
 absolute member, a member that climbs out with `..`, a device or a link that leads outside the tree
-is refused as a whole with 422 and a fixed text. The baseline is a copy of the imported tree made in
-the same execution.
+is refused as a whole with 422 and a fixed text (`The file is not a tar or zip archive.`,
+`The archive has a member that lies outside the workspace.`,
+`The archive has a device or another special file.` or
+`The archive has a link that leads outside the workspace.`). The baseline is a copy of the imported
+tree made in the same execution. Core checks the archive's recorded size against the limit before
+it reads it, and holds it in memory while it streams it to the sandbox (research E43, tasks T056).
 
 Export rules: a diff is `git diff --no-index --binary` between the baseline and the tree, with
-paths relative to the workspace root; an archive is a `.tar.gz` of the tree. Both are stored through
-the Files service as files of the owner, by Core, which receives the bytes from the export
-execution; an export larger than the Files service accepts is refused with 413.
+paths relative to the workspace root and every `.git` directory left out; an archive is a `.tar.gz`
+of the tree. Both are stored through the Files service as files of the owner, by Core, which
+receives the bytes from the export execution, as `workspace-<thread id>.diff.txt` (the Files
+service knows no `.diff`, research E40) and `workspace-<thread id>.tar.gz`; an export larger than
+the Files service accepts is refused with 413.
 
 ## 3. Sessions
 
@@ -87,9 +98,12 @@ The session closes, and every process in it is killed, at the first of:
 | `limit` | memory, processes, disk or CPU time over the session's limits |
 | `sandbox_error` | the sandbox failed |
 
-Core asks the sandbox service to close a session when the attempt ends (a harness hook beside the
-ones that end the attempt); that request is best effort, so the sandbox service also refuses and
-closes on the next admission that fails, and sweeps idle and over-age sessions on its own.
+Core asks the sandbox service to close a session when the attempt ends, once the ending has
+committed (as built, the Run's status change asks after its commit, and the engine asks for the
+older attempt's session once a takeover has committed);
+that request is best effort, so the sandbox service also refuses and closes on the next admission
+that fails, and sweeps idle and over-age sessions on its own. The erasure drain closes the owner's
+sessions first (`erasure`, research D41).
 
 ## 4. Admission of every call
 
@@ -120,6 +134,9 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 - `standard` is the coding toolset built into the sandbox image: bash, core utilities, `grep`,
   `find`, `ripgrep` (added: the image has none today, research E16), `git`, `diff`, `patch`, Python
   3.11 and build tools. It leaves out the network utilities that the image installs for other uses.
+  As built, a stage of the sandbox image makes it from the Python base image and copies it, owned
+  by root, to `/opt/coding-environments/standard`; the build fails when a tool is missing or the
+  root holds a socket file, and the doctor reports whether sessions can start in each environment.
 - An operator may list more roots (for phase 4, the SWE-bench instance images exported to roots, with
   `workspace_path` `/testbed`). Nothing is pulled when a session starts; a root that is missing or
   writable by the service is refused when the service starts.
@@ -129,7 +146,7 @@ An environment is a prepared, read-only root filesystem that the operator lists 
   certificate at `/run/egress`. A root that holds a socket file is refused when the service starts,
   so the only host socket a session can reach is its own.
 
-## 6. Limits (proposed defaults, measured in phase 2)
+## 6. Limits (the defaults as built; measured in phase 2a, research section 10)
 
 | Limit | Default | Setting |
 |---|---|---|

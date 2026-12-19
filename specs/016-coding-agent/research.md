@@ -197,6 +197,52 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   template runs, and the engine closes a call's block at its end.
   `git grep -n 'text_protocol_history' -- $C/clients/vllm_raw_stream.py`;
   `git grep -n 'def text_protocol_history' -- $C/clients/renderers/tool_history.py`.
+- **E38** (found while building phase 2a, on `dev` at `4e4250b`) The sandbox's erasure drain and the
+  Code Interpreter's workspace sweeps run only while the sandbox's process namespace holds nothing
+  but its supervisor and its worker (`namespace_idle`): any other process blocks them. A coding
+  session is such a process for as long as it lives. The drain now closes the owner's sessions
+  first and then runs beside the other owners' sessions only, whose sandboxes mount nothing of
+  the owner's; the Code Interpreter's sweeps still wait while any session lives, as they already
+  wait for a Computer shell (tasks T053).
+  `git grep -n 'def namespace_idle' -- apps/core/src/api/sandbox/services/account_drain.py`;
+  `git grep -n 'namespace_idle()' -- apps/core/src/api/sandbox/services/run_workspaces.py`.
+- **E39** (phase 2a, on `dev` at `4e4250b`) The shipped compose files give the sandbox service one
+  volume, for its logs: the Code Interpreter's run workspaces live on the container's own
+  filesystem. Coding workspaces do the same by default (`CODING_WORKSPACE_ROOT`,
+  `/app/coding_workspaces`), so a recreated sandbox container loses them before their retention
+  ends; a deployment that wants them to survive mounts a volume there (tasks T054).
+  `git grep -n -A 12 '^  sandbox:' -- packages/platform/docker-compose.yml`.
+- **E40** (phase 2a) The Files service stores only the extensions of `projectdavid_common`'s list,
+  which has no `.diff` or `.patch`: a diff export is stored as `workspace-<thread id>.diff.txt`
+  (plain text) and an archive as `workspace-<thread id>.tar.gz`.
+  `git grep -n '".txt"' -- packages/common/src/projectdavid_common/constants/mime_types.py`.
+- **E41** (phase 2a) Core's engine routes by its own list of platform tool types
+  (`constants/platform.py`), not the shared one of E30; both gain `coding`. Core's requirements pin
+  `projectdavid-common` (0.83.0 on `dev`), so the shared list reaches Core's image with the next
+  release of the package that the pin takes, and nothing of the coding tool waits for it.
+  `git grep -n 'PLATFORM_TOOLS' -- $C/orchestration/engine/orchestrator_core.py`;
+  `git grep -n 'projectdavid-common==' -- apps/core/api_unhashed_reqs.txt`.
+- **E42** (phase 2a) A stream with strict native tool calls refuses a reply whose tool calls end
+  without a `tool_calls` finish, a reply cut off at its completion budget included: the managed
+  transport's native-only workers and the Bonsai mode of the default worker raise before the engine
+  sees the calls, and the Run fails, as any Run does on that path. No call of such a reply runs, so
+  INV-COD-11's first clause holds there; its fixed text for the model, which asks for smaller steps,
+  reaches the model only on the other paths (tasks T055).
+  `git grep -n 'ended without tool_calls finish' -- $C/clients/delta_normalizer.py`.
+- **E43** (phase 2a) The Files service hands Core a stored file as one in-memory buffer
+  (`get_file_as_object` returns a `BytesIO`), so Core holds an archive that it imports into a
+  workspace in memory while it streams it to the sandbox: at most `CODING_WORKSPACE_BYTES` (1 GiB
+  by default), which Core checks against the file's recorded size before it reads it (tasks T056).
+  `git grep -n 'def get_file_as_object' -- packages/services/src/projectdavid_services/services/file_service.py`.
+- **E44** (phase 2a, found by the kill list's pre-flight when it ran under `nohup`) An ignored
+  signal stays ignored across exec. The Python that runs the guest helper ignores a broken pipe
+  itself, and it inherits whatever the process that started it ignored, so a session's shell and
+  every command in it ignored a broken pipe (`yes | head` reported a write error instead of
+  ending), and under a service that ignores the hang-up a background job outlived the terminal's
+  hang-up when its session closed, where the runtime does not end the whole sandbox with its first
+  process (gVisor does). The helper now starts the shell with every signal at its default and none
+  blocked (`default_signals`), proved under PI-16 with the hang-up ignored (M-PI16-05).
+  `git grep -n 'def default_signals' -- apps/core/src/api/sandbox/services/coding/helper.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -542,6 +588,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   a release decided on an ended record cannot race with a late settlement. Alternative considered:
   let erasure cancel the account's calls and delete at once; refused, since it loses the usage of a
   reply the provider may have finished and leaves a hold that nothing can settle.
+- **D40 The context `coding` keeps the ids that the design gave it (decided while building phase
+  2a, 2026-12-19).** The rules of phase 2a are catalogued as INV-COD-01 to 11, INV-COD-18 and PI-16,
+  and INV-COD-12 to 17 stay with phases 3 and 2b, whose tasks (T031, T041) and contracts already
+  name them. The constitution's rule that a new invariant takes the next number of its context is
+  met for the context's first block; each later phase takes the ids that the design reserved for
+  it. Alternative considered: renumber 18 as 12 and shift the others; refused, since every
+  contract, task and requirement of this spec names the design's ids.
+- **D41 An erasure drain runs beside other owners' coding sessions (phase 2a, 2026-12-19).** The
+  drain closes the owner's sessions (reason `erasure`) and then removes the owner's directories,
+  the coding workspaces included, while the processes of other owners' live sessions run (E38).
+  Core admits no coding call of an owner under erasure (INV-COD-04), and a call that was admitted
+  before keeps the sandbox busy, which blocks the drain as before. Alternative considered: close
+  every session on the host before any drain; refused, since one owner's erasure would end every
+  other owner's work.
 
 ## 5. Relation to each bounded context
 
@@ -590,14 +650,19 @@ M17 was added while phase 1 was built.
 - **M2** 402 or 429 for insufficient credit. Accepted on 2026-12-17: 402, as proposed (D8).
 - **M3** The tool names. Accepted on 2026-12-17: OpenHands' names, `terminal` and `file_editor`
   (D12), activated only after the read-only audit of consumer functions that use them (R1); the
-  alternative was prefixed names.
+  alternative was prefixed names. Since phase 2a the audit is a command
+  (`python -m src.api.entities_api.daemons.coding_tool_names_audit`, tasks T026); running it on a
+  deployment is the operator's step.
 - **M4** Network for sessions. Decided on 2026-12-17: an allow-list through the platform's egress
   proxy (D17, D24 to D28). Its open parts were accepted as proposed in the review the same day:
   the default list of contracts/egress-and-abuse.md, section 5; owners may add up to 20 exact names;
   the rollout starts with the owners that the operator lists, then every owner.
 - **M5** Workspace retention and size (proposed: 72 hours after the last session closes, 1 GiB).
 - **M6** Session limits (proposed defaults in contracts/workspace-session.md), confirmed by
-  measurement in phase 2.
+  measurement in phase 2. Measured on 2026-12-19 (section 10, P1 to P4): on a 4-vCPU guest twenty
+  idle sessions took 577 MiB in all and opened in 2.3 s, so the defaults (two sessions per owner,
+  2 GiB of memory each as a ceiling, 10 minutes idle, 4 hours alive) hold there; the confirmation
+  of the defaults stays open.
 - **M7** The amendment of principles IX and VI (text in plan.md). Accepted on 2026-12-17 as
   proposed: two steps, IX's unit of disposal with phase 2a and the network of IX and VI with phase
   2b, each a MAJOR version (plan.md treats the first as a weakening of IX; the second relaxes "no
@@ -753,3 +818,31 @@ M17 was added while phase 1 was built.
   session, its edits or its plan mode as an agent of the editor. Not chosen (D35).
 - **Provider keys on the self-hosted route now**: they add a second credential path to the route
   (M1) for agents that can already call their provider directly. Left as a later option (M15).
+
+## 10. Measurements (phase 2a, 2026-12-19)
+
+Measured, not estimated: one cloud guest (a Firecracker VM with 4 vCPUs of a 2.3 GHz Xeon, 16 GB of
+memory, cgroup v1, no `/dev/kvm`), runsc `release-20261207.4` on the `systrap` platform as an
+ordinary user, no cgroups for the sessions, the sandbox's `CodingService` driven directly (no Core,
+no network hop) and an environment root built from the Python base image with git and a C
+toolchain, like the image's `standard` root. Each figure is of one run; they are of the same order
+as spec 013's ([013 benchmarks](../013-execution-sandbox/benchmarks.md)), whose one-off execution
+starts in about 71 ms.
+
+- **P1 Start-up.** The first call of a workspace opens its session: preparing the container,
+  starting runsc, starting the guest helper and running `true` took 361 ms at the median and
+  367 ms at the 90th percentile over ten opens (a cold page cache added about 4 s to the very
+  first open of the run). A later call in an open session (`true`) took 76 ms at the median; a
+  `file_editor` `create` 3.5 ms; `python3` on a one-line file 108 ms.
+- **P2 Memory.** An idle session alone: 76 MiB of proportional set size over the 20 host processes
+  of its tree. Pages that sessions share are divided between them, so twenty idle sessions took
+  577 MiB in all, 28.8 MiB each.
+- **P3 CPU.** Opening a session and its first call used 0.3 to 0.6 s of CPU time on the host,
+  counted on the session's processes as the CPU-time budget counts it (`measure_cpu`).
+- **P4 Density.** Twenty sessions of twenty owners, opened at once: all twenty ready in 2.3 s;
+  closing all twenty took 0.22 s.
+
+How to repeat: a script that builds a `CodingService` from `CODING_ENVIRONMENTS` and
+`create_runtime` with `SANDBOX_RUNTIME=gvisor`, opens sessions through `service.call` and reads
+`Pss` from `/proc/<pid>/smaps_rollup` for each process of `process_tree(launched.accounting_pid)`,
+run as an ordinary user with a scratch directory outside `/tmp`, as the real-runtime probes are.

@@ -12,9 +12,14 @@ which records no usage attempt today (research E35, M17). PG-02 is catalogued as
 INV-INF-14 (a managed call runs to its end whoever stops reading it, research D38) was added on
 2026-12-18 while phase 1 was built, and the catalogued INV-INF-09 says that a caller who leaves
 does not cut the call short.
-Each later rule is catalogued, with at least one test and one required mutant, by the pull request
-that builds its phase (principle VIII); it then takes the next free number of its context, and
-this file is replaced by the generated `invariants.md` of the context `coding`.
+**Phase 2a is catalogued (2026-12-19).** INV-COD-01 to 11, INV-COD-18 and PI-16 are in the context
+`coding` under the ids proposed here (research D40), with their proofs in
+`tests/invariants/test_coding_agent.py` and their required mutants; their texts as catalogued are in
+the generated [invariants.md](invariants.md) of the context, and INV-AUT-01 and INV-AUT-02 of spec
+015 now name the coding tool's two functions. INV-COD-12 to 17 stay proposed below and keep their
+ids for phases 3 and 2b. Each later rule is catalogued, with at least one test and one required
+mutant, by the pull request that builds its phase (principle VIII); this file is removed when the
+last of them is.
 
 ## Phase 1: the route
 

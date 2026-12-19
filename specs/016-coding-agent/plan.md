@@ -86,7 +86,9 @@ gaps, 1 proposed amendment in two steps; a reference CLI and its ACP mode later
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.3.0. The design passes for phases 1, 3 and 4 as the constitution stands; phase 2 needs the
-amendment of principles IX and VI below, made in two steps by its two pull requests (2a and 2b).*
+amendment of principles IX and VI below, made in two steps by its two pull requests (2a and 2b).
+Re-checked on 2026-12-19 for phase 2a against v2.0.0, which that pull request carries: step 1 of
+the amendment is applied, so principle IX passes for 2a, and 2b still needs step 2.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -98,10 +100,10 @@ amendment of principles IX and VI below, made in two steps by its two pull reque
 | VI Outbound access policy-gated | Passes for phases 1, 2a, 3 and 4; 2b needs the amendment below | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it (INV-COD-15, research D17) |
 | VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes; the four coding frames are new stream types that the SDK maps to typed events, and an older SDK skips them (INV-COD-13, INV-COD-18) |
 | VIII Invariants are executable | Passes as a plan | every proposed rule names its test and its required mutant (contracts/proposed-invariants.md); each is catalogued by the phase that builds it (tasks.md) |
-| IX Untrusted code in a disposable, least-privilege sandbox | Needs the amendment below for phase 2 | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16) |
-| X Agent execution explicit, bounded and durable | Passes | coding needs Agent Mode and a declared mode in the Run's snapshot; the engine stays the one loop; a session dies with its attempt; nothing is replayed (INV-COD-01, INV-COD-05, INV-COD-07) |
+| IX Untrusted code in a disposable, least-privilege sandbox | Passes for 2a since v2.0.0 (step 1 applied); 2b needs step 2 | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16) |
+| X Agent execution explicit, bounded and durable | Passes | coding needs Agent Mode and a declared mode in the Run's snapshot; the engine stays the one loop; a session dies with its attempt, which X says since v2.0.0; nothing is replayed (INV-COD-01, INV-COD-05, INV-COD-07, PI-16) |
 
-### Proposed amendment (applied in two steps by the phase 2 pull requests, not by this change)
+### The amendment (step 1 applied in v2.0.0 by phase 2a; step 2 proposed for phase 2b)
 
 **Step 1, with phase 2a.** Principle IX, first sentence, today: "Code that a model wrote or a tenant supplied (the Code
 Interpreter and any runtime of the same kind) MUST run in a sandbox that is created for that one
@@ -121,6 +123,7 @@ sentence: "A coding session (principle IX) lives inside one attempt and is close
 the amendment lengthens the life of a sandbox, this plan treats it as a weakening of IX and so as a
 MAJOR version, as accepted on 2026-12-17 (research M7). The Sync Impact Report, the catalogue, the
 tests and the kill list change in the same pull request, as the governance section requires.
+Applied on 2026-12-19 as version 2.0.0 by the phase 2a pull request, in the words above.
 
 **Step 2, with phase 2b.** Principle IX, second sentence, today, begins: "The sandbox MUST give the
 code no credential of the platform (it receives an allowlisted environment, never the service's),
@@ -205,7 +208,7 @@ specs/016-coding-agent/
 └── tasks.md                       # phase 0 (this design, done) and phases 1 to 4
 ```
 
-### Source Code (repository root; proposed paths, nothing exists yet)
+### Source Code (repository root; phases 1 and 2a as built, the rest proposed)
 
 ```text
 apps/core/src/api/entities_api/
@@ -216,23 +219,31 @@ apps/core/src/api/entities_api/
 ├── clients/bedrock_models.py                # phase 1: context_window per model
 ├── services/model_limits.py                 # phase 1: MODEL_LIMITS and the `local` source (self-hosted deployments)
 ├── services/inference_resolver.py           # phase 1: the owner check on fine-tuned models (PG-02, INV-TRN-03)
-├── platform_tools/definitions/coding/       # phase 2: terminal and file_editor definitions, plan and build variants
-├── orchestration/mixins/coding_mixin.py     # phase 2: routes coding calls to the session, cut-off rule, the coding frames of the stream
-├── routers/workspaces_router.py             # phase 2: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
-├── routers/sandbox_auth_router.py           # phase 2: admission by attempt for coding tokens
-├── harness/hooks.py                         # phase 2: close the session when the attempt ends
+├── services/coding_tool.py                  # 2a: the declaration, the two definitions, the instruction block, the token of a call, the completion cap
+├── orchestration/mixins/coding_mixin.py     # 2a: routes coding calls to the session, cut-off rule, completion budget, the coding frames of the stream
+├── routers/workspaces_router.py             # 2a: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
+├── services/coding_workspaces.py            # 2a: Core's client of the sandbox's workspace routes, fixed texts
+├── routers/sandbox_auth_router.py           # 2a: admission by attempt for coding tokens; session events from the sandbox
+├── services/runs_service.py                 # 2a: closes an attempt's session after the commit that ends it (with harness/hooks.py)
+├── daemons/coding_tool_names_audit.py       # 2a: the read-only audit of functions named terminal or file_editor (M3)
 └── orchestration/context/condensation.py    # phase 3: masking, summaries, fallback
 apps/core/src/api/sandbox/
-├── services/isolation/base.py               # phase 2: a session launch kind beside the one-script launch
-├── services/isolation/gvisor.py             # phase 2: a long-lived sentry with an interactive guest process; 2b: --host-uds=open for sessions with network
-├── services/coding_sessions.py              # phase 2: one live session per workspace, keyed by attempt; CPU-time budget; 2b: the session's socket
-├── services/coding_workspaces.py            # phase 2: tree, baseline, undo, retention, erasure
-└── guest/coding_helper.py                   # phase 2: runs in the guest: PTY shell, file editor, search; 2b: loopback relay, proxy and CA variables
+├── services/isolation/base.py               # 2a: a session launch kind beside the one-script launch; only gVisor has one
+├── services/isolation/gvisor.py             # 2a: a long-lived container whose first process is the guest helper; 2b: --host-uds=open for sessions with network
+├── services/coding/service.py               # 2a: one live session per workspace, keyed by attempt; sweeps; CPU-time budget; transfers; 2b: the session's socket
+├── services/coding/session.py               # 2a: a session, its channel to the helper, its guest environment
+├── services/coding/workspaces.py            # 2a: tree, baseline, undo, retention, erasure
+├── services/coding/environments.py          # 2a: CODING_ENVIRONMENTS and the start-up check of each root
+├── services/coding/settings.py              # 2a: the CODING_* settings and their bounded defaults
+├── services/coding/helper.py                # 2a: runs in the guest: PTY shell, file editor; 2b: loopback relay, proxy and CA variables
+├── services/coding/transfer_guest.py        # 2a: runs in a one-off sandbox: import of an archive, export of a diff or an archive
+├── services/coding/installed.py             # 2a: the service that the app built at start-up
+└── routers/coding.py                        # 2a: POST /ws/coding/call and Core's internal workspace and close routes
 apps/core/src/api/coding_egress/
 ├── decisions.py                             # phase 2b: the pure decision for each request (list, method, headers, bounds)
 └── proxy.py                                 # phase 2b: per-session listeners, TLS, principle VI's policy and pinning, forwarding, the log
 apps/core/docker/coding_egress/              # phase 2b: the proxy's image and its network (outbound internet only)
-apps/core/docker/sandbox/                    # phase 2: the coding environment image (ripgrep added)
+apps/core/docker/sandbox/                    # 2a: the image's `standard` coding environment, built by a stage of its own
 packages/sdk/src/projectdavid/
 ├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
 ├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent
@@ -244,9 +255,10 @@ packages/platform/
 ├── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env)
 └── projectdavid_platform/start_orchestration.py  # 2b: the launcher creates the egress CA files once
 tests/invariants/test_openai_compat.py       # phase 1
-tests/invariants/test_coding_agent.py        # phases 2 and 3
+tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); phase 3 adds 12 and 13
 tests/invariants/test_coding_egress.py       # phase 2b
-apps/core/tests/sandbox_isolation/           # phase 2: isolation probes inside a coding session; 2b: network probes
+apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes
+apps/core/tests/unit/test_coding_tool.py, test_sandbox_coding_route.py  # 2a: unit tests of Core's coding tool and the sandbox's route
 tools/eval/swebench/                         # phase 4
 ```
 

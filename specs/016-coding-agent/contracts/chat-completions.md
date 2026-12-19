@@ -1,6 +1,7 @@
 # Contract: OpenAI-compatible chat completions (phase 1)
 
-Proposed; nothing here exists yet. The route is a client edge over Core's managed transport: it
+Built in phase 1 (merged into `dev` on 2026-12-18; the as-built notes are in
+[tasks.md](../tasks.md), T006 to T016). The route is a client edge over Core's managed transport: it
 speaks OpenAI Chat Completions to the caller and runs every completion as one accounted attempt of
 the key's owner. A self-hosted deployment may also serve its own open models through it (section 4,
 "The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
