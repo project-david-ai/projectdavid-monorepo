@@ -197,6 +197,79 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   template runs, and the engine closes a call's block at its end.
   `git grep -n 'text_protocol_history' -- $C/clients/vllm_raw_stream.py`;
   `git grep -n 'def text_protocol_history' -- $C/clients/renderers/tool_history.py`.
+- **E38** (found while building phase 2a, on `dev` at `4e4250b`) The sandbox's erasure drain and the
+  Code Interpreter's workspace sweeps run only while the sandbox's process namespace holds nothing
+  but its supervisor and its worker (`namespace_idle`): any other process blocks them. A coding
+  session is such a process for as long as it lives. The drain now closes the owner's sessions
+  first and then runs beside the other owners' sessions only, whose sandboxes mount nothing of
+  the owner's; the Code Interpreter's sweeps still wait while any session lives, as they already
+  wait for a Computer shell (tasks T053).
+  `git grep -n 'def namespace_idle' -- apps/core/src/api/sandbox/services/account_drain.py`;
+  `git grep -n 'namespace_idle()' -- apps/core/src/api/sandbox/services/run_workspaces.py`.
+- **E39** (phase 2a, on `dev` at `4e4250b`) The shipped compose files give the sandbox service one
+  volume, for its logs: the Code Interpreter's run workspaces live on the container's own
+  filesystem. Coding workspaces do the same by default (`CODING_WORKSPACE_ROOT`,
+  `/app/coding_workspaces`), so a recreated sandbox container loses them before their retention
+  ends; a deployment that wants them to survive mounts a volume there (tasks T054). Resolved by D42:
+  the shipped compose files mount one.
+  `git grep -n -A 12 '^  sandbox:' -- packages/platform/docker-compose.yml`.
+- **E40** (phase 2a) The Files service stores only the extensions of `projectdavid_common`'s list,
+  which has no `.diff` or `.patch`: a diff export is stored as `workspace-<thread id>.diff.txt`
+  (plain text) and an archive as `workspace-<thread id>.tar.gz`.
+  `git grep -n '".txt"' -- packages/common/src/projectdavid_common/constants/mime_types.py`.
+- **E41** (phase 2a) Core's engine routes by its own list of platform tool types
+  (`constants/platform.py`), not the shared one of E30; both gain `coding`. Core's requirements pin
+  `projectdavid-common` (0.83.0 on `dev`), so the shared list reaches Core's image with the next
+  release of the package that the pin takes, and nothing of the coding tool waits for it.
+  `git grep -n 'PLATFORM_TOOLS' -- $C/orchestration/engine/orchestrator_core.py`;
+  `git grep -n 'projectdavid-common==' -- apps/core/api_unhashed_reqs.txt`.
+- **E42** (phase 2a) A stream with strict native tool calls refuses a reply whose tool calls end
+  without a `tool_calls` finish, a reply cut off at its completion budget included: the managed
+  transport's native-only workers and the Bonsai mode of the default worker raise before the engine
+  sees the calls, and the Run fails, as any Run does on that path. No call of such a reply runs, so
+  INV-COD-11's first clause holds there; its fixed text for the model, which asks for smaller steps,
+  reaches the model only on the other paths (tasks T055).
+  `git grep -n 'ended without tool_calls finish' -- $C/clients/delta_normalizer.py`.
+- **E43** (phase 2a) The Files service hands Core a stored file as one in-memory buffer
+  (`get_file_as_object` returns a `BytesIO`), so Core holds an archive that it imports into a
+  workspace in memory while it streams it to the sandbox: at most `CODING_WORKSPACE_BYTES` (1 GiB
+  by default), which Core checks against the file's recorded size before it reads it (tasks T056).
+  `git grep -n 'def get_file_as_object' -- packages/services/src/projectdavid_services/services/file_service.py`.
+- **E44** (phase 2a, found by the kill list's pre-flight when it ran under `nohup`) An ignored
+  signal stays ignored across exec. The Python that runs the guest helper ignores a broken pipe
+  itself, and it inherits whatever the process that started it ignored, so a session's shell and
+  every command in it ignored a broken pipe (`yes | head` reported a write error instead of
+  ending), and under a service that ignores the hang-up a background job outlived the terminal's
+  hang-up when its session closed, where the runtime does not end the whole sandbox with its first
+  process (gVisor does). The helper now starts the shell with every signal at its default and none
+  blocked (`default_signals`), proved under PI-16 with the hang-up ignored (M-PI16-05).
+  `git grep -n 'def default_signals' -- apps/core/src/api/sandbox/services/coding/helper.py`.
+- **E45** (phase 2b, on `dev` at `4e4250b`) The launcher keeps the compose file that it copied at
+  the first start, and its reconciliation (`runtime_reconcile.reconcile_compose`) adds what a newer
+  package defines in a generated overlay: new services, volumes, networks and environment names. It
+  never adds an item to another list of an existing service (a mount, a port, a capability), on
+  purpose, since that could change a service's security. So an upgraded stack gets the
+  `coding-egress` service, its volumes and network and the sandbox's `CODING_EGRESS_RUN_DIR`, but not
+  the sandbox's `coding_egress` mount, nor the `coding_workspaces` mount of phase 2a: its sessions
+  have no network (they fail closed) and its workspaces stay in the container until the operator
+  adds the two lines (clients-and-self-hosting.md, section 4).
+  `git grep -n 'List merges other than' -- packages/platform/projectdavid_platform/runtime_reconcile.py`.
+- **E46** (phase 2b, measured with the real runtime) Python's own client (`urllib`, `http.client`)
+  opens a proxy tunnel with `CONNECT host:443 HTTP/1.0`, while pip and git send HTTP/1.1. The proxy
+  takes both (h11, the HTTP library that it uses, reads either), and the forwarding proof of
+  INV-COD-16 opens a tunnel each way.
+  `git grep -n 'HTTP/1.0' -- tests/invariants/test_coding_egress.py`.
+- **E47** (phase 2b, found by the CI job `image` with the real internet) A lookup in the proxy's
+  container can fail for a moment: after the sessions, the job's single `getaddrinfo` of
+  `pypi.org` failed in one run and needed a second try a second later in the next, while the
+  sessions' own downloads had resolved their names. Principle VI raised the same error for a name
+  that does not resolve as for an address that it refuses, so the proxy answered such a failure
+  `403 This destination is not permitted.`, which pip does not retry, and an install would have
+  failed on a resolver's hiccup. Principle VI now raises `DestinationUnresolved`, a kind of its
+  error that every existing caller still catches, and the proxy answers a lookup that fails or does
+  not end within 10 seconds with the 502 of a host that cannot be reached, pins nothing, and
+  resolves the name again on the next request (INV-COD-15 restated, M-COD15-14 to M-COD15-17).
+  `git grep -n 'class DestinationUnresolved' -- apps/core/src/api/entities_api/services/outbound_network_policy.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -341,6 +414,33 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   The transport did not recognise that refusal (E36), so the route answered it 502
   `upstream_error` and the hold waited for reconciliation, until the decision of the same day
   (M8). The other models' answer to an over-long input was not tried.
+- **O23** (measured on 2026-12-19 with OpenHands 1.57.0, its agent SDK 1.73.1, against phase 1 on
+  a local Core with a stand-in for the managed endpoint and Ollama 0.20.2 with Qwen3 4B Instruct
+  2507) OpenHands sends `prompt_cache_key` (its conversation id) with every request to an `openai/`
+  model, because LiteLLM lists it as an OpenAI parameter; it also sends a `max_completion_tokens`
+  of its own choice (16,384 for the Ollama model, 16,000 for Qwen3 Coder Next),
+  `stream_options.include_usage`, 23 tools in its default configuration, a first prompt of 12,918
+  tokens, and `reasoning_effort` not at all for a model it does not know. The route
+  refused `prompt_cache_key` as an unknown parameter, so every request failed with 400 and
+  OpenHands stopped at once with a configuration error. `prompt_cache_retention` (sent by the SDK
+  only to models it knows to accept it) and `safety_identifier` are the other hints that replace
+  `user` in OpenAI's API. Ollama's chat API (`/api/chat`) types a call's arguments as an object
+  (`api.ToolCallFunctionArguments`) and answered the route's string arguments with 400 ("Value
+  looks like object, but can't find closing '}' symbol"), so the route's local source answered
+  502 to every request that carried a tool exchange; Ollama's own OpenAI-compatible endpoint
+  parses the string into an object, refuses arguments that are not a JSON object ("invalid tool
+  call arguments"), keeps each call's id and gives each result the `tool_name` of the call it
+  answers (`openai/openai.go`, `FromChatRequest`). With `prompt_cache_key` accepted, OpenHands
+  completed a task through the route on the managed source: it found and fixed a failing test in a
+  small repository with nine tool calls (shell, file editor, `python -m pytest`, finish), and each of
+  its ten calls was admitted and settled once, with nothing left on hold. Its first prompt, 12,918
+  tokens, took 28 minutes on the CPU model behind the stand-in, and the later turns 75 to 332
+  seconds. Stopped five seconds into a call, OpenHands closed its connection; the call ran to its
+  end and settled for the whole reply (D38). With the fix of D43, the same conversation, switched to
+  the Ollama model of the `local` source, sent its whole history (nine tool calls and their
+  results) through `/api/chat`, made a new tool call and answered; an HTTP probe of both faults was
+  answered 400 `unknown_parameter` and 502 by the code before the fix and 200 after it, and
+  arguments that are not a JSON object 400 `invalid_value` naming `messages`.
 
 ## 4. Decisions
 
@@ -542,6 +642,91 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   a release decided on an ended record cannot race with a late settlement. Alternative considered:
   let erasure cancel the account's calls and delete at once; refused, since it loses the usage of a
   reply the provider may have finished and leaves a hold that nothing can settle.
+- **D40 The context `coding` keeps the ids that the design gave it (decided while building phase
+  2a, 2026-12-19).** The rules of phase 2a are catalogued as INV-COD-01 to 11, INV-COD-18 and PI-16,
+  and INV-COD-12 to 17 stay with phases 3 and 2b, whose tasks (T031, T041) and contracts already
+  name them. The constitution's rule that a new invariant takes the next number of its context is
+  met for the context's first block; each later phase takes the ids that the design reserved for
+  it. Alternative considered: renumber 18 as 12 and shift the others; refused, since every
+  contract, task and requirement of this spec names the design's ids.
+- **D41 An erasure drain runs beside other owners' coding sessions (phase 2a, 2026-12-19).** The
+  drain closes the owner's sessions (reason `erasure`) and then removes the owner's directories,
+  the coding workspaces included, while the processes of other owners' live sessions run (E38).
+  Core admits no coding call of an owner under erasure (INV-COD-04), and a call that was admitted
+  before keeps the sandbox busy, which blocks the drain as before. Alternative considered: close
+  every session on the host before any drain; refused, since one owner's erasure would end every
+  other owner's work.
+- **D42 The shipped compose files keep the workspaces on a volume (phase 2a, 2026-12-19, tasks
+  T054).** Every compose file that the platform ships, and the generated one, mounts the named
+  volume `coding_workspaces` at `/app/coding_workspaces` in the sandbox service and in no other
+  service, so a workspace outlives a recreated container until its retention ends, as principle
+  IX and the contract promise (E39). The image makes the directory, owned by the service user with
+  mode 0700: a new volume takes the owner and mode of the image's directory, and without it the
+  volume is root's and the service cannot write to it (measured on Docker Engine 29.9.3, with a
+  probe image and a control). The workspaces then stay on the host's disk across upgrades, bounded
+  by the same retention and size as before and removed by the same deletion and erasure (they also
+  go when the operator removes the stack's volumes, as the launcher's `--clear-volumes` does).
+  Alternatives considered: leave the choice to each deployment (the shipped stack would break its
+  own retention at every upgrade); a bind mount of a host directory (the service user's id would
+  have to own a host path that the stack does not create).
+- **D43 The route takes OpenAI's prompt cache and safety hints and sends Ollama the exchange in
+  its own shape (found while running T016 with OpenHands, 2026-12-19; the fix was chosen the same
+  day).** `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier` are accepted, not
+  applied and named in `X-ProjectDavid-Ignored-Params`, as `user` is, since they are the hints that
+  replace it (O23). The Ollama client turns each call's arguments into the object they encode and
+  names each result after its call before it posts to `/api/chat`, for the route and the Run path
+  alike, as `text_protocol_history` does for the prompts that Core writes itself (E37); arguments
+  that do not encode a JSON object are refused before Ollama is called, with 400 `invalid_value`
+  naming `messages` on the route, as Ollama's own endpoint refuses them. Alternatives considered:
+  refuse the hints with 400, which leaves OpenHands unable to start a task; drop arguments that do
+  not parse or send them as `{}`, which runs a call the model did not write.
+- **D44 The egress proxy runs Core's code from Core's API image (phase 2b, 2026-12-19).** The proxy
+  is `src/api/entities_api/egress`, started as `python -m src.api.entities_api.egress` by a service
+  of its own (`coding-egress`) with its own user, capabilities, network, volumes and settings. Why:
+  the outbound policy and the libraries that the proxy needs (h11, cryptography, certifi) are
+  already in that image, pinned and scanned, and every release already builds, verifies and pins
+  it; an image of its own would add a build, a publication and a pin to each release for the same
+  code. The service gets only the proxy's settings and no credential, so the rest of the image's
+  code has nothing to act on (INV-COD-14 checks the service in every compose file). Alternative
+  considered: an image of its own (`apps/core/docker/coding_egress`, as plan.md first laid out),
+  smaller but a second artefact for every release.
+- **D45 The proxy creates the deployment's CA in its own volume (phase 2b).** On its first start
+  with network on, the proxy creates the CA (an ECDSA P-256 key, a certificate for ten years) in
+  the volume `coding_egress_ca`, which no other service mounts, and never replaces it; a CA with one
+  file missing stops it instead. It reads the key before it gives up root; each name's certificate
+  lasts seven days and is made again a day before its end. An operator may give its own CA, both
+  files or neither. Why: written by the launcher, the key would sit in a host directory beside
+  `.env`, and the deployments that do not use the launcher (the generated and the development
+  compose files, a deployment's own) would each need a step of their own; created in the proxy's
+  volume, the key never leaves the one container that uses it, and rotating it is removing that
+  volume. Alternative considered: the launcher creates the files (as clients-and-self-hosting.md
+  first proposed).
+- **D46 The second wall is in the proxy's own network namespace, and the proxy resolves through
+  public resolvers (phase 2b).** Before it serves, the proxy writes routing rules (`ip rule ...
+  prohibit`, through netlink, so the image needs no network tool) that refuse every range that
+  principle VI refuses, private, shared, link-local (the metadata service), multicast and reserved,
+  checks that they refuse, and gives up root, every capability and any way back. Its names are
+  resolved by Docker's resolver with public upstreams (1.1.1.1 and 8.8.8.8), because a host's own
+  resolver is often a private address that the rules refuse, and a resolver inside a private network
+  may answer a public name with an internal address. Why: rules on the host (as the design said)
+  would have to be installed by each operator in the host's firewall, outside any compose file;
+  rules in the container's namespace come with the service everywhere, and a rule is evaluated
+  before the routing tables, so it covers the container's own network and gateway too. Alternatives
+  considered: host firewall rules (not portable, not checkable from a compose file); an internal
+  network with a separate forwarding container (one more service and the same rules).
+- **D47 Every answered request counts against the request bound, and the bound is checked first
+  (phase 2b).** The tunnel's `CONNECT` and every request inside it count, the refused ones too, and
+  over the bound the log keeps one line a second with a count. Why: a guest that repeats a refused
+  request must slow itself down and must not flood the log; counting only forwarded requests would
+  leave refusals free. The connection bound answers the same 429, and the byte budget is checked
+  before the address is resolved, so a spent session costs no lookup.
+- **D48 A session whose network policy changes closes before its next call (phase 2b).** The
+  EgressPolicy is computed at every admission from the Run's snapshot and the operator's settings
+  as they are then; when it differs from the one the session opened with (a switch, an owner's
+  permission or a list changed), the session closes with `network_changed` before the call runs, and
+  the call opens a new session with the new policy. Why: a withdrawn permission or a denied host must
+  reach a live session, not only the next one, and a session's socket and host list are fixed when it
+  opens. The workspace is kept; the shell's state is lost, as with any closed session.
 
 ## 5. Relation to each bounded context
 
@@ -555,7 +740,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
-| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example (phase 2a); the egress proxy service, its network and the CA files (phase 2b) |
+| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b) |
 | sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI and its ACP mode later |
 | sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
@@ -574,9 +759,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - The SWE-bench instance images can serve as environment images: their repository directory
   becomes the workspace and their prepared Python environment stays read-only.
 - gVisor lets a sandbox started with `--network=none` connect to a host socket mounted into it when
-  `--host-uds=open` is set (O14); this is measured with the real runtime in phase 2b.
+  `--host-uds=open` is set (O14); measured with the real runtime in phase 2b (2026-12-19): a session
+  reaches its socket, and nothing else.
 - The package tools in use honour the proxy variables and a CA bundle named by a variable (pip, npm,
-  git, cargo and Go do); a tool that does not cannot connect at all, which fails closed.
+  git, cargo and Go do); a tool that does not cannot connect at all, which fails closed. Measured in
+  phase 2b for pip, git and Python's own client; npm, cargo and Go were not run.
 
 ## 7. Left to the maintainer
 
@@ -590,14 +777,22 @@ M17 was added while phase 1 was built.
 - **M2** 402 or 429 for insufficient credit. Accepted on 2026-12-17: 402, as proposed (D8).
 - **M3** The tool names. Accepted on 2026-12-17: OpenHands' names, `terminal` and `file_editor`
   (D12), activated only after the read-only audit of consumer functions that use them (R1); the
-  alternative was prefixed names.
+  alternative was prefixed names. Since phase 2a the audit is a command
+  (`python -m src.api.entities_api.daemons.coding_tool_names_audit`, tasks T026); running it on a
+  deployment is the operator's step.
 - **M4** Network for sessions. Decided on 2026-12-17: an allow-list through the platform's egress
   proxy (D17, D24 to D28). Its open parts were accepted as proposed in the review the same day:
   the default list of contracts/egress-and-abuse.md, section 5; owners may add up to 20 exact names;
-  the rollout starts with the owners that the operator lists, then every owner.
+  the rollout starts with the owners that the operator lists, then every owner. The bounds were
+  measured on 2026-12-19 (section 11, P5): a common pip install and a full clone used 5.5 % of the
+  request bound and 2.2 % of the bytes received, so the defaults stay; npm, Cargo and Go were not
+  measured.
 - **M5** Workspace retention and size (proposed: 72 hours after the last session closes, 1 GiB).
 - **M6** Session limits (proposed defaults in contracts/workspace-session.md), confirmed by
-  measurement in phase 2.
+  measurement in phase 2. Measured on 2026-12-19 (section 10, P1 to P4): on a 4-vCPU guest twenty
+  idle sessions took 577 MiB in all and opened in 2.3 s, so the defaults (two sessions per owner,
+  2 GiB of memory each as a ceiling, 10 minutes idle, 4 hours alive) hold there; the confirmation
+  of the defaults stays open.
 - **M7** The amendment of principles IX and VI (text in plan.md). Accepted on 2026-12-17 as
   proposed: two steps, IX's unit of disposal with phase 2a and the network of IX and VI with phase
   2b, each a MAJOR version (plan.md treats the first as a weakening of IX; the second relaxes "no
@@ -705,6 +900,13 @@ M17 was added while phase 1 was built.
 - **R15 ACP is young.** v2 is in preview (O15) and VS Code's support comes from community extensions
   (O16). Mitigations: the ACP mode pins v1 through the protocol's own SDK and is a thin layer over
   the CLI, so a protocol change touches that layer only; the CLI and the SDK do not depend on it.
+- **R16 A sandbox escape chooses the proxy's hosts.** The sandbox service opens each session's
+  socket, with the host list that Core's admission gave it, on the proxy's control socket; a process
+  that escaped into the sandbox's container could open one for hosts of its choosing. It still gets
+  only HTTPS downloads from public addresses, within bounds, each logged, and reaches nothing of the
+  platform through the proxy, but it could carry data out in download URLs (R8). Mitigation now: the
+  first wall (gVisor) and the container's own limits; later, a grant that Core signs for each
+  session's list and the proxy checks (tasks T059).
 
 ## 9. Alternatives considered
 
@@ -753,3 +955,62 @@ M17 was added while phase 1 was built.
   session, its edits or its plan mode as an agent of the editor. Not chosen (D35).
 - **Provider keys on the self-hosted route now**: they add a second credential path to the route
   (M1) for agents that can already call their provider directly. Left as a later option (M15).
+
+## 10. Measurements (phase 2a, 2026-12-19)
+
+Measured, not estimated: one cloud guest (a Firecracker VM with 4 vCPUs of a 2.3 GHz Xeon, 16 GB of
+memory, cgroup v1, no `/dev/kvm`), runsc `release-20261207.4` on the `systrap` platform as an
+ordinary user, no cgroups for the sessions, the sandbox's `CodingService` driven directly (no Core,
+no network hop) and an environment root built from the Python base image with git and a C
+toolchain, like the image's `standard` root. Each figure is of one run; they are of the same order
+as spec 013's ([013 benchmarks](../013-execution-sandbox/benchmarks.md)), whose one-off execution
+starts in about 71 ms.
+
+- **P1 Start-up.** The first call of a workspace opens its session: preparing the container,
+  starting runsc, starting the guest helper and running `true` took 361 ms at the median and
+  367 ms at the 90th percentile over ten opens (a cold page cache added about 4 s to the very
+  first open of the run). A later call in an open session (`true`) took 76 ms at the median; a
+  `file_editor` `create` 3.5 ms; `python3` on a one-line file 108 ms.
+- **P2 Memory.** An idle session alone: 76 MiB of proportional set size over the 20 host processes
+  of its tree. Pages that sessions share are divided between them, so twenty idle sessions took
+  577 MiB in all, 28.8 MiB each.
+- **P3 CPU.** Opening a session and its first call used 0.3 to 0.6 s of CPU time on the host,
+  counted on the session's processes as the CPU-time budget counts it (`measure_cpu`).
+- **P4 Density.** Twenty sessions of twenty owners, opened at once: all twenty ready in 2.3 s;
+  closing all twenty took 0.22 s.
+
+How to repeat: a script that builds a `CodingService` from `CODING_ENVIRONMENTS` and
+`create_runtime` with `SANDBOX_RUNTIME=gvisor`, opens sessions through `service.call` and reads
+`Pss` from `/proc/<pid>/smaps_rollup` for each process of `process_tree(launched.accounting_pid)`,
+run as an ordinary user with a scratch directory outside `/tmp`, as the real-runtime probes are.
+
+## 11. Measurements (phase 2b, 2026-12-19)
+
+Measured, not estimated, in one run of the CI job `image`, in its step "Coding sessions download
+through the egress proxy, and nothing else leaves"
+(`apps/core/tests/sandbox_isolation/coding_network.py`): a GitHub-hosted Ubuntu 24.04 runner, runsc
+`release-20261207.4` on the `systrap` platform as an ordinary user without cgroups, the compose
+file's proxy service with its default bounds, the real internet, and one session started by the
+sandbox service in its own container.
+
+- **P5 Downloads against the bounds.** A `pip download` of `numpy==2.1.3`, `pandas==2.2.3` and
+  `requests==2.32.3` with their dependencies (10 files, 29.6 MiB on disk) took 3.5 s, and a full
+  `git clone` of `psf/requests` (6,497 commits, 18.3 MiB on disk) took 1.1 s. Together they made 33
+  requests through the proxy, received 46,421,249 bytes (44.3 MiB) and sent 23,911 bytes; none was
+  refused. Against the default bounds of section 4 of contracts/egress-and-abuse.md: 33 of the 600
+  requests that any minute allows (5.5 %), 2.2 % of the 2 GiB received, 0.04 % of the 64 MiB sent,
+  and every request ended far within 300 s (neither step took 4 s). The session's CPU time was 5 s
+  of its 7,200.
+
+What this means for M4: the defaults hold for pip and git, and they stay as proposed. The bound
+that such work comes nearest is the request rate: the two steps' pace, 33 requests in 4.6 s, would
+be 430 requests a minute if a longer install kept it up, under the 600 that any minute allows. pip
+does not retry a 429 (pip 25.0.1 retries 500, 502, 503, 520 and 527 only), so an install that
+passes the bound fails and has to be run again rather than slowing down. Not measured: npm, Cargo
+and Go, whose clients fetch several files at once; whether a large JavaScript install stays under
+600 requests in any minute is for a run of `npm ci` through the proxy to show, and until then the
+operator can raise `CODING_EGRESS_REQUESTS_PER_MINUTE`.
+
+How to repeat: the job runs the measurement on every change to the sandbox's paths and prints it on
+the line `measured (not a check)`, with the closing events of the sessions above it. It never fails
+the job.

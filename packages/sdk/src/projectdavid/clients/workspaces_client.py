@@ -1,0 +1,233 @@
+"""The coding workspace of a thread (spec 016, phase 2a).
+
+A Run whose Assistant declares the coding tool works on its thread's workspace: a directory that
+lives in Core's sandbox service, not on the client's machine. This client makes the workspace
+(empty, from an archive in the Files service, or from a local directory), reads its status,
+exports the result as a diff or an archive, and deletes it. Only the thread's owner reaches it;
+any other key gets the answer for a missing thread.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import subprocess  # nosec B404 - git is run with a fixed argument list, never a shell
+import tarfile
+import tempfile
+from typing import Any, Dict, Iterable, List, Optional
+
+import httpx
+from projectdavid_common import UtilsInterface
+
+from projectdavid.clients.base_client import BaseAPIClient
+
+logging_utility = UtilsInterface.LoggingUtility()
+
+#: The default of ``CODING_WORKSPACE_BYTES``: the most a workspace may hold, unpacked.
+DEFAULT_WORKSPACE_BYTES = 1024**3
+#: An import or an export runs in a sandbox and may take a while.
+TRANSFER_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
+
+
+class WorkspaceTooLarge(ValueError):
+    """A local directory holds more than the workspace may; nothing was uploaded."""
+
+
+def _path(thread_id: str) -> str:
+    if not isinstance(thread_id, str) or not thread_id or "/" in thread_id:
+        raise ValueError("thread_id must be a thread's id.")
+    return f"/v1/threads/{thread_id}/workspace"
+
+
+def _git_files(directory: str) -> Optional[List[str]]:
+    """The files git lists as tracked, or untracked and not ignored; ``None`` outside git."""
+    try:
+        inside = subprocess.run(  # nosec B603 B607 - fixed arguments, no shell
+            ["git", "-C", directory, "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return None
+    listed = subprocess.run(  # nosec B603 B607 - fixed arguments, no shell
+        [
+            "git",
+            "-C",
+            directory,
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    names = listed.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return sorted({name for name in names if name})
+
+
+def _walk(directory: str) -> List[str]:
+    found = []
+    for root, dirs, files in os.walk(directory, followlinks=False):
+        dirs.sort()
+        for name in sorted(files) + sorted(
+            d for d in dirs if os.path.islink(os.path.join(root, d))
+        ):
+            found.append(os.path.relpath(os.path.join(root, name), directory))
+    return found
+
+
+def _selected(directory: str, *, include_ignored: bool, include_git: bool) -> List[str]:
+    """The relative paths to pack: git's list in a git work tree, otherwise every file."""
+    names = None if include_ignored else _git_files(directory)
+    if names is None:
+        names = _walk(directory)
+    chosen = []
+    for name in names:
+        parts = name.split("/")
+        if not include_git and ".git" in parts:
+            continue
+        if os.path.isabs(name) or ".." in parts:
+            continue
+        full = os.path.join(directory, name)
+        # A tracked file that was deleted, or a submodule's directory, is not packed.
+        if os.path.islink(full) or os.path.isfile(full):
+            chosen.append(name)
+    return chosen
+
+
+def _size(directory: str, names: Iterable[str]) -> int:
+    total = 0
+    for name in names:
+        info = os.lstat(os.path.join(directory, name))
+        total += 0 if os.path.islink(os.path.join(directory, name)) else info.st_size
+    return total
+
+
+def _anonymous(member: tarfile.TarInfo) -> tarfile.TarInfo:
+    """No local user or group names in the archive."""
+    member.uid = member.gid = 0
+    member.uname = member.gname = ""
+    return member
+
+
+class WorkspacesClient(BaseAPIClient):
+    """``client.workspaces``: the coding workspace of a thread."""
+
+    def create(self, thread_id: str) -> Dict[str, Any]:
+        """An empty workspace for the thread, in place of the one it had."""
+        response = self.client.put(_path(thread_id), json={}, timeout=TRANSFER_TIMEOUT)
+        response.raise_for_status()
+        return response.json()
+
+    def import_archive(self, thread_id: str, file_id: str) -> Dict[str, Any]:
+        """The workspace made from a `.tar`, `.tar.gz` or `.zip` file of yours."""
+        response = self.client.put(
+            _path(thread_id),
+            json={"source_file_id": file_id},
+            timeout=TRANSFER_TIMEOUT,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def upload_directory(
+        self,
+        thread_id: str,
+        path: str,
+        include_ignored: bool = False,
+        include_git: bool = False,
+        max_bytes: int = DEFAULT_WORKSPACE_BYTES,
+    ) -> Dict[str, Any]:
+        """Pack a local directory, upload it and import it as the thread's workspace.
+
+        In a git work tree the archive holds the files git lists as tracked, or as untracked and
+        not ignored (``include_ignored=True`` takes every file); elsewhere every file. ``.git``
+        is left out unless ``include_git=True``. ``max_bytes`` is the deployment's
+        ``CODING_WORKSPACE_BYTES``: a directory that holds more is refused before anything is
+        uploaded (Core refuses it too).
+        """
+        directory = os.path.abspath(path)
+        if not os.path.isdir(directory):
+            raise NotADirectoryError(directory)
+        names = _selected(
+            directory, include_ignored=include_ignored, include_git=include_git
+        )
+        if _size(directory, names) > max_bytes:
+            raise WorkspaceTooLarge(
+                "The directory holds more than the workspace may "
+                f"({max_bytes} bytes); nothing was uploaded."
+            )
+        with tempfile.TemporaryDirectory(prefix="pd-workspace-") as scratch:
+            archive_path = os.path.join(scratch, "workspace.tar.gz")
+            with tarfile.open(archive_path, "w:gz") as archive:
+                for name in names:
+                    archive.add(
+                        os.path.join(directory, name),
+                        arcname=name,
+                        recursive=False,
+                        filter=_anonymous,
+                    )
+            with open(archive_path, "rb") as handle:
+                uploaded = self.client.post(
+                    "/v1/uploads",
+                    data={"purpose": "assistants"},
+                    files={"file": ("workspace.tar.gz", handle, "application/gzip")},
+                    timeout=TRANSFER_TIMEOUT,
+                )
+            uploaded.raise_for_status()
+        file_id = uploaded.json()["id"]
+        logging_utility.info("Workspace archive uploaded as file %s", file_id)
+        return self.import_archive(thread_id, file_id)
+
+    def retrieve(self, thread_id: str) -> Optional[Dict[str, Any]]:
+        """The workspace's status (sizes and times), or ``None`` when the thread has none."""
+        response = self.client.get(_path(thread_id))
+        if response.status_code == 404 and _detail(response) == "Workspace not found":
+            return None
+        response.raise_for_status()
+        return response.json()
+
+    def export(self, thread_id: str, format: str = "diff") -> str:
+        """Export as ``diff`` (against the imported baseline) or ``archive``; the file's id."""
+        if format not in ("diff", "archive"):
+            raise ValueError("format must be 'diff' or 'archive'.")
+        response = self.client.post(
+            f"{_path(thread_id)}/export",
+            json={"format": format},
+            timeout=TRANSFER_TIMEOUT,
+        )
+        response.raise_for_status()
+        return response.json()["file_id"]
+
+    def download_diff(self, thread_id: str) -> str:
+        """The workspace's changes as a diff that ``git apply`` takes.
+
+        A file that is not UTF-8 text keeps its exact bytes in the exported file: use
+        ``export`` and the Files service to get them unchanged.
+        """
+        file_id = self.export(thread_id, format="diff")
+        response = self.client.get(
+            f"/v1/files/{file_id}/base64", timeout=TRANSFER_TIMEOUT
+        )
+        response.raise_for_status()
+        return base64.b64decode(response.json()["base64"]).decode("utf-8", "replace")
+
+    def delete(self, thread_id: str) -> None:
+        """Remove the workspace; refused (409) while a coding session works on it."""
+        response = self.client.delete(_path(thread_id), timeout=TRANSFER_TIMEOUT)
+        if response.status_code == 404 and _detail(response) == "Workspace not found":
+            return None
+        response.raise_for_status()
+        return None
+
+
+def _detail(response: httpx.Response) -> Optional[str]:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body.get("detail") if isinstance(body, dict) else None

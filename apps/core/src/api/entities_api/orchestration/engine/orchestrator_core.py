@@ -18,6 +18,12 @@ Agent Harness (specs/014-agent-harness):
   execution ledger, and a fence that stops a worker that a newer attempt superseded.
 - Ordinary chat gets no session and nothing in this loop differs for it.
 - The session adds no tool path and no provider call: tools and providers are what they were.
+
+Coding tool (specs/016-coding-agent, phase 2a):
+- An Agent Mode Run whose own snapshot declares the coding tool (``self._coding``, read once per
+  call from the Run) is offered ``terminal`` and ``file_editor`` and may call them; any other
+  Run is offered nothing new and is refused both names by the gate that exists.
+- A reply that its completion budget cut off executes none of its tool calls (INV-COD-11).
 """
 
 from __future__ import annotations
@@ -54,6 +60,7 @@ from src.api.entities_api.orchestration.mixins.assistant_cache_mixin import (
 from src.api.entities_api.orchestration.mixins.code_interpreter_mixin import (
     CodeInterpreterMixin,
 )
+from src.api.entities_api.orchestration.mixins.coding_mixin import CodingMixin
 from src.api.entities_api.orchestration.mixins.consumer_tool_handlers_mixin import (
     ConsumerToolHandlersMixin,
 )
@@ -75,6 +82,8 @@ from src.api.entities_api.orchestration.mixins.tool_routing_mixin import (
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
     EMPTY_REPLY,
@@ -138,6 +147,7 @@ class OrchestratorCore(
     StreamingMixin,
     CodeInterpreterMixin,
     ShellExecutionMixin,
+    CodingMixin,
     ABC,
 ):
     def __init__(
@@ -772,6 +782,9 @@ class OrchestratorCore(
         self._research_synthesis_retry_reason = ""
         self._empty_turn = False
         self._empty_turn_retries = 0
+        # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
+        # once the harness has opened the Run's attempt.
+        self._coding = None
         # Non-secret child-inference reference; do not forward to provider clients.
         provider_key_id = kwargs.pop("provider_key_id", None)
 
@@ -834,6 +847,18 @@ class OrchestratorCore(
                 harness = opened.session
                 self._native_exec.harness = harness
                 harness.start_heartbeat()
+                # The coding tool exists only for an Agent Mode Run whose own snapshot
+                # declares it (INV-COD-01): read from the Run, never from a request.
+                self._coding = await run_tracked_sync(
+                    coding_tool.load_run_declaration, run_id
+                )
+                if self._coding and opened.superseded_attempt_id:
+                    # The lost worker's sessions end with its attempt (INV-COD-05).
+                    coding_tool.notify_sessions_closed(
+                        run_id,
+                        "attempt_superseded",
+                        attempt_id=opened.superseded_attempt_id,
+                    )
                 # The turn counter is the durable one: the Run's read model does not carry it,
                 # so the hydration above starts every call at 0.
                 turn_count = max(turn_count, harness.turn)
@@ -907,6 +932,8 @@ class OrchestratorCore(
                 self._current_tool_call_id = None
                 self._pending_web_media_events = []
                 self._empty_turn = False
+                # Each turn reports its own finish reason (the cut-off rule reads it).
+                self._provider_finish_reason = None
 
                 # ------------------------------------------------------
                 # Inference turn
@@ -1199,6 +1226,26 @@ class OrchestratorCore(
                             yield event
                     clean_exit = True
                     break
+
+                # ------------------------------------------------------
+                # A coding Run's reply that its completion budget cut off
+                # ------------------------------------------------------
+
+                if (
+                    self._coding
+                    and getattr(self, "_provider_finish_reason", None) == "length"
+                ):
+                    # Its tool calls may be incomplete: none of them is executed, and the
+                    # model is told to work in smaller steps (INV-COD-11). The turn counts.
+                    await self._refuse_cut_off_calls(
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        turn=turn_count,
+                        batch=batch,
+                        harness=harness,
+                    )
+                    current_message_id = None
+                    continue
 
                 # ------------------------------------------------------
                 # Validate tools and detect authorized SDK handoffs

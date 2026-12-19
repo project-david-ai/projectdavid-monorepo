@@ -11,6 +11,10 @@ from projectdavid.events import (
     CodeExecutionGeneratedFileEvent,
     CodeExecutionOutputEvent,
     CodeStatusEvent,
+    CodingCallEvent,
+    CodingEditEvent,
+    CodingOutputEvent,
+    CodingResultEvent,
     ComputerExecutionOutputEvent,
     ComputerGeneratedFileEvent,
     ContentEvent,
@@ -32,6 +36,11 @@ from projectdavid.events import (
 )
 
 LOG = UtilsInterface.LoggingUtility()
+
+# The frames of the coding tool's calls (spec 016, INV-COD-18).
+_CODING_FRAMES = frozenset(
+    {"coding_call", "coding_output", "coding_edit", "coding_result"}
+)
 
 
 class SynchronousInferenceStream:
@@ -510,6 +519,9 @@ class SynchronousInferenceStream:
                 tool=chunk.get("tool"),
             )
 
+        elif c_type in _CODING_FRAMES:
+            return self._map_coding(c_type, chunk)
+
         elif c_type == "code_interpreter_file":
             return CodeExecutionGeneratedFileEvent(
                 run_id=str(self.run_id or ""),
@@ -593,6 +605,59 @@ class SynchronousInferenceStream:
             )
 
         return None
+
+    def _map_coding(self, c_type: str, chunk: dict) -> Optional[StreamEvent]:
+        """The coding frames (spec 016, INV-COD-18); a frame of the wrong shape is skipped."""
+        run_id = str(self.run_id or chunk.get("run_id") or "")
+        action_id = chunk.get("action_id")
+        action_id = action_id if isinstance(action_id, str) else None
+
+        def text(key: str) -> Optional[str]:
+            value = chunk.get(key)
+            return value if isinstance(value, str) else None
+
+        def number(key: str) -> Optional[int]:
+            value = chunk.get(key)
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None
+            return value
+
+        if c_type == "coding_call":
+            return CodingCallEvent(
+                run_id=run_id,
+                action_id=action_id,
+                tool=text("tool") or "",
+                operation=text("operation") or "",
+                mode=text("mode") or "",
+                command=text("command"),
+                path=text("path"),
+            )
+        if c_type == "coding_output":
+            return CodingOutputEvent(
+                run_id=run_id, action_id=action_id, content=text("content") or ""
+            )
+        if c_type == "coding_edit":
+            return CodingEditEvent(
+                run_id=run_id,
+                action_id=action_id,
+                path=text("path") or "",
+                operation=text("operation") or "",
+                diff=text("diff") or "",
+            )
+        hosts = chunk.get("refused_hosts")
+        return CodingResultEvent(
+            run_id=run_id,
+            action_id=action_id,
+            outcome=text("outcome") or "",
+            exit_code=number("exit_code"),
+            duration_ms=number("duration_ms"),
+            truncated=chunk.get("truncated") is True,
+            refused_hosts=[
+                host
+                for host in (hosts if isinstance(hosts, list) else [])
+                if isinstance(host, str)
+            ][:5],
+        )
 
     def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:
         run_id = chunk.get("run_id")

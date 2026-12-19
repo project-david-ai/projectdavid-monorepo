@@ -125,3 +125,12 @@ Full model: [data-model.md](data-model.md).
   third-party binary, pinned in the Dockerfile to a release and a SHA-512 digest. It is not part
   of the licensed platform package and the license checks of this context do not cover it
   ([013](../013-execution-sandbox/spec.md)).
+- The self-host stack that the platform package starts carries the coding agent's services
+  ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 4): the workspaces'
+  volume of the sandbox (phase 2a) and, since phase 2b (2026-12-19), the egress proxy of coding
+  sessions, a service `coding-egress` that runs Core's API image on a network of its own with the
+  volumes `coding_egress` (its sockets, read-only for the sandbox) and `coding_egress_ca` (the CA
+  that it creates). Network for sessions is off until the operator turns it on in `.env`; the
+  launcher writes no CA and no setting for it. On an upgraded stack the launcher's reconciliation
+  adds the new service, volumes and network, but not the sandbox's new mount (016 research E45).
+  None of this is licensed separately; the license checks of this context are unchanged.

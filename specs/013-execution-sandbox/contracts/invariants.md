@@ -15,7 +15,7 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 12 | 0 | 0 | 12 |
 
-74 test functions prove them, 0 open gaps touch them (8 closed) and 125 mutants are required to be killed.
+74 test functions prove them, 0 open gaps touch them (8 closed) and 126 mutants are required to be killed.
 
 ## Verify
 
@@ -115,7 +115,7 @@ The computer shell is untrusted code of the same kind as generated code and runs
 - Code: `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/shell_session.py::shell_environment`, `apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`, `apps/core/src/api/sandbox/services/isolation/legacy.py::program_command`, `apps/core/docker/sandbox/Dockerfile`
 - Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`
 - Closed gaps: GAP-48 (critical)
-- Mutants: M-SBX10-01, M-SBX10-02, M-SBX10-03, M-SBX10-04, M-SBX10-05, M-SBX10-06, M-SBX10-07, M-SBX10-08, M-SBX10-09, M-SBX10-10, M-SBX10-11, M-SBX10-12, M-SBX10-13
+- Mutants: M-SBX10-01, M-SBX10-02, M-SBX10-03, M-SBX10-04, M-SBX10-05, M-SBX10-06, M-SBX10-07, M-SBX10-08, M-SBX10-09, M-SBX10-10, M-SBX10-11, M-SBX10-12, M-SBX10-13, M-SBX10-14
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
@@ -133,6 +133,14 @@ One code execution is one disposable sandbox. Whichever way it ends (it finished
 - Code: `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`, `apps/core/src/api/sandbox/services/isolation/base.py::terminate_process`, `apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree`, `apps/core/src/api/sandbox/services/core_artifacts.py::create_workspace`
 - Tests: `test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_does_not_break_the_execution`, `test_sandbox.py::test_an_execution_refused_by_an_unavailable_sandbox_leaves_nothing_behind`, `test_sandbox.py::test_an_execution_stopped_by_a_limit_is_killed_with_everything_it_started`, `test_sandbox.py::test_an_execution_that_cannot_start_tells_the_client_nothing_about_why`, `test_sandbox.py::test_an_execution_that_fails_answers_in_fixed_words_and_leaves_nothing_behind`, `test_sandbox.py::test_an_execution_that_finishes_leaves_nothing_behind`, `test_sandbox.py::test_an_execution_that_is_cancelled_is_killed_with_everything_it_started`, `test_sandbox.py::test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started`, `test_sandbox.py::test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner`, `test_sandbox.py::test_the_client_reads_the_words_of_the_limit_and_never_the_text_of_the_exception`, `test_sandbox.py::test_the_workspace_of_a_run_is_kept_for_its_run_and_nothing_else_is`
 - Mutants: M-PI14-01, M-PI14-02, M-PI14-03, M-PI14-04, M-PI14-05, M-PI14-06, M-PI14-07, M-PI14-08, M-PI14-09, M-PI14-10, M-PI14-11
+
+## Process invariants owned by other contexts
+
+This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
+
+| Invariant | Owner | Spans | Status | Gaps |
+|---|---|---|---|---|
+| PI-16 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, harness, sandbox | enforced | none |
 
 ## Gaps
 
@@ -261,6 +269,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX10-11 | INV-SBX-10 | `apps/core/src/api/sandbox/services/shell_session.py` | A session that ends leaves its workspace, with whatever the commands wrote, on disk. | `test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind` |
 | M-SBX10-12 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The image lets the service user, and every shell it starts, become root in the container. | `test_the_sandbox_image_gives_its_user_no_way_to_root` |
 | M-SBX10-13 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The image installs sudo again. | `test_the_sandbox_image_gives_its_user_no_way_to_root` |
+| M-SBX10-14 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The root that coding sessions see installs sudo, in a stage of its own. | `test_the_sandbox_image_gives_its_user_no_way_to_root` |
 | M-SBX11-01 | INV-SBX-11 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated compose file puts the sandbox on the stack's shared network, where it reaches the database, Redis, Qdrant and Samba directly. | `test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out` |
 | M-SBX11-02 | INV-SBX-11 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The sandbox's network gets a route to the host's network and the internet. | `test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out` |
 | M-SBX11-03 | INV-SBX-11 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The whole .env, every secret of the deployment, reaches the sandbox container again. | `test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads` |

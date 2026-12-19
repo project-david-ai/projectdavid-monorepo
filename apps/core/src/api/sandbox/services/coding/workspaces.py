@@ -1,0 +1,388 @@
+"""The workspaces of coding sessions: one per thread (spec 016, contracts/workspace-session.md).
+
+Host layout, outside every guest except as stated (data-model.md, CodingWorkspace)::
+
+    <CODING_WORKSPACE_ROOT>/<sha256(owner)>/thread-<sha256(thread)>/
+        tree/        the only directory a session mounts
+        baseline/    the tree as imported; mounted read-only by an export only
+        undo/        what the editor replaced, for undo_edit; never mounted
+        meta.json    sizes and times, never a path or content
+
+The account directory is named like the sandbox's other per-account directories, so that the
+account drain removes it with them. The host never opens, lists or follows a path inside the
+tree (INV-COD-03): the archive is unpacked, and the diff or archive of an export is made, in a
+sandbox of their own; what the editor replaced comes back from the guest as data. The host
+measures the tree's size and removes whole directories that it made with the no-follow walk of
+spec 013 (``tree_usage``, ``remove_tree``): it reads directory entries and sizes, never the
+content of a file, and follows no link.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import stat
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from sandbox.services.isolation.workspace import remove_tree, tree_usage
+
+from .settings import CodingSettings
+
+STATES = ("importing", "ready", "deleting")
+#: The fixed refusals of an import; Core turns each code into a fixed text (422).
+IMPORT_REFUSALS = frozenset(
+    {
+        "not_an_archive",
+        "member_outside",
+        "special_member",
+        "link_outside",
+        "too_large",
+    }
+)
+
+
+class WorkspaceError(Exception):
+    """A refusal with a fixed code: ``missing``, ``busy``, ``state`` or an import code."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class WorkspacePaths:
+    account: str
+    directory: str
+
+    @property
+    def tree(self) -> str:
+        return os.path.join(self.directory, "tree")
+
+    @property
+    def baseline(self) -> str:
+        return os.path.join(self.directory, "baseline")
+
+    @property
+    def undo(self) -> str:
+        return os.path.join(self.directory, "undo")
+
+    @property
+    def meta(self) -> str:
+        return os.path.join(self.directory, "meta.json")
+
+
+def _real_directory(path: str) -> bool:
+    """A directory that is not a link, at a path with no link in it."""
+    try:
+        if not stat.S_ISDIR(os.lstat(path).st_mode):
+            return False
+    except OSError:
+        return False
+    return os.path.realpath(path) == os.path.normpath(path)
+
+
+class WorkspaceStore:
+    def __init__(self, settings: CodingSettings):
+        self.settings = settings
+        self.root = settings.workspace_root
+
+    # -- paths and metadata (host side only) ----------------------------------------------
+
+    def paths(self, owner_id: str, thread_id: str) -> WorkspacePaths:
+        if not owner_id or not thread_id:
+            raise WorkspaceError("missing")
+        account = os.path.join(self.root, digest(owner_id))
+        return WorkspacePaths(
+            account=account,
+            directory=os.path.join(account, "thread-" + digest(thread_id)),
+        )
+
+    def _read_meta(self, paths: WorkspacePaths) -> dict[str, Any] | None:
+        try:
+            descriptor = os.open(paths.meta, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            return None
+        try:
+            with os.fdopen(descriptor, "rb") as handle:
+                meta = json.loads(handle.read(65536))
+        except (OSError, ValueError):
+            return None
+        return meta if isinstance(meta, dict) else None
+
+    def _write_meta(self, paths: WorkspacePaths, meta: dict[str, Any]) -> None:
+        temporary = paths.meta + "." + secrets.token_hex(4)
+        descriptor = os.open(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(meta, handle)
+        os.replace(temporary, paths.meta)
+
+    def meta(self, owner_id: str, thread_id: str) -> dict[str, Any] | None:
+        paths = self.paths(owner_id, thread_id)
+        if not _real_directory(paths.directory):
+            return None
+        return self._read_meta(paths)
+
+    def status(
+        self, owner_id: str, thread_id: str, *, session_live: bool = False
+    ) -> dict[str, Any] | None:
+        """Sizes and times only: no path and no content (contracts, section 2)."""
+        meta = self.meta(owner_id, thread_id)
+        if meta is None:
+            return None
+        last_used = float(meta.get("last_used_at") or meta.get("created_at") or 0)
+        return {
+            "thread_id": thread_id,
+            "state": "in_use" if session_live else meta.get("state", "ready"),
+            "bytes": int(meta.get("bytes") or 0),
+            "files": int(meta.get("files") or 0),
+            "created_at": int(meta.get("created_at") or 0),
+            "last_used_at": int(last_used),
+            "expires_at": int(last_used + self.settings.retention_seconds),
+            "session_live": bool(session_live),
+            "source_sha256": meta.get("source_sha256"),
+        }
+
+    def _prepare(self, paths: WorkspacePaths) -> None:
+        for directory in (self.root, paths.account):
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+            if not _real_directory(directory):
+                raise WorkspaceError("state")
+
+    def tree(self, owner_id: str, thread_id: str) -> str:
+        """The tree a session mounts, checked to be a real directory of this workspace."""
+        paths = self.paths(owner_id, thread_id)
+        meta = self.meta(owner_id, thread_id)
+        if meta is None or meta.get("state") != "ready":
+            raise WorkspaceError("missing" if meta is None else "state")
+        if not _real_directory(paths.tree):
+            raise WorkspaceError("state")
+        return paths.tree
+
+    # -- lifecycle ------------------------------------------------------------------------
+
+    def create_empty(self, owner_id: str, thread_id: str) -> dict[str, Any]:
+        """An empty workspace; an existing one is replaced."""
+        paths = self.paths(owner_id, thread_id)
+        self._prepare(paths)
+        self.delete(owner_id, thread_id)
+        os.makedirs(paths.directory, mode=0o700)
+        for directory in (paths.tree, paths.baseline, paths.undo):
+            os.mkdir(directory, 0o700)
+        now = time.time()
+        self._write_meta(
+            paths,
+            {
+                "thread_id": thread_id,
+                "state": "ready",
+                "bytes": 0,
+                "files": 0,
+                "created_at": int(now),
+                "last_used_at": int(now),
+                "source_sha256": None,
+                "undo": {},
+            },
+        )
+        return self.status(owner_id, thread_id) or {}
+
+    def ensure(self, owner_id: str, thread_id: str) -> None:
+        """The workspace a coding call needs: an empty one when the thread has none."""
+        if self.meta(owner_id, thread_id) is None:
+            self.create_empty(owner_id, thread_id)
+
+    def staging(self, owner_id: str, thread_id: str) -> str:
+        """A directory of the service beside the workspace, for an import to fill."""
+        paths = self.paths(owner_id, thread_id)
+        self._prepare(paths)
+        staging = os.path.join(paths.account, "staging-" + secrets.token_hex(8))
+        os.mkdir(staging, 0o700)
+        for name in ("tree", "baseline"):
+            os.mkdir(os.path.join(staging, name), 0o700)
+        return staging
+
+    def install_import(
+        self,
+        owner_id: str,
+        thread_id: str,
+        staging: str,
+        *,
+        source_sha256: str,
+        files: int,
+    ) -> dict[str, Any]:
+        """Move an import's tree and baseline into place, replacing the workspace."""
+        paths = self.paths(owner_id, thread_id)
+        tree = os.path.join(staging, "tree")
+        baseline = os.path.join(staging, "baseline")
+        # The import sandbox has ended; whatever it left, only real directories move.
+        if not (_real_directory(tree) and _real_directory(baseline)):
+            raise WorkspaceError("state")
+        size = tree_usage(tree, limit_bytes=self.settings.workspace_bytes)
+        if size > self.settings.workspace_bytes:
+            raise WorkspaceError("too_large")
+        self.delete(owner_id, thread_id)
+        os.makedirs(paths.directory, mode=0o700)
+        os.rename(tree, paths.tree)
+        os.rename(baseline, paths.baseline)
+        os.mkdir(paths.undo, 0o700)
+        now = time.time()
+        self._write_meta(
+            paths,
+            {
+                "thread_id": thread_id,
+                "state": "ready",
+                "bytes": size,
+                "files": int(files),
+                "created_at": int(now),
+                "last_used_at": int(now),
+                "source_sha256": source_sha256,
+                "undo": {},
+            },
+        )
+        remove_tree(staging)
+        return self.status(owner_id, thread_id) or {}
+
+    def touch(self, owner_id: str, thread_id: str, *, measure: bool = True) -> int:
+        """Record a use, and the tree's size; returns the size."""
+        paths = self.paths(owner_id, thread_id)
+        meta = self._read_meta(paths)
+        if meta is None:
+            return 0
+        size = int(meta.get("bytes") or 0)
+        if measure and _real_directory(paths.tree):
+            size = tree_usage(paths.tree, limit_bytes=self.settings.workspace_bytes)
+        meta["bytes"] = size
+        meta["last_used_at"] = int(time.time())
+        self._write_meta(paths, meta)
+        return size
+
+    def delete(self, owner_id: str, thread_id: str) -> bool:
+        paths = self.paths(owner_id, thread_id)
+        try:
+            os.lstat(paths.directory)
+        except FileNotFoundError:
+            return False
+        return remove_tree(paths.directory)
+
+    def expired(self, now: float | None = None) -> list[tuple[str, str]]:
+        """(account directory, workspace directory) of every workspace past its retention."""
+        now = time.time() if now is None else now
+        found = []
+        try:
+            accounts = list(os.scandir(self.root))
+        except OSError:
+            return found
+        for account in accounts:
+            if not account.is_dir(follow_symlinks=False):
+                continue
+            try:
+                entries = list(os.scandir(account.path))
+            except OSError:
+                continue
+            for entry in entries:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                if entry.name.startswith("staging-"):
+                    try:
+                        age = now - entry.stat(follow_symlinks=False).st_mtime
+                    except OSError:
+                        continue
+                    if age > 3600:
+                        found.append((account.path, entry.path))
+                    continue
+                meta = self._read_meta(
+                    WorkspacePaths(account=account.path, directory=entry.path)
+                )
+                last_used = float((meta or {}).get("last_used_at") or 0)
+                if last_used + self.settings.retention_seconds < now:
+                    found.append((account.path, entry.path))
+        return found
+
+    # -- the undo history (host side; never mounted) ---------------------------------------
+
+    def push_undo(
+        self, owner_id: str, thread_id: str, guest_path: str, previous: dict[str, Any]
+    ) -> None:
+        paths = self.paths(owner_id, thread_id)
+        meta = self._read_meta(paths)
+        if meta is None or not _real_directory(paths.undo):
+            return
+        key = digest(guest_path)
+        entry_id = secrets.token_hex(8)
+        absent = bool(previous.get("absent"))
+        data = b""
+        if not absent:
+            try:
+                data = base64.b64decode(str(previous.get("data") or ""), validate=True)
+            except ValueError:
+                return
+            if len(data) > self.settings.max_edit_bytes:
+                return
+        descriptor = os.open(
+            os.path.join(paths.undo, entry_id),
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+        )
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+        history = meta.setdefault("undo", {})
+        stack = history.setdefault(key, [])
+        stack.append({"id": entry_id, "absent": absent})
+        while len(stack) > self.settings.undo_depth:
+            dropped = stack.pop(0)
+            self._remove_entry(paths, dropped["id"])
+        self._write_meta(paths, meta)
+
+    def _remove_entry(self, paths: WorkspacePaths, entry_id: str) -> None:
+        if not all(character in "0123456789abcdef" for character in entry_id):
+            return
+        try:
+            os.unlink(os.path.join(paths.undo, entry_id))
+        except OSError:
+            pass
+
+    def peek_undo(
+        self, owner_id: str, thread_id: str, guest_path: str
+    ) -> dict[str, Any] | None:
+        """The last change of a file, as the guest gets it back to restore."""
+        paths = self.paths(owner_id, thread_id)
+        meta = self._read_meta(paths)
+        stack = ((meta or {}).get("undo") or {}).get(digest(guest_path)) or []
+        if not stack:
+            return None
+        entry = stack[-1]
+        if entry.get("absent"):
+            return {"absent": True}
+        entry_id = str(entry.get("id") or "")
+        if not entry_id or not all(c in "0123456789abcdef" for c in entry_id):
+            return None
+        try:
+            descriptor = os.open(
+                os.path.join(paths.undo, entry_id), os.O_RDONLY | os.O_NOFOLLOW
+            )
+            with os.fdopen(descriptor, "rb") as handle:
+                data = handle.read(self.settings.max_edit_bytes + 1)
+        except OSError:
+            return None
+        return {"absent": False, "data": base64.b64encode(data).decode("ascii")}
+
+    def pop_undo(self, owner_id: str, thread_id: str, guest_path: str) -> None:
+        paths = self.paths(owner_id, thread_id)
+        meta = self._read_meta(paths)
+        if meta is None:
+            return
+        stack = (meta.get("undo") or {}).get(digest(guest_path)) or []
+        if not stack:
+            return
+        entry = stack.pop()
+        self._remove_entry(paths, str(entry.get("id") or ""))
+        self._write_meta(paths, meta)

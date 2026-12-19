@@ -117,6 +117,36 @@ def action_status_changed(
             "turn": int(action.turn_index or 0),
         },
     )
+    if action.tool_name in v.CODING_TOOL_NAMES and epoch_id is not None:
+        # The engine's own write of a coding call's end (spec 016, INV-COD-10): its facts,
+        # never its content, in the same transaction.
+        recorder.record(
+            db,
+            epoch.id,
+            v.CODING_CALL_FINISHED,
+            action_id=action.id,
+            tool_call_id=action.tool_call_id,
+            details=coding_call_facts(action),
+        )
+
+
+def coding_call_facts(action: Action) -> dict:
+    """The facts of a coding call that the ledger keeps, checked one by one."""
+    facts = action.result if isinstance(action.result, dict) else {}
+    details: dict = {"tool_name": action.tool_name, "turn": int(action.turn_index or 0)}
+    if facts.get("operation") in v.CODING_OPERATIONS:
+        details["operation"] = facts["operation"]
+    details["outcome"] = (
+        facts["outcome"] if facts.get("outcome") in v.CODING_OUTCOMES else "failed"
+    )
+    for key in ("exit_code", "output_chars", "duration_ms"):
+        value = facts.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            if key == "exit_code" or value >= 0:
+                details[key] = value
+    if isinstance(facts.get("truncated"), bool):
+        details["truncated"] = facts["truncated"]
+    return details
 
 
 def _open_actions(db: Session, run: Run) -> List[Action]:

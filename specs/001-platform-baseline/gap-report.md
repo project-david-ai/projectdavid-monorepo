@@ -15,15 +15,19 @@ source: GAP-46 and GAP-47 registered and closed with PI-17; the computer shell a
 container: GAP-48 and GAP-49 registered and closed with INV-SBX-10 and INV-SBX-11; constitution
 v1.7.0, no gap registered; a managed call runs to its end when its reader leaves: INV-INF-14,
 no gap registered; erasure waits for such a call, raised in the review of that pull request:
-GAP-50 registered and closed with PI-18, constitution v1.8.0) |
-**Constitution**: v1.8.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (131 invariants, 50 gaps: 0 open, 50 closed)
+GAP-50 registered and closed with PI-18, constitution v1.8.0), 2026-12-19 (phase 2a of the coding
+agent: the context `coding` with INV-COD-01 to 11, INV-COD-18 and PI-16, constitution v2.0.0, no gap
+registered; the workspaces' volume in the shipped compose files, under INV-COD-04; OpenHands
+run against phase 1: GAP-51 registered and closed with PI-17 and GAP-52 with INV-INF-11; phase 2b
+of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered) |
+**Constitution**: v3.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (148 invariants, 52 gaps: 0 open, 52 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 719 of 719 required mutants of those guards are killed by the suite. The
+enforced in code, and 832 of 832 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -35,8 +39,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **11 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
-  2026-12-16, one on 2026-12-18): thread
+- **12 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16, one on 2026-12-18, one on 2026-12-19): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -45,9 +49,12 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   while it executed, so two workers could run it and a lost one was never noticed (GAP-28), and
   the identity that every worker acts under, which was read from a field of the Run that a client
   writes (GAP-32), a database connection URL with a literal password in the source of a public
-  repository (GAP-37), and a sandbox container that held the platform's whole configuration and
-  shared the stack's network with every other service (GAP-49).
-- **24 medium** and **10 low**, all closed (GAP-46, GAP-47 and GAP-50 on 2026-12-18, GAP-45 on
+  repository (GAP-37), a sandbox container that held the platform's whole configuration and
+  shared the stack's network with every other service (GAP-49), and an OpenAI-compatible route that
+  refused every request of OpenHands, the client its spec names first, over a prompt cache hint
+  (GAP-52).
+- **25 medium** and **10 low**, all closed (GAP-51 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
   GAP-38 to GAP-44 on 2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
@@ -56,8 +63,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain, a run that completed although its model had said nothing, a default token
   cap that a thinking model spent before its first word, prompts that hid a run's tool calls
-  and results from the model, and an erasure that could delete the usage record of a call that had
-  not ended. The dropped
+  and results from the model, a history that Ollama refused after every tool call, and an erasure
+  that could delete the usage record of a call that had not ended. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -113,9 +120,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   section 9. The review of that pull request asked, the same day, whether account erasure saw a
   managed call that runs on after its request has ended: it did not, so erasure could delete the
   usage record of a call that had not ended, and the call's own end was refused while the erasure
-  was pending (GAP-50, medium, identity context).
+  was pending (GAP-50, medium, identity context). Running OpenHands against the route on
+  2026-12-19, with a stand-in for the managed endpoint and a model that Ollama serves, found that the
+  route refused the `prompt_cache_key` that OpenHands sends with every request, so no task could
+  start on any model (GAP-52, high, accounting context), and that Ollama's chat API refused every
+  history that carried a tool call, because its arguments came as a string (GAP-51, medium, runs
+  context).
 
-All 50 gaps are registered and all 50 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 52 gaps are registered and all 52 are closed. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -124,7 +136,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 50 closed ones keep their entries
+catalogue is updated. The 52 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -152,6 +164,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-32 | high | closed 2026-12-16 | I, III, XI | INV-AUT-03, INV-AUT-04 | A client could write the engine's own bookkeeping into a Run's metadata, and every worker took the user it acts as from it |
 | GAP-37 | high | closed 2026-12-16 | V, XI | INV-AUT-18 | The source of a public repository carried a database connection URL with a literal password |
 | GAP-49 | high | closed 2026-12-18 | IX | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole configuration file |
+| GAP-52 | high | closed 2026-12-19 | VII | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -175,6 +188,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-45 | medium | closed 2026-12-17 | I | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone, for any owner |
 | GAP-46 | medium | closed 2026-12-18 | III | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results |
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
+| GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -1594,6 +1608,54 @@ first left alone, were corrected on the maintainer's decision (M10).
   MySQL's row locks (both take the user row first) is reviewed, not proved (T043). A call whose
   process dies leaves its attempt `streaming` until an operator closes it.
 
+## OpenAI-compatible route gaps (closed on 2026-12-19)
+
+Found by running OpenHands 1.57.0 (agent SDK 1.73.1) against phase 1 of the coding agent on a local
+Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4B Instruct 2507
+([016 research](../016-coding-agent/research.md), O23 and D43; spec 016, T016 and T057).
+
+### GAP-51: an Ollama model failed the turn after every tool call (closed)
+
+- **Where it was**: `clients/ollama_client.py` (`stream_ollama_raw`), which the route's local source
+  (`services/openai_compat_service.py`, `local_events`) and the Run path's Ollama worker share; the
+  Run path's history comes from `orchestration/mixins/context_mixin.py`.
+- **Impact**: OpenAI clients, and the history that Core saves, carry a call's arguments as a JSON
+  string. Core posted the history to Ollama's chat API as it was; that API types the arguments as an
+  object and refused the whole request with 400. Every request that carried a tool exchange failed,
+  so the route answered 502 and an agent could not get past its first tool call on a model that
+  Ollama serves; the Run path's Ollama worker posts its saved history the same way. No result was
+  named after its tool either, which Ollama's own OpenAI-compatible endpoint does.
+- **Resolution**: the Ollama client rewrites the history before it posts (`ollama_chat_history`):
+  each call keeps its id and name and gets its arguments as the object they encode, and each result
+  keeps its `tool_call_id` and gets the `tool_name` of the call it answers, as Ollama's own endpoint
+  sends them. Arguments that encode no JSON object raise `OllamaHistoryError` before any request,
+  as Ollama's own endpoint refuses them, and the route answers 400 `invalid_value` naming
+  `messages`. PI-17 now states the rule for Ollama's chat API beside the prompts that Core writes
+  itself.
+- **Regression tests**: `test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named`
+  (the route's request and the Run path's saved history, through the real client with only its HTTP
+  request captured) and `test_arguments_that_ollama_cannot_read_are_never_sent`; the route's answer
+  is proved by `test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages` (INV-INF-11).
+- **Guard**: M-PI17-07 to M-PI17-10, and M-INF11-08 for the route's answer.
+- **What it does not do**: the window that `MODEL_LIMITS` gives an Ollama model is not sent to
+  Ollama (`num_ctx`), so the server's own context size applies. The Run path's Ollama worker also
+  failed on an Assistant's `top_p`; that is not an invariant violation, and its fix is under
+  "Other observations".
+
+### GAP-52: the route refused the prompt cache key that OpenHands sends with every request (closed)
+
+- **Where it was**: `services/openai_compat_service.py` (`parse_request`).
+- **Impact**: OpenHands, the client that spec 016 names first, sends its conversation id as
+  `prompt_cache_key` with every request to an `openai/` model, because LiteLLM lists it as an
+  OpenAI parameter. The route refused it as an unknown parameter, so every request failed with 400
+  and OpenHands stopped before its first step, whatever the model. `prompt_cache_retention` and
+  `safety_identifier`, the other hints that replace `user` in OpenAI's API, were refused the same
+  way.
+- **Resolution**: the three hints are accepted, not applied and named in
+  `X-ProjectDavid-Ignored-Params`, as `user` is; none reaches the provider.
+- **Regression tests**: `test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted`.
+- **Guard**: M-INF11-07.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1734,21 +1796,48 @@ first left alone, were corrected on the maintainer's decision (M10).
   `apps/core/SECURITY.md` said that there is no unauthenticated surface and that keys can be
   scoped; it now lists the eight routes that do not authenticate and says what a key can be made
   to do.
+- The Run path's Ollama worker passed an Assistant's `top_p` to the Ollama client, whose method
+  took no such parameter, so every Run on a model that Ollama serves failed with the fixed stream
+  error before Ollama was called when its Assistant set `top_p`. The Assistant schemas default it
+  to 1.0, so that is nearly every Assistant; the `TypeError` reached only the server log. No
+  invariant says how an Assistant's sampling settings reach a model, so it is not a gap. Found
+  while closing GAP-51 and fixed on 2026-12-19 (005: T048): the client sends `top_p` among
+  Ollama's options, and nothing when the Assistant sets none. Core's unit tests
+  (`apps/core/tests/unit/test_ollama_run_sampling.py`) run the worker's own stream through the real
+  client with only Ollama's answer scripted; against a real Ollama 0.20.2, the worker's Runs with
+  `top_p` 1.0 and 0.3 failed before the fix and completed after it. The vLLM worker's client takes
+  `top_p` and drops it without a word, so a model that vLLM serves samples with its server's own
+  value; that is left as it is.
 
 ## What was verified and what was not
 
-- **Verified offline**: 721 invariant test cases against the real production code (131 invariants,
-  15 contexts), 719 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (252
-  seconds as an unprivileged user for the 1137 after PI-18 on 2026-12-18, 209 seconds for the 1129
+- **Verified offline**: 849 invariant test cases against the real production code (148 invariants,
+  16 contexts), 832 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (231
+  seconds as an unprivileged user for the 1338 after the fix of 016 E47 on 2026-12-19, 240
+  seconds for the 1337 after phase 2b's network the same day, 313
+  seconds for the 1246 after the route's fixes for OpenHands the same day,
+  while a model server shared the machine, 205 seconds for the 1236 after the workspaces' volume the
+  same day, 208
+  seconds for the 1235 after phase 2a of the coding agent the same day, 252
+  seconds for the 1137 after PI-18 on 2026-12-18, 209 seconds for the 1129
   after INV-INF-14 the same day, 216 seconds for the
   1124 after constitution v1.7.0 the same day, 173 seconds
   for the 1123 after the computer shell and tool history work earlier that day, 166 seconds for the
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 18 minutes (1040 seconds for the 719
-  mutants after PI-18, all killed, as an unprivileged user while other test
+  seconds for 931 on 2026-12-15) and the kill list 11 to 21 minutes (1206 seconds for the 832
+  mutants after the fix of 016 E47, all killed, as an unprivileged user with three jobs; 1221
+  seconds for the 828 mutants after phase 2b's network, all killed, as an unprivileged user with three jobs; 932 seconds for the 772
+  mutants after phase 2a, as an unprivileged user, which found that the image's new stage had hidden
+  M-SBX10-13 from its proof; with the proof reading every stage, it and the two other mutants of that
+  proof, M-SBX10-14 new, were killed in a run of their own, so 773 of 773 were killed; the three of
+  the workspaces' volume, M-COD04-07 to 09, were killed in a run of their own too (4 seconds), so
+  776 of 776 were killed; the 124 mutants of the runs and accounting contexts after the route's
+  fixes for OpenHands, the six new ones among them, were killed in 365 seconds with three jobs, so
+  782 of 782 are killed; 1040 seconds for
+  the 719 mutants after PI-18, all killed, as an unprivileged user while other test
   suites shared the machine; 79 seconds for the 125 mutants
   of the sandbox context, the only one that constitution v1.7.0 touched; 812 seconds for the 706 mutants
   after the computer shell and tool history work of 2026-12-18 and 653 seconds for the 676 mutants

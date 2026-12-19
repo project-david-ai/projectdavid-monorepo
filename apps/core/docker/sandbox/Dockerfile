@@ -2,6 +2,30 @@
 # MULTI-STAGE DOCKERFILE (SANDBOX)
 # -------------------------
 
+# === Coding environment `standard` (spec 016) ================================
+# The root filesystem that coding sessions see, read-only: Python, bash and the toolset a coding
+# agent expects (git, ripgrep, a C toolchain, diff and patch), and no network utilities. It is a
+# root of its own, never the service's, so a session sees neither the service's code nor another
+# thread's workspace. The sandbox service checks it when it starts (CODING_ENVIRONMENTS); the
+# doctor command reports the result. /run/egress is the empty mount point of a session's egress
+# socket and CA certificate (phase 2b): the root is read-only, so the point must exist in it.
+FROM python:3.11-slim AS coding-standard
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        ripgrep \
+        build-essential \
+        diffutils \
+        patch \
+        less \
+        procps \
+        file \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
+    && mkdir -p /workspace /run/egress \
+    && for tool in bash python3 git rg gcc make diff patch; do \
+        command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 1; }; \
+    done
+
 # === Runtime container =======================================================
 FROM python:3.11-slim AS sandbox-runtime
 WORKDIR /app
@@ -86,14 +110,27 @@ RUN set -eu; \
         rm -rf /tmp/gvisor-download; \
     fi
 
+# --- Coding sessions (spec 016): the environment `standard`, owned by root and read-only ------
+COPY --from=coding-standard / /opt/coding-environments/standard/
+RUN chmod 0755 /opt/coding-environments /opt/coding-environments/standard && \
+    test -x /opt/coding-environments/standard/usr/local/bin/python3 && \
+    test -x /opt/coding-environments/standard/usr/bin/rg && \
+    test -d /opt/coding-environments/standard/workspace && \
+    test -z "$(find /opt/coding-environments/standard -xdev -type s -print -quit)"
+
 # --- Create a restricted sandbox user ---
 # The service runs as this user and has no way to root: the image has no sudo, and the computer
 # shell runs in the same isolation runtime as generated code (gVisor by default, INV-SBX-10).
 RUN useradd -ms /bin/bash sandboxuser
 
 # --- Prepare app directory ---
-RUN mkdir -p /app /var/log/supervisor && \
-    chown -R sandboxuser:sandboxuser /app /var/log/supervisor
+# The compose files mount a named volume at the coding workspaces' directory (spec 016). A new
+# volume takes the owner and mode of the image's directory, so this one makes it the service
+# user's and no one else's; without the directory, a new volume is root's and the service cannot
+# write to it (measured on Docker Engine 29.9.3).
+RUN mkdir -p /app /app/coding_workspaces /var/log/supervisor && \
+    chown -R sandboxuser:sandboxuser /app /var/log/supervisor && \
+    chmod 0700 /app/coding_workspaces
 
 # Install into one Python environment, using the hashed lock as the authority
 # for overlapping dependencies. Never merge independently resolved package trees.

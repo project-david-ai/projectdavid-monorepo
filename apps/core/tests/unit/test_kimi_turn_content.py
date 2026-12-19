@@ -104,6 +104,7 @@ def worker(
     )
     w._normalize_byok_top_p = QwenBaseWorker._normalize_byok_top_p.__get__(w)
     w._flag_empty_turn = QwenBaseWorker._flag_empty_turn.__get__(w)
+    w._completion_budget = QwenBaseWorker._completion_budget.__get__(w)
     w.events = []
     w.stop = asyncio.Event()
     w.start_cancellation_monitor = Mock(return_value=w.stop)

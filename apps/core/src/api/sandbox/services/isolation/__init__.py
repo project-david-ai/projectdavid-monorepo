@@ -7,10 +7,12 @@ upgrade guide.
 """
 
 from .base import (
+    EGRESS_GUEST_PATH,
     SHELL_COMMAND,
     Launched,
     LaunchRequest,
     SandboxRuntime,
+    SessionLaunchRequest,
     terminate_process,
 )
 from .environment import CHILD_ENV_ALLOWLIST, build_child_env
@@ -42,6 +44,7 @@ from .workspace import remove_tree
 __all__ = [
     "CHILD_ENV_ALLOWLIST",
     "DEFAULT_RUNTIME",
+    "EGRESS_GUEST_PATH",
     "HARDENED_LIMITS",
     "IsolationConfigError",
     "IsolationError",
@@ -54,6 +57,7 @@ __all__ = [
     "ResourceWatchdog",
     "SHELL_COMMAND",
     "SandboxRuntime",
+    "SessionLaunchRequest",
     "UNSAFE_ACKNOWLEDGEMENT",
     "UNSAFE_ACKNOWLEDGEMENT_VARIABLE",
     "UNSAFE_RUNTIMES",

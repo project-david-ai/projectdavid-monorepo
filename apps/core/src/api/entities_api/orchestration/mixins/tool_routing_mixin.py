@@ -9,6 +9,7 @@ from typing import AsyncGenerator, Dict, List, Optional, Union
 
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_authority import (
+    CODING_TOOL_NAMES,
     ROUTED_TOOL_NAMES,
     authorised_tool_names,
 )
@@ -45,6 +46,8 @@ class ToolRoutingMixin:
         self.handle_read_scratchpad()
         self.handle_update_scratchpad()
         self.handle_append_scratchpad()       — ScratchpadMixin
+        self.handle_terminal()
+        self.handle_file_editor()             — CodingMixin
         self._handover_to_consumer()          — ConsumerToolHandlersMixin
         self.get_assistant_cache()            — AssistantCacheMixin
         self._native_exec                     — NativeExecMixin
@@ -62,7 +65,9 @@ class ToolRoutingMixin:
         Every tool the dispatcher routes to a platform handler (code_interpreter,
         computer, file_search, the web_search suite, the scratchpad and the delegation
         tools) is gated at dispatch time against the assistant's declared tools array,
-        by the one decision in services/tool_authority.py (spec 015).
+        by the one decision in services/tool_authority.py (spec 015). The coding tool's
+        functions (terminal, file_editor) are gated by the Run's own snapshot instead
+        (``self._coding``, spec 016, INV-COD-01).
         Models cannot fabricate access to platform tools that weren't declared —
         rejected calls return an error message to the model via
         submit_tool_output() so the next turn knows to stop attempting.
@@ -272,12 +277,35 @@ class ToolRoutingMixin:
 
         allowed = set(authorised_tool_names(cfg.get("tools")))
 
+        # The coding tool's functions: only for a Run whose own snapshot declares the coding
+        # tool (spec 016, INV-COD-01), which the engine read from the Run when it began.
+        if getattr(self, "_coding", None):
+            allowed |= CODING_TOOL_NAMES
+
         # A research worker is never allowed to write the scratchpad, whatever
         # its Assistant lists. The refusal in process_tool_calls says the same.
         if getattr(self, "_research_output_role", None) == "worker":
             allowed.discard("update_scratchpad")
 
         return frozenset(allowed)
+
+    @staticmethod
+    def _refusal_text(name: str) -> str:
+        """What the model is told when it names a routed tool that it may not call."""
+        if name in CODING_TOOL_NAMES:
+            # The names are the coding tool's (spec 016, research R1): say so, so that an
+            # Assistant's own function of the same name is not a mystery.
+            return (
+                f"Error: the tool '{name}' is not available to this assistant. "
+                "'terminal' and 'file_editor' belong to the coding tool, which this Run "
+                "does not declare; a function of the Assistant cannot use these names. "
+                "Do not attempt to call it again."
+            )
+        return (
+            f"Error: the tool '{name}' is not available to this "
+            f"assistant. It was not declared in the assistant's "
+            f"tools configuration. Do not attempt to call it again."
+        )
 
     # ------------------------------------------------------------------
     # Tool Processing & Dispatching (Level 3 Batch Enabled)
@@ -370,11 +398,7 @@ class ToolRoutingMixin:
                         thread_id=thread_id,
                         assistant_id=assistant_id,
                         tool_call_id=current_call_id,
-                        content=(
-                            f"Error: the tool '{name}' is not available to this "
-                            f"assistant. It was not declared in the assistant's "
-                            f"tools configuration. Do not attempt to call it again."
-                        ),
+                        content=self._refusal_text(name),
                         is_error=True,
                     )
                 except Exception as exc:
@@ -577,6 +601,31 @@ class ToolRoutingMixin:
                 async for chunk in self.handle_append_scratchpad(
                     thread_id=thread_id,
                     scratch_pad_thread=scratch_pad_thread,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    arguments_dict=args,
+                    tool_call_id=current_call_id,
+                    decision=decision,
+                ):
+                    yield chunk
+
+            # ----------------------------------------------------------
+            # The coding tool (spec 016): the Run's gVisor session
+            # ----------------------------------------------------------
+            elif name == "terminal":
+                async for chunk in self.handle_terminal(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    arguments_dict=args,
+                    tool_call_id=current_call_id,
+                    decision=decision,
+                ):
+                    yield chunk
+
+            elif name == "file_editor":
+                async for chunk in self.handle_file_editor(
+                    thread_id=thread_id,
                     run_id=run_id,
                     assistant_id=assistant_id,
                     arguments_dict=args,

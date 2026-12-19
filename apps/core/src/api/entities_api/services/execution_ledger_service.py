@@ -153,6 +153,23 @@ class ExecutionLedgerService:
             "attempt",
             "turn",
             "turn_budget",
+            # The coding tool (spec 016, INV-COD-10): facts of a call and of a session, never
+            # a command, a path, content, output or an error text.
+            "operation",
+            "exit_code",
+            "output_chars",
+            "truncated",
+            "mode",
+            "environment",
+            "calls",
+            "cpu_seconds",
+            # The session's network (phase 2b, INV-COD-17): its level and the egress proxy's
+            # totals, never a host, a path or a header.
+            "network",
+            "egress_requests",
+            "egress_refused",
+            "egress_bytes_in",
+            "egress_bytes_out",
         }
     )
 

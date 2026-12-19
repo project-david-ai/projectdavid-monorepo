@@ -27,6 +27,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Mapping
 
+from sandbox.services.coding.environments import check_environment, parse_environments
+from sandbox.services.coding.settings import CodingConfigError, coding_settings_from_env
 from sandbox.services.isolation.policy import IsolationError
 from sandbox.services.isolation.selection import (
     ENFORCEMENT,
@@ -138,6 +140,34 @@ def debug_excerpt(directory: str, limit: int = 40) -> list[str]:
     return lines[-limit:]
 
 
+def coding_report(environ: Mapping[str, str], *, gvisor_ready: bool) -> dict[str, Any]:
+    """Whether coding sessions (spec 016) can start here, and why not, in fixed words.
+
+    Coding sessions run only under gVisor: a host that cannot run it has no coding sessions,
+    whatever else is configured. Each environment root is checked as the service checks it.
+    """
+    try:
+        coding_settings_from_env(environ)
+        declared = parse_environments(environ)
+    except CodingConfigError as error:
+        return {"ready": False, "reason": str(error), "environments": {}}
+    environments = {}
+    for name, environment in sorted(declared.items()):
+        checked, refusal = check_environment(environment)
+        environments[name] = "ready" if checked is not None else refusal
+    usable = [name for name, state in environments.items() if state == "ready"]
+    if not gvisor_ready:
+        reason = (
+            "coding sessions run only under gVisor, which is not ready on this host "
+            "(see the runtime above)"
+        )
+    elif not usable:
+        reason = "no coding environment is usable"
+    else:
+        reason = None
+    return {"ready": reason is None, "reason": reason, "environments": environments}
+
+
 def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     environ = os.environ if environ is None else environ
     report: dict[str, Any] = {"host": host_facts()}
@@ -172,6 +202,12 @@ def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     except IsolationError as error:
         report["preflight"] = {"error": str(error)}
         report["ready"] = False
+    report["coding"] = coding_report(
+        environ,
+        gvisor_ready=bool(
+            report["ready"] and runtime.tenant_isolated and runtime.host_isolated
+        ),
+    )
     debug_log = (environ.get("SANDBOX_GVISOR_DEBUG_LOG") or "").strip()
     if name == "gvisor" and debug_log:
         report["runsc_log"] = {
@@ -216,6 +252,12 @@ def render(report: Mapping[str, Any]) -> str:
             lines.append(
                 "  hint: run it again with --debug to see runsc's own error lines."
             )
+    coding = report.get("coding")
+    if coding is not None:
+        state = "ready" if coding["ready"] else f"unavailable: {coding['reason']}"
+        lines.append(f"coding sessions: {state}")
+        for name, environment in coding["environments"].items():
+            lines.append(f"  environment {name}: {environment}")
     limits = report["limits"]
     lines.append("limits:")
     for key, value in limits["configured"].items():

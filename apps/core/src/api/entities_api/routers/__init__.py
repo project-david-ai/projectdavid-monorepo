@@ -24,6 +24,7 @@ from src.api.entities_api.routers.tools_router import router as tools_router
 from src.api.entities_api.routers.usage_router import router as usage_router
 from src.api.entities_api.routers.users_router import router as users_router
 from src.api.entities_api.routers.vectors_router import router as vectors_router
+from src.api.entities_api.routers.workspaces_router import router as workspaces_router
 
 api_router = APIRouter()
 
@@ -31,6 +32,7 @@ api_router = APIRouter()
 api_router.include_router(health_router, tags=["Health"])
 api_router.include_router(inference_router, tags=["Inference"])
 api_router.include_router(threads_router, tags=["Threads"])
+api_router.include_router(workspaces_router, tags=["Coding workspaces"])
 api_router.include_router(scratchpads_router, tags=["Scratchpads"])
 api_router.include_router(users_router, tags=["Users"])
 api_router.include_router(runs_router, tags=["Runs"])

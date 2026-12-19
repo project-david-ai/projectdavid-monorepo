@@ -42,6 +42,7 @@ from src.api.entities_api.clients.inference_accounting_context import (
 )
 from src.api.entities_api.clients.inference_usage import InferenceUsage
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
+from src.api.entities_api.clients.ollama_client import OllamaHistoryError
 from src.api.entities_api.clients.unified_async_client import (
     ManagedContextLengthExceeded,
     ManagedRequestRejected,
@@ -298,6 +299,8 @@ _HONOURED = frozenset(
     }
 )
 # Accepted and not applied: the managed transport keeps each model's verified provider defaults.
+# The prompt cache and safety hints replace `user` in OpenAI's API; OpenHands sends
+# `prompt_cache_key` (its conversation id) with every request (research O23, D43).
 IGNORED = frozenset(
     {
         "temperature",
@@ -310,6 +313,9 @@ IGNORED = frozenset(
         "metadata",
         "store",
         "service_tier",
+        "prompt_cache_key",
+        "prompt_cache_retention",
+        "safety_identifier",
     }
 )
 _REFUSED = frozenset(
@@ -1198,6 +1204,10 @@ async def local_events(entry, request, budget, owner_user_id, request_id, db_fac
                 yield event
     except CompatError:
         raise
+    except OllamaHistoryError:
+        # Ollama's chat API takes a call's arguments only as a JSON object, and refuses the
+        # request before the model runs; so does Ollama's own OpenAI-compatible endpoint.
+        raise invalid("messages") from None
     except Exception:
         raise upstream_error() from None
 

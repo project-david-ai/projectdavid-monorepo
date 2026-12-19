@@ -1,0 +1,270 @@
+"""The coding routes of the sandbox service (spec 016).
+
+- ``POST /ws/coding/call``: one coding call, with the short-lived token that Core minted for
+  it. Core's admission decides, under the Run's row lock, whether the attempt the token names
+  is the Run's current one, and answers the owner, the workspace, the mode and the
+  environment from the Run's snapshot (INV-COD-05, PI-16); nothing comes from the caller.
+  The answer is a stream of JSON lines: the output as it comes, then the result.
+- ``/ws/internal/coding/...``: Core's own calls, with the service key: the workspace routes
+  (after Core has checked that the caller owns the thread) and the closing of a Run's
+  sessions when its attempt ends.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import os
+import tempfile
+from typing import Any, AsyncIterator, Literal
+
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sandbox.services.account_drain import activity
+from sandbox.services.coding.installed import service
+from sandbox.services.coding.service import CallAdmission, CodingService
+from sandbox.services.coding.session import TEXT_UNAVAILABLE
+from sandbox.services.coding.workspaces import WorkspaceError
+from sandbox.services.core_artifacts import CodingRefusal, admit_coding_call
+from sandbox.services.logging_service import LoggingUtility
+
+logging_utility = LoggingUtility()
+coding_router = APIRouter()
+
+MAX_CALL_BODY = 4 * 1024 * 1024
+
+
+def _admin(x_api_key: str) -> None:
+    key = os.getenv("ADMIN_API_KEY")
+    if not key or not hmac.compare_digest(key.encode(), x_api_key.encode()):
+        raise HTTPException(status_code=403, detail="Coding route denied.")
+
+
+def _line(message: dict[str, Any]) -> bytes:
+    return (json.dumps(message, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def _refusal(text: str) -> dict[str, Any]:
+    return {
+        "type": "result",
+        "outcome": "failed",
+        "operation": None,
+        "text": text,
+        "exit_code": None,
+        "output_chars": 0,
+        "truncated": False,
+        "duration_ms": 0,
+        "still_running": False,
+        "edit": None,
+        "rest": "",
+        "session_opened": False,
+    }
+
+
+class CodingCall(BaseModel):
+    token: str = Field(min_length=1, max_length=8192)
+    tool: Literal["terminal", "file_editor"]
+    arguments: dict[str, Any]
+
+
+@coding_router.post("/coding/call", include_in_schema=False)
+async def coding_call(request: Request) -> StreamingResponse:
+    body = await request.body()
+    if len(body) > MAX_CALL_BODY:
+        raise HTTPException(status_code=413, detail="The call is too large.")
+    try:
+        call = CodingCall.model_validate_json(body)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="The call is not valid.") from None
+    coding = service()
+    if coding is None or not coding.ready:
+        return StreamingResponse(
+            iter([_line(_refusal(TEXT_UNAVAILABLE))]),
+            media_type="application/x-ndjson",
+        )
+    try:
+        answer = await admit_coding_call(call.token)
+    except Exception:
+        logging_utility.warning("Coding admission unavailable")
+        raise HTTPException(status_code=503, detail="Admission unavailable.") from None
+    if isinstance(answer, CodingRefusal):
+        # A refused admission executes nothing and ends the session of that attempt
+        # (INV-COD-05, PI-16).
+        if answer.run_id and answer.reason:
+            await coding.close_run(
+                answer.run_id, answer.reason, attempt_id=answer.attempt_id
+            )
+        raise HTTPException(status_code=403, detail="Coding call refused.")
+    admission = CallAdmission(**answer)
+
+    async def stream() -> AsyncIterator[bytes]:
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+        async def on_output(text: str) -> None:
+            await queue.put(_line({"type": "output", "data": text}))
+
+        async def run() -> None:
+            try:
+                result = await coding.call(
+                    admission, call.tool, call.arguments, on_output=on_output
+                )
+            except Exception:
+                logging_utility.error("Coding call failed")
+                result = _refusal(TEXT_UNAVAILABLE)
+            await queue.put(_line(dict(result, type="result")))
+            await queue.put(None)
+
+        task = activity.create_task(run())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield item
+        finally:
+            if not task.done():
+                await asyncio.shield(task)
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+# -- Core's own calls -----------------------------------------------------------------------
+
+
+class WorkspaceRef(BaseModel):
+    owner_id: str = Field(min_length=1, max_length=256)
+    thread_id: str = Field(min_length=1, max_length=256)
+
+
+class ExportRequest(WorkspaceRef):
+    format: Literal["diff", "archive"]
+
+
+class CloseRequest(BaseModel):
+    run_id: str = Field(min_length=1, max_length=256)
+    attempt_id: str | None = Field(default=None, max_length=256)
+    reason: Literal["run_ended", "cancelled", "attempt_superseded"]
+
+
+def _available(*, sandbox: bool = True) -> CodingService:
+    """The service; a status or a deletion needs only the store, a transfer a sandbox."""
+    coding = service()
+    if coding is None or coding.store is None or (sandbox and not coding.ready):
+        raise HTTPException(status_code=503, detail="Coding workspaces unavailable.")
+    return coding
+
+
+def _workspace_error(error: WorkspaceError) -> HTTPException:
+    if error.code == "busy":
+        return HTTPException(status_code=409, detail="busy")
+    if error.code == "missing":
+        return HTTPException(status_code=404, detail="missing")
+    if error.code == "too_large":
+        return HTTPException(status_code=413, detail="too_large")
+    if error.code in (
+        "not_an_archive",
+        "member_outside",
+        "special_member",
+        "link_outside",
+    ):
+        return HTTPException(status_code=422, detail=error.code)
+    return HTTPException(status_code=503, detail="unavailable")
+
+
+@coding_router.post("/internal/coding/sessions/close", include_in_schema=False)
+async def close_sessions(request: CloseRequest, x_api_key: str = Header(default="")):
+    _admin(x_api_key)
+    coding = service()
+    closed = 0
+    if coding is not None:
+        closed = await coding.close_run(
+            request.run_id, request.reason, attempt_id=request.attempt_id
+        )
+    return {"closed": closed}
+
+
+@coding_router.post("/internal/coding/workspace/status", include_in_schema=False)
+async def workspace_status(request: WorkspaceRef, x_api_key: str = Header(default="")):
+    _admin(x_api_key)
+    coding = _available(sandbox=False)
+    assert coding.store is not None
+    found = coding.store.status(
+        request.owner_id,
+        request.thread_id,
+        session_live=coding.session_live(request.owner_id, request.thread_id),
+    )
+    if found is None:
+        raise HTTPException(status_code=404, detail="missing")
+    return found
+
+
+@coding_router.post("/internal/coding/workspace/create", include_in_schema=False)
+async def workspace_create(request: WorkspaceRef, x_api_key: str = Header(default="")):
+    _admin(x_api_key)
+    coding = _available()
+    try:
+        return await coding.create(request.owner_id, request.thread_id)
+    except WorkspaceError as error:
+        raise _workspace_error(error) from None
+
+
+@coding_router.post("/internal/coding/workspace/import", include_in_schema=False)
+async def workspace_import(
+    request: Request,
+    owner_id: str = Query(min_length=1, max_length=256),
+    thread_id: str = Query(min_length=1, max_length=256),
+    x_api_key: str = Header(default=""),
+):
+    _admin(x_api_key)
+    coding = _available()
+    assert coding.settings is not None
+    limit = coding.settings.workspace_bytes
+    size = 0
+    with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as archive:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                raise HTTPException(status_code=413, detail="too_large")
+            archive.write(chunk)
+        try:
+            return await coding.import_archive(owner_id, thread_id, archive, size)
+        except WorkspaceError as error:
+            raise _workspace_error(error) from None
+
+
+@coding_router.post("/internal/coding/workspace/export", include_in_schema=False)
+async def workspace_export(request: ExportRequest, x_api_key: str = Header(default="")):
+    _admin(x_api_key)
+    coding = _available()
+    output = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+    try:
+        await coding.export(request.owner_id, request.thread_id, request.format, output)
+    except WorkspaceError as error:
+        output.close()
+        raise _workspace_error(error) from None
+    output.seek(0)
+
+    def chunks():
+        try:
+            while True:
+                data = output.read(1 << 20)
+                if not data:
+                    break
+                yield data
+        finally:
+            output.close()
+
+    return StreamingResponse(chunks(), media_type="application/octet-stream")
+
+
+@coding_router.post("/internal/coding/workspace/delete", include_in_schema=False)
+async def workspace_delete(request: WorkspaceRef, x_api_key: str = Header(default="")):
+    _admin(x_api_key)
+    coding = _available(sandbox=False)
+    try:
+        deleted = await coding.delete(request.owner_id, request.thread_id)
+    except WorkspaceError as error:
+        raise _workspace_error(error) from None
+    return {"deleted": bool(deleted)}

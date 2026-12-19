@@ -1,15 +1,18 @@
 # Quickstart: the coding agent
 
-Phase 1 is built (sections 1 and 2; the route runs once the operator turns it on). Each later
-section says how a phase will be used and checked once it is built, so that the design can be
-judged against real use.
+Phases 1 and 2a are built (sections 1 to 3; the route runs once the operator turns it on, and a
+coding Run needs gVisor in the sandbox, as the Code Interpreter does by default). Each later section
+says how a phase will be used and checked once it is built, so that the design can be judged
+against real use.
 
 ## 1. What can be checked today
 
 ```bash
 cd tests/invariants
 python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03)
+python -m pytest test_coding_agent.py               # the proofs of phase 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
 python mutation/run_kill_list.py --context accounting --context identity --context training
+python mutation/run_kill_list.py --context coding   # as an ordinary user, not root
 python -m pytest -m "not mutation"                  # the whole suite without the mutants
 ```
 
@@ -49,7 +52,11 @@ Run id.
 
 The proofs: `cd tests/invariants && python -m pytest test_openai_compat.py`.
 
-## 3. Phase 2: a coding Run (planned)
+## 3. Phase 2a: a coding Run (built 2026-12-19)
+
+The sandbox needs gVisor (the default runtime); `python -m sandbox.cli.doctor` in the sandbox
+container says whether coding sessions can start in each environment. The limits are the
+`CODING_*` settings of [contracts/workspace-session.md](contracts/workspace-session.md), section 6.
 
 ```text
 1. Create an Assistant in Agent Mode with tools [{"type": "coding", "mode": "build"}]
@@ -62,19 +69,54 @@ The proofs: `cd tests/invariants && python -m pytest test_openai_compat.py`.
    returns a file id; download the diff and apply it on your side.
 ```
 
+With the SDK:
+
+```python
+from projectdavid import CodingCallEvent, CodingOutputEvent, Entity
+
+client = Entity(base_url="https://<core-host>", api_key=PD_KEY)
+model = "bedrock/qwen.qwen3-coder-next"
+assistant = client.assistants.create_assistant(
+    name="coder", model=model, tools=[{"type": "coding", "mode": "build"}], agent_mode=True
+)
+thread = client.threads.create_thread()
+client.workspaces.upload_directory(thread.id, "./my-project")  # tracked and untracked files, no .git
+message = client.messages.create_message(
+    thread_id=thread.id,
+    assistant_id=assistant.id,
+    content="Make the failing test in tests/test_parser.py pass.",
+)
+run = client.runs.create_run(assistant_id=assistant.id, thread_id=thread.id)
+stream = client.synchronous_inference_stream
+stream.setup(
+    thread_id=thread.id, assistant_id=assistant.id, message_id=message.id, run_id=run.id
+)
+for event in stream.stream_events(model=model):
+    if isinstance(event, CodingCallEvent):
+        print("$", event.command or event.path)
+    elif isinstance(event, CodingOutputEvent):
+        print(event.content, end="")
+print(client.workspaces.download_diff(thread.id))  # apply it on your side
+```
+
 For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
 thread: it sees the same workspace, read-only. The harness progress route
 (`GET /v1/runs/{run_id}/harness`) shows how far the Run has got; the coding events are ledger events
 of its attempt and hold no content.
 
 The proofs: `cd tests/invariants && python -m pytest test_coding_agent.py`, and the real-runtime
-suite in `apps/core/tests/sandbox_isolation/` (CI job `image`).
+probes in `apps/core/tests/sandbox_isolation/test_coding_sessions.py` (CI job `image`). Not checked
+yet: the whole path through the SDK against a running deployment (SC-011) and a coding Run with a
+local model on the self-host stack (tasks T030).
 
-### Phase 2b: let the session download (planned)
+### Phase 2b: let the session download
 
-The operator runs the egress proxy container with the deployment's CA files
-(`CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE`), sets `CODING_EGRESS_ENABLED=true` and
-names the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone). The owner then declares:
+Every compose file that the platform ships runs the egress proxy (`coding-egress`), which waits
+with network off. The operator sets `CODING_EGRESS_ENABLED=true` for the API and the proxy and names
+the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone), then restarts both; the proxy
+creates the deployment's egress CA in its own volume on that first start. A deployment with its own
+compose file adds the service first ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md),
+section 4). The owner then declares:
 
 ```json
 {"type": "coding", "mode": "build", "network": "allowlist"}
@@ -83,8 +125,11 @@ names the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone). The 
 In the session, `pip install -r requirements.txt` and `git clone https://github.com/<owner>/<repo>`
 work. A host off the list, an upload, a push or a credential gets a fixed text from the proxy, and
 the `terminal` result names the refused host. Without `network`, or with the switch off, the
-session has no network at all. The proofs: `cd tests/invariants && python -m pytest
-test_coding_egress.py`, and the network probes of the real-runtime suite
+session has no network at all; a session that asked for network on a stack without the proxy
+reads `[network: not available]`. The proofs: `cd tests/invariants && python -m pytest
+test_coding_egress.py`, the network probes of the real-runtime suite, and, with Docker and the
+internet, `cd apps/core && python tests/sandbox_isolation/coding_network.py` once the sandbox image
+exists, never on a host where the stack serves
 ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
 
 ## 4. Phase 3: long Runs (planned)

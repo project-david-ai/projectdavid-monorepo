@@ -4,13 +4,17 @@
 
 **Created**: 2026-12-17
 
-**Status**: Approved, design only. Nothing in this folder is built. This change adds the design and
-nothing else: no code, route, setting or image, and no change to the constitution, the invariant
-catalogue, the tests or the kill list. The rules that the design needs are written as proposed
-invariants and two proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
+**Status**: Approved on 2026-12-17. Phase 1 (the route) is built and merged into `dev` (2026-12-18);
+phase 2a (coding tools in gVisor sessions, no network) and phase 2b (an allow-listed network
+through the platform's egress proxy) are built by one pull request, which carries constitution
+2.0.0 and 3.0.0 (2026-12-19); phases 3 and 4 and the later phases are design. The design
+change itself added no code, route, setting or image. The rules that the design needs are written
+as proposed invariants and two proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
 Each becomes a catalogued invariant, with its tests and required mutants, in the change that builds
-its phase (principle VIII), and the constitution amendment that the design needs (principles IX and
-VI) is proposed in [plan.md](plan.md), applied in two steps by the two pull requests of phase 2. The
+its phase (principle VIII): phase 1's in the contexts `identity`, `accounting` and `training`,
+phase 2a's and phase 2b's in the new context `coding` ([contracts/invariants.md](contracts/invariants.md)).
+The constitution amendment that the design needs (principles IX and VI) is in [plan.md](plan.md),
+applied in two steps by phase 2: step 1 is version 2.0.0 and step 2 version 3.0.0. The
 decisions that belong to the maintainer are M1 to M16 in [research.md](research.md); M4, network for
 sessions, was decided on 2026-12-17: an allow-list (research D17). M15 (a self-hosted route may also
 serve the open models the deployment runs itself) and M16 (an ACP mode of the CLI for editors) were
@@ -67,8 +71,9 @@ context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `accounting`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
 ([010](../010-training/spec.md)) and the process invariant `PI-16`, with two proposed gaps: `PG-01`
 for the legacy truncation and `PG-02` for fine-tuned models, which Core's inference path resolves
-without checking their owner. The ids are proposals: the catalogue gives the next free number
-of each context when a rule is catalogued.
+without checking their owner. The catalogued rules keep the proposed ids: phase 1's, and phase
+2a's `INV-COD-01` to `INV-COD-11`, `INV-COD-18` and `PI-16`; `INV-COD-12` to `INV-COD-17` stay with
+phases 3 and 2b (research D40).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -87,7 +92,8 @@ which phase 4 runs the open-source baseline on the same model.
 **Independent Test** (planned, phase 1): a contract test drives the route with the official OpenAI
 Python client over a scripted managed provider, streamed and not streamed, through a three-turn
 tool-calling exchange; a second test replays the request shape that OpenHands sends (text as a list
-of parts, `tool_choice`, `stream_options`).
+of parts, `tool_choice`, `stream_options`, and the `prompt_cache_key` that it sends with every
+request, research O23).
 
 **Acceptance Scenarios**:
 
@@ -298,9 +304,11 @@ and an operator cannot prepare an environment for every project; but a session w
 would let any owner with credit mine, attack other hosts, or have their own code carried out by
 injected text.
 
-**Independent Test** (planned, phase 2b): the proxy's decisions over a table of requests, offline,
-and a real session with network on that installs a package and clones a repository while every
-probe of [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8, fails.
+**Independent Test** (phase 2b, built): the proxy's decisions over a table of requests, offline
+(`tests/invariants/test_coding_egress.py`), the session's path in real gVisor with a stand-in proxy,
+and, on a real engine with the real internet (CI job `image`), a session that downloads a package
+and clones a repository through the stack's proxy while every probe of
+[contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8, fails.
 
 **Acceptance Scenarios**:
 
@@ -437,7 +445,9 @@ checkout unchanged, and no commit or push is ever made.
 - A coding Assistant leaves its maximum completion tokens on Auto: coding Runs use the model's
   completion cap (16,384 for Qwen3 Coder Next), not 2,048 (FR-021).
 - The model's reply is cut by its completion budget in the middle of a tool call: the call is not
-  executed, and the model is told to make the change in smaller steps (INV-COD-11).
+  executed, and the model is told to make the change in smaller steps (INV-COD-11). As built in
+  phase 2a, a stream with strict native tool calls (the managed transport's native-only workers)
+  refuses such a reply itself and the Run fails before any call runs (research E42, tasks T055).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
   and says that the command is still running; the model may send input, send `C-c`, or read more.
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
@@ -560,12 +570,16 @@ Phase 2 (coding tools):
   tool, operation, outcome, exit code, sizes and durations, and never the command, a path, file
   content or output. Proposed invariant: INV-COD-10.
 - **FR-020** (cut-off calls): A tool call in a reply that ended because of its completion budget
-  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11.
+  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. As built
+  in phase 2a, the fixed text does not reach the model on a stream with strict native tool calls,
+  where the Run fails instead (research E42, tasks T055).
 - **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
   the model's completion cap. No invariant: a test of the request options (tasks.md).
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service; the platform
-  MUST hold no git credential and push nothing. Covered by INV-COD-03 and INV-COD-04.
+  MUST hold no git credential and push nothing. Covered by INV-COD-03 and INV-COD-04. As built in
+  phase 2a, a diff is stored as `workspace-<thread id>.diff.txt`, because the Files service takes
+  no `.diff` (research E40).
 
 Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
 
@@ -700,7 +714,8 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   public repository succeed, while a raw socket, a UDP datagram, a DNS query, an IP literal, the
   metadata address, an internal service name, a host off the list, an upload, a push and a credential
   header all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
-  path, query or body.
+  path, query or body. Built in phase 2b: the CI job `image` checks it on every change with the
+  stack's proxy and the real internet (`pip download`, which fetches what `pip install` fetches).
 - **SC-011** (phase 2a): A client built only on the SDK uploads a local directory, runs a coding Run,
   shows every command, its output and every edit as they happen, and downloads the diff; the
   frames' content appears in no table, ledger event or log line.
@@ -727,7 +742,8 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   benchmarks](../013-execution-sandbox/benchmarks.md)).
 - gVisor lets a sandbox with no network connect to a host socket mounted into it when started with
   `--host-uds=open`, and the package tools in use honour the proxy variables and a CA bundle given
-  by a variable (research.md, section 6); both are measured in phase 2b.
+  by a variable (research.md, section 6); both were measured in phase 2b (for pip, git and
+  Python's own client).
 - A self-hosted deployment runs the same Core and sandbox images as the hosted platform; what
   differs is its configuration and which model providers it has.
 - Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam

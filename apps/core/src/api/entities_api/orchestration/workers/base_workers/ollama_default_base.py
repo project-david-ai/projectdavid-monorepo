@@ -293,7 +293,7 @@ class OllamaDefaultBaseWorker(
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
             # ── Inference parameters from assistant cache ─────────────────
-            _max_tokens = self.assistant_config.get("max_tokens", None)
+            _max_tokens = self._completion_budget(model)
             _temperature = self.assistant_config.get(
                 "temperature", kwargs.get("temperature", 0.6)
             )

@@ -15,7 +15,7 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 17 | 0 | 0 | 17 |
 
-38 test functions prove them, 0 open gaps touch them and 42 mutants are required to be killed.
+40 test functions prove them, 0 open gaps touch them (1 closed) and 44 mutants are required to be killed.
 
 ## Verify
 
@@ -114,9 +114,10 @@ The route is stateless and runs nothing: it creates no Thread, Message, Run or A
 
 The route refuses an unknown parameter and a parameter it cannot honour for the model (such as `stop` for a model that does not honour it), naming it, before anything is spent; it names in a header every parameter it accepts without applying; every error is an OpenAI error object with a fixed text, and no text of a provider or a local server and no internal detail reaches the caller.
 
-- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError`, `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames`
-- Tests: `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header`, `test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent`, `test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it`
-- Mutants: M-INF11-01, M-INF11-02, M-INF11-03, M-INF11-04, M-INF11-05, M-INF11-06
+- Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError`, `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames`, `apps/core/src/api/entities_api/services/openai_compat_service.py::local_events`
+- Tests: `test_openai_compat.py::test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_openai_compat.py::test_a_local_servers_error_text_never_reaches_the_caller`, `test_openai_compat.py::test_a_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_a_request_the_provider_refuses_releases_its_hold`, `test_openai_compat.py::test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header`, `test_openai_compat.py::test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent`, `test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it`, `test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted`
+- Closed gaps: GAP-52 (high)
+- Mutants: M-INF11-01, M-INF11-02, M-INF11-03, M-INF11-04, M-INF11-05, M-INF11-06, M-INF11-07, M-INF11-08
 
 ### INV-INF-12: aggregate InferenceUsageAttempt, enforced
 
@@ -178,7 +179,15 @@ This context takes part in these cross-context rules; each is specified, proved 
 
 ## Gaps
 
+Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
+
 No open gap: the code upholds every invariant of this context.
+
+### Closed gaps
+
+| Gap | Severity | Invariants | Title | Resolution | Regression tests |
+|---|---|---|---|---|---|
+| GAP-52 | high | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request | Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier` are in `IGNORED`, so the route answers such a request and names them in `X-ProjectDavid-Ignored-Params`; none reaches the provider. | `test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted` |
 
 ## Required mutants
 
@@ -217,6 +226,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF11-04 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A tool result that answers no call is accepted, so the provider refuses the request only after the hold was admitted. | `test_malformed_messages_and_tool_results_are_refused_before_anything_is_spent` |
 | M-INF11-05 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The `stop` parameter passes the route's checks for a model that does not honour it, so the caller gets 502 from the transport instead of a refusal that names the parameter. | `test_stop_reaches_only_a_model_that_honours_it` |
 | M-INF11-06 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The `stop` parameter is accepted and never sent, so the caller's stop sequences do nothing and no header says so. | `test_stop_reaches_only_a_model_that_honours_it` |
+| M-INF11-07 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The prompt cache key is refused as unknown, so OpenHands, which sends it with every request, cannot start a task (GAP-52). | `test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted` |
+| M-INF11-08 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A history that an Ollama model cannot read is answered 502 instead of a refusal that names `messages`, so the caller cannot tell what to correct. | `test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages` |
 | M-INF12-01 | INV-INF-12 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The owner's limit of completions in flight is counted and never enforced. | `test_the_owners_completions_in_flight_are_limited_and_given_back` |
 | M-INF12-02 | INV-INF-12 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A completion budget above the model's cap is passed on instead of refused by name. | `test_every_limit_is_checked_before_the_attempt_is_claimed` |
 | M-INF12-03 | INV-INF-12 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The body size is never checked, so a request of any size is read and sent on. | `test_every_limit_is_checked_before_the_attempt_is_claimed` |

@@ -1,0 +1,135 @@
+"""The egress proxy's own settings (spec 016, contracts/egress-and-abuse.md, section 4).
+
+Every bound starts from a bounded default; ``0`` does not mean unlimited, and a value that is not
+a positive integer is a configuration error that stops the proxy, so that no session ever gets a
+network without its bounds.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Mapping
+
+from .policy import EgressConfigError, switch_from_env
+
+KIB = 1024
+MIB = 1024 * KIB
+GIB = 1024 * MIB
+
+#: Where the proxy keeps its sockets: a volume that only the proxy and the sandbox mount.
+DEFAULT_RUN_DIR = "/run/coding-egress"
+#: Where the proxy keeps the deployment's egress CA, which it creates on its first start with
+#: network on: a volume that only the proxy mounts. Guests get the certificate, never the key.
+DEFAULT_CA_DIR = "/var/lib/coding-egress-ca"
+DEFAULT_CA_CERT_FILE = DEFAULT_CA_DIR + "/ca.pem"
+DEFAULT_CA_KEY_FILE = DEFAULT_CA_DIR + "/ca.key"
+
+
+@dataclass(frozen=True)
+class EgressBounds:
+    requests_per_minute: int = 600
+    max_connections: int = 16
+    bytes_in: int = 2 * GIB
+    bytes_out: int = 64 * MIB
+    request_seconds: int = 300
+
+
+@dataclass(frozen=True)
+class ProxySettings:
+    enabled: bool = False
+    run_dir: str = DEFAULT_RUN_DIR
+    ca_cert_file: str = DEFAULT_CA_CERT_FILE
+    ca_key_file: str = DEFAULT_CA_KEY_FILE
+    bounds: EgressBounds = EgressBounds()
+
+    @property
+    def creates_ca(self) -> bool:
+        """The proxy creates the CA only at its own default paths; an operator's own CA files
+        must exist."""
+        return (self.ca_cert_file, self.ca_key_file) == (
+            DEFAULT_CA_CERT_FILE,
+            DEFAULT_CA_KEY_FILE,
+        )
+
+
+DEFAULT_BOUNDS = EgressBounds()
+
+
+def _positive(name: str, raw: str | None, default: int) -> int:
+    if raw is None or not raw.strip():
+        return default
+    value = raw.strip()
+    if not value.isdecimal() or int(value) <= 0:
+        raise EgressConfigError(f"{name} must be a positive integer.")
+    return int(value)
+
+
+def _absolute(name: str, raw: str | None, default: str) -> str:
+    value = (raw or "").strip()
+    if not value:
+        return default
+    if not value.startswith("/"):
+        raise EgressConfigError(f"{name} must be an absolute path.")
+    return value
+
+
+def run_dir_from_env(environ: Mapping[str, str]) -> str:
+    """The directory of the proxy's sockets, as the proxy and the sandbox service read it."""
+    value = (environ.get("CODING_EGRESS_RUN_DIR") or "").strip() or DEFAULT_RUN_DIR
+    if not value.startswith("/"):
+        raise EgressConfigError("CODING_EGRESS_RUN_DIR must be an absolute path.")
+    return value.rstrip("/") or "/"
+
+
+def proxy_settings_from_env(environ: Mapping[str, str]) -> ProxySettings:
+    """Raises ``EgressConfigError``; its text names the setting, never a value."""
+    enabled = switch_from_env(environ)
+    settings = ProxySettings(
+        enabled=enabled,
+        run_dir=run_dir_from_env(environ),
+        ca_cert_file=_absolute(
+            "CODING_EGRESS_CA_CERT_FILE",
+            environ.get("CODING_EGRESS_CA_CERT_FILE"),
+            DEFAULT_CA_CERT_FILE,
+        ),
+        ca_key_file=_absolute(
+            "CODING_EGRESS_CA_KEY_FILE",
+            environ.get("CODING_EGRESS_CA_KEY_FILE"),
+            DEFAULT_CA_KEY_FILE,
+        ),
+        bounds=EgressBounds(
+            requests_per_minute=_positive(
+                "CODING_EGRESS_REQUESTS_PER_MINUTE",
+                environ.get("CODING_EGRESS_REQUESTS_PER_MINUTE"),
+                DEFAULT_BOUNDS.requests_per_minute,
+            ),
+            max_connections=_positive(
+                "CODING_EGRESS_MAX_CONNECTIONS",
+                environ.get("CODING_EGRESS_MAX_CONNECTIONS"),
+                DEFAULT_BOUNDS.max_connections,
+            ),
+            bytes_in=_positive(
+                "CODING_EGRESS_BYTES_IN",
+                environ.get("CODING_EGRESS_BYTES_IN"),
+                DEFAULT_BOUNDS.bytes_in,
+            ),
+            bytes_out=_positive(
+                "CODING_EGRESS_BYTES_OUT",
+                environ.get("CODING_EGRESS_BYTES_OUT"),
+                DEFAULT_BOUNDS.bytes_out,
+            ),
+            request_seconds=_positive(
+                "CODING_EGRESS_REQUEST_SECONDS",
+                environ.get("CODING_EGRESS_REQUEST_SECONDS"),
+                DEFAULT_BOUNDS.request_seconds,
+            ),
+        ),
+    )
+    if (settings.ca_cert_file == DEFAULT_CA_CERT_FILE) != (
+        settings.ca_key_file == DEFAULT_CA_KEY_FILE
+    ):
+        raise EgressConfigError(
+            "CODING_EGRESS_CA_CERT_FILE and CODING_EGRESS_CA_KEY_FILE are given together or "
+            "not at all."
+        )
+    return settings
