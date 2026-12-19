@@ -37,6 +37,9 @@ classifiers = [
     "Operating System :: OS Independent"
 ]
 
+[project.scripts]
+projectdavid-code = "projectdavid.cli.code:main"
+
 [tool.setuptools.package-data]
 "projectdavid" = ["py.typed"]
 

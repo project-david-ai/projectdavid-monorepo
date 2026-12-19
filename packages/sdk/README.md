@@ -510,6 +510,28 @@ See the [Code Interpreter documentation](https://docs.projectdavid.co.uk/docs/sd
 
 ---
 
+## Coding Agent CLI
+
+`projectdavid-code` asks the platform's coding agent to change the repository you are in. The work runs in a sandbox on the platform; at the end you review its diff and apply it here. Nothing is committed or pushed from your machine.
+
+```bash
+export ENTITIES_API_KEY=<project_david_api_key>
+export ENTITIES_BASE_URL=<platform_address>
+projectdavid-code "make the failing test pass" --model <model>
+```
+
+| Option | What it does |
+|---|---|
+| `--plan` | plan mode: the agent reads and runs commands but changes no file |
+| `--network` | the session may download from the deployment's allow-listed hosts |
+| `--continue` | carry on the last thread of this directory, its workspace and its conversation |
+| `--push` | work on a clone of the checkout's GitHub remote; the session pushes its own branch |
+| `-y`, `--yes` | apply the diff without asking |
+
+The model is remembered after its first use (or set `PROJECTDAVID_CODE_MODEL`). Ctrl-C closes the Run's stream, which cancels the Run, and nothing is applied.
+
+---
+
 ## Files
 
 The SDK includes clients for working with files managed by the Project David platform.

@@ -238,14 +238,18 @@ class WorkspacesClient(BaseAPIClient):
         """The workspace's changes as a diff that ``git apply`` takes.
 
         A file that is not UTF-8 text keeps its exact bytes in the exported file: use
-        ``export`` and the Files service to get them unchanged.
+        ``download_diff_bytes`` to get them unchanged.
         """
+        return self.download_diff_bytes(thread_id).decode("utf-8", "replace")
+
+    def download_diff_bytes(self, thread_id: str) -> bytes:
+        """The workspace's changes as a diff, byte for byte: what ``git apply`` should get."""
         file_id = self.export(thread_id, format="diff")
         response = self.client.get(
             f"/v1/files/{file_id}/base64", timeout=TRANSFER_TIMEOUT
         )
         response.raise_for_status()
-        return base64.b64decode(response.json()["base64"]).decode("utf-8", "replace")
+        return base64.b64decode(response.json()["base64"])
 
     def delete(self, thread_id: str) -> None:
         """Remove the workspace; refused (409) while a coding session works on it."""

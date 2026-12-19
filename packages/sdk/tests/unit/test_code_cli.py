@@ -1,0 +1,431 @@
+"""``projectdavid-code`` against a scripted deployment (spec 016 T044; contracts section 5)."""
+
+import io
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from scripted_deployment import (
+    EDIT,
+    FIX,
+    FRAMES,
+    NOTES,
+    ScriptedDeployment,
+    git,
+    make_repo,
+)
+
+from projectdavid.cli import code
+
+SDK = Path(__file__).resolve().parents[2]
+
+
+class Typed(io.StringIO):
+    """Answers typed at a terminal."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    return make_repo(tmp_path / "repo")
+
+
+@pytest.fixture
+def deployment():
+    with ScriptedDeployment() as scripted:
+        scripted.frames = list(FRAMES)
+        scripted.diffs = [FIX]
+        yield scripted
+
+
+class Cli:
+    def __init__(self, deployment: ScriptedDeployment, home: Path) -> None:
+        self.environ = {
+            "ENTITIES_API_KEY": "pd-key",
+            "ENTITIES_BASE_URL": deployment.base_url,
+            code.HOME_ENV: str(home),
+        }
+        self.out = ""
+        self.err = ""
+
+    def __call__(self, *argv: str, cwd: Path, answers=None) -> int:
+        out, err = io.StringIO(), io.StringIO()
+        status = code.run(
+            list(argv),
+            environ=self.environ,
+            cwd=cwd,
+            stdin=answers if answers is not None else io.StringIO(),
+            stdout=out,
+            stderr=err,
+        )
+        self.out, self.err = out.getvalue(), err.getvalue()
+        return status
+
+
+@pytest.fixture
+def cli(deployment, tmp_path) -> Cli:
+    return Cli(deployment, tmp_path / "home")
+
+
+def test_a_run_packs_the_repository_streams_its_events_and_applies_after_a_yes(
+    repo, deployment, cli
+):
+    subdirectory = repo / "build"
+    status = cli(
+        "make the failing test pass",
+        "--model",
+        "bedrock/coder",
+        cwd=subdirectory,
+        answers=Typed("y\n"),
+    )
+
+    assert status == code.EXIT_OK, cli.err
+    # The whole repository was packed from its top, as git lists it: no .git, nothing ignored.
+    (thread_id,) = deployment.workspaces
+    files = deployment.workspaces[thread_id]["files"]
+    assert sorted(files) == [".gitignore", "calc.py", "test_calc.py"]
+    # One Assistant in Agent Mode that declares the coding tool in build mode.
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "build"}]
+    assert assistant["agent_mode"] is True
+    assert assistant["model"] == "bedrock/coder"
+    (message,) = deployment.messages.values()
+    assert message["content"] == "make the failing test pass"
+    assert message["role"] == "user"
+    (run,) = deployment.runs.values()
+    assert run["model"] == "bedrock/coder"
+    (stream,) = deployment.stream_requests
+    assert stream["model"] == "bedrock/coder"
+    assert stream["run_id"] == run["id"] and stream["thread_id"] == thread_id
+    assert stream["message_id"] == message["id"]
+    # The transcript: the model's text, each command with its output, each edit as a diff.
+    assert "Let me run the tests." in cli.out
+    assert "$ python -m pytest -q\n1 failed\n[exit 1]" in cli.out
+    assert "[str_replace] /workspace/calc.py" in cli.out
+    assert EDIT.rstrip("\n") in cli.out
+    assert "Fixed the sign in add()." in cli.out
+    assert (
+        "FILE VIEW TEXT" not in cli.out
+    )  # a file's view is the model's, not the terminal's
+    # The summary, then the diff applied to the checkout; nothing committed.
+    assert re.search(r"calc\.py \|\s+2 \+-", cli.err)
+    assert "1 file changed, 1 insertion(+), 1 deletion(-)" in cli.err
+    assert "Applied. Nothing was committed" in cli.err
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+    assert git(repo, "rev-list", "--count", "HEAD").strip() == "1"
+    assert git(repo, "status", "--porcelain") == " M calc.py\n"
+
+
+def test_the_diff_is_applied_only_after_the_user_says_yes(repo, deployment, cli):
+    assert cli("fix it", "--model", "m", cwd=repo, answers=Typed("n\n")) == 0
+    assert "Not applied (not confirmed)" in cli.err
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a - b\n"
+    saved = cli.err.split("The diff is at ")[1].strip().rstrip(".")
+    assert Path(saved).read_bytes() == FIX
+    assert oct(Path(saved).stat().st_mode & 0o777) == oct(0o600)
+
+    # Without a terminal to ask on, nothing is applied unless --yes says so.
+    assert cli("fix it", cwd=repo) == 0
+    assert "nobody to confirm" in cli.err
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a - b\n"
+    assert cli("fix it", "--yes", cwd=repo) == 0
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+def test_continue_keeps_the_thread_and_applies_only_what_is_new(repo, deployment, cli):
+    assert cli("fix it", "--model", "m", "--yes", cwd=repo) == 0
+    (thread_id,) = deployment.workspaces
+    uploads = len(deployment.uploads)
+
+    # The workspace's diff holds every change since its import: the fix, then the notes.
+    deployment.diffs = [FIX + NOTES]
+    assert cli("now write notes", "--continue", "--yes", cwd=repo) == 0, cli.err
+    assert len(deployment.uploads) == uploads  # nothing packed again
+    assert len(deployment.threads) == 1
+    assert [m["thread_id"] for m in deployment.messages.values()] == [thread_id] * 2
+    assert "Continuing thread " + thread_id in cli.err
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+    assert (repo / "NOTES.md").read_text() == "add() adds.\n"
+
+    # The same diff again: nothing new to apply.
+    assert cli("anything else?", "--continue", "--yes", cwd=repo) == 0
+    assert "No changes since the diff that was applied" in cli.err
+
+
+def test_continue_never_applies_over_local_changes(repo, deployment, cli):
+    assert cli("fix it", "--model", "m", "--yes", cwd=repo) == 0
+    (repo / "calc.py").write_text("def add(a, b):\n    return b + a  # mine\n")
+
+    deployment.diffs = [FIX + NOTES]
+    assert cli("now write notes", "--continue", "--yes", cwd=repo) == code.EXIT_FAILED
+    assert "Not applied: the files that the last applied diff changed have changed" in (
+        cli.err
+    )
+    assert (
+        repo / "calc.py"
+    ).read_text() == "def add(a, b):\n    return b + a  # mine\n"
+    assert not (repo / "NOTES.md").exists()
+
+
+def test_a_diff_that_does_not_apply_puts_back_the_one_applied_before(
+    repo, deployment, cli
+):
+    assert cli("fix it", "--model", "m", "--yes", cwd=repo) == 0
+    (repo / "test_calc.py").write_text("changed here\n")
+    clash = (
+        b"diff --git a/test_calc.py b/test_calc.py\n"
+        b"--- a/test_calc.py\n"
+        b"+++ b/test_calc.py\n"
+        b"@@ -1,3 +1,3 @@\n"
+        b" from calc import add\n"
+        b" \n"
+        b"-assert add(1, 2) == 3\n"
+        b"+assert add(2, 2) == 4\n"
+    )
+    deployment.diffs = [FIX + clash]
+    assert cli("more", "--continue", "--yes", cwd=repo) == code.EXIT_FAILED
+    assert "The checkout is unchanged" in cli.err
+    # The fix that was applied before is still there, and the local change too.
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+    assert (repo / "test_calc.py").read_text() == "changed here\n"
+
+
+def test_plan_mode_declares_plan_and_exports_nothing(repo, deployment, cli):
+    assert cli("how would you fix it?", "--plan", "--model", "m", cwd=repo) == 0
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "plan"}]
+    assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
+    assert "Plan mode changes no file" in cli.err
+
+
+def test_network_declares_the_allow_list_and_assistants_are_reused(
+    repo, deployment, cli
+):
+    deployment.diffs = [b""]
+    assert cli("install and test", "--network", "--model", "m", "-y", cwd=repo) == 0
+    assert "The workspace has no changes." in cli.err
+    assert cli("again", "--network", "-y", cwd=repo) == 0
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [
+        {"type": "coding", "mode": "build", "network": "allowlist"}
+    ]
+    assert {run["assistant_id"] for run in deployment.runs.values()} == {
+        assistant["id"]
+    }
+    # An Assistant that is gone, or that no longer declares the same tool, is made again.
+    deployment.assistants.clear()
+    assert cli("again", "--network", "-y", cwd=repo) == 0
+    (remade,) = deployment.assistants.values()
+    assert remade["id"] != assistant["id"]
+    remade["tools"] = [{"type": "coding", "mode": "build"}]
+    assert cli("again", "--network", "-y", cwd=repo) == 0
+    assert len(deployment.assistants) == 2
+
+
+def test_the_model_is_needed_once_then_remembered(repo, deployment, cli):
+    deployment.diffs = [b""]
+    assert cli("fix it", cwd=repo) == code.EXIT_USAGE
+    assert "--model" in cli.err and code.MODEL_ENV in cli.err
+    assert deployment.requests == []
+    assert cli("fix it", "--model", "first", "-y", cwd=repo) == 0
+    assert cli("fix it", "-y", cwd=repo) == 0
+    cli.environ[code.MODEL_ENV] = "from-env"
+    assert cli("fix it", "-y", cwd=repo) == 0
+    assert [r["model"] for r in deployment.stream_requests] == [
+        "first",
+        "first",
+        "from-env",
+    ]
+
+
+def test_push_clones_the_github_remote_and_prints_the_branch(repo, deployment, cli):
+    git(repo, "remote", "add", "origin", "git@github.com:acme/app.git")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "branch", "--set-upstream-to=origin/main")
+    branch = "projectdavid/thread-x"
+    deployment.frames = [
+        {
+            "type": "coding_call",
+            "action_id": "act_1",
+            "tool": "terminal",
+            "operation": "command",
+            "mode": "build",
+            "command": "git push",
+        },
+        {
+            "type": "coding_result",
+            "action_id": "act_1",
+            "outcome": "ok",
+            "exit_code": 0,
+            "duration_ms": 900,
+            "truncated": False,
+            "pushes": [
+                {
+                    "branch": branch,
+                    "outcome": "pushed",
+                    "old_commit": None,
+                    "new_commit": "a" * 40,
+                }
+            ],
+        },
+    ]
+
+    assert cli("fix it and push", "--push", "--model", "m", cwd=repo) == 0, cli.err
+    (workspace,) = deployment.workspaces.values()
+    assert workspace["body"] == {"repository": "github.com/acme/app", "base": "main"}
+    assert deployment.uploads == {}  # cloned on the platform, not uploaded
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "build", "git": "push"}]
+    assert f"[push pushed: {branch} -..aaaaaaaaaaaa]" in cli.out
+    assert "The session pushed " + branch in cli.err
+    assert "git fetch origin projectdavid/thread-" in cli.err
+    assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
+    assert git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize(
+    "remote",
+    [
+        "https://github.com/acme/app.git",
+        "https://token@github.com/acme/app",
+        "ssh://git@github.com/acme/app.git",
+        "git@github.com:acme/app",
+    ],
+)
+def test_github_remotes_are_recognised(repo, remote):
+    git(repo, "remote", "add", "origin", remote)
+    assert code.github_origin(repo) == ("github.com/acme/app", None)
+
+
+def test_push_needs_a_github_remote_and_build_mode(repo, deployment, cli):
+    assert cli("x", "--push", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert "remote is on GitHub" in cli.err
+    git(repo, "remote", "add", "origin", "https://gitlab.com/acme/app.git")
+    assert cli("x", "--push", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert cli("x", "--push", "--plan", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert "--push needs build mode" in cli.err
+    assert deployment.requests == []
+
+
+def test_a_refusal_shows_cores_text_and_leaves_no_thread_behind(repo, deployment, cli):
+    git(repo, "remote", "add", "origin", "https://github.com/acme/app.git")
+    deployment.refuse(
+        "PUT", r"/v1/threads/[^/]+/workspace", 422, "Link a GitHub account first."
+    )
+    assert cli("x", "--push", "--model", "m", cwd=repo) == code.EXIT_FAILED
+    assert "Link a GitHub account first. (HTTP 422)" in cli.err
+    assert deployment.deleted_threads and deployment.threads == {}
+
+    # A refusal of the Run's stream reads as Core wrote it too.
+    deployment.refuse(
+        "POST", "/v1/completions", 422, "This model cannot run the coding tool."
+    )
+    assert cli("x", "--model", "chat-only", cwd=repo) == code.EXIT_FAILED
+    assert "This model cannot run the coding tool. (HTTP 422)" in cli.err
+
+
+def test_continue_needs_a_thread_and_its_workspace(repo, deployment, cli):
+    assert cli("x", "--continue", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert "Nothing to continue" in cli.err
+    assert cli("x", "--model", "m", cwd=repo) == 0
+    deployment.workspaces.clear()
+    assert cli("x", "--continue", cwd=repo) == code.EXIT_FAILED
+    assert "is gone" in cli.err
+    # --push carries on only a workspace cloned from GitHub.
+    assert cli("x", "--model", "m", cwd=repo) == 0
+    assert cli("x", "--continue", "--push", cwd=repo) == code.EXIT_USAGE
+    assert "was uploaded, not cloned" in cli.err
+
+
+def test_a_failed_run_says_so_and_still_offers_its_changes(repo, deployment, cli):
+    deployment.run_status = "failed"
+    deployment.run_error = "The model's provider refused the call."
+    assert cli("x", "--model", "m", "-y", cwd=repo) == code.EXIT_FAILED
+    assert "The Run ended as failed: The model's provider refused the call." in cli.err
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+def test_a_workspace_still_closing_is_waited_for(repo, deployment, cli, monkeypatch):
+    monkeypatch.setattr(code, "SETTLE_STEP", 0.01)
+    deployment.refuse(
+        "POST", r"/v1/threads/[^/]+/workspace/export", 409, "The workspace is in use."
+    )
+    assert cli("x", "--model", "m", "-y", cwd=repo) == 0, cli.err
+    assert len(deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export")) == 2
+
+
+def test_outside_git_the_directory_is_packed_as_it_is(tmp_path, deployment, cli):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    assert cli("fix it", "--model", "m", "-y", cwd=plain) == 0, cli.err
+    (workspace,) = deployment.workspaces.values()
+    assert sorted(workspace["files"]) == ["calc.py"]
+    assert (plain / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+def test_the_state_is_per_account_and_private(repo, deployment, cli, tmp_path):
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    state_file = tmp_path / "home" / "state.json"
+    assert oct(state_file.stat().st_mode & 0o777) == oct(0o600)
+    saved = json.loads(state_file.read_text())
+    (key,) = saved["deployments"]
+    assert key.startswith(deployment.base_url + " ")
+    assert "pd-key" not in state_file.read_text()
+    # Another key on the same deployment has nothing to continue.
+    cli.environ["ENTITIES_API_KEY"] = "another-key"
+    assert cli("x", "--continue", "--model", "m", cwd=repo) == code.EXIT_USAGE
+
+
+def test_a_missing_key_is_a_usage_error(repo, deployment, cli):
+    del cli.environ["ENTITIES_API_KEY"]
+    assert cli("x", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert "ENTITIES_API_KEY" in cli.err
+
+
+def test_the_package_installs_the_command():
+    pyproject = (SDK / "pyproject.toml").read_text()
+    assert 'projectdavid-code = "projectdavid.cli.code:main"' in pyproject
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGINT to a child process")
+def test_ctrl_c_closes_the_stream_and_applies_nothing(repo, deployment, tmp_path):
+    """The Run's stream stalls; Ctrl-C closes it (which cancels the Run) and exits 130."""
+    deployment.frames = [FRAMES[0], {"stall": 30}]
+    environ = dict(
+        os.environ,
+        ENTITIES_API_KEY="pd-key",
+        ENTITIES_BASE_URL=deployment.base_url,
+        PYTHONUNBUFFERED="1",
+    )
+    environ[code.HOME_ENV] = str(tmp_path / "home")
+    child = subprocess.Popen(
+        [sys.executable, "-m", "projectdavid.cli.code", "fix it", "--model", "m", "-y"],
+        cwd=repo,
+        env=environ,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert deployment.stream_started.wait(30), "the stream never started"
+        time.sleep(0.5)
+        child.send_signal(signal.SIGINT)
+        out, err = child.communicate(timeout=30)
+    finally:
+        if child.poll() is None:
+            child.kill()
+    assert child.returncode == code.EXIT_INTERRUPTED, err
+    assert deployment.stream_closed.wait(10), "the stream was not closed"
+    assert "Interrupted: closing the stream cancelled the Run" in err
+    assert "Let me run the tests." in out
+    assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a - b\n"
