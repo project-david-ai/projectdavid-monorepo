@@ -17,18 +17,19 @@ from pydantic import (
     model_validator,
 )
 
+MAX_RAW_POINTS = 500
 Vector = Annotated[list[FiniteFloat], Field(min_length=1, max_length=4096)]
 
 
 class VectorUpsert(VectorStoreAddRequest):
     model_config = ConfigDict(extra="forbid")
     texts: list[Annotated[str, Field(max_length=65536)]] = Field(
-        min_length=1, max_length=256
+        min_length=1, max_length=MAX_RAW_POINTS
     )
-    vectors: list[Vector] = Field(min_length=1, max_length=256)
+    vectors: list[Vector] = Field(min_length=1, max_length=MAX_RAW_POINTS)
     meta_data: list[dict[str, Any]] = Field(
         min_length=1,
-        max_length=256,
+        max_length=MAX_RAW_POINTS,
         validation_alias=AliasChoices("metadata", "meta_data"),
     )
 

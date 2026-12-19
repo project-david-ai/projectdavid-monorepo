@@ -289,7 +289,11 @@ class IngestionLifecycle:
         with self.fence(claim) as row:
             if verify_count(claim) != expected_count:
                 raise IngestionConflict("Indexed chunk count mismatch.")
-            if os.environ.get("VECTOR_INVENTORY_SHADOW") == "1":
+            from .storage_entitlement import require_metered
+
+            shadow = os.environ.get("VECTOR_INVENTORY_SHADOW") == "1"
+            require_metered(object_session(row), claim.user_id, shadow=shadow)
+            if shadow:
                 from .inventory import record
 
                 if evidence is None:
