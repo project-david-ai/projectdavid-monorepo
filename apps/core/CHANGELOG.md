@@ -30,6 +30,21 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.77.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.76.1...core-v1.77.0) (2026-12-19)
+
+
+### Features
+
+* **core:** an egress proxy for coding sessions, run from the API image ([d75e84e](https://github.com/project-david-ai/projectdavid-monorepo/commit/d75e84e666df6a4390d4b18229df9d547a50a5a0))
+* **core:** coding sessions download through the proxy where the operator permits it ([22d4f5b](https://github.com/project-david-ai/projectdavid-monorepo/commit/22d4f5b5d80dac76fd3ee9febf8811362bcc325c))
+* **core:** coding tools for Agent Mode Runs in gVisor sessions, with allow-listed downloads (coding agent phase 2) ([d06c25e](https://github.com/project-david-ai/projectdavid-monorepo/commit/d06c25ef767661b9f2817ecd53a5be1e9f12d91d))
+
+
+### Bug Fixes
+
+* **core:** answer a name that does not resolve as a host that cannot be reached ([1cb7dc6](https://github.com/project-david-ai/projectdavid-monorepo/commit/1cb7dc6745d0b4f76a4aab22ce56d7308b5c0176))
+* **core:** send an Assistant's top_p to Ollama instead of failing the Run ([63eac32](https://github.com/project-david-ai/projectdavid-monorepo/commit/63eac32735914091a19751d54dedd089de96ecd0))
+
 ## [1.76.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.76.0...core-v1.76.1) (2026-12-19)
 
 

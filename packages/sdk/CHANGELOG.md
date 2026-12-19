@@ -53,6 +53,15 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.126.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.125.1...sdk-v1.126.0) (2026-12-19)
+
+
+### Features
+
+* **core:** coding tools for Agent Mode Runs in gVisor sessions, with allow-listed downloads (coding agent phase 2) ([d06c25e](https://github.com/project-david-ai/projectdavid-monorepo/commit/d06c25ef767661b9f2817ecd53a5be1e9f12d91d))
+* **sdk:** name the hosts the proxy refused on a coding result ([23cdf08](https://github.com/project-david-ai/projectdavid-monorepo/commit/23cdf08b8f5873b4d3fa6f70a6c49b50fa3f871f))
+* **sdk:** workspace client and typed coding stream events ([f10683a](https://github.com/project-david-ai/projectdavid-monorepo/commit/f10683a29f52f3b06428298f1d6339963f51aba4))
+
 ## [1.125.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.125.0...sdk-v1.125.1) (2026-12-18)
 
 

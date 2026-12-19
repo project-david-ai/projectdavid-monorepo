@@ -4,6 +4,18 @@
 
 * **platform:** pin Core images to :1.74 (Core 1.74.0)
 
+## [1.52.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.51.0...platform-v1.52.0) (2026-12-19)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.77 (Core 1.77.0)
+
+
+### Features
+
+* **core:** coding tools for Agent Mode Runs in gVisor sessions, with allow-listed downloads (coding agent phase 2) ([d06c25e](https://github.com/project-david-ai/projectdavid-monorepo/commit/d06c25ef767661b9f2817ecd53a5be1e9f12d91d))
+* **platform:** run the coding sessions' egress proxy in the platform stack ([b7b3a6c](https://github.com/project-david-ai/projectdavid-monorepo/commit/b7b3a6c975356aaf0c4c777adce7eb295d2ec616))
+
 ## [1.51.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.50.2...platform-v1.51.0) (2026-12-19)
 
 ### Core image reconciliation
