@@ -7233,8 +7233,8 @@ mutants:
     invariant: INV-COD-15
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "    return await asyncio.wait_for(\n        resolve_public_destination((\"https\", host, 443)), RESOLVE_SECONDS\n    )\n"
-        replace: "    from src.api.entities_api.services.outbound_network_policy import (\n        resolve_addresses,\n    )\n\n    return (await resolve_addresses(host, 443))[0]\n"
+      - find: "        return await asyncio.wait_for(\n            resolve_public_destination((\"https\", host, 443)), RESOLVE_SECONDS\n        )\n"
+        replace: "        from src.api.entities_api.services.outbound_network_policy import (\n            resolve_addresses,\n        )\n\n        return (await resolve_addresses(host, 443))[0]\n"
     tests: [test_coding_egress.py::test_the_proxy_resolves_with_principle_vis_own_check]
     rationale: The proxy takes the first address of the name without principle VI's check.
 

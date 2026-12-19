@@ -133,15 +133,25 @@ class _Cut(Exception):
         self.status = status
 
 
+class Unresolved(Exception):
+    """The name did not resolve, or not in time: no address was found, so none was refused.
+    The host cannot be reached now, and the next request resolves the name again."""
+
+
 async def public_destination(host: str) -> str:
-    """Principle VI's policy: every address of the name is public; one is pinned."""
+    """Principle VI's policy: every address of the name is public; one is pinned. A lookup that
+    fails or does not end in time raises ``Unresolved``."""
     from src.api.entities_api.services.outbound_network_policy import (
+        DestinationUnresolved,
         resolve_public_destination,
     )
 
-    return await asyncio.wait_for(
-        resolve_public_destination(("https", host, 443)), RESOLVE_SECONDS
-    )
+    try:
+        return await asyncio.wait_for(
+            resolve_public_destination(("https", host, 443)), RESOLVE_SECONDS
+        )
+    except (DestinationUnresolved, asyncio.TimeoutError):
+        raise Unresolved(host) from None
 
 
 def upstream_context() -> ssl.SSLContext:
@@ -669,6 +679,10 @@ class EgressProxy:
             # 5. Principle VI on every address of the name, pinned for the session.
             try:
                 address = await self._pin(session, host)
+            except Unresolved:
+                # A passing resolver failure is no refusal: the guest is told that the host
+                # cannot be reached (502, which clients such as pip retry); nothing is pinned.
+                code = UNREACHABLE
             except Exception:
                 code = NOT_PERMITTED
         if code is not None:
