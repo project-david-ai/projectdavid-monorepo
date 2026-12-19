@@ -2792,3 +2792,212 @@ mutants:
         replace: "                    ExecutionActor.slot.is_not(None),\n"
     tests: [test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to]
     rationale: Any live actor of the attempt is accepted as its root actor, so a call bound to another actor is accounted as the Run's.
+
+  # ---------------------------------------------------------------- the route's Responses API (spec 016, T048)
+  - id: M-INF15-01
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "        if key in _STATEFUL or key in _REFUSED:\n            if _unset(value):\n                continue\n            raise unsupported(key)\n"
+        replace: "        if key in _STATEFUL or key in _REFUSED:\n            continue\n"
+    tests:
+      - test_openai_compat.py::test_stored_state_is_refused_by_name_and_nothing_is_stored
+      - test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name
+    rationale: A previous response, a conversation or a stored prompt is accepted and dropped without a word, so the model answers without the context the caller pointed to.
+
+  - id: M-INF15-02
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            # Stored items (`item_reference`), hosted tools' calls and custom tools' calls.\n            raise unsupported(f\"{where}.type\")\n"
+        replace: "            # Stored items (`item_reference`), hosted tools' calls and custom tools' calls.\n            continue\n"
+    tests:
+      - test_openai_compat.py::test_stored_state_is_refused_by_name_and_nothing_is_stored
+      - test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name
+    rationale: An item of a kind the route cannot send (a reference to a stored item, a custom tool's call) is skipped, so the model answers a conversation with a hole in it.
+
+  - id: M-INF15-03
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "    if data.get(\"background\") not in (None, False):\n"
+        replace: "    if False:\n"
+    tests: [test_openai_compat.py::test_stored_state_is_refused_by_name_and_nothing_is_stored]
+    rationale: A response asked for in the background is answered in the foreground as if it had been honoured.
+
+  - id: M-INF15-04
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "    if store:\n        ignored.append(\"store\")"
+        replace: "    if False:\n        ignored.append(\"store\")"
+    tests: [test_openai_compat.py::test_stored_state_is_refused_by_name_and_nothing_is_stored]
+    rationale: "`store: true` is not named, so a caller believes its response was kept and can be fetched or continued."
+
+  - id: M-INF15-05
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            if last is None or last[\"role\"] != \"assistant\":\n"
+        replace: "            if True:\n"
+    tests: [test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: Each call becomes a turn of its own, so the outputs of a turn with several calls no longer answer their calls and the caller's own history is refused.
+
+  - id: M-INF15-06
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            if not isinstance(call_id, str) or call_id not in answerable:\n"
+        replace: "            if not isinstance(call_id, str):\n"
+    tests: [test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name]
+    rationale: An output that answers no call of the model's closest turn reaches the provider, which refuses it only after the hold was admitted.
+
+  - id: M-INF15-07
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            ignored.add(\"input.reasoning\")\n"
+        replace: "            pass\n"
+    tests: [test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: The earlier reasoning that the caller sends is dropped without being named.
+
+  - id: M-INF15-08
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            if pair is not None:\n"
+        replace: "            if False:\n"
+    tests:
+      - test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole
+      - test_openai_compat.py::test_a_local_models_response_is_served_without_billing
+    rationale: A call to a function of a namespace comes back under the flat name the model was offered, with no namespace, so the caller finds no such tool.
+
+  - id: M-INF15-09
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "                    \"name\": flat_of.get((space, name), _flat(space, name)),\n"
+        replace: "                    \"name\": name,\n"
+    tests: [test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: An earlier call to a function of a namespace reaches the model under a name it was never offered.
+
+  - id: M-INF15-10
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "                \"id\": call_id,\n"
+        replace: "                \"id\": _ident(\"call\"),\n"
+    tests: [test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: An earlier call reaches the model under a new id, so the output that answers it no longer matches.
+
+  - id: M-INF15-11
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "                \"call_id\": call[\"id\"],\n"
+        replace: "                \"call_id\": _ident(\"call\"),\n"
+    tests: [test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: A call comes back under another id than the one its turn holds, so the caller's output cannot be matched to it on the next request.
+
+  - id: M-INF15-12
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            ignored.add(f\"tools.{kind}\")\n"
+        replace: "            pass\n"
+    tests:
+      - test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole
+      - test_openai_compat.py::test_everything_a_response_accepts_without_applying_is_named
+    rationale: The hosted web search is left out without being named, so a caller cannot tell that the model was never offered it.
+
+  - id: M-INF15-13
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "        else:\n            raise unsupported(f\"{where}.type\")\n"
+        replace: "        else:\n            continue\n"
+    tests: [test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name]
+    rationale: A hosted or custom tool that the route cannot run is accepted and never offered, without a word.
+
+  - id: M-INF15-14
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "        return self._event(\"response.failed\", response=self.snapshot(\"failed\", error))\n"
+        replace: "        return self._event(\"response.completed\", response=self.snapshot(\"completed\"))\n"
+    tests:
+      - test_openai_compat.py::test_a_response_is_one_accounted_attempt_whose_end_follows_settlement
+      - test_openai_compat.py::test_a_response_cut_off_or_left_unfinished_is_never_completed
+    rationale: A response that failed after its stream began, its settlement not acknowledged, ends with `response.completed`.
+
+  - id: M-INF15-15
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "_INCOMPLETE = {\"length\": \"max_output_tokens\", \"content_filter\": \"content_filter\"}\n"
+        replace: "_INCOMPLETE = {\"content_filter\": \"content_filter\"}\n"
+    tests: [test_openai_compat.py::test_a_response_cut_off_or_left_unfinished_is_never_completed]
+    rationale: A reply cut off at its token budget is reported as completed, so the caller takes half an answer for a whole one.
+
+  - id: M-INF15-16
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "    if instructions:\n        messages.append({\"role\": \"system\", \"content\": instructions})\n"
+        replace: "    if False:\n        messages.append({\"role\": \"system\", \"content\": instructions})\n"
+    tests: [test_openai_compat.py::test_a_response_is_one_accounted_attempt_whose_end_follows_settlement]
+    rationale: The caller's instructions never reach the model.
+
+  - id: M-INF15-17
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "                {\"role\": \"system\" if role == \"developer\" else role, \"content\": content}\n"
+        replace: "                {\"role\": role, \"content\": content}\n"
+    tests: [test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: A developer message reaches the provider in a role that Chat Completions providers do not all take, unlike the same message on Chat Completions.
+
+  - id: M-INF15-18
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            ignored.add(\"strict\")  # strict validation is not applied\n"
+        replace: "            pass\n"
+    tests: [test_openai_compat.py::test_everything_a_response_accepts_without_applying_is_named]
+    rationale: "`strict: true` on a function is not named, so a caller believes the arguments were validated against the schema."
+
+  - id: M-INF15-19
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "    told = \"\\n\\n\".join(text for text in (about, description) if text)\n"
+        replace: "    told = description\n"
+    tests: [test_openai_compat.py::test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: A namespace's description never reaches the model, so its functions lose what the caller said about them.
+
+  - id: M-INF15-20
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            if role == \"assistant\":\n                answerable = set()\n"
+        replace: "            if role == \"assistant\":\n                pass\n"
+    tests: [test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name]
+    rationale: An output may answer a call of an earlier turn of the model, which a provider refuses only after the hold was admitted.
+
+  - id: M-INF15-21
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            if has_images and first_image is None:\n"
+        replace: "            if False:\n"
+    tests: [test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name]
+    rationale: An image sent to a model without vision is dropped from the message without a word instead of being refused by name.
+
+  - id: M-INF10-02
+    invariant: INV-INF-10
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        asked = parse_responses_request(await _read_body(request))\n"
+        replace: "        raw = await _read_body(request)\n        LOG.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        asked = parse_responses_request(raw)\n"
+    tests: [test_openai_compat.py::test_the_responses_route_runs_nothing_and_stores_or_logs_no_text]
+    rationale: A debugging line logs the Responses request body, so prompts, tool output and secrets in it reach the logs.

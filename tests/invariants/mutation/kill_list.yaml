@@ -6522,9 +6522,11 @@ mutants:
     invariant: INV-INF-11
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
-      - find: "            headers[\"X-ProjectDavid-Ignored-Params\"] = \",\".join(chat.ignored)\n"
-        replace: "            pass\n"
-    tests: [test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header]
+      - find: "        headers[\"X-ProjectDavid-Ignored-Params\"] = \",\".join(chat.ignored)\n"
+        replace: "        pass\n"
+    tests:
+      - test_openai_compat.py::test_every_parameter_accepted_and_not_applied_is_named_in_a_header
+      - test_openai_compat.py::test_everything_a_response_accepts_without_applying_is_named
     rationale: Parameters accepted and not applied are no longer named, so a caller cannot tell that its temperature or seed did nothing.
 
   - id: M-INF11-04
@@ -6567,7 +6569,7 @@ mutants:
     invariant: INV-INF-11
     file: apps/core/src/api/entities_api/services/openai_compat_service.py
     edits:
-      - find: "        # request before the model runs; so does Ollama's own OpenAI-compatible endpoint.\n        raise invalid(\"messages\") from None\n"
+      - find: "        # request before the model runs; so does Ollama's own OpenAI-compatible endpoint.\n        raise invalid(request.input_param) from None\n"
         replace: "        # request before the model runs; so does Ollama's own OpenAI-compatible endpoint.\n        raise upstream_error() from None\n"
     tests: [test_openai_compat.py::test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages]
     rationale: A history that an Ollama model cannot read is answered 502 instead of a refusal that names `messages`, so the caller cannot tell what to correct.
@@ -6576,9 +6578,11 @@ mutants:
     invariant: INV-INF-12
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
-      - find: "        if token is None:\n            raise rate_limited()\n"
-        replace: "        if False:\n            raise rate_limited()\n"
-    tests: [test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back]
+      - find: "    if token is None:\n        raise rate_limited()\n"
+        replace: "    if False:\n        raise rate_limited()\n"
+    tests:
+      - test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back
+      - test_openai_compat.py::test_a_responses_request_is_checked_and_refused_like_a_completion
     rationale: The owner's limit of completions in flight is counted and never enforced.
 
   - id: M-INF12-02
@@ -6632,9 +6636,11 @@ mutants:
     invariant: INV-INF-13
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
-      - find: "            if entry.source == \"managed\":\n"
-        replace: "            if entry.source != \"nothing\":\n"
-    tests: [test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing]
+      - find: "        if entry.source == \"managed\":\n"
+        replace: "        if entry.source != \"nothing\":\n"
+    tests:
+      - test_openai_compat.py::test_local_sources_serve_active_deployments_and_named_models_without_billing
+      - test_openai_compat.py::test_a_local_models_response_is_served_without_billing
     rationale: A call to a local model is sent through the managed transport, toward the managed billing service, instead of to the deployment's own inference.
 
   - id: M-INF13-04
@@ -6650,9 +6656,11 @@ mutants:
     invariant: INV-INF-09
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
-      - find: "                source, on_end=release, managed=entry.source == \"managed\"\n"
-        replace: "                source, on_end=release, managed=False\n"
-    tests: [test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short]
+      - find: "            source, on_end=release, managed=entry.source == \"managed\"\n"
+        replace: "            source, on_end=release, managed=False\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_never_cuts_a_managed_call_short
+      - test_openai_compat.py::test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short
     rationale: The route hands every completion over as a local one, so a client who leaves a managed completion cancels its task and gives its slot back while the call still runs.
 
   - id: M-INF14-01

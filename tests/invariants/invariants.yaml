@@ -856,6 +856,31 @@ invariants:
     code:
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall
       - apps/core/src/api/entities_api/clients/unified_async_client.py::stream_chat_completion
+  - id: INV-INF-15
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route's Responses API is the same completion as its Chat Completions in another
+      dialect: each response goes through the same key check, catalogue, checks before anything
+      is spent, owner's slot and accounted attempt, and keeps no state, so a request that names
+      stored state (a previous response, a conversation, a stored prompt, an item reference, a
+      response in the background) is refused by name and `store` is never applied. The caller's
+      items reach the model in their order, each call answered by its output under the caller's
+      own call id; the model's calls come back whole under the caller's own names, a function of
+      a namespace with its namespace; nothing else is left out unless the header names it (the
+      earlier reasoning, the hosted web search that Codex offers). The terminal event
+      (`response.completed` or `response.incomplete`) and the body that is not streamed follow
+      the final usage and the settlement; a failure after the stream began is one
+      `response.failed` event with a fixed text.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/openai_responses_service.py::parse_responses_request
+      - apps/core/src/api/entities_api/services/openai_responses_service.py::_input
+      - apps/core/src/api/entities_api/services/openai_responses_service.py::_tools
+      - apps/core/src/api/entities_api/services/openai_responses_service.py::ResponseReply
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::create_response
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::_begin
   - id: PI-03
     kind: process
     context: accounting

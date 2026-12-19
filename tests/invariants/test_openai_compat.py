@@ -1,5 +1,5 @@
-"""Proofs of the OpenAI-compatible route (spec 016, phase 1): INV-IAM-10, INV-INF-08 to
-INV-INF-13 and INV-TRN-03.
+"""Proofs of the OpenAI-compatible route (spec 016, phase 1, and its Responses API, T048):
+INV-IAM-10, INV-INF-08 to INV-INF-15 and INV-TRN-03.
 
 The real application answers through the real key check, the real managed transport, the real
 durable usage ledger (SQLite) and the real resolver. Only the edges are doubles: the provider's
@@ -217,7 +217,7 @@ class LocalServer:
             base_url = CONFIGURED
 
         async def stream(*args, **kwargs):
-            server.calls.append({"kind": kind, **kwargs})
+            server.calls.append({"kind": kind, "args": args, **kwargs})
             for frame in server.frames:
                 yield frame
 
@@ -400,6 +400,7 @@ def test_every_refused_key_gets_the_same_answer(world):
                     "/v1/chat/completions",
                     {"model": MANAGED, "messages": OK_PROMPT},
                 ),
+                ("post", "/v1/responses", {"model": MANAGED, "input": "Say hello."}),
             ):
                 response = client.request(method, path, json=body, headers=headers)
                 assert response.status_code == 401, (headers, path)
@@ -430,8 +431,14 @@ def test_a_read_only_key_lists_models_and_is_refused_completions(world):
             json={"model": MANAGED, "messages": OK_PROMPT},
             headers=_auth(read_only),
         )
-    assert response.status_code == 403
+        responses = client.post(
+            "/v1/responses",
+            json={"model": MANAGED, "input": "Say hello."},
+            headers=_auth(read_only),
+        )
+    assert response.status_code == responses.status_code == 403
     assert response.json()["error"]["code"] == "permission_denied"
+    assert responses.json() == response.json()
     assert _spent(world) == (0, 0, 0, 0, 0)
 
 
@@ -675,11 +682,12 @@ def _held_reply(world, *, after):
     return gate
 
 
-async def _leave_the_route(world):
+async def _leave_the_route(world, path="/v1/chat/completions", request=None):
     """A streamed completion through the real application whose client goes away after the
     first words: the request is read whole, and then the client disconnects."""
     app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
-    request = {"model": MANAGED, "messages": OK_PROMPT, "stream": True}
+    if request is None:
+        request = {"model": MANAGED, "messages": OK_PROMPT, "stream": True}
     body = json.dumps(request).encode()
     gone = asyncio.Event()
     sent: list = []
@@ -704,8 +712,8 @@ async def _leave_the_route(world):
         "http_version": "1.1",
         "method": "POST",
         "scheme": "http",
-        "path": "/v1/chat/completions",
-        "raw_path": b"/v1/chat/completions",
+        "path": path,
+        "raw_path": path.encode(),
         "query_string": b"",
         "root_path": "",
         "headers": [
@@ -1579,3 +1587,760 @@ def test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path(
     # The deployment serves the fine-tuned model: its base model's name does not reach it
     # for anyone else either.
     assert _run_path_target("vllm/org/base-model", stranger.id) == [CONFIGURED]
+
+
+# --------------------------------------------------------------------------- INV-INF-15
+# OpenAI's Responses API on the route (spec 016, T048): the same completion in another dialect.
+def _respond(world, body=None, *, key=None, headers=None, **fields):
+    payload = {"model": MANAGED, "input": "Say hello.", **fields}
+    if body is not None:
+        payload = body
+    with _client() as client:
+        return client.post(
+            "/v1/responses",
+            json=payload,
+            headers=headers if headers is not None else _auth(key or world.key),
+        )
+
+
+def _response_events(response):
+    """The stream's events; each `event:` line names its event's own type."""
+    events = []
+    for block in response.text.split("\n\n"):
+        lines = [line for line in block.split("\n") if line and line[0] != ":"]
+        if not lines:
+            continue
+        named, data = lines
+        assert named.startswith("event: ") and data.startswith("data: "), block
+        event = json.loads(data[6:])
+        assert event["type"] == named[7:]
+        events.append(event)
+    return events
+
+
+def _calls_reply(*calls, text=None):
+    """A provider's reply that calls functions: (name, arguments) in order."""
+    frames = [
+        {
+            "id": "resp-1",
+            "object": "chat.completion.chunk",
+            "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}}],
+        }
+    ]
+    if text:
+        frames.append(
+            {
+                "id": "resp-1",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {"content": text}}],
+            }
+        )
+    for index, (name, arguments) in enumerate(calls):
+        frames.append(
+            {
+                "id": "resp-1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": index,
+                                    "id": f"call_{index + 1}",
+                                    "type": "function",
+                                    "function": {"name": name, "arguments": arguments},
+                                }
+                            ]
+                        },
+                    }
+                ],
+            }
+        )
+    last = Provider.reply()
+    last[-2]["choices"][0]["finish_reason"] = "tool_calls"
+    return frames + last[-2:]
+
+
+# What Codex CLI 0.179 sends to a provider of its own (research O36), less its long texts.
+CODEX_TOOLS = [
+    {
+        "type": "function",
+        "name": "exec_command",
+        "description": "Runs a command in a PTY.",
+        "strict": False,
+        "parameters": {
+            "type": "object",
+            "properties": {"cmd": {"type": "string"}},
+            "required": ["cmd"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "type": "namespace",
+        "name": "multi_agent_v1",
+        "description": "Tools for spawning and managing sub-agents.",
+        "tools": [
+            {
+                "type": "function",
+                "name": "spawn_agent",
+                "description": "Spawn a sub-agent.",
+                "strict": False,
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ],
+    },
+    {"type": "web_search", "external_web_access": False},
+]
+CODEX_FIELDS = {
+    "stream": True,
+    "tools": CODEX_TOOLS,
+    "tool_choice": "auto",
+    "parallel_tool_calls": True,
+    "reasoning": {"summary": "auto"},
+    "store": False,
+    "include": ["reasoning.encrypted_content"],
+    "prompt_cache_key": "conversation-of-codex",
+    "client_metadata": {"originator": "codex_exec"},
+}
+CODEX_IGNORED = (
+    "client_metadata,include,parallel_tool_calls,prompt_cache_key,reasoning.summary,"
+    "tools.web_search"
+)
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-15")
+def test_a_response_is_one_accounted_attempt_whose_end_follows_settlement(world):
+    response = _respond(world, instructions="Be brief.")
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["object"], body["status"], body["model"]) == (
+        "response",
+        "completed",
+        MANAGED,
+    )
+    assert body["id"].startswith("resp_") and body["store"] is False
+    (message,) = body["output"]
+    assert (message["type"], message["role"], message["status"]) == (
+        "message",
+        "assistant",
+        "completed",
+    )
+    assert [part["text"] for part in message["content"]] == ["Hello!"]
+    assert body["usage"] == {
+        "input_tokens": 7,
+        "input_tokens_details": {"cached_tokens": 0},
+        "output_tokens": 3,
+        "output_tokens_details": {"reasoning_tokens": 0},
+        "total_tokens": 10,
+    }
+    assert response.headers["X-Request-Id"]
+    assert _spent(world) == (1, 1, 1, 0, 1)
+    sent = world.provider.calls[0]
+    assert sent["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Say hello."},
+    ]
+    assert sent["max_completion_tokens"] == 16384
+    (attempt,) = _attempts(world)
+    assert attempt.transport_status == "completed" and attempt.run_id is None
+    assert world.billing.calls[0][1]["core_user_id"] == world.owner.id
+
+    events = _response_events(_respond(world, stream=True))
+    kinds = [event["type"] for event in events]
+    assert kinds[:2] == ["response.created", "response.in_progress"]
+    assert kinds[-1] == "response.completed"
+    assert [event["sequence_number"] for event in events] == list(range(len(events)))
+    text = "".join(
+        event["delta"]
+        for event in events
+        if event["type"] == "response.output_text.delta"
+    )
+    assert text == "Hello!"
+    assert events[-1]["response"]["usage"]["total_tokens"] == 10
+    assert events[-1]["response"]["output"][0]["content"][0]["text"] == "Hello!"
+    assert _spent(world) == (2, 2, 2, 0, 2)
+
+    # Without an acknowledged settlement there is neither a body nor a terminal event.
+    world.billing.settles = False
+    unsettled = _respond(world)
+    assert unsettled.status_code == 502
+    assert unsettled.json()["error"]["code"] == "upstream_error"
+    held = _response_events(_respond(world, stream=True))
+    assert held[-1]["type"] == "response.failed"
+    assert held[-1]["response"]["status"] == "failed"
+    assert held[-1]["response"]["error"] == {
+        "code": "upstream_error",
+        "message": "The model provider failed to complete the request.",
+    }
+    assert not {"response.completed", "response.incomplete"} & {
+        event["type"] for event in held
+    }
+    assert _spent(world) == (4, 4, 4, 0, 4)
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-15")
+def test_a_response_cut_off_or_left_unfinished_is_never_completed(world):
+    world.provider.frames = Provider.reply("Hel", finish="length")
+    body = _respond(world).json()
+    assert body["status"] == "incomplete"
+    assert body["incomplete_details"] == {"reason": "max_output_tokens"}
+    assert body["output"][-1]["status"] == "incomplete"
+    events = _response_events(_respond(world, stream=True))
+    assert events[-1]["type"] == "response.incomplete"
+    assert events[-1]["response"]["incomplete_details"] == {
+        "reason": "max_output_tokens"
+    }
+    assert _spent(world) == (2, 2, 2, 0, 2)  # a cut-off reply is a reply: it settles
+
+    # No final usage: no settlement, no body and no terminal event, only `response.failed`.
+    for frames in (
+        Provider.reply("Hi", usage=False),
+        Provider.reply("Hi", usage=False, delta_usage=True),
+    ):
+        world.provider.frames = frames
+        assert _respond(world).status_code == 502
+        streamed = _response_events(_respond(world, stream=True))
+        assert streamed[-1]["type"] == "response.failed"
+        assert streamed[-1]["response"]["usage"] is None
+        assert not {"response.completed", "response.incomplete"} & {
+            event["type"] for event in streamed
+        }
+    assert world.billing.count("settle") == 2 and world.billing.count("reject") == 0
+
+
+@pytest.mark.invariant("INV-INF-15")
+def test_the_callers_items_reach_the_model_in_order_and_its_calls_come_back_whole(
+    world,
+):
+    items = [
+        {
+            "type": "message",
+            "role": "developer",
+            "content": [{"type": "input_text", "text": "Rules."}],
+        },
+        {
+            "type": "message",
+            "id": "msg_1",
+            "role": "user",
+            "content": [{"type": "input_text", "text": "Fix it."}],
+        },
+        {
+            "type": "reasoning",
+            "id": "rs_1",
+            "summary": [],
+            "content": [{"type": "reasoning_text", "text": "Earlier thoughts."}],
+            "encrypted_content": None,
+        },
+        {
+            "type": "message",
+            "id": "msg_2",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "Looking.", "annotations": []}],
+        },
+        {
+            "type": "function_call",
+            "id": "fc_1",
+            "status": "completed",
+            "call_id": "call_a",
+            "name": "exec_command",
+            "arguments": '{"cmd": "ls"}',
+        },
+        {
+            "type": "function_call",
+            "call_id": "call_b",
+            "name": "spawn_agent",
+            "namespace": "multi_agent_v1",
+            "arguments": "{}",
+        },
+        {"type": "function_call_output", "call_id": "call_a", "output": "a.py"},
+        {
+            "type": "function_call_output",
+            "id": "fco_1",
+            "call_id": "call_b",
+            "output": [
+                {"type": "input_text", "text": "agent "},
+                {"type": "input_text", "text": "started"},
+            ],
+        },
+    ]
+    world.provider.frames = _calls_reply(
+        ("exec_command", '{"cmd": "pytest"}'),
+        ("multi_agent_v1__spawn_agent", '{"task": "docs"}'),
+        text="Running.",
+    )
+    response = _respond(world, input=items, **{**CODEX_FIELDS, "stream": False})
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == (
+        "client_metadata,include,input.reasoning,parallel_tool_calls,"
+        "prompt_cache_key,reasoning.summary,tools.web_search"
+    )
+    sent = world.provider.calls[0]
+    assert sent["messages"] == [
+        {"role": "system", "content": "Rules."},
+        {"role": "user", "content": "Fix it."},
+        {
+            "role": "assistant",
+            "content": "Looking.",
+            "tool_calls": [
+                {
+                    "id": "call_a",
+                    "type": "function",
+                    "function": {"name": "exec_command", "arguments": '{"cmd": "ls"}'},
+                },
+                {
+                    "id": "call_b",
+                    "type": "function",
+                    "function": {
+                        "name": "multi_agent_v1__spawn_agent",
+                        "arguments": "{}",
+                    },
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_a", "content": "a.py"},
+        {"role": "tool", "tool_call_id": "call_b", "content": "agent started"},
+    ]
+    assert sent["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "exec_command",
+                "description": "Runs a command in a PTY.",
+                "parameters": CODEX_TOOLS[0]["parameters"],
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "multi_agent_v1__spawn_agent",
+                "description": "Tools for spawning and managing sub-agents.\n\n"
+                "Spawn a sub-agent.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        },
+    ]
+    assert sent["tool_choice"] == "auto"
+    body = response.json()
+    message, first, second = body["output"]
+    assert [part["text"] for part in message["content"]] == ["Running."]
+    assert {key: first[key] for key in ("type", "name", "call_id", "arguments")} == {
+        "type": "function_call",
+        "name": "exec_command",
+        "call_id": "call_1",
+        "arguments": '{"cmd": "pytest"}',
+    }
+    assert "namespace" not in first
+    assert (second["name"], second["namespace"], second["call_id"]) == (
+        "spawn_agent",
+        "multi_agent_v1",
+        "call_2",
+    )
+    assert body["status"] == "completed"
+
+    # The reply's own items, sent back with their outputs, reach the model as the same calls.
+    world.provider.frames = Provider.reply("Done.")
+    again = _respond(
+        world,
+        input=items
+        + body["output"]
+        + [
+            {"type": "function_call_output", "call_id": "call_1", "output": "ok"},
+            {"type": "function_call_output", "call_id": "call_2", "output": "ok"},
+        ],
+        tools=CODEX_TOOLS,
+    )
+    assert again.status_code == 200
+    turn = world.provider.calls[1]["messages"][5:]
+    assert turn[0]["content"] == "Running."
+    assert [
+        (call["id"], call["function"]["name"]) for call in turn[0]["tool_calls"]
+    ] == [("call_1", "exec_command"), ("call_2", "multi_agent_v1__spawn_agent")]
+    assert [(m["role"], m.get("tool_call_id")) for m in turn[1:]] == [
+        ("tool", "call_1"),
+        ("tool", "call_2"),
+    ]
+
+    # Streamed, each call comes whole once the model's turn ends, before the terminal event.
+    world.provider.frames = _calls_reply(("multi_agent_v1__spawn_agent", "{}"))
+    events = _response_events(
+        _respond(world, input="Go.", tools=CODEX_TOOLS, stream=True)
+    )
+    done = [
+        event["item"]
+        for event in events
+        if event["type"] == "response.output_item.done"
+    ]
+    assert [(item["name"], item.get("namespace")) for item in done] == [
+        ("spawn_agent", "multi_agent_v1")
+    ]
+    assert events[-1]["type"] == "response.completed"
+
+
+@pytest.mark.invariant("INV-INF-10", "INV-INF-15")
+def test_stored_state_is_refused_by_name_and_nothing_is_stored(world):
+    for fields, param in (
+        ({"previous_response_id": "resp_123"}, "previous_response_id"),
+        ({"conversation": "conv_123"}, "conversation"),
+        ({"prompt": {"id": "pmpt_123"}}, "prompt"),
+        ({"background": True}, "background"),
+        ({"input": [{"type": "item_reference", "id": "msg_1"}]}, "input[0].type"),
+    ):
+        response = _respond(world, **fields)
+        assert response.status_code == 400, param
+        error = response.json()["error"]
+        assert (error["code"], error["param"]) == ("unsupported_parameter", param)
+    assert _spent(world) == (0, 0, 0, 0, 0)
+    # `store` is accepted and never applied: nothing is kept, and nothing can be fetched back.
+    response = _respond(world, store=True, previous_response_id=None, background=False)
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == "store"
+    assert response.json()["store"] is False
+    with _client() as client:
+        fetched = client.get(
+            f"/v1/responses/{response.json()['id']}", headers=_auth(world.key)
+        )
+    assert fetched.status_code in (404, 405)
+    world.db.expire_all()
+    for model in (Thread, Message, Run, Action):
+        assert world.db.query(model).count() == 0, model.__name__
+
+
+RESPONSES_REFUSED = [
+    ({"frobnicate": 1}, "unknown_parameter", "frobnicate"),
+    ({"api_key": "sk-from-the-caller"}, "unsupported_parameter", "api_key"),
+    ({"top_logprobs": 2}, "unsupported_parameter", "top_logprobs"),
+    ({"truncation": "auto"}, "unsupported_parameter", "truncation"),
+    (
+        {"text": {"format": {"type": "json_object"}}},
+        "unsupported_parameter",
+        "text.format",
+    ),
+    ({"reasoning": {"effort": "minimal"}}, "invalid_value", "reasoning.effort"),
+    ({"reasoning": {"effort": "high"}}, "unsupported_parameter", "reasoning.effort"),
+    (
+        {"tools": [{"type": "file_search", "vector_store_ids": ["vs_1"]}]},
+        "unsupported_parameter",
+        "tools[0].type",
+    ),
+    (
+        {"tools": [{"type": "custom", "name": "apply_patch"}]},
+        "unsupported_parameter",
+        "tools[0].type",
+    ),
+    (
+        {
+            "tools": [
+                {"type": "namespace", "name": "n", "description": "d", "tools": [{}]}
+            ]
+        },
+        "unsupported_parameter",
+        "tools[0].tools[0].type",
+    ),
+    (
+        {"tool_choice": {"type": "allowed_tools", "mode": "auto", "tools": []}},
+        "unsupported_parameter",
+        "tool_choice",
+    ),
+    (
+        {"input": [{"role": "user", "content": [{"type": "input_file"}]}]},
+        "unsupported_parameter",
+        "input[0].content[0].type",
+    ),
+    (
+        {"input": [{"role": "user", "content": [{"type": "input_image"}]}]},
+        "invalid_value",
+        "input[0].content[0].image_url",
+    ),
+    (
+        {
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_image",
+                            "image_url": "data:image/png;base64,AAAA",
+                        }
+                    ],
+                }
+            ]
+        },
+        "unsupported_parameter",
+        "input[0].content",
+    ),
+    (
+        {"input": [{"type": "custom_tool_call", "call_id": "c", "input": "x"}]},
+        "unsupported_parameter",
+        "input[0].type",
+    ),
+    (
+        {"input": [{"type": "function_call_output", "call_id": "c", "output": "x"}]},
+        "invalid_value",
+        "input[0].call_id",
+    ),
+    (
+        {
+            "input": [
+                {"type": "function_call", "call_id": "c", "name": "f", "arguments": ""},
+                {
+                    "type": "function_call_output",
+                    "call_id": "c",
+                    "output": [{"type": "input_image", "image_url": "data:,"}],
+                },
+            ]
+        },
+        "unsupported_parameter",
+        "input[1].output[0].type",
+    ),
+    (
+        {"input": [{"role": "user", "content": "x", "x": 1}]},
+        "unknown_parameter",
+        "input[0].x",
+    ),
+    (
+        # An output answers a call of the closest preceding turn of the model only.
+        {
+            "input": [
+                {"type": "function_call", "call_id": "c", "name": "f", "arguments": ""},
+                {"type": "function_call_output", "call_id": "c", "output": "x"},
+                {"role": "assistant", "content": "Done."},
+                {"type": "function_call_output", "call_id": "c", "output": "x"},
+            ]
+        },
+        "invalid_value",
+        "input[3].call_id",
+    ),
+]
+
+
+@pytest.mark.invariant("INV-INF-08", "INV-INF-11", "INV-INF-15")
+@pytest.mark.parametrize("fields,code,param", RESPONSES_REFUSED)
+def test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name(
+    world, fields, code, param
+):
+    response = _respond(world, **fields)
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert (error["code"], error["param"], error["type"]) == (
+        code,
+        param,
+        "invalid_request_error",
+    )
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+@pytest.mark.invariant("INV-INF-11", "INV-INF-15")
+def test_everything_a_response_accepts_without_applying_is_named(world):
+    response = _respond(world, input="Say hello.", **CODEX_FIELDS)
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == CODEX_IGNORED
+    assert _response_events(response)[-1]["type"] == "response.completed"
+    sent = world.provider.calls[0]
+    assert not {
+        "prompt_cache_key",
+        "client_metadata",
+        "include",
+        "store",
+        "parallel_tool_calls",
+        "reasoning",
+    } & set(sent)
+    assert "web_search" not in json.dumps(sent["tools"])
+    # The sampling controls and the hints are named as on Chat Completions; `strict: true`,
+    # `text.verbosity` and the obfuscation of a stream are named too.
+    response = _respond(
+        world,
+        temperature=0.2,
+        top_p=0.5,
+        metadata={"k": "v"},
+        user="someone",
+        safety_identifier="hash",
+        max_tool_calls=3,
+        text={"format": {"type": "text"}, "verbosity": "low"},
+        stream_options={"include_obfuscation": True},
+        tools=[{"type": "function", "name": "f", "strict": True, "parameters": {}}],
+    )
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == (
+        "max_tool_calls,metadata,safety_identifier,stream_options.include_obfuscation,"
+        "strict,temperature,text.verbosity,top_p,user"
+    )
+    # Unset values change nothing and are not named.
+    quiet = _respond(
+        world, store=False, include=[], truncation="disabled", background=False
+    )
+    assert "X-ProjectDavid-Ignored-Params" not in quiet.headers
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-11", "INV-INF-12", "INV-INF-15")
+def test_a_responses_request_is_checked_and_refused_like_a_completion(
+    world, monkeypatch
+):
+    world.billing.credit = False
+    refused = _respond(world)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (
+        402,
+        "insufficient_quota",
+    )
+    assert _spent(world) == (1, 1, 0, 0, 0)
+    world.billing.credit = True
+    world.provider.status = 400
+    world.provider.error_body = _over_long(
+        f"This model's maximum context length is 262144 tokens. {CANARY}"
+    )
+    long = _respond(world)
+    error = long.json()["error"]
+    assert (long.status_code, error["code"], error["param"]) == (
+        400,
+        "context_length_exceeded",
+        "input",
+    )
+    assert CANARY not in long.text
+    assert _spent(world) == (2, 2, 0, 1, 1)
+    world.provider.status = 200
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_BODY_BYTES", "2048")
+    assert _respond(world, input="x" * 4096).status_code == 413
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_MESSAGES", "2")
+    many = _respond(world, input=[{"role": "user", "content": "x"}] * 3)
+    assert (many.status_code, many.json()["error"]["param"]) == (400, "input")
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_TOOLS", "1")
+    # A namespace's functions count one by one.
+    tools = _respond(world, tools=CODEX_TOOLS[:2])
+    assert (tools.status_code, tools.json()["error"]["param"]) == (400, "tools")
+    over = _respond(world, max_output_tokens=16385)
+    assert (over.status_code, over.json()["error"]["param"]) == (
+        400,
+        "max_output_tokens",
+    )
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_IN_FLIGHT", "1")
+    key = f"openai_compat:in_flight:{world.owner.id}"
+    world.counter.sets[key] = {"held-by-another-request": time.time()}
+    busy = _respond(world)
+    assert (busy.status_code, busy.json()["error"]["code"]) == (
+        429,
+        "rate_limit_exceeded",
+    )
+    assert _spent(world) == (2, 2, 0, 1, 1)
+
+
+@pytest.mark.invariant("INV-INF-10", "INV-INF-15")
+def test_the_responses_route_runs_nothing_and_stores_or_logs_no_text(world, caplog):
+    world.provider.frames = [
+        {
+            "id": "resp-1",
+            "object": "chat.completion.chunk",
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {
+                        "role": "assistant",
+                        "reasoning_content": f"thinking {CANARY}",
+                        "content": f"reply {CANARY}",
+                    },
+                }
+            ],
+        }
+    ] + _calls_reply(("exec_command", json.dumps({"cmd": CANARY})))[1:]
+    items = [
+        {"role": "user", "content": f"task {CANARY}"},
+        {
+            "type": "function_call",
+            "call_id": "call_0",
+            "name": "exec_command",
+            "arguments": f'"{CANARY}"',
+        },
+        {"type": "function_call_output", "call_id": "call_0", "output": CANARY},
+    ]
+    caplog.set_level(logging.DEBUG)
+    for stream in (False, True):
+        response = _respond(
+            world,
+            input=items,
+            instructions=f"system {CANARY}",
+            tools=CODEX_TOOLS,
+            stream=stream,
+        )
+        assert response.status_code == 200
+        assert CANARY in response.text  # the caller gets the reply and the call
+    body = _respond(world, input=items, tools=CODEX_TOOLS).json()
+    kinds = [item["type"] for item in body["output"]]
+    assert kinds == ["reasoning", "message", "function_call"]  # returned, not run
+    assert body["output"][0]["content"] == [
+        {"type": "reasoning_text", "text": f"thinking {CANARY}"}
+    ]
+    assert CANARY not in caplog.text
+    assert "route=responses" in caplog.text
+    world.db.expire_all()
+    for model in (Thread, Message, Run, Action):
+        assert world.db.query(model).count() == 0, model.__name__
+    for table in Base.metadata.sorted_tables:
+        for row in world.db.execute(table.select()).all():
+            assert CANARY not in repr(tuple(row)), table.name
+
+
+@pytest.mark.invariant("INV-INF-13", "INV-INF-15")
+def test_a_local_models_response_is_served_without_billing(world, monkeypatch):
+    monkeypatch.setenv("OPENAI_COMPAT_SOURCES", "local")
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps({"ollama/qwen3:8b": {}}))
+    world.local.frames = [
+        {
+            "message": {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "multi_agent_v1__spawn_agent",
+                            "arguments": {"task": "docs"},
+                        }
+                    }
+                ],
+            },
+            "done": True,
+            "done_reason": "stop",
+        }
+    ]
+    body = _respond(world, model="ollama/qwen3:8b", tools=CODEX_TOOLS).json()
+    (call,) = body["output"]
+    assert (call["name"], call["namespace"], call["arguments"]) == (
+        "spawn_agent",
+        "multi_agent_v1",
+        '{"task": "docs"}',
+    )
+    assert body["status"] == "completed" and body["usage"] is None
+    assert world.local.calls[0]["args"][0] == [
+        {"role": "user", "content": "Say hello."}
+    ]
+    assert world.billing.calls == [] and world.provider.calls == []
+    assert _attempts(world) == []
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-14", "INV-INF-15")
+def test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short(world):
+    from src.api.entities_api.clients.unified_async_client import (
+        unfinished_managed_calls,
+    )
+
+    slot = f"openai_compat:in_flight:{world.owner.id}"
+
+    async def leave():
+        gate = _held_reply(world, after=2)
+        streamed = await _leave_the_route(
+            world,
+            "/v1/responses",
+            {"model": MANAGED, "input": "Say hello.", "stream": True},
+        )
+        assert b"Hello" in streamed and b"response.completed" not in streamed
+        await asyncio.sleep(0.05)
+        assert world.billing.count("settle") == 0
+        assert len(world.counter.sets[slot]) == 1
+        gate.set()
+        await unfinished_managed_calls()
+        for _ in range(500):
+            if not world.counter.sets[slot]:
+                break
+            await asyncio.sleep(0.01)
+        assert world.counter.sets[slot] == {}
+
+    asyncio.run(leave())
+    assert _spent(world) == (1, 1, 1, 0, 1)
