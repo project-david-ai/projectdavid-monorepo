@@ -188,6 +188,40 @@ class HarnessSession:
 
         await self._transaction(work)
 
+    async def record_context(
+        self,
+        event_type: str,
+        details: dict,
+        *,
+        summary: Optional[dict] = None,
+        evidence_sha256: Optional[str] = None,
+    ) -> Optional[int]:
+        """Record one change to what a coding Run's calls see (spec 016 phase 3).
+
+        A mask or truncation boundary, or a summary: the summary's message and the event that
+        makes it trusted (INV-COD-13) become durable together or not at all. Returns the event's
+        id, or None when the attempt is over and nothing was written; a superseded worker gets
+        ``HarnessFenced`` and writes nothing.
+        """
+
+        def work(db: Session) -> Optional[int]:
+            epoch = self._mine(db)
+            if epoch is None:
+                return None
+            if summary is not None:
+                db.add(Message(**summary))
+                db.flush()
+            event = recorder.record(
+                db,
+                epoch.id,
+                event_type,
+                details=details,
+                evidence_sha256=evidence_sha256,
+            )
+            return int(event.id)
+
+        return await self._transaction(work)
+
     # --- the heartbeat --------------------------------------------------------------------
 
     def start_heartbeat(self) -> None:

@@ -62,6 +62,9 @@ from src.api.entities_api.orchestration.mixins.code_interpreter_mixin import (
     CodeInterpreterMixin,
 )
 from src.api.entities_api.orchestration.mixins.coding_mixin import CodingMixin
+from src.api.entities_api.orchestration.mixins.condensation_mixin import (
+    CondensationMixin,
+)
 from src.api.entities_api.orchestration.mixins.consumer_tool_handlers_mixin import (
     ConsumerToolHandlersMixin,
 )
@@ -87,6 +90,7 @@ from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
+    CONTEXT_EXHAUSTED,
     EMPTY_REPLY,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
@@ -149,6 +153,7 @@ class OrchestratorCore(
     CodeInterpreterMixin,
     ShellExecutionMixin,
     CodingMixin,
+    CondensationMixin,
     ABC,
 ):
     def __init__(
@@ -786,6 +791,12 @@ class OrchestratorCore(
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
         # once the harness has opened the Run's attempt.
         self._coding = None
+        # Condensation of a coding Run's context (spec 016 phase 3): the model and key that the
+        # summary call uses, what the previous call was sent, and whether nothing fits.
+        self._condensation_requested_model = model if isinstance(model, str) else None
+        self._condensation_api_key = api_key
+        self._condensation_sent = None
+        self._context_exhausted = False
         # Non-secret child-inference reference; do not forward to provider clients.
         provider_key_id = kwargs.pop("provider_key_id", None)
 
@@ -1051,6 +1062,20 @@ class OrchestratorCore(
                         }
                     )
 
+                    break
+
+                if self._context_exhausted:
+                    # A coding Run's context no longer fits (INV-COD-13): no call was sent. A
+                    # worker that reports its own failures as a frame lands here.
+                    await fail_run(self._native_exec, run_id, CONTEXT_EXHAUSTED)
+                    stream_failed = True
+                    yield json.dumps(
+                        {
+                            "type": "error",
+                            "content": f"Stream failure: {CONTEXT_EXHAUSTED}",
+                            "run_id": run_id,
+                        }
+                    )
                     break
 
                 # ------------------------------------------------------

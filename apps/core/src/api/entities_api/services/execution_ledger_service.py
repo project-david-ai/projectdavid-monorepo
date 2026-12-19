@@ -182,6 +182,13 @@ class ExecutionLedgerService:
             "old_commit",
             "new_commit",
             "pack_bytes",
+            # Condensation of a coding Run's context (phase 3, INV-COD-12, INV-COD-13): message
+            # ids, token counts and the summary call's attempt, never a text.
+            "boundary_message_id",
+            "summary_message_id",
+            "tokens_before",
+            "tokens_after",
+            "usage_attempt_id",
         }
     )
 

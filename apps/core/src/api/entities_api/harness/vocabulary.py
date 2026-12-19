@@ -54,6 +54,9 @@ REASON_WORKER_LOST = "worker_lost"
 REASON_RUN_FAILED = "run_failed"
 REASON_CANCELLED = "cancelled"
 REASON_EXPIRED = "expired"
+# A coding Run whose system message, task, request and newest exchange no longer fit the model's
+# window ends with this code, and no call is sent (spec 016 phase 3, INV-COD-13).
+REASON_CONTEXT_EXHAUSTED = "context_exhausted"
 
 # The coding tool (spec 016, data-model.md "Proposed ledger vocabulary"). A coding Action's facts
 # are recorded in the transaction that gives it its terminal status; a session's opening and
@@ -86,6 +89,13 @@ CODING_GIT_STATES = frozenset({"none", "fetch", "push", "unavailable"})
 # A push that the session made during a call (phase 2c), written by Core at the call's end.
 CODING_PUSH_FINISHED = "coding_push_finished"
 CODING_PUSH_OUTCOMES = frozenset({"pushed", "refused", "rejected", "failed"})
+# Condensation of a coding Run's context (phase 3, INV-COD-12, INV-COD-13): a mask boundary
+# moved, old whole exchanges were left out, or a summary was stored. No detail holds a text: the
+# boundary and summary are message ids, the sizes are token counts, and a summary's digest is the
+# event's evidence digest.
+CONTEXT_MASKED = "context_masked"
+CONTEXT_TRUNCATED = "context_truncated"
+CONTEXT_SUMMARISED = "context_summarised"
 CODING_CLOSE_REASONS = frozenset(
     {
         "run_ended",

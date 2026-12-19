@@ -1,0 +1,425 @@
+"""Condensation of a coding Run's context: the engine's side (spec 016 phase 3).
+
+The context builder (``ContextMixin._set_up_context_window``) hands the context of a coding Run's
+call here instead of to the legacy truncation. The rules and the reads are in
+``services/coding_condensation.py`` (contracts/context-condensation.md); this module:
+
+1. measures the context: the provider's reported prompt size of the Run's previous call, corrected
+   by the estimate of what changed since, or the estimate alone (a new worker, a takeover, or a
+   provider whose calls are not accounted);
+2. ends the Run before any call when the system message, the task, the request and the newest
+   exchange alone do not fit (``context_exhausted``, INV-COD-13);
+3. when the size passes ``CODING_CONDENSE_AT`` of the input budget, moves the mask boundary, makes
+   a summary with one call to the Run's model, or leaves out the oldest whole exchanges, and
+   records each step in the Run's ledger through the harness, in the transaction that makes it
+   (a summary's message and its event together).
+
+The summary call goes through the same client as the Run's own calls, inside the turn's
+accounting scope, so it is an accounted attempt of the Run's owner wherever the Run's calls are
+(INV-COD-13). Nothing here logs or records a text: only ids, sizes and steps.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import replace
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from projectdavid_common import UtilsInterface
+
+from src.api.entities_api.harness import vocabulary as v
+from src.api.entities_api.services import coding_condensation as condensation
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.utilities.conversation_truncator import ConversationTruncator
+from src.api.entities_api.utilities.safe_errors import SafeError
+
+LOG = LoggingUtility()
+
+
+def _now_us() -> int:
+    return time.time_ns() // 1_000
+
+
+def _with_session(work, *args):
+    from src.api.entities_api.db.database import SessionLocal
+
+    with SessionLocal() as db:
+        return work(db, *args)
+
+
+class CondensationMixin:
+    """Builds a coding Run's context within its model's window (INV-COD-12, INV-COD-13)."""
+
+    #: The model the Run was asked for, as the engine received it (``process_conversation``).
+    _condensation_requested_model: Optional[str] = None
+    #: The provider key the engine received for the Run's calls; the summary call uses it.
+    _condensation_api_key: Optional[str] = None
+    #: A local model's window from its deployment's record, set by the local workers.
+    _condensation_window: Optional[int] = None
+    #: The estimate of the context the previous call was sent, and when (microseconds).
+    _condensation_sent: Optional[Tuple[int, int]] = None
+    #: Set when nothing could make the context fit; the engine ends the Run.
+    _context_exhausted: bool = False
+    #: What the latest preparation did (steps and sizes, no text), for logs and tests.
+    _condensation_outcome: Optional[condensation.Outcome] = None
+
+    # -- the entry point -------------------------------------------------------------------------
+
+    async def _condensed_coding_context(
+        self,
+        system_msg: Mapping[str, Any],
+        thread_id: str,
+        *,
+        managed_vision: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """The context of the coding Run's next call, condensed when it must be."""
+        config = condensation.settings()
+        requested = self._condensation_requested_model or getattr(
+            self, "_inference_model", None
+        )
+        window = condensation.context_window(
+            requested, deployment_window=self._condensation_window, config=config
+        )
+        budget = condensation.input_budget(window, self._completion_budget(requested))
+        run_id = getattr(self, "_active_run_id", None)
+        owner = await self._condensation_owner(run_id)
+
+        # The messages as the legacy path reads them: a managed model's images strictly, and a
+        # managed vision model's only for the Run's authoritative owner.
+        expected_owner = None
+        if managed_vision:
+            expected_owner = getattr(self, "_run_user_id", None)
+            if not isinstance(expected_owner, str) or not expected_owner.strip():
+                raise RuntimeError("Vision Run owner unavailable")
+        rows = await self._native_exec.get_identified_messages(
+            thread_id,
+            strict_images=getattr(self, "MANAGED_BEDROCK", False) is True,
+            expected_owner_id=expected_owner,
+        )
+        system = self._normalize_roles([dict(system_msg)])[0]
+        items = []
+        for message_id, _role, payload in rows:
+            normalized = self._normalize_roles([payload])[0]
+            items.append(condensation.Item(message_id, normalized["role"], normalized))
+        state = (
+            await run_tracked_sync(
+                _with_session, condensation.load_state, thread_id, owner, items
+            )
+            if owner
+            else condensation.State()
+        )
+        conversation = condensation.Conversation(items, state)
+        delta = await self._condensation_delta(owner, run_id)
+
+        outcome = condensation.Outcome(budget=budget)
+        size = conversation.size(system) + delta
+        outcome.size_before = size
+        if conversation.minimal_size(system) > budget:
+            # Even the system message, the task, the request and the newest exchange do not
+            # fit: no call is sent, and the engine ends the Run (INV-COD-13).
+            self._context_exhausted = True
+            LOG.warning(
+                "CONDENSATION ▸ [Run: %s] context exhausted: budget=%d minimal=%d",
+                run_id,
+                budget,
+                conversation.minimal_size(system),
+            )
+            raise SafeError(condensation.TEXT_EXHAUSTED)
+        if size > config.condense_at * budget:
+            conversation, size = await self._condense(
+                conversation,
+                system,
+                size,
+                delta,
+                budget,
+                window,
+                config,
+                outcome,
+                owner,
+            )
+
+        context = conversation.build(system)
+        if not managed_vision:
+            # As the legacy path sends every other context: back-to-back plain messages of one
+            # role (the task, the request and a summary) become one, for the providers whose
+            # templates want the roles to alternate. Tool exchanges are never merged.
+            context = ConversationTruncator.merge_consecutive_messages(context)
+        self._condensation_sent = (conversation.size(system), _now_us())
+        outcome.size_after = size
+        self._condensation_outcome = outcome
+        if outcome.steps:
+            LOG.info(
+                "CONDENSATION ▸ [Run: %s] %s budget=%d before=%d after=%d",
+                run_id,
+                "+".join(outcome.steps),
+                budget,
+                outcome.size_before,
+                size,
+            )
+        return context
+
+    # -- the steps -------------------------------------------------------------------------------
+
+    async def _condense(
+        self,
+        conversation: condensation.Conversation,
+        system: Mapping[str, Any],
+        size: int,
+        delta: int,
+        budget: int,
+        window: int,
+        config: condensation.Settings,
+        outcome: condensation.Outcome,
+        owner: Optional[str],
+    ) -> Tuple[condensation.Conversation, int]:
+        harness = getattr(self._native_exec, "harness", None)
+
+        # 1. Masking: no model call.
+        boundary = conversation.mask_boundary(config.keep_recent)
+        if boundary is not None:
+            masked = condensation.Conversation(
+                conversation.items, condensation.with_mask(conversation.state, boundary)
+            )
+            after = masked.size(system) + delta
+            if after < size and await self._record_boundary(
+                harness, v.CONTEXT_MASKED, boundary, size, after
+            ):
+                conversation, size = masked, after
+                outcome.steps.append("masked")
+        if size <= config.target * budget:
+            return conversation, size
+
+        # 2. A summary: one accounted call to the Run's model.
+        split = conversation.split(budget // 4) if harness is not None else None
+        if split is not None:
+            summarised = await self._summarise(
+                conversation, split, system, size, delta, window, config, harness, owner
+            )
+            if summarised is not None:
+                conversation, size = summarised
+                outcome.steps.append("summarised")
+        if size <= budget:
+            return conversation, size
+
+        # 3. The oldest whole exchanges after the head are left out.
+        cut = conversation.truncation(system, budget - delta)
+        if cut is None:
+            self._context_exhausted = True
+            LOG.warning(
+                "CONDENSATION ▸ [Run: %s] context exhausted after condensation: "
+                "budget=%d size=%d",
+                getattr(self, "_active_run_id", None),
+                budget,
+                size,
+            )
+            raise SafeError(condensation.TEXT_EXHAUSTED)
+        boundary, estimate = cut
+        after = estimate + delta
+        event_id = await self._record_boundary(
+            harness, v.CONTEXT_TRUNCATED, boundary, size, after
+        )
+        conversation = condensation.Conversation(
+            conversation.items,
+            condensation.with_cut(
+                conversation.state,
+                boundary,
+                event_id if event_id is not None else _now_us(),
+            ),
+        )
+        outcome.steps.append("truncated")
+        return conversation, after
+
+    async def _summarise(
+        self,
+        conversation: condensation.Conversation,
+        split: Tuple[list, list, str],
+        system: Mapping[str, Any],
+        size: int,
+        delta: int,
+        window: int,
+        config: condensation.Settings,
+        harness: Any,
+        owner: Optional[str],
+    ) -> Optional[Tuple[condensation.Conversation, int]]:
+        """Make, store and record a summary of the middle; None when it could not be made."""
+        middle, _tail, boundary = split
+        run_id = getattr(self, "_active_run_id", None)
+        max_tokens = self._condensation_summary_tokens(config)
+        instruction = condensation.summary_request("")[0]
+        transcript = condensation.clip_transcript(
+            conversation.transcript(middle),
+            condensation.input_budget(window, max_tokens)
+            - condensation.estimate(instruction),
+        )
+        started = _now_us()
+        try:
+            text = await self._condensation_complete(
+                condensation.summary_request(transcript), max_tokens
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # The provider, the billing service or a cancellation: the fallback leaves old
+            # exchanges out instead (section 6).
+            LOG.warning(
+                "CONDENSATION ▸ [Run: %s] the summary call failed: %s",
+                run_id,
+                type(exc).__name__,
+            )
+            return None
+        if not isinstance(text, str) or not text.strip():
+            LOG.warning(
+                "CONDENSATION ▸ [Run: %s] the summary call said nothing", run_id
+            )
+            return None
+
+        content = condensation.summary_content(text)
+        attempt_id = (
+            await run_tracked_sync(
+                _with_session, condensation.call_attempt_id, owner, run_id, started
+            )
+            if run_id and owner
+            else None
+        )
+        message_id = UtilsInterface.IdentifierService.generate_message_id()
+        summary = condensation.Summary(message_id, boundary, content, 0)
+        summarised = condensation.Conversation(
+            conversation.items, condensation.with_summary(conversation.state, summary)
+        )
+        after = summarised.size(system) + delta
+        now = int(time.time())
+        event_id = await harness.record_context(
+            v.CONTEXT_SUMMARISED,
+            {
+                "summary_message_id": message_id,
+                "boundary_message_id": boundary,
+                "tokens_before": size,
+                "tokens_after": after,
+                "turn": harness.turn,
+                **({"usage_attempt_id": attempt_id} if attempt_id else {}),
+            },
+            summary={
+                "id": message_id,
+                "assistant_id": getattr(self, "assistant_id", None),
+                "attachments": [],
+                "completed_at": now,
+                "content": content,
+                "created_at": now,
+                "meta_data": {
+                    condensation.METADATA_KEY: {"boundary_message_id": boundary}
+                },
+                "object": "message",
+                "role": "user",
+                "run_id": run_id,
+                "thread_id": getattr(harness, "thread_id", None),
+            },
+            evidence_sha256=condensation.digest(content),
+        )
+        if event_id is None:
+            return None
+        summary = replace(summary, event_id=event_id)
+        return (
+            condensation.Conversation(
+                conversation.items,
+                condensation.with_summary(conversation.state, summary),
+            ),
+            after,
+        )
+
+    async def _record_boundary(
+        self, harness: Any, event_type: str, boundary: str, before: int, after: int
+    ) -> Optional[int]:
+        """Record a mask or truncation boundary; the event's id, or None when nothing was
+        recorded (no harness, or the attempt is over)."""
+        if harness is None:
+            return None
+        return await harness.record_context(
+            event_type,
+            {
+                "boundary_message_id": boundary,
+                "tokens_before": before,
+                "tokens_after": after,
+                "turn": harness.turn,
+            },
+        )
+
+    # -- measures --------------------------------------------------------------------------------
+
+    async def _condensation_owner(self, run_id: Optional[str]) -> Optional[str]:
+        owner = getattr(self, "_run_user_id", None)
+        if isinstance(owner, str) and owner:
+            return owner
+        if not run_id:
+            return None
+        run = await self._native_exec.retrieve_run(run_id)
+        return getattr(run, "user_id", None)
+
+    async def _condensation_delta(
+        self, owner: Optional[str], run_id: Optional[str]
+    ) -> int:
+        """What the provider's report of the previous call adds to the estimate: its reported
+        prompt size less the estimate of what it was sent; 0 when either is unknown."""
+        sent = self._condensation_sent
+        if not sent or not run_id or not owner:
+            return 0
+        estimate, since = sent
+        reported = await run_tracked_sync(
+            _with_session, condensation.previous_call_size, owner, run_id, since
+        )
+        return int(reported) - estimate if isinstance(reported, int) else 0
+
+    def _condensation_summary_tokens(self, config: condensation.Settings) -> int:
+        cap = coding_tool.completion_cap(self._condensation_requested_model)
+        if isinstance(cap, int) and cap > 0:
+            return min(config.summary_max_tokens, cap)
+        return config.summary_max_tokens
+
+    # -- the summary call ------------------------------------------------------------------------
+
+    def _condensation_model(self) -> Optional[str]:
+        model = self._condensation_requested_model
+        if model and hasattr(self, "_get_model_map"):
+            mapped = self._get_model_map(model)
+            if mapped:
+                model = mapped
+        return model
+
+    async def _condensation_complete(
+        self, messages: List[Dict[str, Any]], max_tokens: int
+    ) -> str:
+        """One call to the Run's model with no tools: the text of its reply.
+
+        Through the worker's own client, inside the turn's accounting scope, like the Run's
+        calls. The local workers (vLLM and Ollama) override this with their own transport.
+        """
+        model = self._condensation_model()
+        managed = getattr(self, "MANAGED_BEDROCK", False) is True
+        client = self._get_client_instance(
+            api_key=None if managed else self._condensation_api_key
+        )
+        if not model or not callable(getattr(client, "stream_chat_completion", None)):
+            raise RuntimeError("The summary call has no client.")
+        options = (
+            self._managed_request_options(model, max_tokens)
+            if managed
+            else {"max_tokens": max_tokens, "stream": True}
+        )
+        raw = client.stream_chat_completion(messages=messages, model=model, **options)
+        return await self._condensation_text(
+            self._provider_deltas(raw, self._active_run_id)
+        )
+
+    @staticmethod
+    async def _condensation_text(chunks) -> str:
+        parts: List[str] = []
+        async for chunk in chunks:
+            if (
+                isinstance(chunk, dict)
+                and chunk.get("type") == "content"
+                and isinstance(chunk.get("content"), str)
+            ):
+                parts.append(chunk["content"])
+        return "".join(parts)
