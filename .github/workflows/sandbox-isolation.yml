@@ -317,14 +317,16 @@ jobs:
             -c "$probe" second 'cat kept.txt' kept-by-the-volume
 
       # Network for coding sessions (spec 016, phase 2b), on the real internet: the compose file's
-      # egress proxy is started with network on, and a session in the sandbox container installs
-      # from PyPI with pip and clones from GitHub with git through it, while an off-list host, an
-      # address, the metadata address, a name of the stack, an upload, a credential and a push are
-      # refused, and nothing goes around the proxy. The proxy runs as an unprivileged user with
-      # no capability, on its own network, behind its own rules, and logs no path or header. The
-      # sandbox image stands in for the API image that the proxy runs from in a deployment (that
-      # image is not built here), with Core's source mounted read-only; every other setting of
-      # the service is the compose file's.
+      # egress proxy is started with network on, Core's own code opens the sessions' sockets on
+      # the proxy's control socket for Core, in a volume that the sandbox container does not
+      # mount (the sandbox service's own control socket refuses to open one), and a session in
+      # the sandbox container installs from PyPI with pip and clones from GitHub with git through
+      # it, while an off-list host, an address, the metadata address, a name of the stack, an
+      # upload, a credential and a push are refused, and nothing goes around the proxy. The proxy
+      # runs as an unprivileged user with no capability, on its own network, behind its own
+      # rules, and logs no path or header. The sandbox image stands in for the API image that
+      # the proxy runs from in a deployment (that image is not built here), with Core's source
+      # mounted read-only; every other setting of the service is the compose file's.
       - name: Coding sessions download through the egress proxy, and nothing else leaves
         working-directory: apps/core
         run: >-
