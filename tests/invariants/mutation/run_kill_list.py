@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Run the required mutation kill list of the domain invariant suite.
 
-Each mutant in ``kill_list.yaml`` is a small, deliberate fault in production code that breaks
-one catalogued invariant (``invariants.yaml``). The runner copies the production source trees
+Each mutant in ``kill_list.yaml`` (and in ``kill_list_*.yaml``, the rest of the same list) is a
+small, deliberate fault in production code that breaks one catalogued invariant
+(``invariants.yaml``). The runner copies the production source trees
 into a temporary code root, applies one mutant there, and runs the tests the kill list maps to
 that mutant with ``INVARIANTS_CODE_ROOT`` pointing at the copy. The checkout is never written.
 
@@ -94,11 +95,20 @@ class Result:
         return text
 
 
-def load(path: Path = KILL_LIST) -> list[dict]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    mutants = data.get("mutants") if isinstance(data, dict) else None
-    if not isinstance(mutants, list) or not mutants:
-        raise KillListError(f"{path} has no `mutants` list")
+def kill_list_files() -> list[Path]:
+    """``kill_list.yaml``, then ``kill_list_*.yaml`` in name order: one list in several files,
+    each under the 500 KB that the repository's pre-commit check allows."""
+    return [KILL_LIST, *sorted(MUTATION_DIR.glob("kill_list_*.yaml"))]
+
+
+def load(paths: list[Path] | None = None) -> list[dict]:
+    mutants: list[dict] = []
+    for path in kill_list_files() if paths is None else paths:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        part = data.get("mutants") if isinstance(data, dict) else None
+        if not isinstance(part, list) or not part:
+            raise KillListError(f"{path} has no `mutants` list")
+        mutants.extend(part)
     seen: set[str] = set()
     for mutant in mutants:
         missing = {"id", "invariant", "file", "edits", "tests", "rationale"} - set(

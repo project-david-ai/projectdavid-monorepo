@@ -2467,6 +2467,28 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_git.py::take_pushes
       - apps/core/src/api/entities_api/harness/hooks.py::coding_push_facts
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_session_details
+  - id: INV-COD-25
+    kind: aggregate
+    context: coding
+    aggregate: GitAccountLink
+    rule: >-
+      A pull request is opened from a workspace's branch only at its owner's request through
+      Core's API, when git is on and the owner permitted, the workspace is bound to a repository,
+      the owner's account is linked and may write to that repository, and the operator's app is
+      installed on it. Its head is always the binding's branch (no request names another) and its
+      base another branch of that repository (the default branch when none is named). Its token
+      is minted for that request alone, after those checks, narrowed to the repository's id and
+      to pull requests, and revoked before the answer; it is never stored, logged, answered or
+      handed to the git proxy or a session. An open pull request from that branch into that base
+      is answered instead of a second one, and GitHub's answer is used only when it names that
+      repository's pull request from that branch into that base, at GitHub's own address.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_git.py::open_pull_request
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::open_pull_request
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::PullRequestOpen
+      - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
+      - apps/core/src/api/entities_api/services/github_app.py::_refusal_kind
   - id: PI-16
     kind: process
     context: coding

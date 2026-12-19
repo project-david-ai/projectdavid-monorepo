@@ -1,0 +1,2389 @@
+# Required mutation kill list, part 2: the mutants that the coding agent's phases added
+# (spec 016, from phase 2a): the context `coding`, and the restated rules of other contexts that
+# its phases proved. Same schema as kill_list.yaml, whose header describes it; read after it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- the coding agent (spec 016, phase 2a)
+  - id: M-COD01-01
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if run is None or not run_is_agent_mode(run):\n        return None\n    return declaration("
+        replace: "    if run is None:\n        return None\n    return declaration("
+    tests: [test_coding_agent.py::test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode]
+    rationale: A Run that is not in Agent Mode gets the coding tool because its snapshot lists it.
+
+  - id: M-COD01-02
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if entry.get(\"mode\") not in MODES:\n        return TEXT_MODE\n"
+        replace: "    if entry.get(\"mode\", \"build\") not in MODES:\n        return TEXT_MODE\n"
+    tests:
+      - test_coding_agent.py::test_the_declaration_needs_agent_mode_an_explicit_mode_and_nothing_else
+      - test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow
+    rationale: A declaration without a mode is accepted as build mode, so an Assistant gets a writable workspace that nobody chose.
+
+  - id: M-COD01-03
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "        if getattr(self, \"_coding\", None):\n            allowed |= CODING_TOOL_NAMES\n"
+        replace: "        if True:\n            allowed |= CODING_TOOL_NAMES\n"
+    tests: [test_coding_agent.py::test_a_run_that_does_not_declare_the_tool_is_refused_both_names]
+    rationale: The dispatcher authorises terminal and file_editor for every Run, so a model's call reaches the coding handler of a Run that never declared the tool.
+
+  - id: M-COD01-04
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if len(requested) != 1 or len(declared) != 1 or requested[0] != declared[0]:\n"
+        replace: "    if len(requested) != 1 or len(declared) != 1:\n"
+    tests: [test_coding_agent.py::test_no_run_request_switches_the_tool_on_or_changes_it]
+    rationale: A Run's request may change the declared mode or environment, so a caller widens plan mode to build for one Run.
+
+  - id: M-COD01-05
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "            if tools_enabled is False:\n                raise SafeError(coding_tool.TEXT_CHAT_ONLY)\n"
+        replace: "            if False:\n                raise SafeError(coding_tool.TEXT_CHAT_ONLY)\n"
+    tests: [test_coding_agent.py::test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools]
+    rationale: A coding Run driven by a chat-only route runs as plain chat, with the coding tool described to a model that cannot call it.
+
+  - id: M-COD01-06
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/routers/assistants_router.py
+    edits:
+      - find: "    refusal = coding_tool.declaration_refusal(\n        assistant.tools, agent_mode=assistant.agent_mode, owner_id=auth_key.user_id\n    )\n"
+        replace: "    refusal = None\n"
+    tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
+    rationale: The create route stores a declaration that the rules refuse (no mode, no Agent Mode).
+
+  - id: M-COD01-07
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            refusal = coding_tool.declaration_refusal(\n                db_asst.tool_configs,\n                agent_mode=db_asst.agent_mode,\n                owner_id=user_id,\n            )\n"
+        replace: "            refusal = None\n"
+    tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
+    rationale: An update turns Agent Mode off and leaves the coding tool declared.
+
+  - id: M-COD01-08
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if entry.get(\"mode\") != \"build\":\n        return TEXT_BUILD\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in_build_mode]
+    rationale: "A plan-mode coding declaration may ask for git."
+
+  - id: M-COD01-09
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if not owner_permitted(config, owner_id):\n        return TEXT_NOT_ENABLED\n    if entry.get(\"mode\") != \"build\":"
+        replace: "    if entry.get(\"mode\") != \"build\":"
+    tests: [test_coding_git.py::test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in_build_mode]
+    rationale: "A declaration asks for git where the operator does not permit its owner."
+
+  - id: M-COD02-01
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if runtime is None or not (runtime.tenant_isolated and runtime.host_isolated):\n"
+        replace: "        if runtime is None:\n"
+    tests: [test_coding_agent.py::test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_the_host]
+    rationale: The sandbox service turns coding sessions on under a runtime that does not separate tenants (Firejail or none).
+
+  - id: M-COD02-02
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/isolation/base.py
+    edits:
+      - find: "        raise IsolationUnavailable(\"This runtime cannot run a coding session.\")\n"
+        replace: "        return await self.launch(request)  # type: ignore[arg-type]\n"
+    tests: [test_coding_agent.py::test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_the_host]
+    rationale: A runtime without sessions falls back to its own launch, so a coding command runs without the session sandbox.
+
+  - id: M-COD02-03
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "        \"PYTHONDONTWRITEBYTECODE\": \"1\",\n    }\n"
+        replace: "        \"PYTHONDONTWRITEBYTECODE\": \"1\",\n        **os.environ,\n    }\n"
+    tests: [test_coding_agent.py::test_the_guest_gets_no_credential_and_its_spec_closes_the_network]
+    rationale: The guest inherits the sandbox service's environment, with the admin key and the signing secret in it.
+
+  - id: M-COD02-04
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "        \"--network=none\",\n"
+        replace: "        \"--network=sandbox\",\n"
+    tests: [test_coding_agent.py::test_the_guest_gets_no_credential_and_its_spec_closes_the_network]
+    rationale: runsc gives the session gVisor's own network stack, so a coding command reaches the network.
+
+  - id: M-COD03-01
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        real = os.path.realpath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
+        replace: "        real = os.path.abspath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
+    tests: [test_coding_agent.py::test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out]
+    rationale: The editor checks the path without following its links, so a link in the workspace leads it outside.
+
+  - id: M-COD03-02
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        return os.path.join(self.directory, \"undo\")\n"
+        replace: "        return os.path.join(self.directory, \"tree\", \".undo\")\n"
+    tests: [test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach]
+    rationale: The undo history is kept inside the tree, where the guest can read and rewrite what an undo restores.
+
+  - id: M-COD04-01
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "    if thread is None or not user_id or thread.owner_id != user_id:\n"
+        replace: "    if thread is None or not user_id:\n"
+    tests: [test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one]
+    rationale: Any caller reaches the workspace of a thread whose id they know.
+
+  - id: M-COD04-02
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                coding_workspaces.delete_after_thread(owner_id, thread_id)\n"
+        replace: "                pass\n"
+    tests: [test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace]
+    rationale: A deleted thread's workspace is kept until its retention ends.
+
+  - id: M-COD04-03
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if thread is None or thread.owner_id != run.user_id:\n            _deny_sandbox()\n        answer = {\n"
+        replace: "        if thread is None:\n            _deny_sandbox()\n        answer = {\n"
+    tests: [test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one]
+    rationale: A Run's call is admitted into the workspace of a thread that its owner does not own.
+
+  - id: M-COD04-04
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                await loop.run_in_executor(None, _remove, directory)\n"
+        replace: "                pass\n"
+    tests: [test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends]
+    rationale: The sweep finds expired workspaces and keeps them.
+
+  - id: M-COD04-05
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            erasure_state(db, run.user_id) is not None\n            or db.get(User, run.user_id) is None\n        ):\n            return _close_session(run.id, None, \"erasure\")\n"
+        replace: "            False\n        ):\n            return _close_session(run.id, None, \"erasure\")\n"
+    tests: [test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close]
+    rationale: An owner under erasure still gets calls admitted, which write into a workspace the erasure is removing.
+
+  - id: M-COD04-06
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session.owner_id == owner_id:\n                await self.close(session, reason)\n"
+        replace: "            if session.owner_id == owner_id and False:\n                await self.close(session, reason)\n"
+    tests: [test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained]
+    rationale: An erased owner's sessions keep running over the workspaces the drain removes.
+
+  - id: M-COD04-07
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - coding_workspaces:/app/coding_workspaces\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own]
+    rationale: The generated compose file keeps the workspaces in the container, and every recreation of it loses them before their retention ends.
+
+  - id: M-COD04-08
+    invariant: INV-COD-04
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - ${SHARED_PATH:-./shared_data}:/app/shared_data\n"
+        replace: "      - ${SHARED_PATH:-./shared_data}:/app/shared_data\n      - coding_workspaces:/app/coding_workspaces\n"
+    tests: [test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own]
+    rationale: The API mounts the coding workspaces' volume too and reads every tenant's workspace outside the sandbox.
+
+  - id: M-COD04-09
+    invariant: INV-COD-04
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "RUN mkdir -p /app /app/coding_workspaces /var/log/supervisor && \\\n"
+        replace: "RUN mkdir -p /app /var/log/supervisor && \\\n"
+    tests: [test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own]
+    rationale: The image has no directory for the volume, so a new volume is root's and the service cannot create a workspace on it.
+
+  - id: M-COD04-10
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "    _unbind(db, thread_id)\n    if not deleted:\n"
+        replace: "    if not deleted:\n"
+    tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
+    rationale: "Deleting a workspace leaves its repository binding behind."
+
+  - id: M-COD04-11
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                coding_git.delete_binding(db, thread_id)\n"
+        replace: ""
+      - file: packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py
+        find: "        ForeignKey(\"threads.id\", ondelete=\"CASCADE\"),\n"
+        replace: "        ForeignKey(\"threads.id\"),\n"
+    tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
+    rationale: "Both the thread deletion's own delete and the table's cascade are lost, so a deleted thread's repository binding stays where foreign keys are not enforced and blocks the deletion where they are."
+
+  - id: M-COD04-12
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "            created = coding_workspaces.create(owner_id, thread_id)\n            _unbind(db, thread_id)\n"
+        replace: "            created = coding_workspaces.create(owner_id, thread_id)\n"
+    tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
+    rationale: "An empty workspace that replaces a clone keeps the clone's binding."
+
+  - id: M-COD04-13
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "        # The workspace it described expired or was replaced: the binding goes with it.\n        _unbind(db, thread_id)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
+    rationale: "A binding outlives the workspace it described."
+
+  - id: M-COD04-14
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "        record = files.get_file_by_id(source, user_id=owner_id)\n"
+        replace: "        record = {\"bytes\": 0}\n"
+    tests: [test_coding_agent.py::test_an_import_reads_only_a_file_of_the_threads_owner]
+    rationale: "An import reads any tenant's archive, or a deleted one, by its id alone."
+
+  - id: M-COD05-01
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if newest.id != attempt_id:\n            return _close_session(run.id, attempt_id, \"attempt_superseded\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes]
+    rationale: Admission skips the attempt check, so a lost worker's call runs beside the attempt that took over.
+
+  - id: M-COD05-02
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session is not None and session.attempt_id != admission.attempt_id:\n                await self.close(session, \"attempt_superseded\")\n                session = None\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older]
+    rationale: The sandbox keeps the old attempt's session after a takeover, so the newer attempt works in a shell the lost worker started.
+
+  - id: M-COD05-03
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session is not None and session.run_id != admission.run_id:\n                return refused(TEXT_IN_USE, operation)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older]
+    rationale: Another Run of the owner on the thread takes over a session that a live Run still uses.
+
+  - id: M-COD05-04
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    >= self.settings.sessions_per_owner\n"
+        replace: "                    > self.settings.sessions_per_owner\n"
+    tests: [test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older]
+    rationale: An owner gets one session more than the deployment allows.
+
+  - id: M-COD05-05
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if self._coding and opened.superseded_attempt_id:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs]
+    rationale: A takeover does not close the lost attempt's session, which runs on until it is idle.
+
+  - id: M-COD05-06
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if status != \"in_progress\":\n            # Handed to its client or not started"
+        replace: "        if status == \"never\":\n            # Handed to its client or not started"
+    tests: [test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one]
+    rationale: A Run that is queued or waits for its client still gets coding calls admitted.
+
+  - id: M-COD06-01
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            return head + omission_line(self.omitted) + self.tail\n"
+        replace: "            return head + self.tail\n"
+    tests: [test_coding_agent.py::test_output_keeps_its_head_and_tail_and_marks_what_was_left_out]
+    rationale: Output is cut without saying so, and the model takes the head and the tail for the whole output.
+
+  - id: M-COD06-02
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if now - session.last_call_at >= settings.idle_seconds:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_agent.py::test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time]
+    rationale: An idle session is never closed and holds its sandbox until its lifetime ends.
+
+  - id: M-COD06-03
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "    return float(min(max(value, 1), config[\"max_call_timeout_seconds\"]))\n"
+        replace: "    return float(max(value, 1))\n"
+    tests: [test_coding_agent.py::test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped]
+    rationale: A call's own timeout is not bounded by the session's maximum, so a model holds a call for as long as it asks.
+
+  - id: M-COD06-04
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                if used > settings.cpu_seconds:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_agent.py::test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time]
+    rationale: A session past its CPU-time budget keeps running.
+
+  - id: M-COD06-05
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or int(value) <= 0:\n"
+        replace: "    if not value.isdecimal():\n"
+    tests: [test_coding_agent.py::test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_positive]
+    rationale: A bound of 0 is accepted, which turns the bound off or closes every session at once.
+
+  - id: M-COD07-01
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        temporary = os.path.join(\n            directory, \".{}.pd-edit-{}\".format(name[:64], os.urandom(4).hex())\n        )\n        descriptor = os.open(\n            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644\n        )\n"
+        replace: "        temporary = real\n        descriptor = os.open(\n            temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644\n        )\n"
+    tests: [test_coding_agent.py::test_an_edit_is_the_old_or_the_new_content_whatever_happens]
+    rationale: The editor rewrites the file in place, so a failed write leaves it half-written or gone.
+
+  - id: M-COD07-02
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        entry = stack.pop()\n        self._remove_entry(paths, str(entry.get(\"id\") or \"\"))\n"
+        replace: "        entry = stack[-1]\n"
+    tests: [test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach]
+    rationale: An undone edit stays in the history, so a second undo restores it again.
+
+  - id: M-COD08-01
+    invariant: INV-COD-08
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if count > 1:\n            lines, index = [], text.find(old)\n"
+        replace: "        if count > 99:\n            lines, index = [], text.find(old)\n"
+    tests: [test_coding_agent.py::test_str_replace_changes_a_text_only_when_it_occurs_exactly_once]
+    rationale: str_replace changes the first of several matches, which may not be the one the model meant.
+
+  - id: M-COD08-02
+    invariant: INV-COD-08
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if os.path.lexists(real):\n            raise EditRefused(TEXT_EXISTS)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_create_never_overwrites_and_insert_names_a_line_that_exists]
+    rationale: create overwrites an existing file.
+
+  - id: M-COD08-03
+    invariant: INV-COD-08
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if line < 0 or line > len(lines):\n"
+        replace: "        if line < 0:\n"
+    tests: [test_coding_agent.py::test_create_never_overwrites_and_insert_names_a_line_that_exists]
+    rationale: insert after a line that does not exist appends instead of refusing.
+
+  - id: M-COD09-01
+    invariant: INV-COD-09
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            read_only=admission.mode != \"build\",\n"
+        replace: "            read_only=False,\n"
+    tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
+    rationale: A plan-mode session mounts the workspace writable, so its shell can change files.
+
+  - id: M-COD09-02
+    invariant: INV-COD-09
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    commands = EDITOR_COMMANDS[\"build\" if mode == \"build\" else \"plan\"]\n"
+        replace: "    commands = EDITOR_COMMANDS[\"build\"]\n"
+    tests: [test_coding_agent.py::test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode]
+    rationale: A plan-mode Run is offered the editing commands.
+
+  - id: M-COD09-03
+    invariant: INV-COD-09
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if command != \"view\" and admission.mode != \"build\":\n            return refused(TEXT_PLAN, operation)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
+    rationale: The sandbox service passes an editing command of a plan-mode Run to the guest.
+
+  - id: M-COD09-04
+    invariant: INV-COD-09
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if command != \"view\" and self.config[\"mode\"] != \"build\":\n                raise EditRefused(TEXT_PLAN)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
+    rationale: The guest's editor accepts an editing command in plan mode.
+
+  - id: M-COD10-01
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    return {\"operation\": operation(tool, arguments)}\n"
+        replace: "    return {\"operation\": operation(tool, arguments), **dict(arguments)}\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The Action keeps the call's arguments, with its command, path and content.
+
+  - id: M-COD10-02
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        return {key: facts[key] for key in _FACTS if key in facts}\n"
+        replace: "        return {**{key: facts[key] for key in _FACTS if key in facts}, \"text\": result.get(\"text\")}\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The Action's result keeps the text the model was shown, with the command's output in it.
+
+  - id: M-COD10-03
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "    clean = {\"reason_code\": reason, \"network\": network}\n"
+        replace: "    clean = {**details, \"reason_code\": reason, \"network\": network}\n"
+    tests: [test_coding_agent.py::test_the_session_events_keep_their_facts_and_drop_anything_else]
+    rationale: The ledger keeps whatever the sandbox reports with a session's closing.
+
+  - id: M-COD11-01
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    and getattr(self, \"_provider_finish_reason\", None) == \"length\"\n"
+        replace: "                    and getattr(self, \"_provider_finish_reason\", None) == \"never\"\n"
+    tests: [test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls]
+    rationale: A tool call cut off by the completion budget is executed with its truncated arguments.
+
+  - id: M-COD11-02
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            self._note_provider_finish(chunk)\n"
+        replace: "                            pass\n"
+    tests: [test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker]
+    rationale: On a worker that passes the normaliser's last frame on (vLLM, Ollama, Together's default worker), the calls of a cut-off reply run (GAP-55).
+
+  - id: M-COD11-03
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "            normalizer_options[\"cut_off_calls\"] = True\n"
+        replace: "            normalizer_options[\"cut_off_calls\"] = False\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A coding Run on a managed model fails at its first cut-off reply instead of being told to work in smaller steps.
+
+  - id: M-COD11-04
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "        if getattr(self, \"_coding\", None):\n            # A coding Run's cut-off reply"
+        replace: "        if True:\n            # A coding Run's cut-off reply"
+    tests: [test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run]
+    rationale: Every Run's strict stream hands over a cut-off reply, whose calls an ordinary Run then executes.
+
+  - id: M-COD11-05
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                cut_off_calls=bool(getattr(self, \"_coding\", None)),\n"
+        replace: "                cut_off_calls=False,\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A coding Run on the default worker's native mode fails at its first cut-off reply.
+
+  - id: M-COD11-06
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                cut_off_calls=bool(getattr(self, \"_coding\", None)),\n"
+        replace: "                cut_off_calls=True,\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run]
+    rationale: The default worker's native mode hands every Run's cut-off reply over, and an ordinary Run executes its calls.
+
+  - id: M-COD11-07
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        except ValueError:\n            return \"{}\"\n"
+        replace: "        except ValueError:\n            return arguments\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A cut-off call keeps the part of its arguments that its budget left, which no worker can read back, so the turn fails.
+
+  - id: M-COD11-08
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            cut_off_calls and effective_finish_reason == \"length\" and pending_tool_calls\n"
+        replace: "            cut_off_calls and effective_finish_reason != \"stop\" and pending_tool_calls\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run]
+    rationale: A coding Run's strict stream hands over a reply that ended for any reason, not only one that its budget cut off.
+
+  - id: M-COD11-09
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                and not (cut_off_calls and finish_reason == \"length\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A strict stream refuses a coding Run's cut-off reply as soon as its finish arrives.
+
+  - id: M-COD11-10
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            if strict_native_tool_calls and not cut_off:\n"
+        replace: "            if strict_native_tool_calls:\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: The default worker's native mode refuses a coding Run's cut-off reply at the stream's end.
+
+  - id: M-COD14-01
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    return config.every_owner or owner_id in config.owners\n"
+        replace: "    return True\n"
+    tests: [test_coding_egress.py::test_a_declaration_asks_for_network_only_where_the_operator_permits_its_owner]
+    rationale: Once the switch is on, every owner of the deployment gets network.
+
+  - id: M-COD14-02
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if not config.enabled or not isinstance(owner_id, str) or not owner_id:\n"
+        replace: "    if not isinstance(owner_id, str) or not owner_id:\n"
+    tests: [test_coding_egress.py::test_a_declaration_asks_for_network_only_where_the_operator_permits_its_owner]
+    rationale: "The operator's switch is ignored: a listed owner gets network while the deployment has it off."
+
+  - id: M-COD14-03
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if owner_id in config.denied_owners:\n        return False\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_declaration_asks_for_network_only_where_the_operator_permits_its_owner]
+    rationale: An owner on the operator's deny list still gets network.
+
+  - id: M-COD14-04
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session is not None and session.policy != egress_policy(admission):\n"
+        replace: "            if False:\n"
+    tests: [test_coding_egress.py::test_a_session_whose_network_changes_is_closed_before_its_call_runs]
+    rationale: A live session keeps the network it opened with after the operator or the Run withdrew it.
+
+  - id: M-COD14-05
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                self.egress.directory(egress_id)\n"
+        replace: "                self.egress.run_dir\n"
+    tests: [test_coding_egress.py::test_a_session_gets_its_own_socket_only_when_its_admission_gives_it_network]
+    rationale: "A session gets the proxy's whole run directory: the control socket and every other session's socket."
+
+  - id: M-COD14-06
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "    if host_uds:\n"
+        replace: "    if True:\n"
+    tests: [test_coding_egress.py::test_runsc_keeps_its_network_off_and_opens_host_sockets_only_for_network]
+    rationale: Every session may connect to host sockets, with network or not.
+
+  - id: M-COD14-07
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                \"source\": request.egress_dir,\n                \"options\": [\"rbind\", \"ro\", \"nosuid\", \"nodev\", \"noexec\"],\n"
+        replace: "                \"source\": request.egress_dir,\n                \"options\": [\"rbind\", \"nosuid\", \"nodev\", \"noexec\"],\n"
+    tests: [test_coding_egress.py::test_a_session_gets_its_own_socket_only_when_its_admission_gives_it_network]
+    rationale: "The session's socket directory is mounted writable: the guest can replace the CA's certificate beside its socket."
+
+  - id: M-COD14-08
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        for task in list(session.tasks):\n            task.cancel()\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_session_has_no_network_once_it_or_the_proxy_ends]
+    rationale: Closing a session leaves its open tunnels forwarding requests.
+
+  - id: M-COD14-09
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):\n"
+        replace: "        if not isinstance(session_id, str):\n"
+    tests: [test_coding_egress.py::test_the_proxy_answers_its_control_sockets_only_with_valid_requests]
+    rationale: A session id from the control socket names a path outside the sessions' directory.
+
+  - id: M-COD14-10
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/__main__.py
+    edits:
+      - find: "        drop_privileges(*UNPRIVILEGED)\n"
+        replace: "        pass\n"
+    tests: [test_coding_egress.py::test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: The proxy serves its sessions as root with NET_ADMIN.
+
+  - id: M-COD14-11
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/__main__.py
+    edits:
+      - find: "        install(exceptions=exceptions)\n        verify(exceptions=exceptions)\n"
+        replace: "        install(exceptions=exceptions)\n"
+    tests: [test_coding_egress.py::test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: The proxy serves without checking that its rules refuse the private ranges.
+
+  - id: M-COD14-12
+    invariant: INV-COD-14
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - coding_egress:/run/coding-egress:ro\n"
+        replace: "      - coding_egress:/run/coding-egress\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The sandbox service can write the proxy's sockets' volume, and so replace a session's socket.
+
+  - id: M-COD14-13
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    networks:\n      - coding_egress_network\n"
+        replace: "    networks:\n      - coding_egress_network\n      - sandbox_network\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The proxy joins the sandbox's network, where it reaches the API and the sandbox service.
+
+  - id: M-COD14-14
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    container_name: coding_egress\n"
+        replace: "    container_name: coding_egress\n    env_file:\n      - .env\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The proxy gets the whole .env, with every credential of the stack.
+
+  - id: M-COD14-15
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        await self._serve_control(reader, writer, self.command)\n"
+        replace: "        await self._serve_control(reader, writer, self.core_command)\n"
+    tests: [test_coding_egress.py::test_the_proxy_answers_its_control_sockets_only_with_valid_requests]
+    rationale: "The sandbox's control socket opens sockets: a process that escaped into the sandbox's container chooses its own hosts."
+
+  - id: M-COD14-16
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        core_path = os.path.join(self.control_dir, CONTROL_SOCKET)\n"
+        replace: "        core_path = os.path.join(self.run_dir, \"core.sock\")\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: Core's control socket sits in the volume that the sandbox mounts, where anything in the sandbox's container can open sockets.
+
+  - id: M-COD14-17
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    and session.listed == tuple(hosts)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: An attempt keeps its socket for the list it first had after its admission's list changed, so a host that the operator denied since stays reachable.
+
+  - id: M-COD14-18
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            for session in self._of_key(key):\n                await self.close_session(session.session_id)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: An attempt's older socket stays open beside the one for its new list, with the hosts that were withdrawn.
+
+  - id: M-COD14-19
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "            control.ask({\"op\": \"close_key\", \"key\": key})\n"
+        replace: "            pass\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: An attempt whose network was withdrawn keeps its socket on the proxy until the attempt ends.
+
+  - id: M-COD14-20
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "        control.ask({\"op\": \"close_prefix\", \"prefix\": run_prefix(run_id)})\n"
+        replace: "        pass\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: The end of a Run leaves its attempts' sockets open on the proxy.
+
+  - id: M-COD14-21
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if _within(control_dir, run_dir) or _within(run_dir, control_dir):\n"
+        replace: "    if False:\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: Core's control socket can be set in, or under, the directory of the volume that the sandbox mounts.
+
+  - id: M-COD14-22
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if not SOCKET_NAME.fullmatch(egress_id) or not os.path.isdir(\n"
+        replace: "        if not os.path.isdir(\n"
+    tests: [test_coding_egress.py::test_a_session_gets_its_own_socket_only_when_its_admission_gives_it_network]
+    rationale: "An admission's socket name that is a path mounts a directory above the session's socket: the proxy's run directory, with every session's socket."
+
+  - id: M-COD14-23
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    if not isinstance(socket, str) or not EGRESS_SOCKET.fullmatch(socket):\n        return {\"network\": \"unavailable\", \"hosts\": ()}\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: The sandbox service takes any socket name from Core's answer, a path or none at all.
+
+  - id: M-COD14-24
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "    return \"allowlist\", tuple(admission.hosts), admission.egress_socket\n"
+        replace: "    return \"allowlist\", tuple(admission.hosts)\n"
+    tests: [test_coding_egress.py::test_a_session_whose_network_changes_is_closed_before_its_call_runs]
+    rationale: A live session keeps the socket it opened with after Core replaced the attempt's socket, and so has none that works until it ends.
+
+  - id: M-COD14-25
+    invariant: INV-COD-14
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - coding_egress:/run/coding-egress:ro\n"
+        replace: "      - coding_egress:/run/coding-egress:ro\n      - coding_egress_control:/run/coding-egress-control\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The sandbox mounts Core's control socket, so a process that escaped into its container opens sockets for hosts of its choosing.
+
+  - id: M-COD14-26
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - coding_egress:/run/coding-egress:ro\n"
+        replace: "      - coding_egress:/run/coding-egress:ro\n      - coding_egress_control:/run/coding-egress-control:ro\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The generated stack's sandbox mounts Core's control socket, read-only or not, where connecting needs no write.
+
+  - id: M-COD14-27
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                or not all(exact_name(host) and host in hosts for host in private)\n"
+        replace: "                or not all(exact_name(host) for host in private)\n"
+    tests: [test_coding_egress.py::test_the_proxy_answers_its_control_sockets_only_with_valid_requests]
+    rationale: Core's request can mark a host that its list does not hold as one of the operator's private origins.
+
+  - id: M-COD14-28
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    and session.marked == tuple(private)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_core_hands_the_proxy_its_marks_and_a_socket_is_kept_only_for_the_same_marks]
+    rationale: An attempt keeps the socket of its first marks when Core's marks change, so a host is still resolved with private networks after the operator took its origin away.
+
+  - id: M-COD14-29
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "        request[\"private\"] = (\n            list(private) if isinstance(private, (list, tuple)) else private\n        )\n"
+        replace: "        pass\n"
+    tests: [test_coding_egress.py::test_core_hands_the_proxy_its_marks_and_a_socket_is_kept_only_for_the_same_marks]
+    rationale: Core never hands the proxy its marks, so the operator's private origins are never reached.
+
+  - id: M-COD15-01
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if port != PORT or not exact_name(host) or host not in hosts:\n"
+        replace: "    if port != PORT or not exact_name(host):\n"
+    tests: [test_coding_egress.py::test_a_host_off_the_list_is_refused_before_its_name_is_resolved]
+    rationale: The proxy forwards to any host name on port 443, listed or not.
+
+  - id: M-COD15-02
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if port != PORT or not exact_name(host) or host not in hosts:\n"
+        replace: "    if not exact_name(host) or host not in hosts:\n"
+    tests: [test_coding_egress.py::test_a_host_off_the_list_is_refused_before_its_name_is_resolved]
+    rationale: A listed name is reached on any port.
+
+  - id: M-COD15-03
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                session.pins[host] = address\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_the_address_is_pinned_for_the_session]
+    rationale: Each request resolves the name again, so a name that changes its answer (DNS rebinding) leads elsewhere.
+
+  - id: M-COD15-04
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        return await asyncio.wait_for(\n            resolve_public_destination((\"https\", host, 443)), RESOLVE_SECONDS\n        )\n"
+        replace: "        from src.api.entities_api.services.outbound_network_policy import (\n            resolve_addresses,\n        )\n\n        return (await resolve_addresses(host, 443))[0]\n"
+    tests: [test_coding_egress.py::test_the_proxy_resolves_with_principle_vis_own_check]
+    rationale: The proxy takes the first address of the name without principle VI's check.
+
+  - id: M-COD15-05
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        self.resolve = resolve or public_destination\n"
+        replace: "        self.resolve = resolve or (lambda host: asyncio.sleep(0, host))\n"
+    tests: [test_coding_egress.py::test_a_host_is_reached_only_over_tls_verified_for_its_name]
+    rationale: A deployment's proxy resolves names with something other than principle VI's function.
+
+  - id: M-COD15-06
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    context = ssl.create_default_context(cafile=certifi.where())\n"
+        replace: "    context = ssl.create_default_context(cafile=certifi.where())\n    context.check_hostname = False\n    context.verify_mode = ssl.CERT_NONE\n"
+    tests: [test_coding_egress.py::test_a_host_is_reached_only_over_tls_verified_for_its_name]
+    rationale: A deployment's proxy does not verify the host's certificate.
+
+  - id: M-COD15-07
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    ssl=context,\n"
+        replace: "                    ssl=ssl._create_unverified_context(),\n"
+    tests: [test_coding_egress.py::test_a_host_is_reached_only_over_tls_verified_for_its_name]
+    rationale: The proxy connects to the host with a context that verifies nothing.
+
+  - id: M-COD15-08
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "    \"169.254.0.0/16\",\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_the_proxys_rules_refuse_every_range_that_principle_vi_refuses]
+    rationale: The proxy's own rules let it reach the link-local range, the cloud metadata service included.
+
+  - id: M-COD15-09
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/ca.py
+    edits:
+      - find: "    if all(present):\n        return False\n"
+        replace: "    if all(present):\n        for path in (cert_file, key_file):\n            os.unlink(path)\n        present = [False, False]\n"
+    tests: [test_coding_egress.py::test_the_proxy_creates_its_ca_once_and_never_replaces_it]
+    rationale: A restart replaces the deployment's egress CA (an operator's own CA included).
+
+  - id: M-COD15-10
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    listed = config.default_hosts.without(config.denied_hosts)\n"
+        replace: "    listed = config.default_hosts\n"
+    tests: [test_coding_egress.py::test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_names]
+    rationale: The operator's deny list does not take hosts off the default list.
+
+  - id: M-COD15-11
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if len(set(hosts)) > config.max_owner_hosts:\n        return TEXT_HOST_COUNT\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_names]
+    rationale: An owner adds any number of hosts.
+
+  - id: M-COD15-12
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if not isinstance(hosts, list) or not all(exact_name(host) for host in hosts):\n"
+        replace: "    if not isinstance(hosts, list):\n"
+    tests: [test_coding_egress.py::test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_names]
+    rationale: An owner adds a wildcard, an IP address or a name with a port.
+
+  - id: M-COD15-13
+    invariant: INV-COD-15
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    # address.\n    dns:\n      - 1.1.1.1\n      - 8.8.8.8\n"
+        replace: "    # address.\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The proxy resolves with the host's resolver, which a private network can answer with internal addresses.
+
+  - id: M-COD15-14
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                code = UNREACHABLE\n"
+        replace: "                code = NOT_PERMITTED\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: A resolver's passing failure is answered as a refused destination (403), which pip does not retry, so the install fails.
+
+  - id: M-COD15-15
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    except (DestinationUnresolved, asyncio.TimeoutError):\n        raise Unresolved(host) from None\n"
+        replace: "    except asyncio.TimeoutError:\n        raise Unresolved(host) from None\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: A lookup that fails is taken for a refused destination.
+
+  - id: M-COD15-16
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    except (DestinationUnresolved, asyncio.TimeoutError):\n        raise Unresolved(host) from None\n"
+        replace: "    except DestinationUnresolved:\n        raise Unresolved(host) from None\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: A lookup that does not end in time is taken for a refused destination.
+
+  - id: M-COD15-17
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        raise DestinationUnresolved(\"Destination resolution failed\") from None\n"
+        replace: "        raise OutboundPolicyError(\"Destination resolution failed\") from None\n"
+    tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
+    rationale: Principle VI no longer tells a failed lookup from a refused address, so the proxy cannot either.
+
+  - id: M-COD15-18
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        parsed.scheme != \"https\"\n        or parsed.username is not None\n"
+        replace: "        parsed.username is not None\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A private origin may be plain HTTP, so the proxy's TLS to it proves nothing.
+
+  - id: M-COD15-19
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        or not exact_name(host)\n    ):\n        raise PrivateOriginsError(TEXT_ORIGIN)\n"
+        replace: "    ):\n        raise PrivateOriginsError(TEXT_ORIGIN)\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A private origin may be an IP literal, a wildcard or a name that is not exact.
+
+  - id: M-COD15-20
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        network.version == allowed.version and network.subnet_of(allowed)  # type: ignore[arg-type]\n"
+        replace: "        True\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A private origin's network may be public, loopback, link-local (the metadata service) or the whole address space.
+
+  - id: M-COD15-21
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        network = ipaddress.ip_network(value, strict=True)\n"
+        replace: "        network = ipaddress.ip_network(value, strict=False)\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A network with host bits set is taken as the wider network that holds it.
+
+  - id: M-COD15-22
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "    if len(parsed.networks()) > MAX_NETWORKS:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: The operator's origins may list more networks than the proxy writes rules for.
+
+  - id: M-COD15-23
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        if host in {listed for listed, _networks in origins}:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: Two origins with one host may each give networks, and which ones count is left to chance.
+
+  - id: M-COD15-24
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "        host for host in config.private_origins.hosts if host not in config.denied_hosts\n"
+        replace: "        host for host in config.private_origins.hosts\n"
+    tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
+    rationale: The operator's deny list does not take a private origin off the sessions' lists.
+
+  - id: M-COD15-25
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    names = set(listed.names) | set(added) | set(private)\n"
+        replace: "    names = set(listed.names) | set(added)\n"
+    tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
+    rationale: The operator's private origins are marked but never put on a session's list.
+
+  - id: M-COD15-26
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "        policy[\"private\"] = private\n"
+        replace: "        policy[\"private\"] = sorted(set(private) | set(added))\n"
+    tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
+    rationale: An owner's own hosts are marked as private origins, so an owner reaches private addresses.
+
+  - id: M-COD15-27
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            private=frozenset(private) & self.private.hosts,\n"
+        replace: "            private=frozenset(private),\n"
+    tests: [test_coding_egress.py::test_only_a_host_that_core_marked_and_the_proxy_lists_is_resolved_with_its_networks, test_coding_egress.py::test_the_operators_ca_vouches_for_its_private_origins_and_never_for_another_host]
+    rationale: The proxy resolves with private networks any host that Core's request marks, whether its own setting lists it or not.
+
+  - id: M-COD15-28
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    networks = self.private.networks_of(host)\n"
+        replace: "                    networks = tuple(n for _h, ns in self.private.origins for n in ns)\n"
+    tests: [test_coding_egress.py::test_only_a_host_that_core_marked_and_the_proxy_lists_is_resolved_with_its_networks]
+    rationale: A private origin's name may resolve into the networks of every other origin.
+
+  - id: M-COD15-29
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        return self.private_upstream if host in session.private else self.upstream\n"
+        replace: "        return self.private_upstream\n"
+    tests: [test_coding_egress.py::test_the_operators_ca_vouches_for_its_private_origins_and_never_for_another_host]
+    rationale: The operator's CA vouches for every host, public ones included.
+
+  - id: M-COD15-30
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    except (asyncio.TimeoutError, DestinationUnresolved):\n        raise Unresolved(host) from None\n"
+        replace: "    except DestinationUnresolved:\n        raise Unresolved(host) from None\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: A private origin's lookup that does not end in time is not answered as an unreachable host.
+
+  - id: M-COD15-31
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        or not all(operator_address(address, networks) for address in addresses)\n"
+        replace: "        or not any(operator_address(address, networks) for address in addresses)\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: One answer inside the operator's networks launders the others, public or private.
+
+  - id: M-COD15-32
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        address.scope_id or address.ipv4_mapped or address.sixtofour or address.teredo\n    ):\n        return False\n    return any(address in network for network in networks)\n"
+        replace: "        address.ipv4_mapped or address.sixtofour or address.teredo\n    ):\n        return False\n    return any(address in network for network in networks)\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: A scoped IPv6 answer passes the operator's networks, and the scope picks the interface it leaves by.
+
+  - id: M-COD15-33
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        raise DestinationUnresolved(\"Private destination resolution failed\") from None\n"
+        replace: "        raise OutboundPolicyError(\"Private destination resolution failed\") from None\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: A private origin's failed lookup is taken for a refused destination.
+
+  - id: M-COD15-34
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "            net.version == allowed.version and net.subnet_of(allowed)  # type: ignore[arg-type]\n"
+        replace: "            True\n"
+    tests: [test_coding_egress.py::test_the_rules_let_through_only_the_private_origins_networks_ahead_of_the_refusing_ones]
+    rationale: "The proxy's rules let through any network given as an exception: public, loopback or link-local (the metadata service)."
+
+  - id: M-COD15-35
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "    if len(exceptions) > MAX_EXCEPTIONS:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_egress.py::test_the_rules_let_through_only_the_private_origins_networks_ahead_of_the_refusing_ones]
+    rationale: More exceptions than fit before the refusing rules get the refusing rules' priorities.
+
+  - id: M-COD15-36
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "            if inside and not excepted(neighbour) and not refused(str(neighbour)):\n"
+        replace: "            if False:\n"
+    tests: [test_coding_egress.py::test_the_check_after_the_rules_finds_an_exception_wider_than_the_operators_network]
+    rationale: The check after the rules does not see an exception wider than the operator's network.
+
+  - id: M-COD15-37
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "            if excepted(address):\n"
+        replace: "            if True:\n"
+    tests: [test_coding_egress.py::test_the_check_after_the_rules_finds_an_exception_wider_than_the_operators_network]
+    rationale: The check after the rules probes no refused network at all.
+
+  - id: M-COD15-38
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/__main__.py
+    edits:
+      - find: "    exceptions = settings.private.networks()\n"
+        replace: "    exceptions = settings.private.networks() + (\"10.0.0.0/8\",)\n"
+    tests: [test_coding_egress.py::test_the_proxy_excepts_exactly_its_private_origins_networks_and_reads_their_ca_as_root]
+    rationale: The proxy's rules let through more than the networks of the operator's private origins.
+
+  - id: M-COD16-01
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    elif method != \"POST\" or not path.endswith(GIT_FETCH):\n"
+        replace: "    elif method != \"POST\":\n"
+    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+    rationale: "Any POST is forwarded: a session uploads to a listed host."
+
+  - id: M-COD16-02
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if path.endswith(\"/\" + GIT_PUSH) or GIT_PUSH in query.lower():\n        return NOT_DOWNLOAD\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+    rationale: The start of a git push (its ref advertisement) reaches the host.
+
+  - id: M-COD16-03
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if any(name in CREDENTIAL_HEADERS for name, _ in named):\n        return CREDENTIAL\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+    rationale: A credential that the guest sends reaches the host.
+
+  - id: M-COD16-04
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if len(hosts) != 1 or _host_of(hosts[0]) != tunnel_host:\n"
+        replace: "    if len(hosts) != 1:\n"
+    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+    rationale: A request inside a listed host's tunnel names another host (domain fronting).
+
+  - id: M-COD16-05
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        \"cookie\",\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials]
+    rationale: The guest's cookies reach the host.
+
+  - id: M-COD16-06
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        \"set-cookie\",\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials]
+    rationale: A host's cookies reach the guest.
+
+  - id: M-COD16-07
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    if size > MAX_POST_BYTES:\n"
+        replace: "                    if False:\n"
+    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+    rationale: A git fetch negotiation carries an unbounded body, an upload in disguise.
+
+  - id: M-COD16-08
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if method == \"CONNECT\" or any(name == \"upgrade\" for name, _ in named):\n"
+        replace: "    if method == \"CONNECT\":\n"
+      - find: "    if any(\n        name == \"connection\"\n        and \"upgrade\" in [token.strip().lower() for token in value.split(\",\")]\n        for name, value in named\n    ):\n        return NOT_ALLOWED\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+    rationale: A protocol upgrade (a WebSocket) is passed to the host.
+
+  - id: M-COD17-01
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if len(window) >= self.bounds.requests_per_minute:\n            return TOO_MANY\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_requests_over_the_rate_are_refused_and_logged_once_a_second]
+    rationale: A session's requests per minute are not bounded.
+
+  - id: M-COD17-02
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        code = self._rate(session)\n        # 1. The list, before anything is resolved (INV-COD-15).\n        if code is None:\n            code = tunnel_refusal(method, target, session.hosts)\n"
+        replace: "        code = tunnel_refusal(method, target, session.hosts)\n        # 1. The list, before anything is resolved (INV-COD-15).\n        if code is None:\n            code = self._rate(session)\n"
+    tests: [test_coding_egress.py::test_requests_over_the_rate_are_refused_and_logged_once_a_second]
+    rationale: A refused tunnel does not count, so a guest that repeats it floods the proxy and its log.
+
+  - id: M-COD17-03
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if code is None and len(session.tasks) > self.bounds.max_connections:\n"
+        replace: "        if code is None and len(session.tasks) > self.bounds.max_connections + 1:\n"
+    tests: [test_coding_egress.py::test_open_connections_are_bounded]
+    rationale: A session opens one connection more than its bound.
+
+  - id: M-COD17-04
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if session.bytes_in > self.bounds.bytes_in:\n                raise _Cut(BUDGET)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_bytes_in_are_bounded_during_and_after_a_download]
+    rationale: A download that passes the session's bytes in runs to its end.
+
+  - id: M-COD17-05
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if session.bytes_out + len(data) > bounds.bytes_out:\n                raise _Cut(BUDGET)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_bytes_out_are_bounded_before_they_are_sent]
+    rationale: A request that passes the session's bytes out is sent.
+
+  - id: M-COD17-06
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            async with asyncio.timeout(self.bounds.request_seconds):\n"
+        replace: "            async with asyncio.timeout(None):\n"
+    tests: [test_coding_egress.py::test_a_request_is_bounded_in_time]
+    rationale: A request runs as long as the host keeps it open.
+
+  - id: M-COD17-07
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        shown = shown_host(host)\n"
+        replace: "        shown = host\n"
+    tests: [test_coding_egress.py::test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body]
+    rationale: The log line and the fact line show what the guest named, a path and a query included.
+
+  - id: M-COD17-08
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or int(value) <= 0:\n"
+        replace: "    if not value.isdecimal() or int(value) < 0:\n"
+    tests: [test_coding_egress.py::test_the_proxys_bounds_have_defaults_and_refuse_a_value_that_is_not_one]
+    rationale: A bound of 0 is accepted, which an operator may read as no bound.
+
+  - id: M-COD17-09
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if len(counted) > limit or total > listed:\n        parts += \", and others\"\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_terminal_result_names_the_refused_hosts_and_the_session_its_totals]
+    rationale: The model reads a shortened list of refusals as the whole list.
+
+  - id: M-COD17-10
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        \"egress_requests\",\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_session_events_keep_their_facts_and_drop_anything_else]
+    rationale: The session's closing event loses its count of requests through the proxy.
+
+  - id: M-COD17-11
+    invariant: INV-COD-17
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if code is None:\n            code = self._budget(session)\n"
+        replace: ""
+        count: 2
+    tests: [test_coding_egress.py::test_bytes_in_are_bounded_during_and_after_a_download]
+    rationale: A session whose bytes are spent still opens tunnels and sends requests.
+
+  - id: M-COD18-01
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    piece = budget.take(data if isinstance(data, str) else \"\")\n"
+        replace: "                    piece = data if isinstance(data, str) else \"\"\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The stream gets a command's whole output, uncapped.
+
+  - id: M-COD18-02
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                diff=_capped(edit[\"diff\"], limit),\n"
+        replace: "                diff=edit[\"diff\"],\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The stream gets an edit's whole diff, uncapped.
+
+  - id: M-COD18-03
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                        yield self._coding_frame(\n                            \"coding_output\", run_id, action_id, content=piece\n                        )\n"
+        replace: "                        LOG.info(\"CODING ▸ output %s\", piece)\n                        yield self._coding_frame(\n                            \"coding_output\", run_id, action_id, content=piece\n                        )\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: A coding_output frame is logged as it is sent.
+
+  - id: M-COD18-04
+    invariant: INV-COD-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                result=facts,\n"
+        replace: "                result={**facts, \"edit\": result.get(\"edit\")},\n"
+    tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
+    rationale: The Action stores the coding_edit frame's diff.
+
+  - id: M-COD19-01
+    invariant: INV-COD-19
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if level not in (FETCH, PUSH):\n        return {\"git\": NONE}\n    if not owner_permitted(config, owner_id):"
+        replace: "    if level not in (FETCH, PUSH):\n        level = PUSH\n    if not owner_permitted(config, owner_id):"
+    tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: "A Run that does not declare git gets a git socket."
+
+  - id: M-COD19-02
+    invariant: INV-COD-19
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        return {\"git\": NONE}\n    if not owner_permitted(config, owner_id):\n        return {\"git\": UNAVAILABLE}\n    binding = binding_of(db, thread_id, owner_id)\n    link = link_of(db, owner_id)\n"
+        replace: "        return {\"git\": NONE}\n    binding = binding_of(db, thread_id, owner_id)\n    link = link_of(db, owner_id)\n"
+    tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: "The admission skips the operator's owner gates: a denied owner gets git."
+
+  - id: M-COD19-03
+    invariant: INV-COD-19
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if meta.get(\"repository_id\") != admission.git_repository_id:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_git.py::test_a_session_has_its_git_socket_alone_and_git_variables_only_with_git]
+    rationale: "A workspace that is not the repository's clone gets that repository's socket."
+
+  - id: M-COD19-04
+    invariant: INV-COD-19
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session is not None and session.git_policy != session_git.policy(\n                admission\n            ):\n"
+        replace: "            if False:\n"
+    tests: [test_coding_git.py::test_a_session_whose_git_changes_is_closed_before_its_call_runs]
+    rationale: "A session keeps the git it opened with after its admission changed."
+
+  - id: M-COD19-05
+    invariant: INV-COD-19
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    return _session_answer(config, want, session if same else answer.get(\"session\"))\n"
+        replace: "    return dict(\n        _session_answer(config, want, session if same else answer.get(\"session\")),\n        token=token.token,\n    )\n"
+    tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: "The admission answer carries the token to the sandbox service."
+
+  - id: M-COD19-06
+    invariant: INV-COD-19
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - coding_git:/run/coding-git:ro\n"
+        replace: "      - coding_git:/run/coding-git:ro\n      - coding_git_control:/run/coding-git-control\n"
+    tests: [test_coding_git.py::test_every_compose_file_runs_the_git_proxy_alone_on_its_own_network]
+    rationale: "The sandbox's container mounts the git proxy's control socket and could open sockets itself."
+
+  - id: M-COD19-07
+    invariant: INV-COD-19
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                \"source\": request.git_dir,\n                \"options\": [\"rbind\", \"ro\", \"nosuid\", \"nodev\", \"noexec\"],\n"
+        replace: "                \"source\": request.git_dir,\n                \"options\": [\"rbind\", \"rw\", \"nosuid\", \"nodev\"],\n"
+    tests: [test_coding_git.py::test_runsc_opens_host_sockets_for_a_session_with_git_and_mounts_its_socket_alone, test_coding_git.py::test_a_session_has_its_git_socket_alone_and_git_variables_only_with_git]
+    rationale: "The session's git socket directory is mounted writable and executable."
+
+  - id: M-COD19-08
+    invariant: INV-COD-19
+    file: apps/core/src/api/sandbox/services/coding/git.py
+    edits:
+      - find: "            return None\n        return directory\n"
+        replace: "            return None\n        return self.run_dir\n"
+    tests: [test_coding_git.py::test_a_session_has_its_git_socket_alone_and_git_variables_only_with_git]
+    rationale: "A session gets the git proxy's whole run directory, every session's socket."
+
+  - id: M-COD19-09
+    invariant: INV-COD-19
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if request.get(\"op\") == \"terminal\" and session.git == \"unavailable\":\n"
+        replace: "        if False:\n"
+    tests: [test_coding_git.py::test_a_session_without_its_git_says_so_after_each_terminal_result]
+    rationale: "A session that asked for git and has none never says so."
+
+  - id: M-COD19-10
+    invariant: INV-COD-19
+    file: apps/core/src/api/entities_api/gitproxy/__main__.py
+    edits:
+      - find: "        drop_privileges(*UNPRIVILEGED)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: "The git proxy serves as root."
+
+  - id: M-COD19-11
+    invariant: INV-COD-19
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "            host_uds=request.egress_dir is not None or request.git_dir is not None,\n"
+        replace: "            host_uds=True,\n"
+    tests: [test_coding_git.py::test_runsc_opens_host_sockets_for_a_session_with_git_and_mounts_its_socket_alone]
+    rationale: "runsc lets every session open host sockets, with git or without."
+
+  - id: M-COD20-01
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if not same_repository(parts[2], parts[3], full_name):\n        return None, REPOSITORY\n"
+        replace: ""
+    tests: [test_coding_git.py::test_only_the_smart_protocol_of_the_bound_repository_reaches_the_host]
+    rationale: "A request that names another repository is forwarded."
+
+  - id: M-COD20-02
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if any(name in CREDENTIAL_HEADERS for name, _ in headers):\n        return CREDENTIAL\n"
+        replace: ""
+    tests: [test_coding_git.py::test_only_the_smart_protocol_of_the_bound_repository_reaches_the_host]
+    rationale: "A request that carries the guest's own credential is forwarded."
+
+  - id: M-COD20-03
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if request is None:\n        # git's dumb protocol, Git LFS, archives, the host's API, other methods and paths.\n        return None, NOT_GIT\n"
+        replace: "    if request is None:\n        request = GitRequest(UPLOAD_PACK, True)\n"
+    tests: [test_coding_git.py::test_only_the_smart_protocol_of_the_bound_repository_reaches_the_host]
+    rationale: "Git LFS, archives and the host's API are served as a fetch."
+
+  - id: M-COD20-04
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            if 300 <= response.status_code < 400:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_git.py::test_principle_vi_and_a_redirect_leave_the_host_unreachable]
+    rationale: "A redirect from the host is passed on to the guest."
+
+  - id: M-COD20-05
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "                except Exception:\n                    # Principle VI refused an address of the name: nothing is sent.\n                    raise _Unreachable() from None\n"
+        replace: "                except Exception:\n                    address = \"127.0.0.1\"\n"
+    tests: [test_coding_git.py::test_principle_vi_and_a_redirect_leave_the_host_unreachable]
+    rationale: "An address that principle VI refuses is connected to anyway."
+
+  - id: M-COD20-06
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "                    ssl=self.upstream,\n"
+        replace: "                    ssl=__import__(\"ssl\")._create_unverified_context(),\n"
+    tests: [test_coding_git.py::test_the_host_is_reached_only_over_tls_verified_for_its_name]
+    rationale: "The host's certificate is not verified."
+
+  - id: M-COD20-07
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if request.service == RECEIVE_PACK and not may_push:\n        return None, CANNOT_PUSH\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_session_that_may_only_fetch_cannot_push]
+    rationale: "A session that may only fetch pushes."
+
+  - id: M-COD20-08
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            out.append((\"content-length\", str(len(body or b\"\"))))\n        return out\n"
+        replace: "            out.append((\"content-length\", str(len(body or b\"\"))))\n        return out + [h for h in headers if h[0] in (\"cookie\", \"x-guest\")]\n"
+    tests: [test_coding_git.py::test_the_upstream_is_built_from_the_grant_and_carries_only_the_session_token]
+    rationale: "The guest's own headers go upstream with the session's token."
+
+  - id: M-COD20-09
+    invariant: INV-COD-20
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            if lowered in (\"content-type\", \"cache-control\", \"expires\", \"pragma\"):\n"
+        replace: "            if lowered in (\"content-type\", \"cache-control\", \"expires\", \"pragma\", \"set-cookie\", \"www-authenticate\"):\n"
+    tests: [test_coding_git.py::test_the_upstream_is_built_from_the_grant_and_carries_only_the_session_token]
+    rationale: "The host's cookies and credential challenges reach the guest."
+
+  - id: M-COD21-01
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "REMOVED_CAPABILITIES = frozenset({\"delete-refs\", \"push-options\"})"
+        replace: "REMOVED_CAPABILITIES = frozenset({\"push-options\"})"
+    tests: [test_coding_git.py::test_the_push_advertisement_offers_nothing_that_would_be_refused, test_coding_git.py::test_git_refuses_on_its_side_what_the_advertisement_no_longer_offers]
+    rationale: "The push advertisement keeps delete-refs."
+
+  - id: M-COD21-02
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if new == ZERO_ID:\n        return DELETION\n"
+        replace: ""
+    tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host]
+    rationale: "A deletion of the session's branch is not refused as one."
+
+  - id: M-COD21-03
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if ref != \"refs/heads/\" + branch:\n        return OTHER_REF\n"
+        replace: "    if not ref.startswith(\"refs/\"):\n        return OTHER_REF\n"
+    tests: [test_coding_git.py::test_a_push_to_anything_but_the_session_branch_is_refused_with_a_reason_git_prints, test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host]
+    rationale: "A push to a tag, the default branch or another branch is forwarded."
+
+  - id: M-COD21-04
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            if not proved:\n                code = rules.NOT_FAST_FORWARD\n"
+        replace: ""
+    tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host, test_coding_git.py::test_the_hosts_behind_or_diverged_answer_is_no_proof]
+    rationale: "An update that is not proved a fast-forward (a forced update) is forwarded."
+
+  - id: M-COD21-05
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "                \"identical\",\n                \"ahead\",\n            ):\n"
+        replace: "                \"identical\",\n                \"ahead\",\n                \"behind\",\n                \"diverged\",\n            ):\n"
+    tests: [test_coding_git.py::test_the_hosts_behind_or_diverged_answer_is_no_proof]
+    rationale: "The host's behind or diverged answer is taken as a proof."
+
+  - id: M-COD21-06
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if len(push.commands) != 1:\n        return COMMANDS\n"
+        replace: ""
+    tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host]
+    rationale: "A push with two commands is forwarded when its first is the session's branch."
+
+  - id: M-COD21-07
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "        push.shallow\n        or push.certificate\n"
+        replace: "        push.certificate\n"
+    tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host]
+    rationale: "A push with shallow lines is forwarded."
+
+  - id: M-COD21-08
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "        or \"push-options\" in push.capabilities\n"
+        replace: ""
+    tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host]
+    rationale: "A push with push options is forwarded."
+
+  - id: M-COD21-09
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "        push.shallow\n        or push.certificate\n        or"
+        replace: "        push.shallow\n        or"
+    tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host]
+    rationale: "A signed push, whose commands are inside its certificate, is forwarded."
+
+  - id: M-COD21-10
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        for commit in leaves[:MAX_QUESTIONS]:\n"
+        replace: "        for commit in leaves:\n"
+    tests: [test_coding_git.py::test_a_push_asks_the_host_at_most_eight_times]
+    rationale: "A push makes the proxy ask the host about every commit where the walk leaves the pack."
+
+  - id: M-COD21-11
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/pack.py
+    edits:
+      - find: "            if parent == old:\n                return True, []\n"
+        replace: "            if parent == old or len(parents) > 0:\n                return True, []\n"
+    tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host, test_coding_git.py::test_the_hosts_behind_or_diverged_answer_is_no_proof]
+    rationale: "The pack reader proves a fast-forward from any parent."
+
+  - id: M-COD22-01
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        or value.get(\"owner\") != owner_id\n"
+        replace: ""
+    tests: [test_coding_git.py::test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_and_verifier]
+    rationale: "Another owner completes a link with the state issued to this one."
+
+  - id: M-COD22-02
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/routers/git_links_router.py
+    edits:
+      - find: "await redis.getdel("
+        replace: "await redis.get("
+    tests: [test_coding_git.py::test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_and_verifier]
+    rationale: "A sign-in's state is used twice."
+
+  - id: M-COD22-03
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        or value[\"expires_at\"] <= time.time()\n"
+        replace: ""
+    tests: [test_coding_git.py::test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_and_verifier]
+    rationale: "An expired sign-in state completes a link."
+
+  - id: M-COD22-04
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "                        \"code_verifier\": verifier,\n"
+        replace: ""
+    tests: [test_coding_git.py::test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_and_verifier]
+    rationale: "The code is exchanged without the state's PKCE verifier."
+
+  - id: M-COD22-05
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    finally:\n        client.delete_user_token(user_token)\n"
+        replace: "    finally:\n        pass\n"
+    tests: [test_coding_git.py::test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_and_verifier, test_coding_git.py::test_a_sign_in_carries_its_pkce_challenge_and_the_user_token_is_deleted_at_once]
+    rationale: "The sign-in's user token stays valid at GitHub."
+
+  - id: M-COD22-06
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if binding is None or binding.owner_id != owner_id:\n"
+        replace: "    if binding is None:\n"
+    tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
+    rationale: "Another owner (a participant of the thread) reads the binding."
+
+  - id: M-COD22-07
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if full_branch == access.repository.default_branch:\n        raise GitFailure(422, TEXT_DEFAULT_BRANCH)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order]
+    rationale: "A workspace is bound to the repository's default branch."
+
+  - id: M-COD22-08
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if not access.allows(FETCH):\n        raise GitFailure(422, TEXT_REPOSITORY)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order]
+    rationale: "A workspace is bound to a repository that the owner's account cannot read."
+
+  - id: M-COD22-09
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n"
+        replace: ""
+      - file: packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py
+        find: "    id = Column(String(64), primary_key=True)\n    owner_id = Column(\n        String(64),\n        ForeignKey(\"users.id\", ondelete=\"CASCADE\"),\n"
+        replace: "    id = Column(String(64), primary_key=True)\n    owner_id = Column(\n        String(64),\n        ForeignKey(\"users.id\"),\n"
+    tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
+    rationale: "Both the erasure's own delete and the table's cascade are lost, so an erased owner's link stays where foreign keys are not enforced and blocks the erasure where they are."
+
+  - id: M-COD22-10
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        raise GitFailure(422, TEXT_INVALID)\n    link = link_of(db, owner_id)\n    if link is None:\n        raise GitFailure(409, TEXT_LINK_FIRST)\n"
+        replace: "        raise GitFailure(422, TEXT_INVALID)\n    link = link_of(db, owner_id)\n"
+    tests: [test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order]
+    rationale: "A workspace is bound without a linked account."
+
+  - id: M-COD23-01
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        if repository_id is not None:\n            body[\"repository_ids\"] = [repository_id]\n        elif repository_name is not None:\n            body[\"repositories\"] = [repository_name]\n        else:  # never a token for every repository of the installation\n            raise ValueError(\"A token is narrowed to one repository.\")\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_apps_tokens_are_narrowed_to_one_repository_and_its_contents]
+    rationale: "A token is minted for every repository of the installation."
+
+  - id: M-COD23-02
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        {\"contents\": \"write\" if level == PUSH else \"read\"},\n"
+        replace: "        {\"contents\": \"write\" if level == PUSH else \"read\", \"workflows\": \"write\"},\n"
+    tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: "A session's token may also change the repository's workflows."
+
+  - id: M-COD23-03
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if not access.allows(level):\n        raise NotAvailable()\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_sessions_token_is_kept_replaced_at_its_age_and_closed_when_access_ends]
+    rationale: "A token is minted without checking the linked account's access."
+
+  - id: M-COD23-04
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if same and isinstance(age, (int, float)) and age < config.refresh_seconds:\n"
+        replace: "    if same:\n"
+    tests: [test_coding_git.py::test_a_sessions_token_is_kept_replaced_at_its_age_and_closed_when_access_ends]
+    rationale: "A session's token is never replaced or checked again."
+
+  - id: M-COD23-05
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    for token in tokens:\n        client.revoke(token)\n"
+        replace: "    for token in tokens:\n        pass\n"
+    tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens, test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: "The tokens that the git proxy gives back are never revoked."
+
+  - id: M-COD23-06
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        finally:\n            self.revoke(check.token)\n"
+        replace: "        finally:\n            pass\n"
+    tests: [test_coding_git.py::test_an_accounts_access_is_checked_with_a_narrow_token_revoked_at_once]
+    rationale: "The token of an access check stays valid."
+
+  - id: M-COD23-07
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            # A token wider than asked, or for another repository, is never used.\n            self.revoke(token)\n            raise GitHubUnavailable(\"answer\")\n"
+        replace: "            pass\n"
+    tests: [test_coding_git.py::test_the_apps_tokens_are_narrowed_to_one_repository_and_its_contents]
+    rationale: "A token wider than asked, or for another repository, is used."
+
+  - id: M-COD23-08
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        db.rollback()\n    # The socket and its token are dealt with after the transaction has ended, never under\n    # the Run's row lock (INV-COD-23); the answer names the socket, never the token.\n    git = coding_git.session_git(\n        git_want,\n        owner_id=answer[\"owner_id\"],\n        run_id=answer[\"run_id\"],\n        attempt_id=answer[\"attempt_id\"],\n        config=git_config,\n    )\n"
+        replace: "        git = coding_git.session_git(\n            git_want,\n            owner_id=answer[\"owner_id\"],\n            run_id=answer[\"run_id\"],\n            attempt_id=answer[\"attempt_id\"],\n            config=git_config,\n        )\n        db.rollback()\n"
+    tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: "The token is minted while the admission holds the Run's row lock."
+
+  - id: M-COD23-09
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        _close(control, {\"op\": \"close_all\"}, _app_for_revocation())\n"
+        replace: "        _close(control, {\"op\": \"close_all\"}, None)\n"
+    tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
+    rationale: "With the switch off, the sockets close but their tokens are not revoked."
+
+  - id: M-COD23-10
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        db.commit()\n    close_owner(owner_id)\n"
+        replace: "        db.commit()\n"
+    tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
+    rationale: "Deleting a link keeps the owner's sessions and their tokens."
+
+  - id: M-COD23-11
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    close_owner_later(user_id)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
+    rationale: "An owner entering erasure keeps their git sockets and tokens."
+
+  - id: M-COD23-12
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        expires_at=min(float(expires_at), now + MAX_GRANT_SECONDS),\n"
+        replace: "        expires_at=float(expires_at),\n"
+    tests: [test_coding_git.py::test_owner_erasure_switch_off_and_expiry_close_sockets]
+    rationale: "The git proxy uses a token for as long as the host says, past an hour."
+
+  - id: M-COD23-13
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            trust_env=False,\n"
+        replace: "            trust_env=True,\n"
+    tests: [test_coding_git.py::test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings]
+    rationale: "GitHub is reached through the environment's proxy settings."
+
+  - id: M-COD23-14
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "from .settings import GitBounds\n"
+        replace: "from .settings import GitBounds\nfrom src.api.entities_api.services import coding_git  # noqa: F401\n"
+    tests: [test_coding_git.py::test_the_git_proxy_imports_no_part_of_core_that_could_read_the_apps_key]
+    rationale: "The git proxy imports Core's git service, which reads the app's key."
+
+  - id: M-COD23-15
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if replaced:\n        # Sessions were checked against the old account: their tokens go now.\n        close_owner(owner_id, config)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
+    rationale: "A new link keeps the sessions that were checked against the old account."
+
+  - id: M-COD23-16
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if same:\n        answer = control.ask(\n"
+        replace: "    log.info(\"Git token for the session: %s\", token.token)\n    if same:\n        answer = control.ask(\n"
+    tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: "A session's token reaches the log."
+
+  - id: M-COD24-01
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        code = rules.PUSH_SIZE if over else rules.push_refusal(push, grant.branch)\n"
+        replace: "        code = rules.push_refusal(push, grant.branch)\n"
+    tests: [test_coding_git.py::test_a_push_over_its_size_is_refused_whole_and_pushes_are_counted]
+    rationale: "A push over its size is not refused as one."
+
+  - id: M-COD24-02
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        if len(window) >= self.bounds.requests_per_minute:\n            return rules.TOO_MANY\n"
+        replace: ""
+    tests: [test_coding_git.py::test_requests_over_the_rate_are_refused_and_logged_once_a_second]
+    rationale: "A session's requests per minute are not bounded."
+
+  - id: M-COD24-03
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        if session.pushes >= self.bounds.pushes:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_git.py::test_a_push_over_its_size_is_refused_whole_and_pushes_are_counted]
+    rationale: "A session's pushes are not bounded."
+
+  - id: M-COD24-04
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            if session.bytes_in > self.bounds.bytes_in:\n                raise _Cut(rules.BUDGET)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_bytes_in_are_bounded_during_a_fetch_and_after_it]
+    rationale: "A fetch runs on past the session's bytes."
+
+  - id: M-COD24-05
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        if push is not None:\n            line[\"old\"] = push.get(\"old_commit\")\n"
+        replace: "        if push is not None:\n            line[\"branch\"] = push.get(\"branch\")\n            line[\"old\"] = push.get(\"old_commit\")\n"
+    tests: [test_coding_git.py::test_log_lines_hold_no_path_name_header_value_body_or_token]
+    rationale: "A push's log line names the branch."
+
+  - id: M-COD24-06
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        found.append(details)\n    return found[:MAX_PUSH_EVENTS]\n"
+        replace: "        details[\"branch\"] = push.get(\"branch\")\n        found.append(details)\n    return found[:MAX_PUSH_EVENTS]\n"
+      - find: "            \"git\",\n            \"git_requests\",\n"
+        replace: "            \"git\",\n            \"branch\",\n            \"git_requests\",\n"
+        file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    tests: [test_coding_git.py::test_each_push_is_one_event_without_a_name_and_only_the_client_sees_the_branch]
+    rationale: "The ledger's push event keeps the branch's name."
+
+  - id: M-COD24-07
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            clean_push(r) for r in (records if isinstance(records, list) else [])\n"
+        replace: "            r for r in (records if isinstance(records, list) else [])\n"
+    tests: [test_coding_git.py::test_core_reads_only_checked_push_records_and_totals_from_the_proxy]
+    rationale: "Core takes the proxy's push records as they come, unchecked."
+
+  - id: M-COD24-08
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            result[name] = value\n"
+        replace: "            pass\n"
+    tests: [test_coding_git.py::test_core_reads_only_checked_push_records_and_totals_from_the_proxy]
+    rationale: "The session's closing event loses its git totals."
+
+  - id: M-COD24-09
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/gitproxy/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or int(value) <= 0:\n"
+        replace: "    if not value.isdecimal():\n"
+    tests: [test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: "An operator's bound of 0 is taken, and leaves the session unbounded."
+
+  - id: M-COD25-01
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "    _owned_thread(db, thread_id, owner_id)\n    try:\n        opened = coding_git.open_pull_request(\n"
+        replace: "    try:\n        opened = coding_git.open_pull_request(\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "The route acts on another owner's thread instead of answering it like a missing one."
+
+  - id: M-COD25-02
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    config = _usable(owner_id)\n    assert config.app is not None\n    if (\n        not isinstance(title, str)\n"
+        replace: "    config = git_config()\n    if (\n        not isinstance(title, str)\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "A pull request is opened while git is off, or for an owner that git is not permitted to."
+
+  - id: M-COD25-03
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if not access.allows(PUSH):\n        raise GitFailure(422, TEXT_REPOSITORY_WRITE)\n    head = binding.branch\n"
+        replace: "    if not access.allows(FETCH):\n        raise GitFailure(422, TEXT_REPOSITORY_WRITE)\n    head = binding.branch\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "An account that can only read the repository has pull requests opened on it by the app."
+
+  - id: M-COD25-04
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            {\"pull_requests\": \"write\"},\n"
+        replace: "            {\"pull_requests\": \"write\", \"contents\": \"write\"},\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "The pull request's token may also write the repository's contents."
+
+  - id: M-COD25-05
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            {\"pull_requests\": \"write\"},\n            repository_id=binding.repository_id,\n"
+        replace: "            {\"pull_requests\": \"write\"},\n            repository_name=binding.full_name,\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "The token is narrowed by the repository's name, which another repository can take after a rename, not by its id."
+
+  - id: M-COD25-06
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    finally:\n        client.revoke(token.token)\n    return {\n        \"number\": found.number,\n"
+        replace: "    finally:\n        pass\n    return {\n        \"number\": found.number,\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "The pull request's token stays live for its hour after the answer."
+
+  - id: M-COD25-07
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if target == head:\n        raise GitFailure(422, TEXT_PULL_BASE)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "A pull request from the branch into itself is sent to GitHub, with a token minted for it."
+
+  - id: M-COD25-08
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        if found is None:\n            found = client.open_pull_request(\n"
+        replace: "        if True:\n            found = client.open_pull_request(\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "Asked again, Core opens a second pull request instead of answering the open one."
+
+  - id: M-COD25-09
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            or url.lower() != f\"{WEB}/{full_name}/pull/{number}\".lower()\n"
+        replace: ""
+    tests: [test_coding_git.py::test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base]
+    rationale: "Core answers whatever address GitHub's answer holds, which may point anywhere."
+
+  - id: M-COD25-10
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            or head_ref != head\n"
+        replace: ""
+    tests: [test_coding_git.py::test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base]
+    rationale: "A pull request from another branch is answered as the session's."
+
+  - id: M-COD25-11
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            or base_ref != base\n"
+        replace: ""
+    tests: [test_coding_git.py::test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base]
+    rationale: "A pull request into another base is answered as the one asked for."
+
+  - id: M-COD25-12
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        if error.get(\"code\") == \"invalid\" and error.get(\"field\") in (\"head\", \"base\"):\n            return str(error[\"field\"])\n"
+        replace: "        if error.get(\"code\") == \"invalid\" and error.get(\"field\") in (\"head\", \"base\"):\n            return \"base\"\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order, test_coding_git.py::test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base]
+    rationale: "A branch that was never pushed reads as a missing base."
+
+  - id: M-COD25-13
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "                \"head\": f\"{full_name.split('/', 1)[0]}:{head}\",\n"
+        replace: "                \"head\": head,\n"
+    tests: [test_coding_git.py::test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base]
+    rationale: "The search for the open pull request does not name the repository's owner, so a fork's branch of the same name can match."
+
+  - id: M-COD25-14
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if base is not None and not valid_ref_name(base, MAX_REF_CHARS):\n        raise GitFailure(422, TEXT_INVALID)\n    binding = binding_of(db, thread_id, owner_id)\n"
+        replace: "    binding = binding_of(db, thread_id, owner_id)\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "A base that is no branch name (an option, a path, a reflog expression) is sent to GitHub."
+
+  - id: M-COD25-15
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        or not title.strip()\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "A blank title is sent to GitHub."
+
+  - id: M-COD25-16
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "    model_config = ConfigDict(extra=\"forbid\")\n    title: str = Field(min_length=1, max_length=coding_git.MAX_TITLE_CHARS)\n"
+        replace: "    title: str = Field(min_length=1, max_length=coding_git.MAX_TITLE_CHARS)\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "A request that names a head is taken, its head silently dropped, instead of refused."
+
+  - id: M-COD25-17
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        raise GitFailure(409, TEXT_PULL_REQUESTS) from None\n"
+        replace: "        raise GitFailure(422, TEXT_REPOSITORY_WRITE) from None\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: "An app without the Pull requests permission reads as a repository that the owner cannot use."
+
+  - id: M-PI16-01
+    invariant: PI-16
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if run_declaration(run) is None:\n        return\n    from sqlalchemy import event\n"
+        replace: "    return\n    from sqlalchemy import event\n"
+    tests: [test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits]
+    rationale: A Run's end never reaches the sandbox, so its session runs on until it is idle.
+
+  - id: M-PI16-02
+    invariant: PI-16
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if status in harness_vocabulary.TERMINAL_RUN_STATUSES:\n            return _close_session(run.id, None, \"run_ended\")\n"
+        replace: "        if status in harness_vocabulary.TERMINAL_RUN_STATUSES:\n            _deny_sandbox()\n"
+    tests: [test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session]
+    rationale: A call of a Run that ended is refused, and the session it finds is left running.
+
+  - id: M-PI16-03
+    invariant: PI-16
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        session.measure_cpu()\n        await session.kill()\n"
+        replace: "        session.measure_cpu()\n"
+    tests: [test_coding_agent.py::test_closing_a_runs_sessions_kills_their_processes_and_reports_why]
+    rationale: A closed session is forgotten, and its processes keep running.
+
+  - id: M-PI16-04
+    invariant: PI-16
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            coding_tool.close_after_commit(\n                db,\n                run,\n                \"cancelled\" if status == StatusEnum.cancelled else \"run_ended\",\n            )\n"
+        replace: "            pass\n"
+    tests: [test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits]
+    rationale: The Run's status change does not ask the sandbox to close its sessions.
+
+  - id: M-PI16-05
+    invariant: PI-16
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                os.chdir(self.config[\"workspace\"])\n                default_signals()\n"
+        replace: "                os.chdir(self.config[\"workspace\"])\n"
+    tests: [test_coding_agent.py::test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored]
+    rationale: The shell inherits the signals that the helper's interpreter and the service ignored, so a job survives the hang-up of a closed session's terminal.
+
+  # ---------------------------------------------------------------- the coding agent (spec 016, phase 3): context condensation
+  - id: M-COD12-01
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        return sorted({p for p in (self.first, self.request) if p is not None})\n"
+        replace: "        return sorted({p for p in (self.request,) if p is not None})\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: Once a summary or a truncation covers it, the task is left out of the context, as the legacy truncation leaves it out.
+
+  - id: M-COD12-02
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        tool = item.role == \"assistant\" and bool(_tool_calls(item.payload))\n"
+        replace: "        tool = False\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: A tool call and its answers are separate units, so a boundary may fall between them and an answer reaches the model without its call.
+
+  - id: M-COD12-03
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    margin = max(MIN_MARGIN, math.ceil(window * MARGIN_SHARE))\n"
+        replace: "    margin = 0\n"
+    tests: [test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults]
+    rationale: The budget keeps no margin for the estimate's error, so a context that the estimate fits may pass the window.
+
+  - id: M-COD12-04
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        start = exchanges[-keep_recent].start\n"
+        replace: "        start = exchanges[-1].start\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: Masking reaches the newest exchanges, so the model loses the outputs it is working from.
+
+  - id: M-COD12-05
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if type(deployment_window) is int and deployment_window > 0:  # noqa: E721\n"
+        replace: "        if False:\n"
+    tests: [test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults]
+    rationale: A deployment's own window is ignored for the operator's limits or the default, so a smaller deployment gets contexts it cannot hold.
+
+  - id: M-COD12-06
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if target >= condense_at:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_condensation.py::test_the_settings_refuse_what_could_break_a_context_and_keep_their_defaults]
+    rationale: A target that is not below the start is kept, so every call condenses again.
+
+  - id: M-COD12-07
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if size > config.condense_at * budget:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: The context is never condensed, so a long coding Run sends contexts over its model's window.
+
+  - id: M-COD12-08
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                if not getattr(self, \"_coding\", None):\n"
+        replace: "                if True:\n"
+    tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
+    rationale: The vLLM worker's local admission cuts a coding Run's condensed context again and leaves out its task.
+
+  - id: M-COD13-01
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    runs = select(Run.id).where(Run.thread_id == thread_id, Run.user_id == owner_id)\n"
+        replace: "    runs = select(Run.id).where(Run.thread_id == thread_id)\n"
+    tests: [test_coding_condensation.py::test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary]
+    rationale: An event of another owner's Run makes a message of the thread a trusted summary that hides its history.
+
+  - id: M-COD13-02
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    runs = select(Run.id).where(Run.thread_id == thread_id, Run.user_id == owner_id)\n"
+        replace: "    runs = select(Run.id).where(Run.user_id == owner_id)\n"
+    tests: [test_coding_condensation.py::test_a_message_that_no_event_of_its_thread_and_owner_records_is_ordinary]
+    rationale: An event of the owner's Run on another thread makes a message of this thread a trusted summary.
+
+  - id: M-COD13-03
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                or digest(content) != event.evidence_sha256.lower()\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_a_summary_hides_history_only_while_an_event_of_its_thread_and_owner_records_it]
+    rationale: A summary whose content was changed after its event still hides the history.
+
+  - id: M-COD13-04
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if \"condensation\" in (message.meta_data or {}):\n            raise HTTPException(\n                status_code=422, detail=\"Reserved condensation metadata\"\n            )\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_a_client_cannot_write_the_reserved_condensation_key]
+    rationale: A client writes the reserved metadata key of a summary.
+
+  - id: M-COD13-05
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if conversation.minimal_size(system) > budget:\n"
+        replace: "        if False:\n"
+      - find: "        if cut is None:\n            self._context_exhausted = True\n"
+        replace: "        if cut is None:\n            return conversation, size\n            self._context_exhausted = True\n"
+    tests: [test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call]
+    rationale: A context that cannot fit is sent over budget instead of ending the Run.
+
+  - id: M-COD13-06
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if self._context_exhausted:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call]
+    rationale: When a worker reports the failure as a frame, the Run fails without the reason code context_exhausted.
+
+  - id: M-COD13-07
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            self._managed_request_options(model, max_tokens)\n"
+        replace: "            self._managed_request_options(\n                model, self._completion_budget(self._condensation_requested_model)\n            )\n"
+    tests: [test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
+    rationale: The summary call takes the Run's completion budget instead of the summary's own.
+
+  - id: M-COD13-08
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                **({\"usage_attempt_id\": attempt_id} if attempt_id else {}),\n"
+        replace: "                **{},\n"
+    tests: [test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
+    rationale: The event of a summary does not name the accounted attempt of its call.
+
+  - id: M-COD13-09
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                    base_url=base_url,\n                    tools=[],\n"
+        replace: "                    base_url=self.base_url,\n                    tools=[],\n"
+    tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
+    rationale: A local coding Run's summary call goes to the configured server instead of the deployment that the operator's registry resolved.
+
+  - id: M-COD13-10
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                    base_url=base_url,\n                    tools=[],\n"
+        replace: "                    base_url=base_url,\n                    tools=None,\n"
+    tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
+    rationale: The summary call is offered the Run's tools, so the model may call one instead of writing the summary.
+
+  - id: M-COD13-11
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            self._condensation_local_model = model\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_an_ollama_coding_runs_summary_goes_to_the_runs_own_model]
+    rationale: The Ollama worker does not tell the condensation its model, so a coding Run's summary is never made.
+
+  - id: M-PI19-01
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if coding and trunk and not synthesis:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
+    rationale: A coding Run's context goes through the legacy truncation, which leaves out the task first.
+
+  - id: M-INF02-01
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                bind_accounting_harness(\n                    run_id=run_id,\n                    owner_user_id=harness.owner_id,\n                    epoch_id=harness.epoch_id,\n                    actor_id=harness.actor_id,\n                    assistant_id=harness.assistant_id,\n                )\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt, test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
+    rationale: An Agent Mode Run's calls are claimed without the harness's actor, so the ledger refuses every managed call of the Run (GAP-54).
+
+  - id: M-INF02-02
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "                        and_(\n                            ExecutionActor.slot == harness_vocabulary.ACTOR_SLOT,\n                            ExecutionActor.execution_role\n                            == harness_vocabulary.ACTOR_ROLE,\n                        ),\n"
+        replace: ""
+    tests: [test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt, test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools, test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to]
+    rationale: The ledger accepts only a supervisor as a root actor, so every call of an Agent Mode Run is refused (GAP-54).
+
+  - id: M-INF02-03
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "                    or_(\n                        and_(\n                            ExecutionActor.slot == \"supervisor\",\n                            ExecutionActor.execution_role.in_(\n                                (\"research_supervisor\", \"senior_engineer\")\n                            ),\n                        ),\n                        and_(\n                            ExecutionActor.slot == harness_vocabulary.ACTOR_SLOT,\n                            ExecutionActor.execution_role\n                            == harness_vocabulary.ACTOR_ROLE,\n                        ),\n                    ),\n"
+        replace: "                    ExecutionActor.slot.is_not(None),\n"
+    tests: [test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to]
+    rationale: Any live actor of the attempt is accepted as its root actor, so a call bound to another actor is accounted as the Run's.

@@ -1,5 +1,6 @@
 """Coding agent context, phase 2c (specs/016-coding-agent): pushes from coding sessions through
-the platform's git proxy, INV-COD-19 to INV-COD-24.
+the platform's git proxy, INV-COD-19 to INV-COD-24, and pull requests from a workspace's branch
+(tasks T074), INV-COD-25.
 
 Five kinds of proof, each over production code:
 
@@ -15,8 +16,9 @@ Five kinds of proof, each over production code:
   log. A canary token is the session's credential: it reaches the stand-in and nothing else.
 * Core's side: the declaration's ``git`` field, the GitPolicy at admission, the operator's app
   over a scripted GitHub (tokens narrowed to one repository and its contents, checked before each
-  mint, replaced and revoked), the link's state rules with PKCE, and the owner scoping of links
-  and bindings (INV-COD-19, INV-COD-22, INV-COD-23).
+  mint, replaced and revoked), the link's state rules with PKCE, the owner scoping of links
+  and bindings, and the pull requests that an owner opens from a workspace's branch (INV-COD-19,
+  INV-COD-22, INV-COD-23, INV-COD-25).
 * The sandbox service: a session's git socket mounted alone, the guest's variables, the relay's
   configuration and ``git_changed`` (INV-COD-19).
 * The record: the proxy's log lines, the push events and the session's totals (INV-COD-24).
@@ -1698,7 +1700,11 @@ class ScriptedGitHub:
     """api.github.com and github.com's sign-in as the operator's app meets them. The app's JSON
     Web Token is verified with the app's public key; installation tokens are live until revoked
     and reach only the repository they were minted for; a sign-in's code is bound to its PKCE
-    challenge and used once; user tokens are live until deleted."""
+    challenge and used once; user tokens are live until deleted. Pull requests (tasks T074) are
+    listed and opened only with a live token that carries ``pull_requests``, which the
+    installation grants only while ``pull_requests`` is true; a branch is on GitHub once it is in
+    ``branches``, and ``ahead`` says whether a branch has commits that its base lacks.
+    """
 
     def __init__(self, public_key: str):
         self.public_key = public_key
@@ -1724,6 +1730,12 @@ class ScriptedGitHub:
         self.redirect: str | None = None
         self.on_mint = None
         self.count = 0
+        self.pull_requests = True
+        self.branches = {"main", "develop", "release"}
+        self.ahead = True
+        self.pulls: list[dict] = []
+        #: Fields that replace those of every pull request that GitHub answers.
+        self.tamper: dict | None = None
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -1813,14 +1825,17 @@ class ScriptedGitHub:
                     or n.split("/")[1] in body.get("repositories", [])
                 )
             ]
-            if len(chosen) != 1:
+            if len(chosen) != 1 or (
+                "pull_requests" in body["permissions"] and not self.pull_requests
+            ):
+                # Also GitHub's answer for a permission the installation was not granted.
                 return httpx.Response(422, json={"message": "Unprocessable"})
             self.count += 1
             token = f"ghs_mintedCanary{self.count:04d}"
             granted = dict(body["permissions"], metadata="read")
             if self.wider:
                 granted["workflows"] = "write"
-            self.live[token] = {"repository_id": chosen[0]["id"]}
+            self.live[token] = {"repository_id": chosen[0]["id"], "granted": granted}
             self.minted.append(
                 {"installation": installation, "body": body, "token": token}
             )
@@ -1851,6 +1866,8 @@ class ScriptedGitHub:
             self.deleted_user_tokens.append(token)
             self.user_tokens.pop(token, None)
             return httpx.Response(204)
+        if path.startswith("/repos/") and path.endswith("/pulls"):
+            return self._pulls(request, bearer, path)
         if method == "GET" and path.startswith("/repos/"):
             if self.redirect is not None:
                 return httpx.Response(301, headers={"location": self.redirect})
@@ -1869,6 +1886,73 @@ class ScriptedGitHub:
                     return httpx.Response(404)
                 return httpx.Response(200, json={"permission": level})
         return httpx.Response(404)
+
+    def _pull(self, pull: dict) -> dict:
+        answer = {
+            "number": pull["number"],
+            "html_url": f"https://github.com/{REPOSITORY}/pull/{pull['number']}",
+            "state": "open",
+            "draft": pull["draft"],
+            "title": pull["title"],
+            "head": {"ref": pull["head"], "label": f"acme:{pull['head']}"},
+            "base": {"ref": pull["base"], "label": f"acme:{pull['base']}"},
+        }
+        return dict(answer, **(self.tamper or {}))
+
+    def _pulls(self, request: httpx.Request, bearer: str, path: str) -> httpx.Response:
+        """``GET`` and ``POST /repos/{owner}/{repo}/pulls``, with GitHub's refusals."""
+        live = self.live.get(bearer)
+        repository = self.repositories.get(path[len("/repos/") : -len("/pulls")])
+        if live is None:
+            return httpx.Response(401)
+        if "pull_requests" not in live["granted"]:
+            return httpx.Response(403, json={"message": "Resource not accessible"})
+        if repository is None or repository["id"] != live["repository_id"]:
+            return httpx.Response(404)
+        if request.method == "GET":
+            query = request.url.params
+            found = [
+                self._pull(p)
+                for p in self.pulls
+                if query.get("state") == "open"
+                and query.get("head") == f"acme:{p['head']}"
+                and query.get("base") in (None, p["base"])
+            ]
+            return httpx.Response(200, json=found[: int(query.get("per_page", 30))])
+        body = json.loads(request.content)
+        head, base = body["head"], body["base"]
+
+        def refused(**error):
+            return httpx.Response(
+                422,
+                json={
+                    "message": "Validation Failed",
+                    "errors": [dict(resource="PullRequest", **error)],
+                },
+            )
+
+        if head not in self.branches:
+            return refused(field="head", code="invalid")
+        if base not in self.branches:
+            return refused(field="base", code="invalid")
+        if head == base or not self.ahead:
+            return refused(
+                code="custom", message=f"No commits between {base} and {head}"
+            )
+        if any(p["head"] == head and p["base"] == base for p in self.pulls):
+            return refused(
+                code="custom", message=f"A pull request already exists for acme:{head}."
+            )
+        pull = {
+            "number": len(self.pulls) + 1,
+            "head": head,
+            "base": base,
+            "title": body["title"],
+            "body": body.get("body"),
+            "draft": body.get("draft", False),
+        }
+        self.pulls.append(pull)
+        return httpx.Response(201, json=self._pull(pull))
 
 
 @pytest.fixture
@@ -2618,6 +2702,213 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
     assert cloned[-1]["token"] in github.revoked and control.proxy.sessions == {}
     db.expire_all()
     assert coding_git.binding_of(db, thread.id, owner.id) is None
+
+
+# --- pull requests from a workspace's branch (tasks T074; INV-COD-25) ----------------------------
+
+
+@pytest.mark.invariant("INV-COD-25", "INV-COD-22")
+def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order(
+    db, make, git_env, github, control, caplog
+):
+    from fastapi import Response
+    from src.api.entities_api.services import coding_git
+
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    caplog.set_level(logging.DEBUG)
+    owner, other = make.user(), make.user()
+    thread, unbound = make.thread(owner), make.thread(owner)
+    responses: list = []
+
+    def ask(user, thread_id=None, **body):
+        body.setdefault("title", "Fix the parser")
+        chosen = thread_id or thread.id
+        response = Response()
+        response.status_code = None  # as FastAPI hands it to a route
+        responses.append(response)
+        return answer(
+            routes.open_pull_request,
+            chosen,
+            routes.PullRequestOpen(**body),
+            response,
+            db=db,
+            auth_key=principal(user.id),
+            asked=(chosen,),
+        )
+
+    git_env(CODING_GIT_ENABLED="false")
+    assert ask(owner) == (403, coding_git.TEXT_NOT_ENABLED)
+    git_env(CODING_GIT_ENABLED="true")
+    assert ask(other) == (404, routes.TEXT_THREAD_MISSING)
+    assert ask(owner, title="   ") == (422, coding_git.TEXT_TITLE)
+    for base in ("../main", "--upload-pack=x", "main@{1}", "a b"):
+        assert ask(owner, base=base) == (422, coding_git.TEXT_INVALID), base
+    assert ask(owner, thread_id=unbound.id) == (409, coding_git.TEXT_NOT_BOUND)
+    _binding_row(db, owner.id, thread.id)
+    assert ask(owner) == (409, coding_git.TEXT_LINK_FIRST)
+    _link_row(db, owner.id)
+    unavailable = (422, coding_git.TEXT_REPOSITORY_WRITE)
+    github.installations.pop(REPOSITORY)
+    assert ask(owner) == unavailable
+    github.installations[REPOSITORY] = INSTALLATION
+    # Reading the repository is not enough: a pull request needs write access.
+    github.permission[LOGIN] = "read"
+    assert ask(owner) == unavailable
+    github.permission[LOGIN] = "write"
+    assert ask(owner, base=BRANCH) == (422, coding_git.TEXT_PULL_BASE)
+    github.pull_requests = False
+    assert ask(owner) == (409, coding_git.TEXT_PULL_REQUESTS)
+    github.pull_requests = True
+    github.down = True
+    assert ask(owner) == (503, coding_git.TEXT_UNAVAILABLE)
+    github.down = False
+    # Every check so far ran before a token for pull requests was minted.
+    assert github.tokens(pull_requests="write") == [] and github.pulls == []
+
+    # The session has not pushed its branch yet.
+    assert ask(owner) == (409, coding_git.TEXT_NOT_PUSHED)
+    github.branches.add(BRANCH)
+    found, opened = ask(owner, body="It parses again.")
+    assert found is None and responses[-1].status_code is None  # the route's 201
+    assert opened == {
+        "number": 1,
+        "url": f"https://github.com/{REPOSITORY}/pull/1",
+        "head": BRANCH,
+        "base": "main",
+        "draft": False,
+        "created": True,
+    }
+    (pull,) = github.pulls
+    assert (pull["head"], pull["base"], pull["title"], pull["body"]) == (
+        BRANCH,
+        "main",
+        "Fix the parser",
+        "It parses again.",
+    )
+    # Each token: minted for one request after its checks, for this repository and its pull
+    # requests only, used only for pull requests and revoked before the answer.
+    tokens = github.tokens(pull_requests="write")
+    assert len(tokens) == 2
+    for minted in github.minted:
+        if "pull_requests" in minted["body"]["permissions"]:
+            assert minted["body"] == {
+                "permissions": {"pull_requests": "write"},
+                "repository_ids": [REPOSITORY_ID],
+            }
+    assert set(tokens) <= set(github.revoked)
+    used = {
+        r.headers["authorization"].removeprefix("Bearer ")
+        for r in github.requests
+        if r.url.path == f"/repos/{REPOSITORY}/pulls"
+    }
+    assert used == set(tokens)
+    # Never handed to a proxy or a session, answered or logged.
+    assert control.proxy.sessions == {}
+    told = json.dumps(opened) + caplog.text
+    assert not any(token in told for token in tokens)
+
+    # Asked again: the open pull request is answered, not opened twice.
+    assert ask(owner) == (None, dict(opened, created=False))
+    assert responses[-1].status_code == 200 and len(github.pulls) == 1
+    found, draft = ask(owner, title="Try the other base", base="develop", draft=True)
+    assert (draft["number"], draft["base"], draft["draft"], draft["created"]) == (
+        2,
+        "develop",
+        True,
+        True,
+    )
+    # GitHub's refusals get fixed texts, and their tokens are revoked too.
+    assert ask(owner, base="missing") == (422, coding_git.TEXT_NO_BASE)
+    github.ahead = False
+    assert ask(owner, base="release") == (409, coding_git.TEXT_NO_COMMITS)
+    assert set(github.tokens(pull_requests="write")) <= set(github.revoked)
+    # The head is always the workspace's branch: a request cannot name another.
+    assert {p["head"] for p in github.pulls} == {BRANCH}
+    with pytest.raises(ValueError):
+        routes.PullRequestOpen(title="x", head="main")
+    # Another owner, a participant of nothing here, still gets the missing thread's answer.
+    assert ask(other) == (404, routes.TEXT_THREAD_MISSING)
+
+
+@pytest.mark.invariant("INV-COD-25")
+def test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base(
+    app_key,
+):
+    from src.api.entities_api.services import github_app
+
+    scripted = ScriptedGitHub(app_key[1])
+    scripted.branches.add(BRANCH)
+    client = github_app.GitHubApp(_app(app_key), transport=scripted.transport())
+    token = client.mint(
+        INSTALLATION, {"pull_requests": "write"}, repository_id=REPOSITORY_ID
+    )
+    opened = client.open_pull_request(
+        REPOSITORY,
+        head=BRANCH,
+        base="main",
+        title="Fix the parser",
+        body=None,
+        draft=False,
+        token=token.token,
+    )
+    assert opened == github_app.PullRequest(
+        1, f"https://github.com/{REPOSITORY}/pull/1", BRANCH, "main", False
+    )
+    sent = json.loads(scripted.requests[-1].content)
+    assert sent == {
+        "title": "Fix the parser",
+        "head": BRANCH,
+        "base": "main",
+        "draft": False,
+    }
+    assert client.find_pull_request(REPOSITORY, BRANCH, "main", token.token) == opened
+    assert client.find_pull_request(REPOSITORY, BRANCH, "develop", token.token) is None
+    # The search names the repository's own owner with the branch, open ones only.
+    query = scripted.requests[-1].url.params
+    assert (query["head"], query["base"], query["state"]) == (
+        f"acme:{BRANCH}",
+        "develop",
+        "open",
+    )
+    # An answer about another repository, branch or base, or with an address anywhere but
+    # the repository's pull request on GitHub, is not used.
+    for tamper in (
+        {"html_url": f"https://evil.example/{REPOSITORY}/pull/1"},
+        {"html_url": "https://github.com/acme/other/pull/1"},
+        {"html_url": f"https://github.com/{REPOSITORY}/pull/2"},
+        {"head": {"ref": "main"}},
+        {"base": {"ref": "develop"}},
+        {"number": True},
+        {"draft": "no"},
+    ):
+        scripted.tamper = tamper
+        with pytest.raises(github_app.GitHubUnavailable):
+            client.find_pull_request(REPOSITORY, BRANCH, "main", token.token)
+    scripted.tamper = None
+    # A token without the permission reaches no pull request.
+    contents = client.mint(
+        INSTALLATION, {"contents": "read"}, repository_id=REPOSITORY_ID
+    )
+    with pytest.raises(github_app.NotAvailable):
+        client.find_pull_request(REPOSITORY, BRANCH, "main", contents.token)
+    # GitHub's refusals are told apart by their fields, never by other words.
+    for errors, kind in (
+        ([{"resource": "PullRequest", "field": "head", "code": "invalid"}], "head"),
+        ([{"resource": "PullRequest", "field": "base", "code": "invalid"}], "base"),
+        ([{"code": "custom", "message": "No commits between main and x"}], "commits"),
+        (
+            [{"code": "custom", "message": "A pull request already exists for a:b."}],
+            "exists",
+        ),
+        ([{"code": "custom", "message": "Something else"}], "other"),
+        ([{"field": "title", "code": "missing_field"}], "other"),
+        ("not a list", "other"),
+    ):
+        refusal = httpx.Response(
+            422, json={"message": "Validation Failed", "errors": errors}
+        )
+        assert github_app._refusal_kind(refusal) == kind, errors
+    assert github_app._refusal_kind(httpx.Response(422, content=b"<html>")) == "other"
 
 
 def _git_run(db, make, *, git="push", mode="build", owner=None):

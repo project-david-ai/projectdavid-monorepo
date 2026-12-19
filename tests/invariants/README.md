@@ -4,11 +4,13 @@ Executable form of the constitution (`.specify/memory/constitution.md`) and of t
 in `specs/` (the overview in `001-platform-baseline/`, one spec per bounded context in `002` to
 `016`). Every invariant in `invariants.yaml` is proved by at least one
 test here; known gaps are strict expected failures; `mutation/kill_list.yaml` lists the faults
-the suite is required to catch.
+the suite is required to catch, with the rest of the same list in `mutation/kill_list_*.yaml`
+(`kill_list_coding.yaml` holds the coding agent's), so that no file passes the 500 KB that the
+repository's pre-commit check allows.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 2 min)
-python -m pytest                     # plus the 976 required mutants (about 20 min on 4 cores)
+python -m pytest                     # plus the 993 required mutants (about 20 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);
