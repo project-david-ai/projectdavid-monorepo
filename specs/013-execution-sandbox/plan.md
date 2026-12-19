@@ -141,6 +141,14 @@ rules that refuse every other private range (INV-COD-15 in the context `coding`,
 kernel by `apps/core/tests/sandbox_isolation/test_egress_rules.py`). This context's invariants and
 mutants are unchanged.
 
+The operator's git host (016 T072, the same day) needs no amendment: the sandbox container, its
+mounts and its network do not change. The sandbox service carries the deployment's git host from
+Core's admission answer and clone request to the session's git configuration and the clone (an
+exact host name, checked again by the service), and the git proxy's own rules let through exactly
+the networks that the operator listed for a GitHub Enterprise Server, ahead of the rules that
+refuse every other private range (INV-COD-26 in the context `coding`). This context's invariants
+and mutants are unchanged.
+
 Principle IX is new with this work and was widened when the gaps were closed (constitution
 v1.2.0): the default runtime is the isolating one, a runtime that does not isolate runs generated
 code only behind an explicit acknowledgement, and every runtime is bounded by default. No existing

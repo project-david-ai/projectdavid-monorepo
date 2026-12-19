@@ -636,6 +636,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Sources: `src/rest/data/fpt-2022-11-28/pulls.json`, `src/rest/data/fpt-2022-11-28/apps.json` and
   `content/apps/using-github-apps/approving-updated-permissions-for-a-github-app.md` of
   https://github.com/github/docs.
+- **O35** (read 2026-12-19 while T072 was built, in GitHub's documentation as its content files
+  give it, and in GitLab's) GitHub Enterprise Server serves the REST API of version 2022-11-28 at
+  `https://HOSTNAME/api/v3`, with every call that Core and the git proxy make to github.com's: the
+  app's installation on a repository, an installation token narrowed to repository ids and
+  permissions and its revocation, the repository, an account's permission on it, the comparison of
+  two commits, pull requests, the signed-in user and the deletion of an app's user token (the REST
+  data of release 3.19, the oldest that was supported when read; 3.19 to 3.23 were). Its sign-in
+  and git are at the host's own name, under the same paths as github.com's. GitHub Enterprise Cloud
+  with data residency serves an enterprise at its own subdomain `SUBDOMAIN.ghe.com`, with its REST
+  API at `api.SUBDOMAIN.ghe.com`, and git over SSH as the user `SUBDOMAIN`
+  (`SUBDOMAIN@SUBDOMAIN.ghe.com:OWNER/REPO.git`) instead of `git`. PKCE for an app's sign-in is
+  documented for github.com and GitHub Enterprise Cloud, not for GitHub Enterprise Server: Core
+  sends the challenge to every host, and a server that ignores it still exchanges the code only
+  with the app's client secret, for the state that Core issued to the owner (whether a server checks
+  the challenge is not verified from here). GitLab mints no token like an installation token: an
+  OAuth token acts for a user on every project that the user can reach, for two hours, with a
+  refresh token; a project access token is narrowed to one project, but only a person's personal
+  access token can create one through the API, and it expires on a date, never within the hour.
+  Bitbucket Cloud's access tokens for a repository are made by its administrator in its settings,
+  and its OAuth tokens act for a user. Sources: `src/rest/data/ghes-3.19-2022-11-28/` (apps,
+  repos, collaborators, commits, pulls, users), `data/variables/enterprise.yml`,
+  `data/features/pkce_support.yml` and `content/admin/data-residency/network-details-for-ghecom.md`
+  of https://github.com/github/docs; `doc/api/project_access_tokens.md` and `doc/api/oauth2.md` of
+  https://gitlab.com/gitlab-org/gitlab.
 
 ## 4. Decisions
 
@@ -1016,7 +1040,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **D58 Only github.com in phase 2c.** The app, the sign-in and the proxy's upstream are GitHub's.
   GitHub Enterprise Server on a private network would need the operator's private origins of
   principle VI (as T058 does for the egress proxy), and GitLab and Bitbucket have tokens and APIs of
-  their own; they are later steps (tasks T072).
+  their own; they are later steps (tasks T072). GitHub Enterprise Server and GHE.com were built by
+  T072 (D81); GitLab and Bitbucket wait for M20 (tasks T075).
 - **D59 Git is declared like network, and a change closes the session.** `git` (`none`, `fetch`,
   `push`) is a field of the coding declaration, `fetch` and `push` in build mode only, behind the
   operator's switch and owner gates, with the same rollout as network (listed owners first). The
@@ -1253,6 +1278,32 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   CLI's `--pull-request` call the route. No principle changes: Core's calls to GitHub are those of
   the link and the binding (GitHub's own hosts, no redirect, no proxy setting), so the constitution
   stays at 5.0.0.
+- **D81 One git host per deployment, of GitHub's kinds (decided while T072 was built).** The
+  operator names the deployment's git host in one setting, `CODING_GIT_GITHUB_URL`, an exact HTTPS
+  origin that Core's API and the git proxy each read: github.com when it is left out, a GHE.com
+  subdomain (its REST API at `api.<name>.ghe.com`), or any other exact host name, which is taken
+  for a GitHub Enterprise Server (its REST API under `/api/v3`). All three serve the same app model
+  (O35), so the app, the link, the binding, the tokens, the proxy's checks and pull requests are
+  those of phase 2c and T074 at the host's own addresses. A server may stand on the operator's
+  network: `CODING_GIT_GITHUB_NETWORKS` lists the networks of its addresses (inside the private and
+  shared ranges, checked as T058's private origins are), the git proxy resolves its name inside
+  them only and its own rules let exactly them through, and `CODING_GIT_GITHUB_CA_FILE` is the
+  operator's CA for its certificate, which the proxy (reading it as root) and Core's API trust
+  beside the public roots, for that host alone and with its name still verified; neither setting is
+  accepted for github.com or GHE.com, whose certificates are public. The server is not one of the
+  egress proxy's private origins: sessions' downloads never reach it. A link and a binding record
+  the host they were made on and count only while it is the deployment's, so after the operator
+  changes the host an owner links and binds again, and an owner who deletes their link deletes their
+  links on every host, since those of an earlier host can no longer be read. Repositories are named
+  `<host>/<owner>/<name>`, and one on another host is refused with its own text before the owner's
+  link is read; a session's git configuration and a clone name the deployment's host, and a session
+  whose host changed closes like one whose git changed (D59). One host per deployment, not one per
+  owner or workspace, because the app is the operator's and is registered on one host. Principles
+  VI and IX hold as written (the git proxy's requests go to "the operator's git host", and the
+  credential stays an installation token minted for one session, narrowed to one repository's
+  contents, for at most an hour), so the constitution stays at 5.0.0 (INV-COD-26). GitLab and
+  Bitbucket are not built: neither mints a credential that principle IX allows (O35), so serving
+  them needs the maintainer's choice of a credential and an amendment (M20, tasks T075).
 
 ## 5. Relation to each bounded context
 
@@ -1301,7 +1352,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 The review of this design on 2026-12-17 approved it and its phased plan. It accepted M2, M3, the
 open parts of M4, M7, M10 and M14 as proposed, the maintainer took on the data of M8, and it
 confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal,
-M17 was added while phase 1 was built, and M18 and M19 with the design of phase 2c on 2026-12-19.
+M17 was added while phase 1 was built, M18 and M19 with the design of phase 2c on 2026-12-19, and
+M20 while the operator's git host was built the same day (T072).
 
 - **M1** Whether tenant provider keys may use the route on the hosted platform (proposed: no; for
   self-hosted deployments, see M15).
@@ -1387,6 +1439,15 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
   in the proxy, and an agent may amend or rebase its own commits; but a forced push can discard
   commits that a person added to the branch. Built as proposed by the phase 2c pull request on 2026-12-19;
   the maintainer may still choose the alternative.
+- **M20** Pushes to GitLab and Bitbucket (tasks T075). Principle IX lets a session's git credential
+  be only one that the platform mints for that session, narrowed to the repository and its
+  contents, for at most an hour, and neither host mints such a token for an app (O35). Proposed:
+  not served; GitHub's three kinds of host are (D81). Alternatives: a GitLab project access token
+  that Core creates for each binding with an operator's personal access token and deletes when the
+  binding ends (narrowed to one project, but expiring on a date, never within the hour, and created
+  with a personal access token that can do far more), or the owner's own OAuth token (two hours,
+  refreshed, every project the owner can reach). Either needs principle IX amended (MAJOR), a link and tokens of each host's
+  own, and the git proxy's checks for each host's paths.
 
 ## 8. Risks
 

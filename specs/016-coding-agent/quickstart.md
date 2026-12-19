@@ -191,6 +191,23 @@ the stack serves (contracts/git-push.md, section 9). Before offering git to owne
 pushes once to a test repository through the deployment's own app, and checks that a change to a
 workflow file is refused (spec.md, SC-013).
 
+**On a GitHub Enterprise Server or a GHE.com subdomain** (tasks T072): the operator registers the app
+on that host instead and sets `CODING_GIT_GITHUB_URL=https://<server>` (or
+`https://<name>.ghe.com`) for the API and the git proxy; for a server on their own network, also
+`CODING_GIT_GITHUB_NETWORKS='["10.30.0.0/24"]'` and, when its certificate is from their own CA,
+`CODING_GIT_GITHUB_CA_FILE` with the file mounted into both services
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4). Owners
+then link their accounts there and name repositories on that host:
+
+```python
+client.git.retrieve_github_link()["host"]          # "git.example.test"
+client.workspaces.create_from_repository(thread.id, "git.example.test/acme/app")
+```
+
+A repository on another host answers 422 `The repository is not on this deployment's git host.`
+The proofs are in the same test module, against a stand-in server whose certificate only the
+operator's CA vouches for (`-k host`; contracts/git-push.md, section 11).
+
 ## 4. Phase 3: long Runs (built on 2026-12-19)
 
 Nothing to switch on: a coding Run condenses when its context reaches 80% of the model's input

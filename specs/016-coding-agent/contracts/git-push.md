@@ -13,7 +13,9 @@ that it needed, step 3 of the amendment in [plan.md](../plan.md), is version 4.0
 of phase 2b is unchanged: it still refuses every push and every credential
 ([egress-and-abuse.md](egress-and-abuse.md)). Pull requests from the session's branch, which Core
 opens at the owner's request and the session never does, were added on 2026-12-19 (section 10,
-INV-COD-25, research D80).
+INV-COD-25, research D80), and the operator's choice of git host among GitHub's kinds (github.com,
+a GHE.com subdomain or a GitHub Enterprise Server) the same day (section 11, INV-COD-26, research
+D81).
 Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md](coding-tools.md).
 
 ## 1. What changes
@@ -61,8 +63,8 @@ The link: `{"host": "github.com", "account_id": 123, "login": "...", "linked_at"
 - `POST` makes a state of 32 random bytes and a PKCE code verifier (RFC 7636), kept under the
   state's SHA-256 with the owner and an expiry of `CODING_GIT_LINK_SECONDS` (600) in Redis, usable
   once, and answers GitHub's sign-in address for the app
-  (`https://github.com/login/oauth/authorize` with the app's client id, the state and the
-  verifier's `S256` challenge).
+  (`https://github.com/login/oauth/authorize`, or the same path on the deployment's git host,
+  section 11, with the app's client id, the state and the verifier's `S256` challenge).
   GitHub sends the browser back to the client's own page, the callback address that the operator
   registered for the app, and the client sends the code and the state to `complete` with the owner's
   own key.
@@ -93,7 +95,7 @@ The link: `{"host": "github.com", "account_id": 123, "login": "...", "linked_at"
 
 | Field | Rule |
 |---|---|
-| `repository` | required: `github.com/<owner>/<name>`, as GitHub spells names (letters, digits, `-`, `_`, `.`), with no `.git`, path, query or user information |
+| `repository` | required: `github.com/<owner>/<name>` (the deployment's git host in place of `github.com`, section 11), as GitHub spells names (letters, digits, `-`, `_`, `.`), with no `.git`, path, query or user information |
 | `branch` | optional: the session's branch, written after the operator's prefix (`CODING_GIT_BRANCH_PREFIX`, `projectdavid/` by default): letters, digits, `.`, `_`, `-` and `/`, at most 100 characters, no `..`, `//` or `@{`, not starting with `-`, `.` or `/`, not ending with `/`, `.` or `.lock`; default `thread-<thread id>` |
 | `base` | optional: the branch the work starts from when the session's branch does not exist yet; default the repository's default branch |
 
@@ -386,6 +388,7 @@ From Core's routes:
 | a state that is unknown to this owner, used or expired, or a code that GitHub refuses | 400 | `The sign-in could not be completed; start it again.` |
 | a binding without a link | 409 | `Link a GitHub account first.` |
 | a repository or branch that is not well formed | 422 | `The repository or branch name is not valid.` |
+| a repository on another host than the deployment's git host (section 11) | 422 | `The repository is not on this deployment's git host.` |
 | the session's branch is the repository's default branch | 422 | `The session's branch cannot be the repository's default branch.` |
 | no such repository, the app not installed, or the account cannot read it | 422 | `The repository is not available: install the app on it and check that your linked account can read it.` |
 | the clone fails | 502 | `The repository could not be cloned.` |
@@ -513,3 +516,89 @@ another repository, branch or base, or with another address, refused; a request 
 refused. 2 test functions and 17 required mutants. Not proved in CI: a pull request on GitHub
 itself, which needs a registered app as a push does (section 9); the operator's test push of tasks
 T071 can open one.
+
+## 11. The operator's git host (tasks T072, INV-COD-26)
+
+Built on 2026-12-19 (research D81). A deployment has one git host, which only the operator names,
+and every kind that it may name serves the same GitHub App model (research O35), so sections 2 to
+10 hold on each, at the host's own addresses:
+
+| `CODING_GIT_GITHUB_URL` (read by Core's API and the git proxy) | Git, the sign-in, pull requests' pages | REST API |
+|---|---|---|
+| left out, or `https://github.com` | `github.com` | `https://api.github.com` |
+| `https://<name>.ghe.com` (GitHub Enterprise Cloud with data residency) | `<name>.ghe.com` | `https://api.<name>.ghe.com` |
+| `https://<host>`, any other exact host name (GitHub Enterprise Server) | `<host>` | `https://<host>/api/v3` |
+
+The value is an exact HTTPS origin: no port but 443, no path, query or user information, no IP
+literal, and a host name of at most 64 characters (the host columns of a link and a binding). A
+name under `github.com` (such as `api.github.com`) is not a host of its own, nor is `ghe.com` or a
+name under a subdomain of it (such as `api.<name>.ghe.com`). A server may stand on the operator's
+network, as one of principle VI's operator allow-lists for an exact origin:
+
+- `CODING_GIT_GITHUB_NETWORKS`: a JSON list of at most 16 networks inside the private and shared
+  ranges (`10.0.0.0/8`, `100.64.0.0/10`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), checked as
+  the egress proxy's private origins are (egress-and-abuse.md). The git proxy then resolves the
+  server's name with the policy for such an origin (every address inside those networks, one
+  pinned), and its own rules make an exception for exactly those networks, before the rules that
+  refuse private addresses. Without it, every address of the server must be public.
+- `CODING_GIT_GITHUB_CA_FILE`: the absolute path of a PEM file of the operator's CA certificates
+  (at most 1 MiB), which the git proxy reads as root before it gives root up and Core's API reads
+  at its start; both trust it for the server alone, beside the public roots, and still verify the
+  server's name.
+
+Both are refused for github.com and GHE.com, whose certificates are public. A setting that is not
+valid, or a CA file that cannot be read, turns git off in Core's API and stops the git proxy, and
+the log names the setting, never its value. The server is not one of the egress proxy's private
+origins: a session's downloads never reach it. Its name must resolve in the git proxy's container:
+the compose files give the proxy public resolvers, so an operator whose server has a name on a
+private DNS adds its address in their own override file, beside the CA file's mount for the `api`
+and `coding-git` services (clients-and-self-hosting.md, section 4).
+
+What follows from the host:
+
+- A link and a binding record the host they were made on, and count only while that host is the
+  deployment's: on another host, or while the setting is not valid, none admits a session, binds a
+  workspace, opens a pull request or is answered (`GET /v1/git/links/github` answers 404). After the
+  operator changes the host, an owner links their account there and creates their workspaces again.
+  `DELETE /v1/git/links/github` deletes the owner's links on every host, since those of an earlier
+  host can no longer be read; the owner's erasure deletes them all as before.
+- Repositories are named `<host>/<owner>/<name>` with the deployment's host; a repository on
+  another host is refused (`The repository is not on this deployment's git host.`) before the
+  owner's link is read.
+- The admission answer names the host beside the repository; a session's git configuration sends
+  the repository's addresses on that host to the relay (`https://<host>/...`, `git@<host>:...`,
+  `ssh://git@<host>/...`, and for GHE.com `<name>@<name>.ghe.com:...`, its own SSH user), the
+  workspace's clone sets its origin to `https://<host>/<owner>/<name>`, and a session whose host
+  changed is closed before its next call (`git_changed`).
+- The git proxy accepts only requests that name the deployment's host and the session's repository
+  (section 5), forwards them to the host's own name and asks the host's REST API about a commit's
+  ancestry (`/api/v3/repos/...` on a server).
+- PKCE: GitHub documents the sign-in's challenge for github.com and GHE.com, not for GitHub
+  Enterprise Server (research O35). Core sends it to every host; a server that ignores it still
+  exchanges the code only with the app's client secret, for the state that Core issued to the
+  owner, so a sign-in that one person started still cannot link another person's account.
+- The CLI's `--push` names the repository of the checkout's remote on whichever host the remote
+  names (`https://`, `ssh://` or the `user@host:` form). A remote on github.com goes to Core as
+  before; a remote on any other host goes only when Core answers that the owner's link is on that
+  host, and the CLI refuses it otherwise before it makes a thread. On a deployment whose host is
+  not github.com, Core refuses a github.com remote when it makes the workspace (the fixed text
+  above).
+
+GitLab and Bitbucket are not served: neither mints a credential that principle IX allows for a
+session (one repository's contents, at most an hour, minted for that session), so they wait for the
+maintainer's decision M20 (tasks T075).
+
+Proved offline (`tests/invariants/test_coding_git.py`, INV-COD-26 with INV-COD-19 to 23): the
+setting's kinds and refusals, the networks' and the CA file's checks; Core's calls to a GHE.com
+subdomain and to a server at their own addresses only, with a redirect out of the REST API refused;
+the operator's CA trusted for the server's own name and not instead of the name's check; the
+server's name resolved inside its networks only, and as a public host without them; the real git
+proxy cloning, pushing and proving a fast-forward against a stand-in server whose certificate only
+the operator's CA vouches for, its compare under `/api/v3`, a guest that names github.com refused;
+the git proxy's rules made with exactly the server's networks, its CA read before its rules and a
+CA that cannot be read stopping it; the host carried from Core's clone call through the sandbox to
+the clone; the links and bindings of github.com counting for nothing on a server, a link made on
+the server, a binding and a session there, and the owner's links deleted on every host. 10 test
+functions (7 of its own, and the restated tests of INV-COD-19, INV-COD-23 and INV-COD-24 that check
+the host too) and 45 required mutants. Not proved in CI: a real GitHub Enterprise Server or GHE.com
+enterprise, which needs a registered app there.

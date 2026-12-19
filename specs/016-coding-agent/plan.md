@@ -120,7 +120,14 @@ Re-checked on 2026-12-19 for pull requests from a session's branch (tasks T074) 
 pass as the constitution stands, with no amendment; the route is the owner's own and answers a
 foreign thread like a missing one (I), its token is Core's, for one request, and never reaches a
 session (IX), and Core calls GitHub as it does for a link or a binding (VI); INV-COD-25 is
-catalogued under the aggregate GitAccountLink.*
+catalogued under the aggregate GitAccountLink. Re-checked on 2026-12-19 for the operator's git host
+(tasks T072) against v5.0.0: it passes as the constitution stands, with no amendment; a GitHub
+Enterprise Server on the operator's network is reached at addresses inside the operator's
+allow-list for its exact origin, which principle VI already admits, and only by the git proxy and
+Core's API, never by a session (VI, IX); the credential stays an installation token of the
+operator's app, narrowed to the repository and its contents for at most an hour (IX); a link and a
+binding of another host count for nothing (I); INV-COD-26 is catalogued under the aggregate
+GitAccountLink.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -270,6 +277,7 @@ green, never merged by its author.
 | Later | `feat(sdk)`: reference CLI (built on 2026-12-19, in phase 2c's pull request, still open) | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes; `workspaces.download_diff_bytes` | nothing new (it uses the SDK surface of phase 2a; tested in the SDK package) | phase 2a |
 | Later | `feat(sdk)`: the CLI's ACP mode for editors (built on 2026-12-19, in the same pull request) | `projectdavid-code --acp`: ACP v1 sessions, the coding events as tool-call updates, plan and build as modes, the diff applied with `git apply` after the editor's permission request; the `acp` extra | nothing new | the CLI |
 | Later | `feat(core)`: pull requests from a session's branch (built on 2026-12-19, in the same pull request; tasks T074) | Core's owner-only route that opens a pull request on GitHub from the workspace's branch with a token for that request alone, the check of GitHub's answer, the SDK's `workspaces.open_pull_request` and the CLI's `--pull-request` | INV-COD-25 | phase 2c |
+| Later | `feat(core)`: the operator's git host (built on 2026-12-19, in the same pull request; tasks T072) | `CODING_GIT_GITHUB_URL` for a GHE.com subdomain or a GitHub Enterprise Server, with a server's networks and CA file; Core's client and the git proxy at the host's own addresses, links and bindings that count on that host only, the host carried to the session's git configuration and the clone; the CLI's remotes on that host. GitLab and Bitbucket wait for M20 (T075) | INV-COD-26 | phase 2c and T074 |
 
 ## Project Structure
 

@@ -130,18 +130,23 @@ what it forwards, the session's branch, the token, bounds and record).
 
 ### GitAccountLink (phase 2c)
 
-An owner's link to one account on the git host, proved by the host's own sign-in.
+An owner's link to one account on the git host, proved by the host's own sign-in. The git host is
+the deployment's one GitHub host: github.com unless the operator names a GHE.com subdomain or a
+GitHub Enterprise Server (tasks T072, research D81).
 
 | Field | Meaning |
 |---|---|
 | owner | the owner who completed the sign-in, fixed by Core from the key that completed it |
-| host | `github.com` (the only host of phase 2c, research D58) |
+| host | the deployment's git host when the link was made (`github.com` in phase 2c; another GitHub host since tasks T072) |
 | account id, login | the account's numeric id and its login, as GitHub's `GET /user` gave them |
 | linked at | when it was made |
 
 One link per owner and host; a new link replaces the old one. It holds no token: the user token of
 the sign-in is revoked as soon as the account is read. Deleting it, or the owner's erasure, makes
 Core close the git sockets of the owner's sessions, which revokes their tokens. Rules: INV-COD-22.
+A link and a workspace's binding count only while their host is the deployment's: after the
+operator changes the host, the earlier ones stay unused, and the owner's delete removes their links
+on every host (INV-COD-26).
 
 A pull request that Core opens from a workspace's branch at the owner's request (tasks T074) needs
 the link, the binding and the account's write access, and leaves no row: GitHub keeps it, and its
@@ -298,6 +303,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_GIT_REQUESTS_PER_MINUTE`, `CODING_GIT_MAX_CONNECTIONS`, `CODING_GIT_BYTES_IN` (phase 2c) | 120, 4, 2 GiB | git-push |
 | `CODING_GIT_PUSH_BYTES`, `CODING_GIT_PUSHES_PER_SESSION`, `CODING_GIT_REQUEST_SECONDS`, `CODING_GIT_CLONE_SECONDS` (phase 2c) | 64 MiB, 60, 300, 300 | git-push |
 | `CODING_GIT_LINK_SECONDS`, `CODING_GIT_TOKEN_REFRESH_SECONDS` (phase 2c) | 600, 1,800 | git-push |
+| `CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS`, `CODING_GIT_GITHUB_CA_FILE` (T072) | `https://github.com`, none, none (a GHE.com subdomain or a GitHub Enterprise Server as an exact HTTPS origin; a server's networks inside the private and shared ranges and its CA file; read by the API and the git proxy) | git-push |
 | `CODING_GIT_CONTROL_DIR`, `CODING_GIT_RUN_DIR` (phase 2c) | `/run/coding-git-control` (the volume `coding_git_control`), `/run/coding-git` (the volume `coding_git`) | git-push |
 | `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 | coding-tools |
 | `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file | coding-tools |
@@ -338,7 +344,7 @@ No column holds a token or a secret. A read of either answers another owner like
 | runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here as the open GAP-53 (PI-19) |
 | ledger (006) | the events above, `coding_push_finished` in phase 2c; their detail keys join the allow-list |
 | accounting (007) | the route's attempts; the summary calls of phase 3, under the Run's attempt and the harness's actor that the engine binds to an Agent Mode Run's accounting (INV-INF-02, GAP-54); the context window of each model; the route's sources and the model limits map (INV-INF-13) |
-| tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c) |
+| tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c), with the policy for an operator's own destination for a GitHub Enterprise Server on the operator's network (T072) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
 | distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b); the git proxy's service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
 | sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode, with `download_diff_bytes` (T044, T046) |

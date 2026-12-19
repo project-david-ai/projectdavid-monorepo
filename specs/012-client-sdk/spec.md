@@ -134,3 +134,9 @@ Full model: [data-model.md](data-model.md).
   answers its number, address, branches and whether it was opened or found open; the CLI's
   `--pull-request` uses it after a Run with `--push`. The SDK never sees a token for it. No status
   is added, and PI-11 is unchanged.
+- The operator's git host (016 T072, 2026-12-19): a repository is named `<host>/<owner>/<name>` on
+  the deployment's git host, which `git.retrieve_github_link()` answers as the link's `host`
+  (github.com unless the operator serves a GHE.com subdomain or a GitHub Enterprise Server); the
+  CLI's `--push` takes a remote on that host (`https://`, `ssh://` or the `user@host:` form) and
+  refuses a remote on a host other than github.com that the owner's link is not on. No method, no
+  status and no route is added, and PI-11 is unchanged.

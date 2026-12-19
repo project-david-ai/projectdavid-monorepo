@@ -21,15 +21,16 @@ a catalogued invariant, with its tests and required mutants, in the change that 
 the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
 amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
 phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0, and step 4 (the
-operator's private origins, T058) version 5.0.0. The decisions that belong to the maintainer are M1 to M19 in
+operator's private origins, T058) version 5.0.0. The decisions that belong to the maintainer are M1 to M20 in
 [research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
 (research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
 and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
 review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
 parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
-M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M19, added since, are open too:
+M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M20, added since, are open too:
 phase 2c is built with the proposed answers of M18 and M19, which the maintainer may still change,
-and phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided.
+phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided, and
+GitLab and Bitbucket are not served until M20 is.
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -505,6 +506,14 @@ the sandbox service, the logs, the ledger or the frames.
    when asked again, and refuses with a fixed text, before any such token is minted, an account
    that can only read, a base that is the session's branch or an app without the permission
    (INV-COD-25).
+8. **Given** a deployment whose operator named a GitHub Enterprise Server (or a GHE.com
+   subdomain) as its git host, with the server's networks and CA, **When** an owner links their
+   account there, creates a workspace from `<host>/<owner>/<name>` and a session pushes, **Then**
+   the sign-in, the tokens, the clone, the push and its proof go to that host's own addresses only
+   (its REST API under `/api/v3`, or at `api.<name>.ghe.com`), the git proxy reaches the server only
+   at addresses inside the listed networks and trusts the operator's CA for it alone, a repository
+   on another host is refused, and the links and bindings made on github.com before count for
+   nothing (INV-COD-26, tasks T072).
 
 ---
 
@@ -771,6 +780,16 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and bu
   branch into that base MUST be answered instead of a second one; GitHub's answer MUST be used only
   when it names that repository's pull request from that branch into that base. A session still
   reaches no API of the host's (FR-043). Invariant: INV-COD-25.
+- **FR-049** (the operator's git host; tasks T072, built on 2026-12-19): The deployment's git host
+  MUST be the one that the operator names in one setting, read by Core's API and the git proxy:
+  github.com when none is named, a GHE.com subdomain or a GitHub Enterprise Server, each reached
+  at its own addresses only; a server MAY lie on the operator's network only at addresses inside
+  the networks that the operator listed for it, which the git proxy alone lets through, and the
+  operator's CA MUST be trusted for that server alone, beside the public roots; a setting that is
+  not valid MUST turn git off and stop the git proxy. A link and a binding MUST count only on the
+  host they were made on, a repository on another host MUST be refused, and an owner's deletion of
+  their link MUST remove their links on every host. GitLab and Bitbucket are not served (M20).
+  Invariant: INV-COD-26.
 
 Phase 3 (condensation):
 
@@ -851,7 +870,8 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   closes.
 - **GitAccountLink** (aggregate, phase 2c): an owner's link to one account on the git host, proved
   by the host's sign-in: the host, the account's id and its login, and no token. Through it and a
-  workspace's binding the owner asks Core for a pull request from the session's branch (T074).
+  workspace's binding the owner asks Core for a pull request from the session's branch (T074). A
+  link and a binding count only on the host they were made on, the deployment's (T072).
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
 - Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
@@ -916,7 +936,9 @@ the sandbox service nor a client can change (research D52). Full model:
   before any byte reaches the host; a session with `fetch` cannot push; a `git push` through the
   egress proxy is still refused; and a canary token appears in no guest, sandbox service, log line,
   ledger event or frame. Before git is offered, one push to a test repository through a test GitHub
-  App confirms the token's narrowing and the refusal of a workflow file.
+  App confirms the token's narrowing and the refusal of a workflow file. The same clone, push and
+  proof hold over a stand-in GitHub Enterprise Server whose certificate only the operator's CA
+  vouches for (tasks T072).
 
 ## Assumptions
 
@@ -967,8 +989,9 @@ the sandbox service nor a client can change (research D52). Full model:
   other writes from a session, and pushes other than phase 2c's (to another repository or branch,
   tags, deletions, forced updates); git over SSH; pull requests, issues and other calls to the git
   host's API from a session (Core opens a pull request from the session's branch at the owner's
-  request, T074, FR-048); git hosts other than github.com (GitHub Enterprise Server, GitLab,
-  Bitbucket) and pushes with an owner's own token (research D58).
+  request, T074, FR-048); git hosts other than GitHub's (GitLab and Bitbucket, M20, tasks T075;
+  GitHub Enterprise Server and GHE.com are served, T072, FR-049) and pushes with an owner's own token
+  (research D58).
 - Credentials for private registries, and for repositories other than a workspace's own (phase
   2c), added by the egress proxy to requests for the hosts they belong to (like Claude Code's
   network secrets, research O13), and a caching mirror in front of the default registries (research

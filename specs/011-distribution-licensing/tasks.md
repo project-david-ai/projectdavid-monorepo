@@ -48,6 +48,7 @@ period: an offline check cannot prevent that.
 - [X] T009 Record the git proxy of coding sessions in the self-host stack: the service `coding-git`, its network and its two volumes, the API's and the sandbox's mounts, the app's files that the operator mounts into the API alone, git off by default, and what an upgraded stack's reconciliation leaves to the operator (016 phase 2c, T070) [done 2026-12-19]
 - [X] T010 Record the egress proxy's control socket for Core in the self-host stack: the volume `coding_egress_control`, mounted by the API and the proxy alone, where Core opens each coding session's egress socket (016 T059), and the API's mount that an upgraded stack's reconciliation leaves to the operator (016 research E45) [done 2026-12-19: spec.md]
 - [X] T011 Record the egress proxy's two settings for the operator's private origins in the self-host stack: `CODING_EGRESS_PRIVATE_ORIGINS` and `CODING_EGRESS_PRIVATE_CA_FILE` in the proxy's environment list and the `.env` example, empty by default, with the CA file and any internal name in the operator's own compose override (016 T058) [done 2026-12-19: spec.md]
+- [X] T012 Record the git proxy's three settings for the operator's git host in the self-host stack: `CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS` and `CODING_GIT_GITHUB_CA_FILE` in the proxy's environment list and the `.env` examples, empty by default, with the CA file and any internal name in the operator's own compose override (016 T072) [done 2026-12-19: spec.md]
 
 ## Dependencies and execution order
 

@@ -189,6 +189,12 @@ Full model: [data-model.md](data-model.md).
   only the operator's git host (github.com and its API) over HTTPS, resolves it through the egress
   proxy's use of `resolve_public_destination`, forwards only when every address is public, pins the
   checked address for the session and follows no redirect (INV-COD-20, in the context `coding`).
+  Since 016 T072 (the same day, with no amendment) the operator's git host may also be a GHE.com
+  subdomain or a GitHub Enterprise Server; for a server on the operator's network the git proxy
+  resolves its name with `resolve_operator_destination`, every address inside the networks that the
+  operator listed for that exact origin (`CODING_GIT_GITHUB_NETWORKS`), and its own rules let
+  through exactly those networks; without them every address must be public, as before
+  (INV-COD-26, in the context `coding`).
 - The agent harness ([014](../014-agent-harness/spec.md)) changes no tool rule: the opt-in gate of
   platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
   ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent

@@ -517,4 +517,11 @@ its own, its read-only checks, the credentials (the app's key and client secret,
 creates and can rotate in the app's settings) and the rollback are in
 [016 clients-and-self-hosting.md](../016-coding-agent/contracts/clients-and-self-hosting.md),
 section 4. An upgraded stack of the platform package needs the API's and the sandbox's mounts by
-hand, as for section 10 (016 research E45).
+hand, as for section 10 (016 research E45). Since 016 T072 the git proxy's environment list also
+names `CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS` and `CODING_GIT_GITHUB_CA_FILE`, all
+empty by default, so a deployment that sets none keeps github.com and changes nothing; one whose
+git host is a GHE.com subdomain or a GitHub Enterprise Server sets them in `.env` (the API reads
+them as well) and puts the CA file's mount on the API and the git proxy, and any internal name
+(`extra_hosts`), in its own override. Its read-only check is the git proxy's start-up line that
+counts the server's networks it reaches; its rollback is to empty the settings and restart the API
+and the git proxy, after which the links and bindings made on that host count for nothing.

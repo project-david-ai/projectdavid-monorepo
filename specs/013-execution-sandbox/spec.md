@@ -338,7 +338,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   networks only (016, INV-COD-15). Since v4.0.0 its second way
   out is the git proxy's sockets, mounted read-only from a volume that only the git proxy and the
   sandbox mount, through which only each session's git traffic with its own repository passes
-  (016, INV-COD-19).
+  (016, INV-COD-19), on the operator's git host, which since 016 T072 may also be a GHE.com
+  subdomain or a GitHub Enterprise Server (016, INV-COD-26).
   Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
 
 ### Key Entities *(include if feature involves data)*

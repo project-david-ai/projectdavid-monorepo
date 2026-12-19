@@ -10,7 +10,8 @@
 in it is built, and its rules are proposals ([contracts/proposed-invariants.md](../contracts/proposed-invariants.md)).
 The items of phase 2c (pushes from sessions, CHK024 to CHK026, and the revisions of CHK006, CHK010,
 CHK018 and CHK019) were reviewed against `dev` at `d06c25e` on 2026-12-19, when phases 1 to 2b were
-built; CHK027 (pull requests from a session's branch) was added when T074 was built, the same day.
+built; CHK027 (pull requests from a session's branch) was added when T074 was built, and CHK028
+(the operator's git host) when T072 was built, the same day.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -62,3 +63,4 @@ or for a later phase.
 - [x] CHK025 The credential is the narrowest that GitHub issues (one repository, its contents, one hour, per session), reaches neither a session, the sandbox service, a table nor a log, and the maintainer's choices are recorded with their alternatives: the kind of credential (M18) and forced updates of the session's own branch (M19)
 - [x] CHK026 What a push can still do is named with what bounds it: code that the repository's own automation runs (R17), the git proxy as a holder of live tokens (R18), pushes attributed to the operator's app (R19), an escape into the sandbox's container reaching live sessions' branches (R20) and link confusion (R21)
 - [x] CHK027 A pull request from a session's branch is opened by Core at the owner's request and never by the session, which still reaches no API of the host's; its token is minted for that request alone, after the binding's checks and the account's write access, narrowed to the repository and to pull requests and revoked before the answer; the app's Pull requests permission stays optional (FR-048, INV-COD-25, research D80; added with T074 on 2026-12-19)
+- [x] CHK028 A deployment's git host is one that the operator alone names, among GitHub's three kinds (github.com, a GHE.com subdomain, a GitHub Enterprise Server), each reached at its own addresses only; a server on the operator's network is reached only inside the networks that the operator listed for its exact origin and only by the git proxy and Core's API, with the operator's CA trusted for it alone; links and bindings of another host count for nothing; GitLab and Bitbucket stay out until the maintainer decides M20, since neither mints a credential that principle IX allows (FR-049, INV-COD-26, research O35, D81; added with T072 on 2026-12-19)

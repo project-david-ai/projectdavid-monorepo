@@ -327,7 +327,8 @@ deployment configuration:
          - coding_git_control:/run/coding-git-control
        environment: [CODING_GIT_ENABLED, CODING_GIT_RUN_DIR, CODING_GIT_CONTROL_DIR,
          CODING_GIT_REQUESTS_PER_MINUTE, CODING_GIT_MAX_CONNECTIONS, CODING_GIT_BYTES_IN,
-         CODING_GIT_PUSH_BYTES, CODING_GIT_PUSHES_PER_SESSION, CODING_GIT_REQUEST_SECONDS]
+         CODING_GIT_PUSH_BYTES, CODING_GIT_PUSHES_PER_SESSION, CODING_GIT_REQUEST_SECONDS,
+         CODING_GIT_GITHUB_URL, CODING_GIT_GITHUB_NETWORKS, CODING_GIT_GITHUB_CA_FILE]  # T072
        dns: [1.1.1.1, 8.8.8.8]
        networks: [coding_git_network]
    volumes:
@@ -362,6 +363,27 @@ deployment configuration:
    or the compose file from its copy and `docker compose up -d --no-deps api sandbox`, then
    `docker compose rm -sf coding-git`. Links and bindings stay in the database, unused.
 
+**Another GitHub host** (task T072, git-push.md section 11). A deployment whose repositories are on
+a GitHub Enterprise Server or a GHE.com subdomain registers the app there (its settings page on that
+host; the same permissions and callback) and names the host as `CODING_GIT_GITHUB_URL` for the API
+and the proxy (`https://<name>.ghe.com` or `https://<server>`). For a server on the operator's own
+network, also:
+
+- `CODING_GIT_GITHUB_NETWORKS` for both, the JSON list of the networks where the server's addresses
+  lie (inside the private and shared ranges, at most 16);
+- `CODING_GIT_GITHUB_CA_FILE` for both, the path inside their containers of a PEM file of the
+  operator's CA, which the override file mounts read-only into the `api` and `coding-git` services
+  (for example `./secrets/git-ca.pem:/run/secrets/git-ca.pem:ro`), when the server's certificate is
+  not from a public CA;
+- an `extra_hosts` entry for the server's name in the `coding-git` service (and the `api` service)
+  when only a private DNS knows it, since the proxy's resolvers are public.
+
+Then `docker compose up -d --no-deps api coding-git`. Before `ready`, the proxy's log gives the number
+of the server's networks that it reaches; a setting that is not valid, or a CA file that it cannot
+read, stops it with a line that names the setting, never its value, and turns git off in the API.
+Owners link their accounts on the new host and create their workspaces again: the links and
+bindings of the earlier host stay in the database and count for nothing.
+
 Measured: the CI job `image` runs the shipped compose file's egress proxy service with the real
 internet (egress-and-abuse.md, section 8), and its git proxy service against GitHub (git-push.md,
 section 9). Not run: a deployment's own compose file, Docker Engine before 28.0, rootless Docker and
@@ -390,8 +412,9 @@ the conversation carry over (research D14). An interrupted CLI (Ctrl-C, a lost c
 the Run (research E31); it says so, applies nothing, and `--continue` picks the work up from the
 workspace.
 
-With phase 2c the CLI may offer `--push` for a repository whose remote is on GitHub: it creates the
-workspace from that repository instead of uploading it, declares `git` `push`, and at the end prints
+With phase 2c the CLI may offer `--push` for a repository whose remote is on GitHub (the
+deployment's GitHub host, task T072): it creates the workspace from that repository instead of
+uploading it, declares `git` `push`, and at the end prints
 the session's branch for the user to fetch and review instead of applying a diff. The CLI itself
 still never commits or pushes. With `--pull-request` as well (task T074), once the Run completes it
 asks Core for a pull request from the session's branch into the repository's default branch, which
@@ -416,7 +439,10 @@ As built (research D77):
   applied before is taken back first and put back if the new diff does not apply; a checkout whose
   files changed since refuses the new diff and stays as it is.
 - `--push` takes the current branch's upstream remote (else `origin`), on GitHub, and the upstream
-  branch as the base; it needs build mode and a new thread.
+  branch as the base; it needs build mode and a new thread. A remote on a host other than
+  github.com is taken only when the owner's link is on that host (a GHE.com subdomain or a GitHub
+  Enterprise Server that the deployment serves; git-push.md, section 11), and refused before the
+  thread is made otherwise.
 - `--pull-request` goes with `--push` only, and not with `--acp`. After a Run that completed, it
   asks for the pull request, titled with the request's first line (cut to 256 characters) and with
   the request as its text (cut to 65,536), and prints `Opened pull request #<n> from <branch> into

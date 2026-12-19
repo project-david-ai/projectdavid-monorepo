@@ -145,5 +145,10 @@ Full model: [data-model.md](data-model.md).
   `coding_git_control` (its control socket, mounted by the API alone). Git for sessions is off
   until the operator registers a GitHub App, mounts its key and client secret into the API and
   turns git on in `.env`; no shipped file mounts those files (016 research D61), and an upgraded
-  stack needs the API's and the sandbox's new mounts by hand, as for phase 2b.
+  stack needs the API's and the sandbox's new mounts by hand, as for phase 2b. Since 016 T072 the
+  git proxy's environment list also names the operator's git host (`CODING_GIT_GITHUB_URL`, which
+  the API reads too, github.com when empty) and, for a GitHub Enterprise Server, its networks and
+  CA file (`CODING_GIT_GITHUB_NETWORKS`, `CODING_GIT_GITHUB_CA_FILE`); all three are empty by
+  default, and the CA file's mount and any internal name (`extra_hosts`) go in the operator's own
+  compose override, never in a shipped file.
   None of this is licensed separately; the license checks of this context are unchanged.
