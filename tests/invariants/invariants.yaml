@@ -2430,9 +2430,10 @@ invariants:
       handed only to the git proxy, which uses it for an hour at most; it is never stored or
       logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
       until it expires while the host cannot be reached), and is revoked when its session closes,
-      its link is deleted, its owner enters erasure or the switch is turned off. GitHub is reached
-      on its own hosts only, with no redirect and no proxy setting; the app's private key and
-      client secret are read only by Core's API, from files.
+      its link is deleted, its owner enters erasure or the switch is turned off. The operator's
+      git host is reached at its own addresses only (INV-COD-26), with no redirect out of its REST
+      API and no proxy setting; the app's private key and client secret are read only by Core's
+      API, from files.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
@@ -2480,8 +2481,8 @@ invariants:
       is minted for that request alone, after those checks, narrowed to the repository's id and
       to pull requests, and revoked before the answer; it is never stored, logged, answered or
       handed to the git proxy or a session. An open pull request from that branch into that base
-      is answered instead of a second one, and GitHub's answer is used only when it names that
-      repository's pull request from that branch into that base, at GitHub's own address.
+      is answered instead of a second one, and the host's answer is used only when it names that
+      repository's pull request from that branch into that base, at the git host's own address.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_git.py::open_pull_request
@@ -2489,6 +2490,48 @@ invariants:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::PullRequestOpen
       - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
       - apps/core/src/api/entities_api/services/github_app.py::_refusal_kind
+  - id: INV-COD-26
+    kind: aggregate
+    context: coding
+    aggregate: GitAccountLink
+    rule: >-
+      A deployment has one git host, which only the operator names, in one setting that Core's API
+      and the git proxy each read: github.com when none is named, a GHE.com subdomain, or any other
+      exact host name, which is a GitHub Enterprise Server. Each is reached at its own addresses
+      only: its name for git, its sign-in and its pull requests' pages, and api.github.com,
+      api.<name>.ghe.com or the server's /api/v3 for its REST API. Only a server may lie on the
+      operator's network: every address of its name must then lie in the networks that the
+      operator listed for it, inside the private and shared ranges, which the git proxy's own
+      rules let through and no others; the operator's CA, read by Core's API and by the proxy as
+      root, is trusted for that server beside the public roots, and the name is still verified. A
+      setting that is not valid (another scheme, a port, a path, an IP literal, a name under
+      github.com or under ghe.com that is not a subdomain, a name over 64 characters, networks or
+      a CA for a public host, a CA that cannot be read) turns git off in Core's API and stops the
+      git proxy. A link or a binding records the host it was made on and counts only while that
+      host is the deployment's: otherwise it admits no session, binds no workspace, opens no pull
+      request and is not answered. A repository on another host is refused before the owner's
+      link is read; a session's git configuration and a workspace's clone name the deployment's
+      host, and a session whose host has changed is closed before its next call. An owner who
+      deletes their link deletes their links on every host.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/gitproxy/host.py::host_from_env
+      - apps/core/src/api/entities_api/gitproxy/host.py::placed
+      - apps/core/src/api/entities_api/gitproxy/host.py::read_ca
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::host_resolver
+      - apps/core/src/api/entities_api/gitproxy/__main__.py::main
+      - apps/core/src/api/entities_api/services/github_app.py::verified
+      - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
+      - apps/core/src/api/entities_api/services/coding_git.py::configured_host
+      - apps/core/src/api/entities_api/services/coding_git.py::link_of
+      - apps/core/src/api/entities_api/services/coding_git.py::binding_of
+      - apps/core/src/api/entities_api/services/coding_git.py::prepare_binding
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_link
+      - apps/core/src/api/sandbox/services/coding/git.py::admission_git
+      - apps/core/src/api/sandbox/services/coding/git.py::guest_git_environment
+      - apps/core/src/api/sandbox/services/coding/git.py::policy
+      - apps/core/src/api/sandbox/services/coding/transfer_guest.py::do_clone
+      - apps/core/src/api/sandbox/routers/coding.py::CloneRequest
   - id: PI-16
     kind: process
     context: coding

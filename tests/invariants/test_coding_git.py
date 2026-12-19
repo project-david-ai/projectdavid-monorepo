@@ -1,6 +1,6 @@
 """Coding agent context, phase 2c (specs/016-coding-agent): pushes from coding sessions through
-the platform's git proxy, INV-COD-19 to INV-COD-24, and pull requests from a workspace's branch
-(tasks T074), INV-COD-25.
+the platform's git proxy, INV-COD-19 to INV-COD-24, pull requests from a workspace's branch
+(tasks T074), INV-COD-25, and the operator's git host (tasks T072), INV-COD-26.
 
 Five kinds of proof, each over production code:
 
@@ -24,6 +24,10 @@ Five kinds of proof, each over production code:
 * The record: the proxy's log lines, the push events and the session's totals (INV-COD-24).
 * Deployment files: the git proxy's service in every compose file that the platform ships, its
   network and its two volumes, and who mounts them (INV-COD-19, INV-COD-23).
+* The operator's git host: the setting's kinds and refusals, Core and the proxy at a GHE.com
+  subdomain's or a server's own addresses, the proxy against a stand-in server whose certificate
+  only the operator's CA vouches for, resolved inside its networks only, and links and bindings
+  that count on the deployment's host only (INV-COD-26).
 """
 
 from __future__ import annotations
@@ -71,6 +75,7 @@ from invariant_support import (
 from projectdavid_orm import Base, CodingGitLink, CodingWorkspaceRepository
 from src.api.entities_api.egress.ca import create_ca
 from src.api.entities_api.gitproxy import pack, rules
+from src.api.entities_api.gitproxy.host import GITHUB_COM, GitHost
 from src.api.entities_api.gitproxy.proxy import GitProxy
 from src.api.entities_api.gitproxy.settings import GitBounds
 
@@ -90,6 +95,10 @@ OWNER = "owner_git_a"
 OWNER_HASH = hashlib.sha256(OWNER.encode()).hexdigest()
 REPOSITORY = "acme/app"
 REPOSITORY_ID = 4242
+#: The deployment's git host when the operator names none (tasks T072), and a GitHub
+#: Enterprise Server's stand-in host.
+GITHUB = "github.com"
+SERVER = "git.example.test"
 BRANCH = "projectdavid/fix-parser"
 #: The session's credential: it must reach the stand-in host and nowhere else.
 TOKEN = "ghs_canaryGitToken5d1e9c0a7b3f"
@@ -139,7 +148,7 @@ def _issue(root: tuple[bytes, bytes], names: list[str]) -> tuple[bytes, bytes]:
 def pki(tmp_path_factory):
     directory = tmp_path_factory.mktemp("git-pki")
     root = create_ca("Invariant suite public root for git")
-    certificate, key = _issue(root, [rules.HOST, rules.API_HOST])
+    certificate, key = _issue(root, [rules.HOST, rules.API_HOST, SERVER])
     (directory / "host.pem").write_bytes(certificate + key)
     (directory / "root.pem").write_bytes(root[0])
     return {"chain": directory / "host.pem", "root": directory / "root.pem"}
@@ -178,13 +187,15 @@ def git(
     return result
 
 
-def guest_env(port: int, full_name: str = REPOSITORY) -> dict[str, str]:
+def guest_env(
+    port: int, full_name: str = REPOSITORY, host: str = GITHUB
+) -> dict[str, str]:
     """What a session's environment gives git: its repository through the relay."""
-    relay = f"http://127.0.0.1:{port}/github.com/{full_name}"
+    relay = f"http://127.0.0.1:{port}/{host}/{full_name}"
     sources = (
-        f"https://github.com/{full_name}",
-        f"git@github.com:{full_name}",
-        f"ssh://git@github.com/{full_name}",
+        f"https://{host}/{full_name}",
+        f"git@{host}:{full_name}",
+        f"ssh://git@{host}/{full_name}",
     )
     env = {"GIT_CONFIG_COUNT": str(len(sources))}
     for index, source in enumerate(sources):
@@ -208,6 +219,9 @@ class Seen:
 class StandIn:
     def __init__(self, chain: Path, root: Path):
         self.root = root
+        #: The git host that it plays: github.com and api.github.com, or a GitHub Enterprise
+        #: Server's one name with its REST API under /api/v3 (tasks T072).
+        self.host, self.api_host, self.api_prefix = rules.HOST, rules.API_HOST, ""
         self.seen: list[Seen] = []
         self.token = TOKEN
         self.compare_answers: dict[str, str] = {}
@@ -243,7 +257,9 @@ class StandIn:
                 host = (self.headers.get("Host") or "").lower()
                 headers = {name.lower(): value for name, value in self.headers.items()}
                 stand_in.seen.append(Seen(self.command, host, self.path, headers, body))
-                if host == rules.API_HOST:
+                if host == stand_in.api_host and self.path.startswith(
+                    stand_in.api_prefix + "/repos/"
+                ):
                     return self._compare(headers)
                 expected = (
                     "Basic "
@@ -251,7 +267,7 @@ class StandIn:
                         f"x-access-token:{stand_in.token}".encode()
                     ).decode()
                 )
-                if host != rules.HOST or headers.get("authorization") != expected:
+                if host != stand_in.host or headers.get("authorization") != expected:
                     return self._send(401, b"no")
                 if stand_in.redirect:
                     return self._send(
@@ -302,7 +318,8 @@ class StandIn:
                 if headers.get("authorization") != f"Bearer {stand_in.token}":
                     return self._send(401, b"{}", "application/json")
                 match = re.fullmatch(
-                    r"/repos/([^/]+/[^/]+)/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})"
+                    re.escape(stand_in.api_prefix)
+                    + r"/repos/([^/]+/[^/]+)/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})"
                     r"\?per_page=1",
                     self.path,
                 )
@@ -370,7 +387,20 @@ class StandIn:
         return dict(line.split(" ", 1) for line in out.splitlines() if line)
 
     def git_requests(self) -> list[Seen]:
-        return [seen for seen in self.seen if seen.host == rules.HOST]
+        return [
+            seen
+            for seen in self.seen
+            if seen.host == self.host
+            and not seen.path.startswith(self.api_prefix + "/repos/")
+        ]
+
+    def compares(self) -> list[Seen]:
+        return [
+            seen
+            for seen in self.seen
+            if seen.host == self.api_host
+            and seen.path.startswith(self.api_prefix + "/repos/")
+        ]
 
     def close(self) -> None:
         self.server.shutdown()
@@ -488,19 +518,32 @@ class Relay:
 
 
 class Proxy:
-    def __init__(self, pki, stand_in: StandIn, bounds: GitBounds, resolve, limits=None):
+    def __init__(
+        self,
+        pki,
+        stand_in: StandIn,
+        bounds: GitBounds,
+        resolve,
+        limits=None,
+        host: GitHost = GITHUB_COM,
+        test_root: bool = True,
+    ):
+        """The real proxy; ``test_root`` makes the test's public root its only trust anchor,
+        and without it the proxy builds its own TLS from the host (public roots, and the
+        operator's CA for a server)."""
         self.base = Path(tempfile.mkdtemp(prefix="git-proxy-"))
         self.control_dir = self.base / "control"
         self.run_dir = self.base / "run"
         self.loop = asyncio.new_event_loop()
-        context = ssl.create_default_context(cafile=str(pki["root"]))
-        kwargs = {"pack_limits": limits} if limits is not None else {}
+        kwargs: dict = {"pack_limits": limits} if limits is not None else {}
+        if test_root:
+            kwargs["upstream"] = ssl.create_default_context(cafile=str(pki["root"]))
         self.proxy = GitProxy(
             control_dir=str(self.control_dir),
             run_dir=str(self.run_dir),
             bounds=bounds,
+            host=host,
             resolve=resolve,
-            upstream=context,
             upstream_port=stand_in.port,
             **kwargs,
         )
@@ -584,8 +627,16 @@ def resolver():
 def start_proxy(pki, stand_in, resolver):
     started: list[Proxy] = []
 
-    def start(bounds: GitBounds = GitBounds(), resolve=None, limits=None) -> Proxy:
-        proxy = Proxy(pki, stand_in, bounds, resolve or resolver, limits)
+    def start(
+        bounds: GitBounds = GitBounds(),
+        resolve=None,
+        limits=None,
+        host: GitHost = GITHUB_COM,
+        test_root: bool = True,
+    ) -> Proxy:
+        proxy = Proxy(
+            pki, stand_in, bounds, resolve or resolver, limits, host, test_root
+        )
         started.append(proxy)
         return proxy
 
@@ -602,9 +653,10 @@ class Guest:
     work: Path
     full_name: str = REPOSITORY
     env: dict = field(default_factory=dict)
+    host: str = GITHUB
 
     def __post_init__(self):
-        self.env = guest_env(self.port, self.full_name)
+        self.env = guest_env(self.port, self.full_name, self.host)
 
     def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         return git(*args, cwd=self.work, env=self.env, check=check)
@@ -612,7 +664,7 @@ class Guest:
     def clone(self) -> None:
         git(
             "clone",
-            f"https://github.com/{self.full_name}",
+            f"https://{self.host}/{self.full_name}",
             str(self.work),
             env=self.env,
         )
@@ -626,10 +678,12 @@ class Guest:
 
 @pytest.fixture
 def guest_of(tmp_path):
-    def make(proxy: Proxy, session: str, full_name: str = REPOSITORY) -> Guest:
+    def make(
+        proxy: Proxy, session: str, full_name: str = REPOSITORY, host: str = GITHUB
+    ) -> Guest:
         relay = proxy.relay(session)
         work = tmp_path / f"guest-{session[:8]}-{len(list(tmp_path.iterdir()))}"
-        return Guest(relay.port, work, full_name)
+        return Guest(relay.port, work, full_name, host=host)
 
     return make
 
@@ -1706,8 +1760,11 @@ class ScriptedGitHub:
     ``branches``, and ``ahead`` says whether a branch has commits that its base lacks.
     """
 
-    def __init__(self, public_key: str):
+    def __init__(self, public_key: str, host: GitHost = GITHUB_COM):
         self.public_key = public_key
+        #: The operator's git host that it plays (tasks T072): its sign-in on the host's own
+        #: name, its REST API at the host's API address.
+        self.host = host
         self.installations = {REPOSITORY: INSTALLATION}
         self.repositories = {
             REPOSITORY: {
@@ -1754,7 +1811,7 @@ class ScriptedGitHub:
         split = urllib.parse.urlsplit(authorize_url)
         assert (split.scheme, split.netloc, split.path) == (
             "https",
-            "github.com",
+            self.host.host,
             "/login/oauth/authorize",
         )
         query = urllib.parse.parse_qs(split.query)
@@ -1779,7 +1836,7 @@ class ScriptedGitHub:
             return httpx.Response(503)
         url, method = request.url, request.method
         path = url.path
-        if url.host == "github.com" and path == "/login/oauth/access_token":
+        if url.host == self.host.host and path == "/login/oauth/access_token":
             form = urllib.parse.parse_qs(request.content.decode())
             entry = self.codes.pop(form.get("code", [""])[0], None)
             if (
@@ -1797,7 +1854,9 @@ class ScriptedGitHub:
             return httpx.Response(
                 200, json={"access_token": token, "token_type": "bearer"}
             )
-        assert url.host == "api.github.com" and url.scheme == "https", url
+        assert url.host == self.host.api_host and url.scheme == "https", url
+        assert path.startswith(self.host.api_prefix + "/"), url
+        path = path[len(self.host.api_prefix) :]
         bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
         if (
             method == "GET"
@@ -1890,7 +1949,7 @@ class ScriptedGitHub:
     def _pull(self, pull: dict) -> dict:
         answer = {
             "number": pull["number"],
-            "html_url": f"https://github.com/{REPOSITORY}/pull/{pull['number']}",
+            "html_url": f"{self.host.web}/{REPOSITORY}/pull/{pull['number']}",
             "state": "open",
             "draft": pull["draft"],
             "title": pull["title"],
@@ -2313,7 +2372,7 @@ def test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in
     )
 
 
-@pytest.mark.invariant("INV-COD-23")
+@pytest.mark.invariant("INV-COD-23", "INV-COD-26")
 def test_a_setting_that_is_not_valid_turns_git_off_and_the_log_names_only_the_setting(
     git_env, tmp_path, caplog, app_key
 ):
@@ -2341,6 +2400,11 @@ def test_a_setting_that_is_not_valid_turns_git_off_and_the_log_names_only_the_se
         ("CODING_GIT_LINK_SECONDS", "-5"),
         ("CODING_GIT_AUTHOR_EMAIL", "not an address"),
         ("CODING_GIT_ENABLED", "maybe"),
+        # The operator's git host (INV-COD-26): another scheme, networks or a CA for
+        # github.com.
+        ("CODING_GIT_GITHUB_URL", "http://github.com"),
+        ("CODING_GIT_GITHUB_NETWORKS", '["10.30.0.0/24"]'),
+        ("CODING_GIT_GITHUB_CA_FILE", unreadable),
     ):
         git_env(**{setting: value})
         caplog.clear()
@@ -2361,9 +2425,23 @@ def test_a_setting_that_is_not_valid_turns_git_off_and_the_log_names_only_the_se
                     "CODING_GIT_LINK_SECONDS": None,
                     "CODING_GIT_AUTHOR_EMAIL": "agent@example.invalid",
                     "CODING_GIT_ENABLED": "true",
+                    "CODING_GIT_GITHUB_URL": None,
+                    "CODING_GIT_GITHUB_NETWORKS": None,
+                    "CODING_GIT_GITHUB_CA_FILE": None,
                 }[setting]
             }
         )
+    assert coding_git.git_config().enabled
+    # A server's CA file that cannot be read turns git off as well.
+    git_env(
+        CODING_GIT_GITHUB_URL=f"https://{SERVER}", CODING_GIT_GITHUB_CA_FILE=unreadable
+    )
+    caplog.clear()
+    assert coding_git.git_config() == coding_git.OFF
+    assert "CODING_GIT_GITHUB_CA_FILE" in "\n".join(
+        r.getMessage() for r in caplog.records
+    )
+    git_env(CODING_GIT_GITHUB_URL=None, CODING_GIT_GITHUB_CA_FILE=None)
     assert coding_git.git_config().enabled
     # Off is the default: no app is read then.
     git_env(CODING_GIT_ENABLED=None, CODING_GIT_GITHUB_PRIVATE_KEY_FILE=unreadable)
@@ -2437,8 +2515,8 @@ def test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_an
     assert complete(other, code, state) == refused
     assert complete(owner, code, state) == refused
     assert (
-        coding_git.link_of(db, owner.id) is None
-        and coding_git.link_of(db, other.id) is None
+        coding_git.link_of(db, owner.id, GITHUB) is None
+        and coding_git.link_of(db, other.id, GITHUB) is None
     )
 
     # The owner's own fresh sign-in completes once.
@@ -2483,7 +2561,7 @@ def test_an_owner_links_an_account_only_with_their_own_unused_unexpired_state_an
         answer(routes.read_github_link, db=db, auth_key=principal(other.id)) == missing
     )
     answer(routes.delete_github_link, db=db, auth_key=principal(other.id))
-    assert coding_git.link_of(db, owner.id) is not None
+    assert coding_git.link_of(db, owner.id, GITHUB) is not None
     answer(routes.delete_github_link, db=db, auth_key=principal(owner.id))
     assert (
         answer(routes.read_github_link, db=db, auth_key=principal(owner.id)) == missing
@@ -2516,9 +2594,9 @@ def test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_t
     _binding_row(db, owner.id, thread.id)
     _binding_row(db, owner.id, kept.id)
     # Another owner, a participant of the thread included, gets None.
-    assert coding_git.binding_of(db, thread.id, other.id) is None
-    assert coding_git.link_of(db, other.id) is None
-    assert coding_git.binding_of(db, thread.id, owner.id).branch == BRANCH
+    assert coding_git.binding_of(db, thread.id, other.id, GITHUB) is None
+    assert coding_git.link_of(db, other.id, GITHUB) is None
+    assert coding_git.binding_of(db, thread.id, owner.id, GITHUB).branch == BRANCH
     assert coding_git.admission_want(
         db,
         {"mode": "build", "git": "push"},
@@ -2528,14 +2606,14 @@ def test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_t
     ) == {"git": "unavailable"}
     # Deleting another owner's link deletes nothing of this one.
     coding_git.delete_link(db, other.id)
-    assert coding_git.link_of(db, owner.id) is not None
+    assert coding_git.link_of(db, owner.id, GITHUB) is not None
 
     # The binding goes with its workspace (the route's delete) and with its thread.
     routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
     monkeypatch.setattr(coding_workspaces, "delete", lambda owner_id, thread_id: True)
     answer(routes.delete_workspace, kept.id, db=db, auth_key=principal(owner.id))
     db.expire_all()
-    assert coding_git.binding_of(db, kept.id, owner.id) is None
+    assert coding_git.binding_of(db, kept.id, owner.id, GITHUB) is None
     # An empty workspace or an import replaces the clone, and the binding goes with it; so does
     # one that its workspace no longer describes (expired, or replaced another way).
     status = {"thread_id": "t", "files": 0, "bytes": 0, "repository_id": None}
@@ -2573,9 +2651,9 @@ def test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_t
     _link_row(db, other_id, login="hubot", account_id=7)
     assert erase(owner_id)[0] == 204
     db.expire_all()
-    assert coding_git.link_of(db, owner_id) is None
+    assert coding_git.link_of(db, owner_id, GITHUB) is None
     assert db.get(CodingWorkspaceRepository, third_id) is None
-    assert coding_git.link_of(db, other_id) is not None
+    assert coding_git.link_of(db, other_id, GITHUB) is not None
 
 
 @needs_git
@@ -2632,7 +2710,6 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
         {"repository": "https://github.com/acme/app"},
         {"repository": "github.com/acme/app.git"},
         {"repository": "github.com/acme/app/tree/main"},
-        {"repository": "gitlab.com/acme/app"},
         {"repository": repository, "branch": "../main"},
         {"repository": repository, "branch": "x" * 101},
         {"repository": repository, "branch": "fix@{1}"},
@@ -2641,6 +2718,10 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
         {"repository": repository, "source_file_id": "file_1"},
     ):
         assert put(owner, **body) == invalid, body
+    # A repository on another git host than the deployment's is refused before the link.
+    other_host = (422, coding_git.TEXT_OTHER_HOST)
+    for name in ("gitlab.com/acme/app", "GHE.example.com/acme/app"):
+        assert put(owner, repository=name) == other_host, name
     assert put(owner, repository=repository) == (409, coding_git.TEXT_LINK_FIRST)
     _link_row(db, owner.id)
     unavailable = (422, coding_git.TEXT_REPOSITORY)
@@ -2672,12 +2753,13 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
     }
     (clone_call,) = cloned
     assert clone_call["full_name"] == REPOSITORY and clone_call["branch"] == BRANCH
+    assert clone_call["host"] == GITHUB
     assert clone_call["base"] == "develop" and clone_call["seconds"] == 300
     assert github.tokens(contents="read") == [clone_call["token"]]
     assert github.minted[-1]["body"]["repository_ids"] == [REPOSITORY_ID]
     assert clone_call["token"] in github.revoked and control.proxy.sessions == {}
     db.expire_all()
-    binding = coding_git.binding_of(db, thread.id, owner.id)
+    binding = coding_git.binding_of(db, thread.id, owner.id, GITHUB)
     assert (binding.full_name, binding.branch, binding.base_commit) == (
         REPOSITORY,
         BRANCH,
@@ -2701,7 +2783,7 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
     assert put(owner, repository=repository) == (502, coding_git.TEXT_CLONE)
     assert cloned[-1]["token"] in github.revoked and control.proxy.sessions == {}
     db.expire_all()
-    assert coding_git.binding_of(db, thread.id, owner.id) is None
+    assert coding_git.binding_of(db, thread.id, owner.id, GITHUB) is None
 
 
 # --- pull requests from a workspace's branch (tasks T074; INV-COD-25) ----------------------------
@@ -2994,6 +3076,7 @@ def test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token(
     git = admitted["git"]
     assert git == {
         "level": "push",
+        "host": GITHUB,
         "repository": REPOSITORY,
         "repository_id": REPOSITORY_ID,
         "branch": BRANCH,
@@ -3526,7 +3609,7 @@ def test_a_session_has_its_git_socket_alone_and_git_variables_only_with_git(
         proxy.stop()
 
 
-@pytest.mark.invariant("INV-COD-19")
+@pytest.mark.invariant("INV-COD-19", "INV-COD-26")
 def test_a_session_whose_git_changes_is_closed_before_its_call_runs(
     tmp_path, monkeypatch
 ):
@@ -3575,17 +3658,23 @@ def test_a_session_whose_git_changes_is_closed_before_its_call_runs(
             _git_admission("push", second),
             _git_admission("fetch", second),
             _git_admission("fetch", second, git_branch="projectdavid/other"),
+            _git_admission(
+                "fetch", second, git_branch="projectdavid/other", git_host=SERVER
+            ),
             _git_admission("unavailable"),
             _git_admission("none"),
         ):
             await service.call(admission, "terminal", {"command": "true"})
 
     asyncio.run(calls())
+    other = "projectdavid/other"
     policies = [
-        ("push", REPOSITORY, REPOSITORY_ID, BRANCH, first),
-        ("push", REPOSITORY, REPOSITORY_ID, BRANCH, second),
-        ("fetch", REPOSITORY, REPOSITORY_ID, BRANCH, second),
-        ("fetch", REPOSITORY, REPOSITORY_ID, "projectdavid/other", second),
+        ("push", GITHUB, REPOSITORY, REPOSITORY_ID, BRANCH, first),
+        ("push", GITHUB, REPOSITORY, REPOSITORY_ID, BRANCH, second),
+        ("fetch", GITHUB, REPOSITORY, REPOSITORY_ID, BRANCH, second),
+        ("fetch", GITHUB, REPOSITORY, REPOSITORY_ID, other, second),
+        # The operator's git host changed (tasks T072): the session closes as well.
+        ("fetch", SERVER, REPOSITORY, REPOSITORY_ID, other, second),
         ("unavailable",),
         ("none",),
     ]
@@ -3737,6 +3826,591 @@ def test_a_workspace_is_cloned_through_a_fetch_only_socket_and_keeps_no_credenti
     assert f"refs/heads/{BRANCH}" not in stand_in.refs()
 
 
+# --- the operator's git host (INV-COD-26, tasks T072) ---------------------------------------------
+
+
+def _git_host_from(**settings) -> GitHost:
+    """The deployment's git host from its settings, each named without its common prefix."""
+    from src.api.entities_api.gitproxy import host as git_host
+
+    return git_host.host_from_env(
+        {f"CODING_GIT_GITHUB_{name}": value for name, value in settings.items()}
+    )
+
+
+@pytest.mark.invariant("INV-COD-26")
+def test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin(
+    tmp_path,
+):
+    from src.api.entities_api.gitproxy import host as git_host
+
+    github = _git_host_from()
+    assert (github.host, github.web, github.api, github.server) == (
+        GITHUB,
+        "https://github.com",
+        "https://api.github.com",
+        False,
+    )
+    for url in (
+        "https://github.com",
+        "https://github.com/",
+        "https://GitHub.com:443",
+        " https://github.com ",
+    ):
+        assert _git_host_from(URL=url) == github, url
+    cloud = _git_host_from(URL="https://acme.ghe.com")
+    assert (cloud.host, cloud.web, cloud.api, cloud.server) == (
+        "acme.ghe.com",
+        "https://acme.ghe.com",
+        "https://api.acme.ghe.com",
+        False,
+    )
+    server = _git_host_from(URL=f"https://{SERVER}")
+    assert (server.host, server.web, server.api, server.server) == (
+        SERVER,
+        f"https://{SERVER}",
+        f"https://{SERVER}/api/v3",
+        True,
+    )
+    assert server.networks == () and server.exceptions() == ()
+    # 64 characters at most: the length of the host columns of a link and a binding.
+    longest = "a" * 59 + ".test"
+    assert _git_host_from(URL=f"https://{longest}").host == longest
+    for url in (
+        f"http://{SERVER}", f"https://{SERVER}:8443", f"https://git@{SERVER}",
+        f"https://{SERVER}/github", f"https://{SERVER}/?a=1", f"https://{SERVER}/#a",
+        SERVER, "https://10.30.0.5", "https://[fd00:30::5]", "https://localhost",
+        "https://api.github.com", "https://gist.github.com", "https://ghe.com",
+        "https://api.acme.ghe.com", "https://*.example.test", f"https://a{longest}",
+    ):  # fmt: skip
+        with pytest.raises(git_host.GitHostError) as refused:
+            _git_host_from(URL=url)
+        assert str(refused.value) == git_host.TEXT_URL, url
+
+    # A server's networks: inside the private and shared ranges, sixteen at most.
+    listed = _git_host_from(
+        URL=f"https://{SERVER}",
+        NETWORKS='["fd00:30::/64", "10.30.0.0/24", "10.30.0.0/24"]',
+    )
+    assert listed.exceptions() == ("10.30.0.0/24", "fd00:30::/64")
+    too_many = json.dumps([f"10.30.{index}.0/24" for index in range(17)])
+    for raw in (
+        "[]", "10.30.0.0/24", '"10.30.0.0/24"', '{"10.30.0.0/24": 1}', "[1]",
+        '["140.82.112.0/20"]', '["10.30.0.1/24"]', '["127.0.0.0/8"]',
+        '["169.254.0.0/16"]', '["0.0.0.0/0"]', too_many,
+    ):  # fmt: skip
+        with pytest.raises(git_host.GitHostError) as refused:
+            _git_host_from(URL=f"https://{SERVER}", NETWORKS=raw)
+        assert str(refused.value) == git_host.TEXT_NETWORKS, raw
+    # github.com and GHE.com are public hosts with public certificates.
+    for url in ("", "https://github.com", "https://acme.ghe.com"):
+        for extra in (
+            {"NETWORKS": '["10.30.0.0/24"]'},
+            {"CA_FILE": "/run/secrets/coding-git/git-ca.pem"},
+        ):
+            with pytest.raises(git_host.GitHostError) as refused:
+                _git_host_from(URL=url, **extra)
+            assert str(refused.value) == git_host.TEXT_PUBLIC_HOST, (url, extra)
+    with pytest.raises(git_host.GitHostError) as refused:
+        _git_host_from(URL=f"https://{SERVER}", CA_FILE="git-ca.pem")
+    assert str(refused.value) == git_host.TEXT_CA_PATH
+
+    # The operator's CA is read when asked for (Core's API at its start, the proxy as root),
+    # whole and checked by TLS itself.
+    ca = create_ca("Operator git CA")[0]
+    good = tmp_path / "git-ca.pem"
+    good.write_bytes(ca)
+    named = _git_host_from(URL=f"https://{SERVER}", CA_FILE=str(good))
+    assert named.ca == b"" and git_host.read_ca(named).ca == ca
+    assert git_host.read_ca(server) is server
+    bad = tmp_path / "bad.pem"
+    for content in (
+        b"",
+        b"not a certificate\n",
+        b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        ca + b"#" * git_host.MAX_CA_BYTES,
+    ):
+        bad.write_bytes(content)
+        with pytest.raises(git_host.GitHostError) as refused:
+            git_host.read_ca(_git_host_from(URL=f"https://{SERVER}", CA_FILE=str(bad)))
+        assert str(refused.value) == git_host.TEXT_CA
+    for path in (tmp_path / "missing.pem", tmp_path):
+        with pytest.raises(git_host.GitHostError) as refused:
+            git_host.read_ca(_git_host_from(URL=f"https://{SERVER}", CA_FILE=str(path)))
+        assert str(refused.value) == git_host.TEXT_CA
+
+
+@pytest.mark.invariant("INV-COD-26")
+@pytest.mark.parametrize("origin", ["https://acme.ghe.com", f"https://{SERVER}"])
+def test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only(
+    app_key, origin
+):
+    from src.api.entities_api.services import github_app
+
+    host = _git_host_from(URL=origin)
+    scripted = ScriptedGitHub(app_key[1], host)
+    app = github_app.App(
+        app_id=APP_ID,
+        client_id=CLIENT_ID,
+        slug=APP_SLUG,
+        private_key=app_key[0],
+        client_secret=CLIENT_SECRET,
+        host=host,
+    )
+    client = github_app.GitHubApp(app, transport=scripted.transport())
+    # A session's whole round: the installation, the account's access, a narrowed token.
+    installation = client.installation_id(REPOSITORY)
+    access = client.access(
+        installation, LOGIN, repository_id=REPOSITORY_ID, full_name=REPOSITORY
+    )
+    assert access.allows("push")
+    token = client.mint(
+        installation, {"pull_requests": "write"}, repository_id=REPOSITORY_ID
+    )
+    # A pull request counts only at the host's own address.
+    scripted.branches.add(BRANCH)
+    opened = client.open_pull_request(
+        REPOSITORY,
+        head=BRANCH,
+        base="main",
+        title="Fix the parser",
+        body=None,
+        draft=False,
+        token=token.token,
+    )
+    assert opened.url == f"{host.web}/{REPOSITORY}/pull/1"
+    assert client.find_pull_request(REPOSITORY, BRANCH, "main", token.token) == opened
+    scripted.tamper = {"html_url": f"https://github.com/{REPOSITORY}/pull/1"}
+    with pytest.raises(github_app.GitHubUnavailable):
+        client.find_pull_request(REPOSITORY, BRANCH, "main", token.token)
+    scripted.tamper = None
+    assert client.revoke(token.token)
+    # The sign-in: its page and the code's exchange on the host's own name, the account and
+    # the user token's deletion at its API.
+    url = client.authorize_url("state-1", "v" * 64)
+    assert url.startswith(f"{host.web}/login/oauth/authorize?")
+    code, _state = scripted.sign_in(url)
+    user_token = client.exchange(code, "v" * 64)
+    assert client.account(user_token) == (ACCOUNT_ID, LOGIN)
+    assert client.delete_user_token(user_token) and scripted.user_tokens == {}
+    for request in scripted.requests:
+        assert request.url.scheme == "https" and request.url.port is None
+        if request.url.path == "/login/oauth/access_token":
+            assert request.url.host == host.host
+        else:
+            assert request.url.host == host.api_host
+            assert request.url.path.startswith(host.api_prefix + "/")
+
+    # A redirect within the host's REST API is followed; out of it, or to another host, it
+    # is not.
+    check = client.mint(installation, {"metadata": "read"}, repository_id=REPOSITORY_ID)
+    scripted.redirect = f"https://{host.api_host}{host.api_prefix}/repositories/4242"
+    with pytest.raises((github_app.GitHubUnavailable, github_app.NotAvailable)):
+        client.repository(REPOSITORY, check.token)
+    assert scripted.requests[-1].url.path == f"{host.api_prefix}/repositories/4242"
+    for elsewhere in (
+        f"https://{host.host}/{REPOSITORY}",
+        f"https://api.github.com/repos/{REPOSITORY}",
+        f"http://{host.api_host}{host.api_prefix}/repos/{REPOSITORY}",
+    ):
+        scripted.redirect = elsewhere
+        before = len(scripted.requests)
+        with pytest.raises(github_app.GitHubUnavailable):
+            client.repository(REPOSITORY, check.token)
+        assert len(scripted.requests) == before + 1, elsewhere
+
+
+@pytest.mark.invariant("INV-COD-26")
+def test_core_trusts_the_operators_ca_for_a_server_and_public_roots_for_the_rest(
+    pki, stand_in, monkeypatch
+):
+    import certifi
+    from src.api.entities_api.gitproxy import host as git_host
+    from src.api.entities_api.services import github_app
+
+    # The stand-in's certificate for the server is issued by the test's root, which plays the
+    # operator's CA here; no public root vouches for it.
+    def handshake(context: ssl.SSLContext, name: str) -> str:
+        with socket.create_connection(("127.0.0.1", stand_in.port), timeout=10) as raw:
+            with context.wrap_socket(raw, server_hostname=name) as tls:
+                return tls.version() or ""
+
+    server = git_host.read_ca(
+        _git_host_from(URL=f"https://{SERVER}", CA_FILE=str(pki["root"]))
+    )
+    context = github_app.verified(server)
+    assert isinstance(context, ssl.SSLContext)
+    assert handshake(context, SERVER).startswith("TLS")
+    # The name is still checked: the CA vouches for the server's own name only.
+    with pytest.raises(ssl.SSLCertVerificationError):
+        handshake(context, "other.example.test")
+    with pytest.raises(ssl.SSLCertVerificationError):
+        handshake(ssl.create_default_context(cafile=certifi.where()), SERVER)
+    # Without a CA (github.com, GHE.com, a server that has none): the public roots alone.
+    for host in (GITHUB_COM, _git_host_from(URL=f"https://{SERVER}")):
+        assert github_app.verified(host) is True
+    # Core's client uses exactly that, and never the environment's proxy or certificates.
+    seen: list[dict] = []
+    real = github_app.httpx.Client
+
+    def client(**kwargs):
+        seen.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(github_app.httpx, "Client", client)
+    for host in (server, GITHUB_COM):
+        app = github_app.App(
+            app_id=APP_ID,
+            client_id=CLIENT_ID,
+            slug=APP_SLUG,
+            private_key="unused",
+            client_secret="unused",
+            host=host,
+        )
+        github_app.GitHubApp(app)._client().close()
+    assert isinstance(seen[0]["verify"], ssl.SSLContext) and seen[1]["verify"] is True
+    assert all(kwargs["trust_env"] is False for kwargs in seen)
+
+
+@pytest.mark.invariant("INV-COD-26")
+def test_a_server_on_the_operators_network_is_resolved_inside_its_listed_networks_only(
+    monkeypatch,
+):
+    from src.api.entities_api.egress import proxy as egress_proxy
+    from src.api.entities_api.gitproxy import proxy as git_proxy
+    from src.api.entities_api.services import outbound_network_policy as principle_vi
+
+    answers: dict[str, list[str]] = {}
+
+    async def addresses(host, port):
+        assert port == 443
+        return answers[host]
+
+    monkeypatch.setattr(principle_vi, "resolve_addresses", addresses)
+    refusals = (principle_vi.OutboundPolicyError, egress_proxy.Unresolved)
+    assert git_proxy.host_resolver(GITHUB_COM) is egress_proxy.public_destination
+    plain = git_proxy.host_resolver(_git_host_from(URL=f"https://{SERVER}"))
+    assert plain is egress_proxy.public_destination
+    listed = git_proxy.host_resolver(
+        _git_host_from(URL=f"https://{SERVER}", NETWORKS='["10.30.0.0/24"]')
+    )
+    answers[SERVER] = ["10.30.0.7"]
+    assert asyncio.run(listed(SERVER)) == "10.30.0.7"
+    # One answer outside the listed networks, public or private, refuses the whole name.
+    for refused in (
+        ["10.31.0.7"],
+        ["10.30.0.7", "10.31.0.7"],
+        ["140.82.112.3"],
+        ["127.0.0.1"],
+        ["169.254.169.254"],
+    ):
+        answers[SERVER] = refused
+        with pytest.raises(refusals):
+            asyncio.run(listed(SERVER))
+    # A server whose networks the operator did not list is a public host like any other.
+    answers[SERVER] = ["10.30.0.7"]
+    with pytest.raises(refusals):
+        asyncio.run(plain(SERVER))
+    answers[SERVER] = ["140.82.112.3"]
+    assert asyncio.run(plain(SERVER)) == "140.82.112.3"
+
+
+@needs_git
+@pytest.mark.invariant("INV-COD-26", "INV-COD-20", "INV-COD-21")
+def test_the_git_proxy_reaches_a_server_at_its_own_name_and_api_with_the_operators_ca(
+    start_proxy, stand_in, guest_of, resolver, pki, tmp_path, monkeypatch, capsys
+):
+    from sandbox.services.coding import transfer_guest
+    from src.api.entities_api.gitproxy import host as git_host
+
+    stand_in.host, stand_in.api_host, stand_in.api_prefix = SERVER, SERVER, "/api/v3"
+    server = git_host.read_ca(
+        _git_host_from(URL=f"https://{SERVER}", CA_FILE=str(pki["root"]))
+    )
+    # Without the operator's CA no public root vouches for the server: nothing is fetched.
+    untrusted = start_proxy(
+        host=GitHost(host=SERVER, api_host=SERVER, api_prefix="/api/v3"),
+        test_root=False,
+    )
+    session = untrusted.open("fetch")
+    guest = guest_of(untrusted, session, host=SERVER)
+    refused = git(
+        "clone",
+        f"https://{SERVER}/{REPOSITORY}",
+        str(guest.work),
+        env=guest.env,
+        check=False,
+    )
+    assert refused.returncode != 0 and stand_in.seen == []
+
+    proxy = start_proxy(host=server, test_root=False)
+    # The clone of a new workspace names the server, and so does its origin.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cloning = proxy.open("fetch", key="clone-" + "c" * 32)
+    base = tmp_path / "clone"
+    base.mkdir()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    transfer_guest.do_clone(
+        {
+            "base": str(base), "limit_bytes": 64 * 1024 * 1024, "seconds": 60,
+            "host": SERVER, "repository": REPOSITORY, "branch": BRANCH, "start": "main",
+            "relay_port": port, "socket": str(proxy.socket_path(cloning)),
+        }
+    )  # fmt: skip
+    assert (
+        json.loads(capsys.readouterr().out.strip().splitlines()[-1])["outcome"] == "ok"
+    )
+    assert git("remote", "get-url", "origin", cwd=base / "tree").stdout.strip() == (
+        f"https://{SERVER}/{REPOSITORY}"
+    )
+    # A session's push: its branch is created and moves forward on the server.
+    session = proxy.open("push")
+    guest = guest_of(proxy, session, host=SERVER)
+    guest.clone()
+    guest.git("checkout", "-b", BRANCH)
+    first = guest.commit("one.txt")
+    assert guest.git("push", "-u", "origin", BRANCH).returncode == 0
+    assert stand_in.refs()[f"refs/heads/{BRANCH}"] == first
+    # Back to main's tip: the proof asks the server's own REST API, under /api/v3.
+    guest.git("reset", "--hard", "origin/main")
+    forced = guest.git("push", "--force", "origin", BRANCH, check=False)
+    assert forced.returncode != 0
+    assert rules.PUSH_REASONS[rules.NOT_FAST_FORWARD] in forced.stderr
+    assert stand_in.refs()[f"refs/heads/{BRANCH}"] == first
+    asked = stand_in.compares()
+    assert asked and all(
+        seen.path.startswith(f"/api/v3/repos/{REPOSITORY}/compare/")
+        and seen.headers["authorization"] == f"Bearer {TOKEN}"
+        for seen in asked
+    )
+    # Every request named the server, and the proxies resolved its name alone.
+    assert {seen.host for seen in stand_in.seen} == {SERVER}
+    assert set(resolver.asked) == {SERVER}
+    # A guest that names github.com reaches nothing through the server's proxy.
+    before = len(stand_in.seen)
+    elsewhere = guest_of(proxy, session)
+    refused = git(
+        "clone",
+        f"https://github.com/{REPOSITORY}",
+        str(elsewhere.work),
+        env=elsewhere.env,
+        check=False,
+    )
+    assert refused.returncode != 0 and len(stand_in.seen) == before
+
+
+@pytest.mark.invariant("INV-COD-26", "INV-COD-19")
+def test_a_sessions_git_and_its_clone_name_the_deployments_host_only(
+    tmp_path, monkeypatch
+):
+    from sandbox.services.coding.git import admission_git, guest_git_environment
+    from src.api.entities_api.services import coding_workspaces
+
+    coding = importlib.import_module("sandbox.routers.coding")
+    good = {"level": "push", "host": SERVER, "repository": REPOSITORY,
+            "repository_id": REPOSITORY_ID, "branch": BRANCH, "socket": "a" * 32,
+            "author_name": "Coding agent", "author_email": "agent@example.invalid"}  # fmt: skip
+    assert admission_git(good)["git_host"] == SERVER
+    without = dict(good)
+    del without["host"]
+    assert admission_git(without)["git_host"] == GITHUB
+    for host in (
+        "10.30.0.5", "GIT.example.test", "git.example.test.", "localhost", "a" * 61 + ".test",
+        "git.example.test/x", "git@example.test", "", None, 7,
+    ):  # fmt: skip
+        assert admission_git(dict(good, host=host)) == {"git": "unavailable"}, host
+    # git's own configuration in the guest: the host's addresses of the bound repository, and
+    # GHE.com's own SSH user, all to the relay under the host's name.
+    for host, extra in (
+        (SERVER, []),
+        ("acme.ghe.com", [f"acme@acme.ghe.com:{REPOSITORY}"]),
+    ):
+        env = guest_git_environment(
+            REPOSITORY, "Coding agent", "a@example.invalid", host
+        )
+        count = int(env["GIT_CONFIG_COUNT"])
+        assert count == 3 + len(extra)
+        assert {env[f"GIT_CONFIG_KEY_{i}"] for i in range(count)} == {
+            f"url.http://127.0.0.1:3129/{host}/{REPOSITORY}.insteadOf"
+        }
+        assert sorted(env[f"GIT_CONFIG_VALUE_{i}"] for i in range(count)) == sorted(
+            [
+                f"https://{host}/{REPOSITORY}",
+                f"git@{host}:{REPOSITORY}",
+                f"ssh://git@{host}/{REPOSITORY}",
+                *extra,
+            ]
+        )
+    # A clone request names the host as Core's setting allows it, and nothing else.
+    request = {"owner_id": OWNER, "thread_id": "thread_git", "socket": "a" * 32,
+               "repository": REPOSITORY, "repository_id": REPOSITORY_ID,
+               "branch": BRANCH, "base": "main", "seconds": 60}  # fmt: skip
+    assert coding.CloneRequest(**request).host == GITHUB
+    assert coding.CloneRequest(**request, host=SERVER).host == SERVER
+    for host in ("10.30.0.5", "GIT.example.test", "localhost", "a" * 61 + ".test"):
+        with pytest.raises(ValueError):
+            coding.CloneRequest(**request, host=host)
+
+    # The host travels from Core's clone call through the sandbox's route to the clone's own
+    # configuration, beside the names and the socket (never a token).
+    sent: list[dict] = []
+
+    def sandbox(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(503, json={"detail": "unavailable"})
+
+    real_client = httpx.Client
+    monkeypatch.setenv("SANDBOX_SERVER_URL", "http://sandbox.test")
+    monkeypatch.setenv("ADMIN_API_KEY", "admin-key-for-the-test")
+    monkeypatch.setattr(
+        coding_workspaces,
+        "_client",
+        lambda seconds: real_client(transport=httpx.MockTransport(sandbox)),
+    )
+    with pytest.raises(coding_workspaces.WorkspaceFailure):
+        coding_workspaces.clone(
+            OWNER, "thread_git", socket="a" * 32, host=SERVER, full_name=REPOSITORY,
+            repository_id=REPOSITORY_ID, branch=BRANCH, base="main", seconds=60,
+        )  # fmt: skip
+    assert sent[-1]["host"] == SERVER and "token" not in json.dumps(sent[-1])
+    asked: list[dict] = []
+
+    class Service:
+        async def clone_workspace(self, owner_id, thread_id, **kwargs):
+            asked.append(kwargs)
+            return {"outcome": "ok"}
+
+    monkeypatch.setattr(coding, "_available", lambda **_kwargs: Service())
+    asyncio.run(
+        coding.workspace_clone(
+            coding.CloneRequest(**sent[-1]), x_api_key="admin-key-for-the-test"
+        )
+    )
+    assert asked[-1]["host"] == SERVER
+    run_dir = tmp_path / "git-run"
+    service, _runtime = _git_service(tmp_path, run_dir)
+    (run_dir / "sessions" / ("a" * 32)).mkdir(parents=True)
+    (run_dir / "sessions" / ("a" * 32) / "git.sock").touch()
+    configs: list[dict] = []
+
+    async def transfer(environment, workspace, *, config, sink, **_kwargs):
+        configs.append(config)
+        for part in ("tree", "baseline"):
+            os.makedirs(os.path.join(workspace, part), exist_ok=True)
+        answer = {"outcome": "ok", "files": 0, "base_commit": "c" * 40}
+        sink.write(json.dumps(answer).encode() + b"\n")
+        return 0
+
+    monkeypatch.setattr(service, "_transfer", transfer)
+    asyncio.run(service.clone_workspace(OWNER, "thread_git", **asked[-1]))
+    assert configs[-1]["action"] == "clone" and configs[-1]["host"] == SERVER
+
+
+@pytest.mark.invariant("INV-COD-26")
+def test_links_and_bindings_count_only_on_the_deployments_own_git_host(
+    db, make, git_env, github, control, monkeypatch
+):
+    from sqlalchemy import select
+    from src.api.entities_api.gitproxy import host as git_host
+    from src.api.entities_api.services import coding_git, coding_tool, coding_workspaces
+
+    links = importlib.import_module("src.api.entities_api.routers.git_links_router")
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    redis = FakeRedis()
+    bundle = _git_run(db, make)
+    owner_id, thread_id = bundle.owner_id, bundle.thread_id
+    as_owner = principal(owner_id)
+    status = {"thread_id": thread_id, "files": 2, "bytes": 10, "repository_id": None}
+    cloned: list[dict] = []
+
+    def clone(owner_id, thread_id, **kwargs):
+        cloned.append(kwargs)
+        return dict(status, repository_id=kwargs["repository_id"]), "c" * 40
+
+    monkeypatch.setattr(
+        coding_workspaces,
+        "status",
+        lambda owner_id, thread_id: dict(status, repository_id=REPOSITORY_ID),
+    )
+    monkeypatch.setattr(coding_workspaces, "clone", clone)
+
+    def put(repository):
+        return answer(
+            routes.put_workspace,
+            thread_id,
+            routes.WorkspacePut(repository=repository),
+            db=db,
+            auth_key=as_owner,
+            asked=(thread_id,),
+        )
+
+    def hosts_of_links():
+        db.expire_all()
+        return sorted(
+            db.execute(
+                select(CodingGitLink.host).where(CodingGitLink.owner_id == owner_id)
+            ).scalars()
+        )
+
+    # Linked and bound on github.com: the session's git is there.
+    _link_row(db, owner_id)
+    _binding_row(db, owner_id, thread_id)
+    assert _admit_call(bundle)["git"]["host"] == GITHUB
+    asked = len(github.requests)
+
+    # The operator names a GitHub Enterprise Server: nothing made on github.com counts.
+    git_env(CODING_GIT_GITHUB_URL=f"https://{SERVER}")
+    github.host = git_host.placed(SERVER)
+    assert _admit_call(bundle)["git"] == {"level": "unavailable"}
+    missing = (404, coding_git.TEXT_LINK_MISSING)
+    assert answer(links.read_github_link, db=db, auth_key=as_owner) == missing
+    got = answer(routes.get_workspace, thread_id, db=db, auth_key=as_owner)
+    assert got[1]["repository"] is None
+    assert put(f"github.com/{REPOSITORY}") == (422, coding_git.TEXT_OTHER_HOST)
+    assert put(f"{SERVER}/{REPOSITORY}") == (409, coding_git.TEXT_LINK_FIRST)
+    assert cloned == []
+
+    # The owner links their account on the server, through its own sign-in.
+    started = answer(links.start_github_link, auth_key=as_owner, redis=redis)[1]
+    code, state = github.sign_in(started["authorize_url"])
+    found, link = answer(
+        links.complete_github_link,
+        links.LinkComplete(code=code, state=state),
+        db=db,
+        auth_key=as_owner,
+        redis=redis,
+    )
+    assert found is None and link["host"] == SERVER
+    assert hosts_of_links() == sorted([GITHUB, SERVER])
+    found, bound = put(f"{SERVER}/{REPOSITORY}")
+    assert found is None and bound["repository"] == f"{SERVER}/{REPOSITORY}"
+    assert cloned[-1]["host"] == SERVER
+    admitted = _admit_call(bundle)["git"]
+    assert (admitted["level"], admitted["host"]) == ("push", SERVER)
+    assert coding_tool.load_run_declaration(bundle.run_id)["git_access"] == {
+        "git": "push",
+        "repository": f"{SERVER}/{REPOSITORY}",
+        "branch": bound["branch"],
+    }
+    assert {request.url.host for request in github.requests[asked:]} == {SERVER}
+
+    # A host setting that is not valid: git is off, and no link or binding counts.
+    git_env(CODING_GIT_GITHUB_URL=f"http://{SERVER}")
+    assert answer(links.read_github_link, db=db, auth_key=as_owner) == missing
+    assert (
+        coding_git.binding_of(db, thread_id, owner_id, coding_git.configured_host())
+        is None
+    )
+    assert _admit_call(bundle)["git"] == {"level": "unavailable"}
+    # Deleting the link deletes the owner's links on every host.
+    git_env(CODING_GIT_GITHUB_URL=f"https://{SERVER}")
+    answer(links.delete_github_link, db=db, auth_key=as_owner)
+    assert hosts_of_links() == []
+
+
 # --- deployment: the git proxy's service, its network and volumes (INV-COD-19, INV-COD-23) -------
 
 GIT_SERVICE = "coding-git"
@@ -3764,10 +4438,14 @@ def _shipped_compose_documents(code_root: Path) -> dict[str, dict]:
 
 
 def names_the_git_proxy_reads(code_root: Path) -> set[str]:
-    """The proxy reads its switch, its two directories and its bounds; the owner gates, the app
-    and its secrets are Core's (the API reads them), never the proxy's."""
-    text = (code_root / GIT_SOURCE / "settings.py").read_text("utf-8")
-    return set(re.findall(r'"(CODING_GIT_[A-Z_]+)"', text))
+    """The proxy reads its switch, its two directories, its bounds and the operator's git host
+    (tasks T072, which the API reads too); the owner gates, the app and its secrets are Core's
+    (the API reads them), never the proxy's."""
+    names: set[str] = set()
+    for source in ("settings.py", "host.py"):
+        text = (code_root / GIT_SOURCE / source).read_text("utf-8")
+        names |= set(re.findall(r'"(CODING_GIT_[A-Z_]+)"', text))
+    return names
 
 
 @pytest.mark.invariant("INV-COD-19", "INV-COD-23")
@@ -3920,7 +4598,7 @@ def test_the_git_proxy_imports_no_part_of_core_that_could_read_the_apps_key(code
     assert re.search(r"^h11==\S+ \\$", pinned, re.M)
 
 
-@pytest.mark.invariant("INV-COD-19", "INV-COD-24")
+@pytest.mark.invariant("INV-COD-19", "INV-COD-24", "INV-COD-26")
 def test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
     tmp_path, monkeypatch
 ):
@@ -3934,15 +4612,19 @@ def test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serve
         "CODING_GIT_RUN_DIR": str(tmp_path / "run"),
     }
     done: list[str] = []
+    given: dict[str, tuple] = {}
+    served: list = []
 
     def step(name):
-        def record(*_args):
+        def record(*_args, exceptions=()):
             done.append(name)
+            given[name] = exceptions
 
         return record
 
-    async def serve(_settings):
+    async def serve(settings):
         done.append("serve")
+        served.append(settings)
 
     async def stopped():
         return None
@@ -3963,9 +4645,50 @@ def test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serve
         "drop_privileges",
         "serve",
     ]
+    # github.com: no exception to the rules, and no CA of the operator's.
+    assert given["install"] == given["verify"] == ()
+    assert served[-1].host.host == GITHUB and served[-1].host.ca == b""
+
+    # A GitHub Enterprise Server on the operator's network (INV-COD-26): its CA is read as
+    # root before anything else, and the rules let exactly its listed networks through.
+    ca_file = tmp_path / "server-ca.pem"
+    ca_file.write_bytes(create_ca("Operator git CA")[0])
+    environ.update(
+        CODING_GIT_GITHUB_URL=f"https://{SERVER}",
+        CODING_GIT_GITHUB_NETWORKS='["10.30.0.0/24", "fd00:30::/64"]',
+        CODING_GIT_GITHUB_CA_FILE=str(ca_file),
+    )
+    done.clear()
+    assert entry.main() == 0 and done[-1] == "serve"
+    assert given["install"] == given["verify"] == ("10.30.0.0/24", "fd00:30::/64")
+    assert served[-1].host.host == SERVER and served[-1].host.api == (
+        f"https://{SERVER}/api/v3"
+    )
+    assert served[-1].host.ca == ca_file.read_bytes()
+    # A CA file that cannot be read, or holds no certificate, stops it before its rules.
+    for broken in (tmp_path / "missing.pem", tmp_path):
+        environ["CODING_GIT_GITHUB_CA_FILE"] = str(broken)
+        done.clear()
+        assert entry.main() == 2 and done == [], broken
+    (tmp_path / "not-a-ca.pem").write_text("hello\n")
+    environ["CODING_GIT_GITHUB_CA_FILE"] = str(tmp_path / "not-a-ca.pem")
+    done.clear()
+    assert entry.main() == 2 and done == []
+    # Networks or a CA for a public host is a setting that is not valid.
+    environ.update(
+        CODING_GIT_GITHUB_URL="https://github.com", CODING_GIT_GITHUB_CA_FILE=""
+    )
+    done.clear()
+    assert entry.main() == 2 and done == []
+    for name in (
+        "CODING_GIT_GITHUB_URL",
+        "CODING_GIT_GITHUB_NETWORKS",
+        "CODING_GIT_GITHUB_CA_FILE",
+    ):
+        del environ[name]
 
     # Rules that are not in place: it never opens a socket and never serves.
-    def not_in_place(*_args):
+    def not_in_place(*_args, exceptions=()):
         raise wall.WallError("rules")
 
     done.clear()

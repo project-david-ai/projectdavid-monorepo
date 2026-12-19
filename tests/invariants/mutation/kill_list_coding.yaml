@@ -1393,8 +1393,8 @@ mutants:
     invariant: INV-COD-19
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        return {\"git\": NONE}\n    if not owner_permitted(config, owner_id):\n        return {\"git\": UNAVAILABLE}\n    binding = binding_of(db, thread_id, owner_id)\n    link = link_of(db, owner_id)\n"
-        replace: "        return {\"git\": NONE}\n    binding = binding_of(db, thread_id, owner_id)\n    link = link_of(db, owner_id)\n"
+      - find: "        return {\"git\": NONE}\n    if not owner_permitted(config, owner_id):\n        return {\"git\": UNAVAILABLE}\n    binding = binding_of(db, thread_id, owner_id, config.host.host)\n    link = link_of(db, owner_id, config.host.host)\n"
+        replace: "        return {\"git\": NONE}\n    binding = binding_of(db, thread_id, owner_id, config.host.host)\n    link = link_of(db, owner_id, config.host.host)\n"
     tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
     rationale: "The admission skips the operator's owner gates: a denied owner gets git."
 
@@ -1735,8 +1735,8 @@ mutants:
     invariant: INV-COD-22
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n"
-        replace: ""
+      - find: "                CodingWorkspaceRepository.owner_id == owner_id\n            )\n        )\n        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n"
+        replace: "                CodingWorkspaceRepository.owner_id == owner_id\n            )\n        )\n"
       - file: packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py
         find: "    id = Column(String(64), primary_key=True)\n    owner_id = Column(\n        String(64),\n        ForeignKey(\"users.id\", ondelete=\"CASCADE\"),\n"
         replace: "    id = Column(String(64), primary_key=True)\n    owner_id = Column(\n        String(64),\n        ForeignKey(\"users.id\"),\n"
@@ -1747,8 +1747,8 @@ mutants:
     invariant: INV-COD-22
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        raise GitFailure(422, TEXT_INVALID)\n    link = link_of(db, owner_id)\n    if link is None:\n        raise GitFailure(409, TEXT_LINK_FIRST)\n"
-        replace: "        raise GitFailure(422, TEXT_INVALID)\n    link = link_of(db, owner_id)\n"
+      - find: "        raise GitFailure(422, TEXT_OTHER_HOST)\n    link = link_of(db, owner_id, config.host.host)\n    if link is None:\n        raise GitFailure(409, TEXT_LINK_FIRST)\n"
+        replace: "        raise GitFailure(422, TEXT_OTHER_HOST)\n    link = link_of(db, owner_id, config.host.host)\n"
     tests: [test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order]
     rationale: "A workspace is bound without a linked account."
 
@@ -2056,7 +2056,7 @@ mutants:
     invariant: INV-COD-25
     file: apps/core/src/api/entities_api/services/github_app.py
     edits:
-      - find: "            or url.lower() != f\"{WEB}/{full_name}/pull/{number}\".lower()\n"
+      - find: "            or url.lower() != f\"{self.app.host.web}/{full_name}/pull/{number}\".lower()\n"
         replace: ""
     tests: [test_coding_git.py::test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base]
     rationale: "Core answers whatever address GitHub's answer holds, which may point anywhere."
@@ -2101,8 +2101,8 @@ mutants:
     invariant: INV-COD-25
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "    if base is not None and not valid_ref_name(base, MAX_REF_CHARS):\n        raise GitFailure(422, TEXT_INVALID)\n    binding = binding_of(db, thread_id, owner_id)\n"
-        replace: "    binding = binding_of(db, thread_id, owner_id)\n"
+      - find: "    if base is not None and not valid_ref_name(base, MAX_REF_CHARS):\n        raise GitFailure(422, TEXT_INVALID)\n    binding = binding_of(db, thread_id, owner_id, config.host.host)\n"
+        replace: "    binding = binding_of(db, thread_id, owner_id, config.host.host)\n"
     tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
     rationale: "A base that is no branch name (an option, a path, a reflog expression) is sent to GitHub."
 
@@ -2132,6 +2132,411 @@ mutants:
         replace: "        raise GitFailure(422, TEXT_REPOSITORY_WRITE) from None\n"
     tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
     rationale: "An app without the Pull requests permission reads as a repository that the owner cannot use."
+
+  - id: M-COD26-01
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "    if host.endswith(\".\" + GITHUB) or host == DATA_RESIDENCY[1:]:\n        return None\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin]
+    rationale: "A name under github.com (api.github.com, gist.github.com), or ghe.com itself, is taken for a GitHub Enterprise Server."
+
+  - id: M-COD26-02
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "        if host.count(\".\") != 2:\n            # ``api.<name>.ghe.com`` and deeper names are not an enterprise's own subdomain.\n            return None\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin]
+    rationale: "A deeper name under ghe.com (api.<name>.ghe.com) is taken for an enterprise's own subdomain."
+
+  - id: M-COD26-03
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "        return GitHost(host=host, api_host=\"api.\" + host)\n"
+        replace: "        return GitHost(host=host, api_host=host)\n"
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin, test_coding_git.py::test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only]
+    rationale: "GHE.com's REST API is asked at the subdomain itself instead of api.<name>.ghe.com."
+
+  - id: M-COD26-04
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "    return GitHost(host=host, api_host=host, api_prefix=SERVER_API_PREFIX)\n"
+        replace: "    return GitHost(host=host, api_host=host)\n"
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin, test_coding_git.py::test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only]
+    rationale: "A server's REST API is asked at the root of its name instead of /api/v3, and the server passes for a public host."
+
+  - id: M-COD26-05
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "            placed(name) if name is not None and len(name) <= MAX_HOST_CHARS else None\n"
+        replace: "            placed(name) if name is not None else None\n"
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin]
+    rationale: "A host name longer than the host columns of a link and a binding is accepted."
+
+  - id: M-COD26-06
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "    if (networks or ca_file) and not found.server:\n        raise GitHostError(TEXT_PUBLIC_HOST)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin, test_coding_git.py::test_a_setting_that_is_not_valid_turns_git_off_and_the_log_names_only_the_setting]
+    rationale: "github.com or a GHE.com subdomain may be resolved inside the operator's networks and trusted through the operator's CA."
+
+  - id: M-COD26-07
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "        network = private_network(item)\n        if network is None:\n            raise GitHostError(TEXT_NETWORKS)\n"
+        replace: "        network = private_network(item) or __import__(\"ipaddress\").ip_network(\n            item, strict=False\n        )\n"
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin]
+    rationale: "A public network, or a value that is no network inside the private and shared ranges, is let through the git proxy's rules."
+
+  - id: M-COD26-08
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "        or len(loaded) > MAX_NETWORKS_PER_ORIGIN\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin]
+    rationale: "More networks are accepted than the proxy writes rules for."
+
+  - id: M-COD26-09
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "        if len(data) > MAX_CA_BYTES or b\"-----BEGIN CERTIFICATE-----\" not in data:\n"
+        replace: "        if b\"-----BEGIN CERTIFICATE-----\" not in data:\n"
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin]
+    rationale: "A CA file over its size is taken in part."
+
+  - id: M-COD26-10
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/host.py
+    edits:
+      - find: "    if not host.ca_file:\n        return host\n    try:\n        with open(host.ca_file, \"rb\") as handle:\n"
+        replace: "    return host\n    try:\n        with open(host.ca_file, \"rb\") as handle:\n"
+    tests: [test_coding_git.py::test_the_git_host_is_github_a_ghe_subdomain_or_a_server_named_by_its_exact_origin, test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: "The operator's CA is never read: a CA file that cannot be read goes unnoticed, and a server's certificate is not trusted."
+
+  - id: M-COD26-11
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "    if not host.networks:\n        return public_destination\n    networks = host.networks\n"
+        replace: "    return public_destination\n    networks = host.networks\n"
+    tests: [test_coding_git.py::test_a_server_on_the_operators_network_is_resolved_inside_its_listed_networks_only]
+    rationale: "A server on the operator's network is resolved as a public host, so the networks that the operator listed for it are never reached."
+
+  - id: M-COD26-12
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        return await private_destination(name, networks)\n"
+        replace: "        return await private_destination(\n            name, networks + (__import__(\"ipaddress\").ip_network(\"10.0.0.0/8\"),)\n        )\n"
+    tests: [test_coding_git.py::test_a_server_on_the_operators_network_is_resolved_inside_its_listed_networks_only]
+    rationale: "A server's name may resolve to private addresses outside the networks that the operator listed for it."
+
+  - id: M-COD26-13
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        self.upstream = upstream or upstream_context(host.ca)\n"
+        replace: "        self.upstream = upstream or upstream_context()\n"
+    tests: [test_coding_git.py::test_the_git_proxy_reaches_a_server_at_its_own_name_and_api_with_the_operators_ca]
+    rationale: "The git proxy does not trust the operator's CA for a server, so a server with a private certificate cannot be reached."
+
+  - id: M-COD26-14
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "                f\"{self.host.api_prefix}/repos/{session.grant.upstream_name}\"\n"
+        replace: "                f\"/repos/{session.grant.upstream_name}\"\n"
+    tests: [test_coding_git.py::test_the_git_proxy_reaches_a_server_at_its_own_name_and_api_with_the_operators_ca]
+    rationale: "The proxy's question about a commit's ancestry goes to the root of a server's name instead of its REST API."
+
+  - id: M-COD26-15
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "                host=self.host.host,\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_git_proxy_reaches_a_server_at_its_own_name_and_api_with_the_operators_ca]
+    rationale: "The proxy checks the guest's requests against github.com instead of the deployment's host."
+
+  - id: M-COD26-16
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/rules.py
+    edits:
+      - find: "    if len(parts) < 4 or parts[1] != host:\n"
+        replace: "    if len(parts) < 4:\n"
+    tests: [test_coding_git.py::test_the_git_proxy_reaches_a_server_at_its_own_name_and_api_with_the_operators_ca]
+    rationale: "A request that names another host is forwarded to the deployment's host as if it named it."
+
+  - id: M-COD26-17
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/__main__.py
+    edits:
+      - find: "    exceptions = host.exceptions()\n"
+        replace: "    exceptions = host.exceptions() + (\"10.0.0.0/8\",)\n"
+    tests: [test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: "The proxy's rules let more than the server's own networks through."
+
+  - id: M-COD26-18
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/__main__.py
+    edits:
+      - find: "        verify(exceptions=exceptions)\n"
+        replace: "        verify()\n"
+    tests: [test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: "The proxy does not check its rules against the exceptions it put in place."
+
+  - id: M-COD26-19
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/gitproxy/__main__.py
+    edits:
+      - find: "        host = read_ca(settings.host)\n"
+        replace: "        host = settings.host\n"
+    tests: [test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
+    rationale: "The git proxy starts without the operator's CA and without checking its file."
+
+  - id: M-COD26-20
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "    context.load_verify_locations(cadata=host.ca.decode(\"ascii\"))\n"
+        replace: ""
+    tests: [test_coding_git.py::test_core_trusts_the_operators_ca_for_a_server_and_public_roots_for_the_rest]
+    rationale: "Core's API does not trust the operator's CA, so a server with a private certificate cannot be reached."
+
+  - id: M-COD26-21
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "    context.minimum_version = ssl.TLSVersion.TLSv1_2\n    return context\n"
+        replace: "    context.minimum_version = ssl.TLSVersion.TLSv1_2\n    context.check_hostname = False\n    return context\n"
+    tests: [test_coding_git.py::test_core_trusts_the_operators_ca_for_a_server_and_public_roots_for_the_rest]
+    rationale: "A certificate from the operator's CA is accepted for any name, not only the server's own."
+
+  - id: M-COD26-22
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            verify=verified(self.app.host),\n"
+        replace: "            verify=False,\n"
+    tests: [test_coding_git.py::test_core_trusts_the_operators_ca_for_a_server_and_public_roots_for_the_rest]
+    rationale: "Core's API reaches the git host without verifying its certificate."
+
+  - id: M-COD26-23
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "                        or not target.path.startswith(host.api_prefix + \"/\")\n"
+        replace: ""
+    tests: [test_coding_git.py::test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only]
+    rationale: "A redirect out of a server's REST API, to any page of its name, is followed with the app's or a session's token."
+
+  - id: M-COD26-24
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        return f\"{self.app.host.web}/login/oauth/authorize?{query}\"\n"
+        replace: "        return f\"https://github.com/login/oauth/authorize?{query}\"\n"
+    tests: [test_coding_git.py::test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only, test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "The owner's sign-in is sent to github.com whatever the deployment's host."
+
+  - id: M-COD26-25
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "                    f\"{self.app.host.web}/login/oauth/access_token\",\n"
+        replace: "                    \"https://github.com/login/oauth/access_token\",\n"
+    tests: [test_coding_git.py::test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only]
+    rationale: "The sign-in's code and the app's client secret are sent to github.com whatever the deployment's host."
+
+  - id: M-COD26-26
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "                    f\"{self.app.host.api}/applications/{self.app.client_id}/token\",\n"
+        replace: "                    f\"https://api.github.com/applications/{self.app.client_id}/token\",\n"
+    tests: [test_coding_git.py::test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only]
+    rationale: "The user token's deletion, with the app's client secret, is sent to api.github.com whatever the deployment's host."
+
+  - id: M-COD26-27
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        url = host.api + path\n"
+        replace: "        url = \"https://api.github.com\" + path\n"
+    tests: [test_coding_git.py::test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only]
+    rationale: "The app's token and every REST call go to api.github.com whatever the deployment's host."
+
+  - id: M-COD26-28
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        select(CodingGitLink).where(\n            CodingGitLink.owner_id == owner_id, CodingGitLink.host == host\n        )\n"
+        replace: "        select(CodingGitLink).where(CodingGitLink.owner_id == owner_id)\n"
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "A link made on another git host counts on the deployment's."
+
+  - id: M-COD26-29
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if binding.host != host:\n        return None\n"
+        replace: ""
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "A binding made on another git host counts on the deployment's."
+
+  - id: M-COD26-30
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if parsed[0] != config.host.host:\n        raise GitFailure(422, TEXT_OTHER_HOST)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "A repository named on another git host is looked up and bound on the deployment's host under the same owner and name."
+
+  - id: M-COD26-31
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    except GitHostError:\n        return None\n"
+        replace: "    except GitHostError:\n        return \"github.com\"\n"
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "With a host setting that is not valid, the links and bindings made on github.com count."
+
+  - id: M-COD26-32
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n        db.commit()\n"
+        replace: "        db.execute(\n            sql_delete(CodingGitLink).where(\n                CodingGitLink.owner_id == owner_id,\n                CodingGitLink.host == configured_host(),\n            )\n        )\n        db.commit()\n"
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "An owner who deletes their link keeps their links on the deployment's earlier hosts, which they can no longer see."
+
+  - id: M-COD26-33
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        owner_id=owner_id,\n        host=host,\n        repository_id=repository.id,\n"
+        replace: "        owner_id=owner_id,\n        host=\"github.com\",\n        repository_id=repository.id,\n"
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "A binding made on a server is recorded as github.com's."
+
+  - id: M-COD26-34
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        \"host\": config.host.host,\n"
+        replace: ""
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "A session is told github.com whatever the deployment's host."
+
+  - id: M-COD26-35
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "            host=config.host.host,\n"
+        replace: ""
+    tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
+    rationale: "A workspace's clone is not told the deployment's host."
+
+  - id: M-COD26-36
+    invariant: INV-COD-26
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "                    \"host\": host,\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "Core's clone call does not name the deployment's host to the sandbox."
+
+  - id: M-COD26-37
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "        if not session_git.valid_host(value):\n            raise ValueError(\"not an exact host name\")\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "The sandbox's clone route takes any host from its caller, an IP literal included."
+
+  - id: M-COD26-38
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "            host=request.host,\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "The sandbox's clone route drops the deployment's host, so the clone asks for github.com."
+
+  - id: M-COD26-39
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                            \"host\": host,\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "The clone's own sandbox is not told the deployment's host."
+
+  - id: M-COD26-40
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "    host = config.get(\"host\") or \"github.com\"\n"
+        replace: "    host = \"github.com\"\n"
+    tests: [test_coding_git.py::test_the_git_proxy_reaches_a_server_at_its_own_name_and_api_with_the_operators_ca]
+    rationale: "A workspace's clone asks for github.com whatever the deployment's host."
+
+  - id: M-COD26-41
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/services/coding/git.py
+    edits:
+      - find: "        not valid_host(host)\n        or not isinstance(repository, str)\n"
+        replace: "        not isinstance(repository, str)\n"
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "The sandbox takes any host from the admission answer into git's configuration."
+
+  - id: M-COD26-42
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/services/coding/git.py
+    edits:
+      - find: "        and not value.rsplit(\".\", 1)[-1].isdigit()\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "An IP literal is taken for the operator's git host."
+
+  - id: M-COD26-43
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/services/coding/git.py
+    edits:
+      - find: "    relay = f\"http://127.0.0.1:{RELAY_PORT}/{host}/{repository}\"\n"
+        replace: "    relay = f\"http://127.0.0.1:{RELAY_PORT}/github.com/{repository}\"\n"
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "A session's git asks the proxy for github.com whatever the deployment's host."
+
+  - id: M-COD26-44
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/services/coding/git.py
+    edits:
+      - find: "    if host.endswith(\".ghe.com\"):\n"
+        replace: "    if host.endswith(\".ghe.com\") and False:\n"
+    tests: [test_coding_git.py::test_a_sessions_git_and_its_clone_name_the_deployments_host_only]
+    rationale: "GHE.com's own SSH address of the repository is not sent to the relay, so git tries the host itself."
+
+  - id: M-COD26-45
+    invariant: INV-COD-26
+    file: apps/core/src/api/sandbox/services/coding/git.py
+    edits:
+      - find: "        getattr(admission, \"git_host\", DEFAULT_HOST),\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_session_whose_git_changes_is_closed_before_its_call_runs]
+    rationale: "A session whose git host changed keeps running with its old git configuration."
 
   - id: M-PI16-01
     invariant: PI-16
