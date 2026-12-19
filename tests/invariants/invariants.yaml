@@ -83,7 +83,7 @@ contexts:
     spec: specs/015-execution-authority
   coding:
     name: Coding agent (workspaces and sessions)
-    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation]
+    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink]
     spec: specs/016-coding-agent
   platform:
     name: Platform architecture (cross-cutting)
@@ -1899,7 +1899,8 @@ invariants:
       declares it with an explicit mode, plan or build. The Assistant's routes refuse, in fixed
       words, a declaration without a mode, with a field or an environment that is unknown, with
       network that the deployment does not allow its owner (INV-COD-14) or with hosts that are not
-      exact names, too many or denied, made twice, beside a function named terminal or
+      exact names, too many or denied, with git that the deployment does not allow its owner or
+      outside build mode (INV-COD-19), made twice, beside a function named terminal or
       file_editor, or on an Assistant that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or
       change it. The two definitions, the instruction block and the dispatcher's authorisation of
       the two names come from the Run's snapshot alone, so a Run without the declaration is offered
@@ -1908,6 +1909,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal
+      - apps/core/src/api/entities_api/services/coding_git.py::declaration_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_tools_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_declaration
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
@@ -1920,9 +1922,10 @@ invariants:
     rule: >-
       Every coding command and file operation executes in a session sandbox of the runtime that
       separates tenants and hides the host (gVisor), with no network of its own (a network
-      namespace of its own and the runtime's network off; its only way out is the egress proxy of
-      INV-COD-14, when its Run declares network), an environment of listed names that holds no
-      platform credential, no capability and bounded resources. The sandbox service turns coding sessions
+      namespace of its own and the runtime's network off; its only ways out are the egress proxy
+      of INV-COD-14, when its Run declares network, and the git proxy of INV-COD-19, when its Run
+      declares git and its workspace is bound to a repository), an environment of listed names
+      that holds no platform credential, no capability and bounded resources. The sandbox service turns coding sessions
       off unless its runtime is that one; a session that cannot start refuses the call in fixed
       words, and nothing runs under another runtime or through the legacy shell path.
     status: enforced
@@ -1961,10 +1964,15 @@ invariants:
       thread, and by its owner's erasure, which also closes the owner's sessions; an owner under
       erasure has no call admitted. Until then it outlives the sandbox's container: every compose
       file that the platform ships keeps the workspaces on a named volume that only the sandbox
-      mounts, and the sandbox image gives that volume to the user that runs the service.
+      mounts, and the sandbox image gives that volume to the user that runs the service. A
+      workspace's binding to a repository (INV-COD-22) is deleted with the workspace, in each of
+      these ways, and when the workspace is emptied or replaced by an import.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::_unbind
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_binding
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts
       - apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread
       - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
@@ -2087,7 +2095,8 @@ invariants:
       Its only path out is then the platform's egress proxy, through a Unix socket made for that
       session and mounted alone beside the certificate of the deployment's egress CA: the
       runtime's network stays off, so the guest has loopback only and no resolver of its own. A
-      session without network gets no socket. When the session closes, or the proxy stops, the
+      session without network gets no egress socket; its only other socket is its git socket
+      (INV-COD-19). When the session closes, or the proxy stops, the
       socket is gone and the session has no network at all. The proxy listens on nothing but its
       sockets, on a volume that only it and the sandbox mount and only it writes, and every compose
       file that the platform ships runs it from the API's image on a network of its own, with its
@@ -2144,7 +2153,8 @@ invariants:
       protocol upgrade, a `Host` that is not the tunnel's name, a credential header from the guest
       and a request that HTTP/1.1 does not read are refused in fixed words. The proxy adds no
       credential, passes no cookie either way and drops the hop-by-hop headers; a redirect goes
-      back to the guest, whose next request is checked from the start.
+      back to the guest, whose next request is checked from the start. A push leaves a session
+      only through the git proxy (INV-COD-21).
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::request_refusal
@@ -2185,6 +2195,162 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_Budget
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+  - id: INV-COD-19
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A session reaches a repository with a credential only when its Run's snapshot declares git
+      `fetch` or `push` in build mode, the operator's switch is on, the owner is permitted, the
+      owner's account is linked, the thread is bound to a repository and the workspace is that
+      repository's clone, all read at each admission; a session whose git has changed by its next
+      call is closed before that call runs, and one that asked for git and has none says so after
+      each command. Its only path is then the platform's git proxy, through a Unix socket that
+      Core opened for that attempt and that is mounted alone into the session, with the runtime's
+      network still off. The guest, the sandbox service and the admission answer never hold the
+      credential. When the git proxy stops, Core closes the socket or the session closes, the
+      session can neither fetch with a credential nor push. The proxy listens on nothing but its
+      sockets: its control socket on a volume that only Core's API and the proxy mount, the
+      sessions' sockets on a volume that only it writes and only the sandbox reads; every compose
+      file that the platform ships runs it from the API's image on a network of its own, with its
+      own settings only (no credential, never the app's key), as an unprivileged user once its
+      rules are in place.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_git.py::admission_want
+      - apps/core/src/api/entities_api/services/coding_git.py::session_git
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/sandbox/services/coding/git.py::admission_git
+      - apps/core/src/api/sandbox/services/coding/service.py::_open_git
+      - apps/core/src/api/sandbox/services/coding/service.py::call
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::GitProxy
+      - apps/core/src/api/entities_api/gitproxy/__main__.py::main
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-COD-20
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The git proxy forwards only git's smart HTTP protocol for the session's one bound
+      repository, to the operator's git host, over HTTPS verified for the host's name, to an
+      address that passes principle VI and is pinned; it builds the request's path from the
+      session's grant and adds the session's credential itself. It refuses a request that carries
+      a credential from the guest, names another repository, path or host, or is neither a fetch
+      nor (for a session that may push) a push; it follows no redirect and passes no cookie or
+      credential challenge back to the guest. Its only request of its own is INV-COD-21's question
+      to the host about one commit's ancestry, with the session's token.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/gitproxy/rules.py::classify
+      - apps/core/src/api/entities_api/gitproxy/rules.py::credential_refusal
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_pin
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_target
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_upstream_headers
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_send
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_relay
+  - id: INV-COD-21
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A push reaches the host only when it holds exactly one command, on the session's own branch
+      (the operator's prefix and the name bound with the workspace), that creates the branch or
+      fast-forwards it, as proved from the commits of the pushed pack and, where their parents
+      leave the pack, from the host's answer about that commit, asked at most eight times; a
+      deletion, a tag, any other ref, an update that is not proved a fast-forward, `shallow`
+      lines, push options and a signed push are refused before any byte of the push is forwarded,
+      with a reason that git prints. The push advertisement offers neither deletions nor push
+      options, so git refuses those on its side as well.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/gitproxy/rules.py::rewrite_advertisement
+      - apps/core/src/api/entities_api/gitproxy/rules.py::parse_push
+      - apps/core/src/api/entities_api/gitproxy/rules.py::push_refusal
+      - apps/core/src/api/entities_api/gitproxy/pack.py::read_commits
+      - apps/core/src/api/entities_api/gitproxy/pack.py::fast_forward
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_receive
+  - id: INV-COD-22
+    kind: aggregate
+    context: coding
+    aggregate: GitAccountLink
+    rule: >-
+      A thread's workspace is bound to a repository only by its owner through Core, when the
+      owner's account on the host is linked by the host's own sign-in, completed in a request of
+      the same owner with a state issued to that owner, used once and unexpired, and with that
+      state's PKCE verifier; when the repository is public or readable by that account and has the
+      operator's app installed; and to one branch under the operator's prefix that is not the
+      repository's default branch. A link holds no token: the sign-in's user token is deleted as
+      soon as the account is read. Nothing in a Run, a tool call or a file binds, rebinds or widens
+      a binding. Links and bindings answer another owner like missing ones and are deleted with
+      their owner, and a binding with its workspace and its thread.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_git.py::start_link
+      - apps/core/src/api/entities_api/services/coding_git.py::state_verifier
+      - apps/core/src/api/entities_api/services/coding_git.py::complete_link
+      - apps/core/src/api/entities_api/routers/git_links_router.py::complete_github_link
+      - apps/core/src/api/entities_api/services/coding_git.py::prepare_binding
+      - apps/core/src/api/entities_api/services/coding_git.py::link_of
+      - apps/core/src/api/entities_api/services/coding_git.py::binding_of
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::_from_repository
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts
+      - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py::CodingGitLink
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py::CodingWorkspaceRepository
+  - id: INV-COD-23
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The credential is minted by Core for one session or one clone at a time, after the
+      admission's transaction has ended: an installation token of the operator's app narrowed to
+      the bound repository and to reading (fetch) or writing (push) its contents and nothing else,
+      minted only after the linked account's access (`write` or `admin` to push) is checked with a
+      token that is revoked at once; a token wider than asked is revoked and never used. It is
+      handed only to the git proxy, which uses it for an hour at most; it is never stored or
+      logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
+      until it expires while the host cannot be reached), and is revoked when its session closes,
+      its link is deleted, its owner enters erasure or the switch is turned off. GitHub is reached
+      on its own hosts only, with no redirect and no proxy setting; the app's private key and
+      client secret are read only by Core's API, from files.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
+      - apps/core/src/api/entities_api/services/coding_git.py::_checked_token
+      - apps/core/src/api/entities_api/services/coding_git.py::session_git
+      - apps/core/src/api/entities_api/services/coding_git.py::revoke
+      - apps/core/src/api/entities_api/services/coding_git.py::close_owner
+      - apps/core/src/api/entities_api/services/coding_git.py::close_all_when_off
+      - apps/core/src/api/entities_api/services/coding_git.py::app_from_env
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_grant
+  - id: INV-COD-24
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A session's git requests per minute, open connections, bytes received, bytes per push,
+      pushes and time per request are bounded by default, an operator can set only other positive
+      bounds, and passing a bound refuses the request. The git proxy logs each request with the
+      session, the owner's hash, the repository's id, the service, the status, the outcome and the
+      sizes (and, for a push, its old and new commit ids), never a token, a header value, a body, a
+      path or a repository's or branch's name. Core records each push as a `coding_push_finished`
+      event of the call's attempt, with no repository or branch name; only the stream of the
+      request that drives the Run sees the branch, and the session's closing event holds its git
+      level and totals.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/gitproxy/settings.py::bounds_from_env
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_rate
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_record
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_push_record
+      - apps/core/src/api/entities_api/services/coding_git.py::clean_push
+      - apps/core/src/api/entities_api/services/coding_git.py::take_pushes
+      - apps/core/src/api/entities_api/harness/hooks.py::coding_push_facts
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_session_details
   - id: PI-16
     kind: process
     context: coding
