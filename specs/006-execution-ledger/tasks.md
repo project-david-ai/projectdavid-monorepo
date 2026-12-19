@@ -47,3 +47,7 @@ the anchoring window, the sinks, the daemon's settings and the verify command). 
 
 - Phase 1 and T008 are complete.
 - T009 depends on the MySQL concurrency harness of 001 T043.
+
+## Phase 3: The coding agent's events (spec 016)
+
+- [X] T010 Record the coding agent's use of the ledger: its event types (`coding_call_finished`, `coding_session_opened`, `coding_session_closed` and, since phase 2c, `coding_push_finished`) and the detail keys that the allow-list gained for a call, a session, its network and its git, which hold facts, commit ids and sizes and never a name, a command, a path, content or a token (016: INV-COD-10, INV-COD-17, INV-COD-24; T069) [done 2026-12-19]

@@ -2,8 +2,8 @@
 
 Sections 2 and 3 (the SDK's workspace client and the coding frames) were built for phase 2a on
 2026-12-19 (tasks T027, T028), and what section 4 marks phase 2a or 2b in those phases (tasks T029,
-T054 and T037); what is marked phase 2c was designed on 2026-12-19 (research D49 to D59,
-[git-push.md](git-push.md)) and is not built; the rest is as proposed. Added on 2026-12-17 in the
+T054 and T037), and what it marks phase 2c in that phase (task T070, 2026-12-19; research D49 to
+D62, [git-push.md](git-push.md)); the rest is as proposed. Added on 2026-12-17 in the
 review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
 terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
 a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
@@ -36,8 +36,8 @@ rest of what a coding client needs exists.
 | `client.workspaces.download_diff(thread_id)` | an export as a diff, then the file's content | the diff's text |
 | `client.workspaces.delete(thread_id)` | `DELETE .../workspace` | `None` |
 
-Phase 2c (proposed) adds the owner's link to a GitHub account and a workspace cloned from a
-repository (git-push.md, section 2):
+Phase 2c adds the owner's link to a GitHub account and a workspace cloned from a repository
+(git-push.md, section 2):
 
 | Method | What it does | Returns |
 |---|---|---|
@@ -90,7 +90,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | Coding Runs (Core's agent, phases 2a and 3) | any model of the Run path that has a tool loop: a managed model, billed from the owner's credit, or a provider's model with the owner's own key (research D36, E32) | the same, plus the deployment's own open models: its vLLM deployments of Hugging Face models, its fine-tuned models (each for its owner only, INV-TRN-03) and its Ollama models (research E28, E33) |
 | Sessions | gVisor (spec 013) | the same; a host that cannot run gVisor refuses every coding call, and the sandbox's doctor command says why (research E29) |
 | Network for sessions (phase 2b) | the egress proxy | the same service, in every compose file that the platform ships (below); off until the operator turns it on |
-| Pushes from sessions (phase 2c, proposed) | the git proxy, with the platform's GitHub App | the same service, in every compose file that the platform ships; off until the operator turns it on, with a GitHub App that the operator registers for the deployment (below) |
+| Pushes from sessions (phase 2c) | the git proxy, with the platform's GitHub App | the same service, in every compose file that the platform ships; off until the operator turns it on, with a GitHub App that the operator registers for the deployment (below) |
 | The OpenAI-compatible route (phase 1) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below) |
 | Condensation (phase 3) | windows from the managed registry | windows from the deployments' records or the operator's map of model limits (below) |
 
@@ -152,11 +152,12 @@ anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
 - A stack without the proxy, or whose sandbox lacks the mount, gives its sessions no network: they
   fail closed, each `terminal` result of a session that asked for network says
   `[network: not available]`, and the sandbox service says at start-up that no egress proxy answers.
-- Phase 2c (proposed): every compose file that the platform ships gains the service `coding-git`,
-  which runs the git proxy from Core's API image on a network of its own (`coding_git_network`),
-  with the volume `coding_git` for the sessions' git sockets (the sandbox mounts it read-only) and
-  the volume `coding_git_control` for its control socket, which the API mounts and no other service
-  does; the API also mounts the files of the operator's app (its private key and client secret).
+- Phase 2c: every compose file that the platform ships, and the generated one, has the service
+  `coding-git`, which runs the git proxy from Core's API image on a network of its own
+  (`coding_git_network`), with the volume `coding_git` for the sessions' git sockets (the sandbox
+  mounts it read-only, at `CODING_GIT_RUN_DIR`) and the volume `coding_git_control` for its control
+  socket, which the API mounts and no other service does. No shipped file mounts the files of the
+  operator's app: the operator adds that mount to the `api` service alone, read-only (research D61).
   The env examples document the switches, the app's settings and the bounds, with git off. As for
   the egress proxy, the launcher needs no change, and an upgraded stack's local compose copy needs
   the API's and the sandbox's new mounts by hand (research E45).
@@ -245,18 +246,22 @@ without network. To give them the allow-list:
    `docker compose rm -sf coding-egress`. The two volumes may stay; removing `coding_egress_ca`
    removes the CA.
 
-### Pushes for a deployment with a compose file of its own (phase 2c, proposed)
+### Pushes for a deployment with a compose file of its own (phase 2c)
 
 Git stays off until the operator turns it on, so a deployment that does nothing keeps sessions that
-cannot push. The build of phase 2c will carry the final steps, as the constitution's development
-workflow asks of a control that lives in deployment configuration; as designed:
+cannot push. The steps, as the constitution's development workflow asks of a control that lives in
+deployment configuration:
 
 1. **Images and the app.** The API and sandbox images of the release that carries phase 2c (the git
    proxy is Core's code in the API image; the sandbox image's coding root has the `/run/git` mount
-   point). Register a GitHub App for the deployment: repository permissions Contents (read and
-   write) and nothing else (Metadata read comes with it), no webhook, no device flow, the callback
-   address of the client's link page, and installation on the accounts that should use it. Generate
-   its private key and a client secret, and store both as files that only the API mounts.
+   point). Git also needs the ORM release that carries the tables of phase 2c in the API's image
+   (data-model.md, "Tables of phase 2c"); with an older one the API logs that git stays off. Run the
+   database migrations of the release (`b823c6d0a89a` adds the two tables). Register a GitHub App for
+   the deployment: repository permissions Contents (read and write) and nothing else (Metadata read
+   comes with it), no webhook, no device flow, the callback address of the client's link page, and
+   installation on the accounts that should use it. Generate its private key and a client secret,
+   and store both as files in a directory that only the API mounts (`private-key.pem` and
+   `client-secret`).
 2. **The exact change** to the compose file (or its override), the same as the shipped files:
 
    ```yaml
@@ -264,8 +269,7 @@ workflow asks of a control that lives in deployment configuration; as designed:
      api:
        volumes:
          - coding_git_control:/run/coding-git-control                       # added
-         - ./secrets/github-app.pem:/run/secrets/github-app.pem:ro           # added, the app's key
-         - ./secrets/github-app-client-secret:/run/secrets/github-app-client-secret:ro  # added
+         - ./secrets/coding-git:/run/secrets/coding-git:ro                   # added, the app's files
      sandbox:
        volumes:
          - coding_git:/run/coding-git:ro                                      # added
@@ -302,8 +306,10 @@ workflow asks of a control that lives in deployment configuration; as designed:
    No other service joins `coding_git_network` or mounts the two volumes, and the proxy gets no
    `env_file` and no file of the app. The API reads the switches, the app's settings and the prefix
    (`CODING_GIT_ENABLED`, `CODING_GIT_OWNERS`, `CODING_GIT_DENIED_OWNERS`,
-   `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_GITHUB_*`, `CODING_GIT_AUTHOR_*`) from its own
-   configuration.
+   `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_GITHUB_*`, with the two files as
+   `CODING_GIT_GITHUB_PRIVATE_KEY_FILE=/run/secrets/coding-git/private-key.pem` and
+   `CODING_GIT_GITHUB_CLIENT_SECRET_FILE=/run/secrets/coding-git/client-secret`, and
+   `CODING_GIT_AUTHOR_*`) from its own configuration.
 3. `docker compose up -d --no-deps api sandbox coding-git`; then, to turn git on,
    `CODING_GIT_ENABLED=true` for the API and the proxy, `CODING_GIT_OWNERS` with the first owners,
    and `up -d --no-deps api coding-git`.
@@ -321,9 +327,10 @@ workflow asks of a control that lives in deployment configuration; as designed:
    or the compose file from its copy and `docker compose up -d --no-deps api sandbox`, then
    `docker compose rm -sf coding-git`. Links and bindings stay in the database, unused.
 
-Measured: the CI job `image` runs the shipped compose file's proxy service with the real internet
-(egress-and-abuse.md, section 8). Not run: a deployment's own compose file, Docker Engine before
-28.0, rootless Docker and Docker Desktop.
+Measured: the CI job `image` runs the shipped compose file's egress proxy service with the real
+internet (egress-and-abuse.md, section 8), and its git proxy service against GitHub (git-push.md,
+section 9). Not run: a deployment's own compose file, Docker Engine before 28.0, rootless Docker and
+Docker Desktop.
 
 ## 5. The CLI (a later phase)
 

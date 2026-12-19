@@ -7,10 +7,11 @@ proxy keeps the real credential outside the session's VM and refuses branch dele
 anything but a branch (research O13, O24), made narrower where a service that any owner with credit
 can use needs it: one repository that its owner bound, one branch that the platform names, created
 or fast-forwarded only, and a credential minted for each session that can write that repository's
-contents and nothing else. This is a design, not built: its rules are the proposed INV-COD-19 to
-INV-COD-24 ([proposed-invariants.md](proposed-invariants.md)), and the constitution change it needs
-is step 3 of the amendment in [plan.md](../plan.md). The egress proxy of phase 2b is unchanged: it
-still refuses every push and every credential ([egress-and-abuse.md](egress-and-abuse.md)).
+contents and nothing else. Built by the phase 2c pull request (2026-12-19): its rules are INV-COD-19
+to INV-COD-24 of the context `coding` ([invariants.md](invariants.md)), and the constitution change
+that it needed, step 3 of the amendment in [plan.md](../plan.md), is version 4.0.0. The egress proxy
+of phase 2b is unchanged: it still refuses every push and every credential
+([egress-and-abuse.md](egress-and-abuse.md)).
 Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md](coding-tools.md).
 
 ## 1. What changes
@@ -270,7 +271,8 @@ limit; and a secret that the host's push protection finds, where the repository 
   frame or an error text.
 - **Revoked** when Core closes the session's socket: when the sandbox service reports the session's
   closing, when the attempt ends, when the link is deleted, when the owner enters erasure and when
-  the switch is turned off. The proxy also drops a token at its expiry, and Core revokes a clone's
+  the switch is turned off. The proxy also drops a token at its expiry, uses none for more than an
+  hour after it received it, whatever expiry Core gave (research D60), and Core revokes a clone's
   token as soon as the clone ends.
 
 ### Bounds (per session; as everywhere in this design, `0` does not mean unlimited)
@@ -387,28 +389,48 @@ From Core's routes:
 | the clone takes longer than its bound | 504 | `The repository took too long to clone.` |
 | GitHub cannot be reached | 503 | `Git for coding sessions is not available.` |
 
-## 9. What phase 2c proves (planned)
+## 9. What phase 2c proves (as built)
 
-- Offline (`tests/invariants/test_coding_git.py`, INV-COD-19 to 24): the real git proxy on real Unix
-  sockets with a local stand-in host over TLS (git's own `git http-backend` behind a test CA),
-  deciding a table of requests: one row for each check of section 5 and each fixed text of section
-  8; packs made by real git for a creation, a fast-forward, a merge, a fast-forward past a branch
-  that the host already holds (proved by the stand-in's compare answer), a forced update, a creation
-  over an existing branch, a deletion, a tag, two commands, `shallow` lines, push options, a signed
-  push and a thin pack, each forwarded or refused as written, the refused ones leaving the
-  stand-in's refs unchanged; a canary token that appears upstream and never in the guest's
-  environment or files, the admission answer, the sandbox service, a log line, a ledger event or a
-  frame; the token's narrowing, refresh and revocation over a scripted GitHub; the link's state
-  rules (another owner's state, a used one, an expired one, a code from another sign-in that fails
-  the verifier); a binding that another owner cannot read, use or delete; erasure and unlinking
-  revoke; every compose file that starts the sandbox runs the proxy as above, and no other mounts
-  its volumes.
-- In a real gVisor session (`apps/core/tests/sandbox_isolation/`, with a stand-in proxy): the
-  session sees its git socket alone, read-only, beside its egress socket when it has one; a session
-  without git has neither the socket nor the variables; the proxy's control socket is out of reach.
-- On a real engine (CI job `image`): a workspace cloned from the stand-in host through the stack's
-  git proxy; a session that commits, pushes a new branch, then a fast-forward; a forced update, a
-  deletion, a tag and a push to another repository refused with git's own report; a `git push`
-  through the egress proxy refused as before; the proxy's log lines with no path, name or token.
-- Not provable in CI: GitHub itself (no app is registered for CI). The build runs one push to a
-  test repository with a test app before the switch is offered, and records it (tasks T071).
+- Offline (`tests/invariants/test_coding_git.py`, INV-COD-19 to 24, with INV-COD-01, 02, 04 and 14
+  restated): the real git proxy on real Unix sockets with a local stand-in host over TLS (git's own
+  `git http-backend` behind a test CA, and a scripted compare route), deciding a table of requests:
+  one row for each check of section 5 and each fixed text of section 8; packs made by real git for a
+  creation, a fast-forward, a merge, a fast-forward past a branch that the host already holds
+  (proved by the stand-in's compare answer, at most eight questions a push), a forced update, a
+  creation over an existing branch, a deletion, a tag, two commands, `shallow` lines, push options
+  (with options sent, and asked for with none sent), a signed push, a SHA-256 push, a pack that is
+  not one, a pack of another version and a thin pack, each forwarded or refused as written, the
+  refused ones leaving the stand-in's refs unchanged; a canary token that reaches the stand-in host
+  and never the guest's environment or files, the admission answer, the sandbox service, a log
+  line, a ledger event or a frame; the token's narrowing, refresh, hour and revocation over a
+  scripted GitHub; the link's state rules (another owner's state, a used one, an expired one, a code
+  from another sign-in that fails the verifier); a binding that another owner cannot read, use or
+  delete, and that goes with the workspace, the thread and the owner; the clone, run in-process
+  through a fetch-only socket of the real proxy; the session's runsc flags and mounts; every compose
+  file that starts the sandbox runs the proxy alone on its own network and no other service mounts
+  its volumes; the proxy imports nothing of Core that could read the app's key, and puts its rules in
+  place and gives up root before it serves. 50 test functions (67 cases) and 66 required mutants,
+  with 6 more for the restated rules.
+- In a real gVisor session (`apps/core/tests/sandbox_isolation/test_coding_sessions.py`, with `git
+  http-backend` behind the session's socket in place of the proxy and the host): the workspace is
+  cloned through the socket in a one-off sandbox, on the session's branch made from `base`; the
+  session sees its git socket alone, read-only; git's own push sends the session's commit, with the
+  operator's agent identity, through the relay and nothing else; another repository's address has
+  no way out; the guest still has no interface but loopback and no resolver; a session without git
+  has neither the socket nor the variables; a session whose workspace is not the repository's clone
+  has no git and says `[git: not available]`.
+- On a real engine and the real GitHub (CI job `image`,
+  `apps/core/tests/sandbox_isolation/coding_git_network.py`): the compose file's git proxy, started
+  as the compose file starts it with git on, opens a fetch-only socket for GitHub's public sample
+  repository with a grant whose token is a value that is not a credential; the sandbox service in its
+  own container clones through that socket (where GitHub refuses the value, the clone's requests
+  still reach it), a session asks GitHub through the socket, another repository's address has no way
+  out and a push is refused before any byte of it reaches GitHub; the proxy runs as an unprivileged
+  user with no capability on its own network behind its rules, its control socket is in a volume
+  that the sandbox container does not mount, and its log holds no token, path or repository name.
+  No stand-in host is used there: the proxy trusts only the public roots, and a setting that made
+  it trust another authority would be a way around INV-COD-20 (research D62).
+- Not provable in CI: a push to GitHub itself (it needs a registered app and its key, which CI does
+  not hold). Before the switch is offered, the operator runs one push to a test repository through
+  a test app, which also checks the token's narrowing and the refusal of a workflow file (SC-013),
+  and measures a clone and a push against the bounds (tasks T071).

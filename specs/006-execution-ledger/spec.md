@@ -223,6 +223,15 @@ Full model: [data-model.md](data-model.md).
   two more allow-listed detail keys (`turn`, `turn_budget`). The reconciler is unchanged: it
   still repairs only what is already terminal, and a stale lease is never a reason for it to end
   a Run.
+- The coding agent ([016](../016-coding-agent/spec.md)) writes into the same chains: a coding
+  call's end (`coding_call_finished`) and its session's opening and closing
+  (`coding_session_opened`, `coding_session_closed`), and since 016's phase 2c each push of the
+  call (`coding_push_finished`). Their details use the allow-list, which gained the keys of a
+  call and of a session (phase 2a), of the session's network (`network`, `egress_*`, phase 2b) and
+  of its git (`git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `git_bytes_out`,
+  and a push's `refusal_code`, `old_commit`, `new_commit` and `pack_bytes`, phase 2c): commit ids
+  and sizes, never a repository's or a branch's name, a command, a path, content or a token
+  (016: INV-COD-10, INV-COD-17, INV-COD-24).
 - The delegation links, the epochs that sit under a root and the owner-scoped lineage are the
   controls that keep a delegated Run inside its parent's owner ([015](../015-execution-authority/spec.md),
   research row 7); that context changes none of them. The keys that name a child Run's parent and

@@ -103,3 +103,7 @@ stranger's answer with a missing id's, word for word, while a participant is tol
 M-IAM-33 (identity mutants) guard the thread and message checks, and M-CNV-01, M-CNV-04, M-CNV-05
 and M-CNV-14 were rewritten against the moved lines. The counts of this context are unchanged: 9
 invariants proved by 20 test functions and 29 required mutants.
+
+## Phase 7: The workspace's repository goes with its thread (spec 016, phase 2c)
+
+- [X] T026 Record that deleting a thread deletes its workspace's repository binding, in the same transaction and by a foreign key that cascades; the rules are INV-COD-04 and INV-COD-22 in the context `coding`, and M-COD04-11 removes both layers together (016: T062) [done 2026-12-19]

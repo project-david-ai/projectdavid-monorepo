@@ -8,22 +8,22 @@
 phase 2a (coding tools in gVisor sessions, no network) and phase 2b (an allow-listed network through
 the platform's egress proxy) are built by one pull request, which carries constitution 2.0.0 and
 3.0.0 and was merged into `dev` on 2026-12-19; phase 2c (pushes from sessions through a git proxy of
-the platform, decided on 2026-12-19), phases 3 and 4 and the later phases are design. The design
-changes themselves added no code, route, setting or image. The rules that the design needs are
-written as proposed invariants and two proposed gaps in
-[contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes a catalogued
-invariant, with its tests and required mutants, in the change that builds its phase (principle
-VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2a's and phase 2b's
-in the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
+the platform, decided on 2026-12-19) is built by the next pull request, which carries constitution
+4.0.0; phases 3 and 4 and the later phases are design. The design changes themselves added no code,
+route, setting or image. The rules that the design needs are written as proposed invariants and two
+proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
+a catalogued invariant, with its tests and required mutants, in the change that builds its phase
+(principle VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2's in
+the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
 amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
-phase 2: step 1 is version 2.0.0, step 2 version 3.0.0, and step 3, proposed for phase 2c, would be
-version 4.0.0. The decisions that belong to the maintainer are M1 to M19 in
+phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0. The decisions that belong to the maintainer are M1 to M19 in
 [research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
 (research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
 and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
 review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
 parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
-M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M19, added since, are open too.
+M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M19, added since, are open too:
+phase 2c is built with the proposed answers of M18 and M19, which the maintainer may still change.
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -80,8 +80,8 @@ for the new context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `acco
 for the legacy truncation and `PG-02` for fine-tuned models, which Core's inference path resolves
 without checking their owner. The catalogued rules keep the proposed ids: phase 1's, phase 2a's
 `INV-COD-01` to `INV-COD-11`, `INV-COD-18` and `PI-16`, and phase 2b's `INV-COD-14` to
-`INV-COD-17`; `INV-COD-12` and `INV-COD-13` stay with phase 3 (research D40), and phase 2c's
-`INV-COD-19` to `INV-COD-24` are proposed.
+`INV-COD-17`, and phase 2c's `INV-COD-19` to `INV-COD-24`; `INV-COD-12` and `INV-COD-13` stay
+with phase 3 (research D40).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -447,7 +447,7 @@ repositories would let injected text push wherever the token reaches, delete bra
 history, which is why pushes waited for a design that keeps the credential outside the session
 (research D18, D49). The export of phase 2a stays for every other case.
 
-**Independent Test** (planned, phase 2c): over a stand-in git host behind the stack's git proxy, a
+**Independent Test** (phase 2c, built): over a stand-in git host behind the stack's git proxy, a
 workspace is cloned, a scripted Run commits and pushes a new branch and then a fast-forward; a
 deletion, a tag, another branch, a forced update and a push to another repository are refused with
 git's own report and leave the host's refs unchanged; a canary token is found nowhere in the guest,
@@ -679,7 +679,8 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   able to withdraw network from one owner and from every session at once. Proposed invariant:
   INV-COD-17.
 
-Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed on 2026-12-19):
+Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and built on
+2026-12-19):
 
 - **FR-039** (link): An owner MUST be able to link one GitHub account, proved by GitHub's own
   sign-in for the operator's app and completed only in a request of the same owner with a state
@@ -886,8 +887,10 @@ the sandbox service nor a client can change (research D52). Full model:
   last at most an hour and can be revoked, git over HTTPS takes them as `x-access-token`, and a push
   that changes a workflow file without the `workflows` permission is refused (research O25); git
   honours a push advertisement that adds `no-thin` and leaves out `delete-refs` and `push-options`
-  (O26); and gVisor lets a session hold its git socket beside its egress socket. These are read, not
-  measured; phase 2c measures them before git is offered (tasks T071).
+  (O26); and gVisor lets a session hold its git socket beside its egress socket. Phase 2c measured
+  the last two (git's own refusals in the invariant suite, the socket in the gVisor probes) and
+  fetches from GitHub through the git proxy in CI; the first is read, not measured, until the
+  operator's test push through a test app before git is offered (tasks T071).
 - Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam
   and the inference accounting that exist: [002](../002-identity-access/spec.md) (keys, erasure),
   [003](../003-conversation/spec.md) (threads and messages), [004](../004-agent-configuration/spec.md)

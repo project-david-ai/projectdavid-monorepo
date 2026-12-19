@@ -514,6 +514,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   on for the app.
 - **O28** (read 2026-12-19 on PyPI) `dulwich` 1.2.22, a Python implementation of git that reads and
   writes pack files, is licensed `Apache-2.0 OR GPL-2.0-or-later`.
+- **O29** (read 2026-12-19, while phase 2c was built) GitHub's installation tokens are no longer 40
+  characters: from 2026-04-27 GitHub mints stateless ones (`ghs_`, the app's id and a JSON Web
+  Token), about 520 characters long and of a length that varies with what they carry, and the
+  rollout was complete on 2026-10-02. Their permissions, their narrowing to repositories and their
+  one-hour expiry are unchanged, and GitHub asks clients to treat them as opaque strings: no
+  fixed-length check, no short column, no proxy that cuts a long `Authorization` header and no
+  redaction rule that knows only the old pattern. So the git proxy takes a token of 1 to 8,192
+  printable characters, reads nothing in it, and no column, file or log line of the platform holds
+  one in any form (INV-COD-23).
+  Sources: https://github.blog/changelog/2026-04-24-notice-about-upcoming-new-format-for-github-app-installation-tokens/,
+  https://github.blog/changelog/2026-10-02-stateless-github-app-installation-tokens-rolled-out/.
 
 ## 4. Decisions
 
@@ -869,7 +880,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   bounded pack reader in the proxy (written for the purpose, or a library such as O28), the proxy's
   one question to the host's API, and a refusal when neither proves the update, after which the
   model fetches and merges. Alternative (M19): allow forced updates of the session's own branch, as
-  Claude Code allows any branch update (O24), which needs no pack reader.
+  Claude Code allows any branch update (O24), which needs no pack reader. As built (2026-12-19): the
+  reader is written for the purpose with the standard library's `zlib` (`gitproxy/pack.py`), so the
+  proxy adds no dependency and O28 is not used.
 - **D55 The token never carries `workflows`, or any permission but `contents`.** GitHub then refuses
   a push that adds or changes a workflow file (O25), so injected code can neither add a workflow
   that runs with the repository's secrets nor change one. What an existing workflow runs on a push
@@ -898,6 +911,33 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   GitPolicy is computed at each admission, and a live session whose policy changed closes with
   `git_changed`, as D48 does for network. Build mode only, because a plan-mode session's workspace
   is read-only, so it could not even fetch.
+- **D60 The git proxy uses a token for at most an hour after it receives it (decided while phase 2c
+  was built).** Whatever expiry Core's grant names, the proxy drops the token an hour after it took
+  it (`MAX_GRANT_SECONDS`), as GitHub's own expiry does (O29). Why: the grant's expiry comes from
+  GitHub's answer to Core and from Core's clock; a wrong value there must not let the proxy use a
+  token for longer than the host allows, and a token that the proxy dropped makes the session's git
+  unavailable until Core replaces it, never a request with an expired credential. Proved under
+  INV-COD-23 (M-COD23-12).
+- **D61 The app's key and client secret are files that the operator mounts into the API alone
+  (decided while phase 2c was built).** No compose file that the platform ships mounts them: the
+  env examples name the two paths and the mount to add to the `api` service only, and a key that
+  cannot be read turns git off with a log line that names the setting. Why: a default mount would
+  make every stack carry a bind mount of files that most stacks never have, and Docker creates a
+  missing bind source as an empty directory owned by root; the git proxy and the sandbox service
+  never mount them (INV-COD-19, INV-COD-23).
+- **D62 The real-engine check uses GitHub itself, with a value that is not a credential (decided
+  while phase 2c was built; it replaces the stand-in host that the design planned for the CI job
+  `image`).** The proxy trusts only the public roots (`certifi`) and no setting adds another
+  authority, because such a setting would be a way around INV-COD-20; so a stand-in host over TLS
+  can only be put behind the proxy inside a test's own process, which the invariant suite does.
+  The CI job starts the compose file's proxy with git on, opens a fetch-only socket for GitHub's
+  public sample repository with a grant whose token is a fixed value that is not a credential, and
+  has the sandbox service clone through it and a session ask GitHub and try to push: what reaches
+  GitHub is the request of a stranger, and the push is refused before any byte of it leaves
+  (`apps/core/tests/sandbox_isolation/coding_git_network.py`). The pushes themselves are proved
+  offline with real git against the real proxy, and in real gVisor with `git http-backend` behind
+  the session's socket; a push to GitHub needs a registered app and stays the operator's step
+  before the switch is offered (T071).
 
 ## 5. Relation to each bounded context
 
@@ -1023,12 +1063,14 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
   (O24) and as GitHub advises for an action taken for a user (O25): it carries the owner's own
   identity and the organisation's rules for people, but it cannot be narrowed to one repository,
   lives 8 hours, and needs a refresh token kept for 6 months, so Core would store a long-lived
-  secret for every linked owner.
+  secret for every linked owner. Built as proposed by the phase 2c pull
+  request on 2026-12-19; the maintainer may still choose the alternative.
 - **M19** Forced updates of a session's own branch (phase 2c). Proposed: refused; a push only
   creates or fast-forwards the branch, proved from its pack and the host's answer (D54).
   Alternative: allowed, as Claude Code allows any branch update (O24): simpler, with no pack reader
   in the proxy, and an agent may amend or rebase its own commits; but a forced push can discard
-  commits that a person added to the branch.
+  commits that a person added to the branch. Built as proposed by the phase 2c pull request on 2026-12-19;
+  the maintainer may still choose the alternative.
 
 ## 8. Risks
 

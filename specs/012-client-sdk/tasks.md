@@ -46,3 +46,7 @@ SDK package, M-PI11-01 to M-PI11-10 killed, GAP-09 closed.
 - [X] T006 Make the stand-ins of `tests/invariants/test_sdk.py` and of `packages/sdk/tests/unit/test_run_monitor.py` return pending actions in the shape Core returns (`action_id`, `tool_call_id`, `tool_name`, `function_arguments`, `action_status`) instead of `{"id": ...}` per plan: Technical Context, Testing (partial)
 - [X] T007 Add a unit test to `packages/sdk/tests/unit/test_run_monitor.py` that an exception raised by the action callback is reported through `on_error` as `Error fetching actions: ...` and that polling goes on, and update the `on_error` row of data-model.md to say that the fetch of the actions and the callback share one error path per spec: Edge Cases (partial)
 - [X] T008 Update spec.md, plan.md, data-model.md and the Phase 2 checkpoint of tasks.md so that they count 3 test functions (20 cases), 10 required mutants (M-PI11-01 to M-PI11-10) and 24 unit tests in the SDK package, and so that AC2 and the data model say that a status that is not final never ends the monitor per SC-001 and SC-002 (partial)
+
+## Phase 4: The coding agent's SDK surface (spec 016)
+
+- [X] T009 Record the coding agent's SDK surface: the workspaces client and the coding events (016 phase 2a, INV-COD-18), `refused_hosts` (phase 2b) and the git client, `workspaces.create_from_repository` and `CodingResultEvent.pushes` (phase 2c, 016 T070), with no status added, so PI-11 is unchanged [done 2026-12-19]

@@ -1,13 +1,13 @@
 # Data model: Coding agent
 
-A design, and since phases 1, 2a and 2b a description of code for what they built: the route (phase
+A design, and since phases 1 to 2c a description of code for what they built: the route (phase
 1, merged 2026-12-18), the workspace, the session, the coding calls, their frames and their ledger
-events (phase 2a, 2026-12-19) and the session's network (phase 2b, 2026-12-19); pushes through the
-git proxy (phase 2c, designed on 2026-12-19) and condensation (phase 3) are still proposed. The ids
-of phases 1, 2a and 2b are catalogued (`tests/invariants/invariants.yaml`, rendered in
+events (phase 2a, 2026-12-19), the session's network (phase 2b, 2026-12-19) and pushes through the
+git proxy (phase 2c, 2026-12-19); condensation (phase 3) is still proposed. The ids of phases 1 to
+2c are catalogued (`tests/invariants/invariants.yaml`, rendered in
 [contracts/invariants.md](contracts/invariants.md)); the others are the proposals of
 [contracts/proposed-invariants.md](contracts/proposed-invariants.md). **Phases 1 to 2b declare no
-table and no column; phase 2c proposes two** (section "Tables of phase 2c"). A workspace is a
+table and no column; phase 2c adds two** (section "Tables of phase 2c"). A workspace is a
 directory tree of the sandbox service, a session is sandbox state whose lease is the Run's attempt
 ([014](../014-agent-harness/data-model.md)), every coding call is an Action of the Run
 ([005](../005-run-execution/data-model.md)), the record is execution ledger events
@@ -127,7 +127,7 @@ calls), PI-16; in phase 2b, INV-COD-14 to INV-COD-17 (the only path out, its des
 only with no credential, bounds and record); in phase 2c, INV-COD-19 to 21, 23 and 24 (the git path,
 what it forwards, the session's branch, the token, bounds and record).
 
-### GitAccountLink (phase 2c, proposed)
+### GitAccountLink (phase 2c)
 
 An owner's link to one account on the git host, proved by the host's own sign-in.
 
@@ -206,14 +206,14 @@ Run with `context_exhausted`).
 ## Ledger vocabulary
 
 The coding events are built (phase 2a, `harness/vocabulary.py`; `coding_call_finished` also keeps
-the call's `turn`), with their network details since phase 2b; the context events (phase 3) are
-proposed.
+the call's `turn`), with their network details since phase 2b and their git details and
+`coding_push_finished` since phase 2c; the context events (phase 3) are proposed.
 Every event is an ordinary event of the Run's attempt (INV-LED-01 to INV-LED-08 and INV-HRN-10
 apply), written in the transaction that makes the step, with details from the ledger's allow-list
 only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`,
 `duration_ms`, `mode`, `environment`, `calls`, `cpu_seconds`, `boundary_message_id`,
 `summary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`; since phase 2b,
-`network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`; proposed for
+`network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`; since
 phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `git_bytes_out`,
 `refusal_code`, `old_commit`, `new_commit` and `pack_bytes`.
 
@@ -289,11 +289,15 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
 
-## Tables of phase 2c (proposed)
+## Tables of phase 2c
 
-The first tables of the context `coding`, in the ORM package with a migration, because a link and a
-binding must be facts that Core holds and that neither the sandbox service nor a client can change
-(research D52):
+The first tables of the context `coding`, in the ORM package
+(`packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py`, the models `CodingGitLink` and
+`CodingWorkspaceRepository`) with the migration `b823c6d0a89a`, because a link and a binding must be
+facts that Core holds and that neither the sandbox service nor a client can change (research D52).
+Each foreign key deletes its rows with the owner or the thread, and Core deletes them itself as
+well, in the erasure's transaction and with the thread, so that a database that does not enforce
+foreign keys keeps no row either:
 
 | Table | Columns | Keys and deletion |
 |---|---|---|

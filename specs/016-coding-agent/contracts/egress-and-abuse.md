@@ -8,7 +8,7 @@ O13), made narrower where a service that any owner with credit can use needs it.
 differs from the design, this text says what was built and research D44 to D48 say why. Rules:
 INV-COD-14 to INV-COD-17, catalogued in the context `coding` ([invariants.md](invariants.md)).
 Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md](coding-tools.md).
-Pushes do not pass this proxy, in phase 2c either (designed on 2026-12-19, not built): a session
+Pushes do not pass this proxy, in phase 2c either (built on 2026-12-19): a session
 pushes only its own branch of its workspace's repository, through a separate git proxy that holds
 the credential ([git-push.md](git-push.md)), and this proxy still refuses every push and every
 credential.

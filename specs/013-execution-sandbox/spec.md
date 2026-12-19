@@ -331,7 +331,10 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   checks, the rollback and the credentials to rotate by the migration plan (constitution v1.7.0).
   Since constitution v3.0.0 the container's one way out is the coding sessions' egress proxy: its
   sockets, mounted read-only from a volume that only the proxy and the sandbox mount, through which
-  only HTTPS downloads from public addresses pass (016, INV-COD-14).
+  only HTTPS downloads from public addresses pass (016, INV-COD-14). Since v4.0.0 its second way
+  out is the git proxy's sockets, mounted read-only from a volume that only the git proxy and the
+  sandbox mount, through which only each session's git traffic with its own repository passes
+  (016, INV-COD-19).
   Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
 
 ### Key Entities *(include if feature involves data)*

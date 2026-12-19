@@ -133,4 +133,11 @@ Full model: [data-model.md](data-model.md).
   that it creates). Network for sessions is off until the operator turns it on in `.env`; the
   launcher writes no CA and no setting for it. On an upgraded stack the launcher's reconciliation
   adds the new service, volumes and network, but not the sandbox's new mount (016 research E45).
+  Since phase 2c (the same day) the stack also has the git proxy of coding sessions, a service
+  `coding-git` that runs Core's API image on a network of its own (`coding_git_network`) with the
+  volumes `coding_git` (the sessions' git sockets, read-only for the sandbox) and
+  `coding_git_control` (its control socket, mounted by the API alone). Git for sessions is off
+  until the operator registers a GitHub App, mounts its key and client secret into the API and
+  turns git on in `.env`; no shipped file mounts those files (016 research D61), and an upgraded
+  stack needs the API's and the sandbox's new mounts by hand, as for phase 2b.
   None of this is licensed separately; the license checks of this context are unchanged.

@@ -6,7 +6,7 @@ gVisor sandbox with a persistent shell that works on them for one attempt of one
 INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
 run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
 A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md). A workspace created from
-a repository and a session's git socket (phase 2c, designed on 2026-12-19, not built):
+a repository and a session's git socket (phase 2c, built on 2026-12-19):
 [git-push.md](git-push.md). The SDK's methods for the workspace routes:
 [clients-and-self-hosting.md](clients-and-self-hosting.md), section 2.
 

@@ -146,6 +146,11 @@ that thread's owner.
   HTTP carries its caller's id, so erasure reaches exactly the erased user's own messages.
 - The scratchpad uniqueness rule is held twice, by a service check and a unique constraint; the
   kill list removes both layers together (M-CNV-11).
+- A thread's coding workspace ([016](../016-coding-agent/spec.md)) goes with the thread, and since
+  016's phase 2c so does its binding to a repository (the table `coding_workspace_repositories`):
+  deleting the thread deletes the binding in the same transaction, and its foreign key to the
+  thread cascades as well, so the binding never outlives its thread (016: INV-COD-04, INV-COD-22;
+  the kill list removes both layers together, M-COD04-11).
 
 ## Requirements *(mandatory)*
 

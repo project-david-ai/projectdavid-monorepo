@@ -19,15 +19,16 @@ GAP-50 registered and closed with PI-18, constitution v1.8.0), 2026-12-19 (phase
 agent: the context `coding` with INV-COD-01 to 11, INV-COD-18 and PI-16, constitution v2.0.0, no gap
 registered; the workspaces' volume in the shipped compose files, under INV-COD-04; OpenHands
 run against phase 1: GAP-51 registered and closed with PI-17 and GAP-52 with INV-INF-11; phase 2b
-of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered) |
-**Constitution**: v3.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (148 invariants, 52 gaps: 0 open, 52 closed)
+of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered; phase 2c of the
+coding agent: INV-COD-19 to 24, constitution v4.0.0, no gap registered) |
+**Constitution**: v4.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (154 invariants, 52 gaps: 0 open, 52 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 832 of 832 required mutants of those guards are killed by the suite. The
+enforced in code, and 904 of 904 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1811,10 +1812,11 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
 
 ## What was verified and what was not
 
-- **Verified offline**: 849 invariant test cases against the real production code (148 invariants,
-  16 contexts), 832 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (231
-  seconds as an unprivileged user for the 1338 after the fix of 016 E47 on 2026-12-19, 240
+- **Verified offline**: 916 invariant test cases against the real production code (154 invariants,
+  16 contexts), 904 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 6 minutes on 4 cores (364
+  seconds as an unprivileged user for the 1452 after phase 2c's git on 2026-12-19, 231
+  seconds for the 1338 after the fix of 016 E47 the same day, 240
   seconds for the 1337 after phase 2b's network the same day, 313
   seconds for the 1246 after the route's fixes for OpenHands the same day,
   while a model server shared the machine, 205 seconds for the 1236 after the workspaces' volume the
@@ -1827,7 +1829,9 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 21 minutes (1206 seconds for the 832
+  seconds for 931 on 2026-12-15) and the kill list 11 to 28 minutes (1672 seconds for the 904
+  mutants after phase 2c's git, all killed, as an unprivileged user with three jobs while other
+  checks shared the machine for part of the run; 1206 seconds for the 832
   mutants after the fix of 016 E47, all killed, as an unprivileged user with three jobs; 1221
   seconds for the 828 mutants after phase 2b's network, all killed, as an unprivileged user with three jobs; 932 seconds for the 772
   mutants after phase 2a, as an unprivileged user, which found that the image's new stage had hidden
@@ -1846,7 +1850,7 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   878 seconds for the 647 mutants of the final tree on 2026-12-16, 685 seconds for the 579 before
   the extension while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7
   minutes 22 seconds for the 436 of 2026-12-14; both vary with the load of the machine), so the
-  whole suite takes about 18 minutes; the kill list runs every night, the tests on every change.
+  whole suite takes about 18 to 34 minutes; the kill list runs every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

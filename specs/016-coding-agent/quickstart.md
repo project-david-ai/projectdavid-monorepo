@@ -1,9 +1,9 @@
 # Quickstart: the coding agent
 
-Phases 1, 2a and 2b are built (sections 1 to 3; the route runs once the operator turns it on, and a
-coding Run needs gVisor in the sandbox, as the Code Interpreter does by default). Each later
-section, and phase 2c in section 3 (designed on 2026-12-19), says how a phase will be used and
-checked once it is built, so that the design can be judged against real use.
+Phases 1 to 2c are built (sections 1 to 3; the route runs once the operator turns it on, a coding
+Run needs gVisor in the sandbox, as the Code Interpreter does by default, and git needs the
+operator's GitHub App). Each later section says how a phase will be used and checked once it is
+built, so that the design can be judged against real use.
 
 ## 1. What can be checked today
 
@@ -133,15 +133,22 @@ internet, `cd apps/core && python tests/sandbox_isolation/coding_network.py` onc
 exists, never on a host where the stack serves
 ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
 
-### Phase 2c: let the session push its branch (designed, not built)
+### Phase 2c: let the session push its branch
 
 The operator registers a GitHub App for the deployment (Contents read and write, nothing else, no
-webhook), gives the API its key and client secret as files, sets `CODING_GIT_ENABLED=true` and the
+webhook; its callback address is the page of the operator's client that completes the link), puts
+its key and client secret in files that only the `api` service mounts, read-only (research D61),
+sets in the `.env` the app's id, slug and client id, the two file paths, the commits' agent
+identity (`CODING_GIT_AUTHOR_NAME`, `CODING_GIT_AUTHOR_EMAIL`), `CODING_GIT_ENABLED=true` and the
 first owners in `CODING_GIT_OWNERS`, and restarts the API and the git proxy
-([contracts/git-push.md](contracts/git-push.md), section 2;
-[contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4). An owner
-installs the app on the repository, links their GitHub account once, and creates the thread's
-workspace from the repository:
+([contracts/git-push.md](contracts/git-push.md), sections 2 and 6;
+[contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4). A
+deployment with a compose file of its own adds the `coding-git` service, its network and its two
+volumes, and the two mounts of the API and the sandbox, as that section's steps say. The API's image
+pins the ORM release that it was built with: git stays off for every session until an ORM release
+that carries the two tables of phase 2c is pinned, and the API's log says so at start-up (data
+model, "Tables of phase 2c"). An owner installs the app on the repository, links their GitHub
+account once, and creates the thread's workspace from the repository:
 
 ```python
 link = client.git.start_github_link()            # open link["authorize_url"] in a browser
@@ -167,9 +174,12 @@ a workflow that runs on a push to any branch runs the agent's commits with the s
 give their secrets only to protected environments, as for an outside contributor's branch. The
 session cannot add or change a workflow file: its token has no `workflows` permission.
 
-The proofs, once built: `cd tests/invariants && python -m pytest test_coding_git.py`, the git probes
-of the real-runtime suite, and the CI job `image`'s pushes through the stack's git proxy to a
-stand-in host (contracts/git-push.md, section 9).
+The proofs: `cd tests/invariants && python -m pytest test_coding_git.py`, the git probes of the
+real-runtime suite (`-k git`), and, with Docker and the internet, `cd apps/core && python
+tests/sandbox_isolation/coding_git_network.py` once the sandbox image exists, never on a host where
+the stack serves (contracts/git-push.md, section 9). Before offering git to owners, the operator
+pushes once to a test repository through the deployment's own app, and checks that a change to a
+workflow file is refused (spec.md, SC-013).
 
 ## 4. Phase 3: long Runs (planned)
 

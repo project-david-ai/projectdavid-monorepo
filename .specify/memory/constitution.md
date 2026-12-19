@@ -1,4 +1,57 @@
 <!--
+Sync Impact Report (4.0.0)
+- Version change: 3.0.0 -> 4.0.0 (MAJOR: principle IX relaxed in one more point, git pushes from a
+  coding session; principle VI's last sentence extended; nothing removed). It takes effect when
+  the pull request that carries it merges: phase 2c of the coding agent (spec 016). This is step 3
+  of the amendment that the plan of 016 proposed, in the words it proposed.
+- Principle modified: IX gains one sentence: a coding session whose Run's snapshot asks for it,
+  and whose workspace its owner bound to a repository, MAY also fetch from and push to that one
+  repository through the platform's git proxy only, by a socket that the platform opened for that
+  session; the proxy, never the session, holds the credential, which the platform mints for that
+  session, narrowed to that repository and to its contents, for at most an hour; the proxy
+  forwards only fetches, and pushes that create or fast-forward the one branch that the platform
+  named for the workspace, never a deletion, a tag or another ref; when the proxy stops, the
+  session cannot push. The sentence on the sandbox's container names its second way out, the
+  sockets of the git proxy, which forward only each session's git traffic with its own
+  repository, within bounds. The invariants line gains INV-COD-19, INV-COD-21 and INV-COD-24.
+  Why: a coding agent whose work cannot leave the session as a branch of the owner's repository
+  hands every change back as an archive or a diff (spec 016, research D49, which supersedes D18).
+  A session whose code can cause writes to a repository outside the platform, with a credential
+  that the platform holds for it, is a weaker guarantee than one that can only download, so the
+  change is MAJOR, as steps 1 and 2 were (spec 016, research M7).
+- Principle modified: VI's last sentence gains: the requests that the platform's git proxy makes
+  for a coding session go only to the operator's git host, over HTTPS, and each passes this policy
+  too. Its invariants line gains INV-COD-20.
+- Principles I and V: their invariants lines gain INV-COD-22 (a link and a binding belong to one
+  owner and answer another owner like missing ones) and INV-COD-23 (the credential is minted for
+  one session, narrowed, never stored or logged, revoked at close; the app's key stays in the API).
+  Their words do not change.
+- Invariants: INV-COD-19 to INV-COD-24 (context `coding`; aggregates WorkspaceSession and the new
+  GitAccountLink) are catalogued and enforced, with 50 proofs in tests/invariants/test_coding_git.py
+  (67 cases) and 66 required mutants (M-COD19-01 to M-COD24-09). INV-COD-01 is restated (a
+  declaration with git that the deployment does not allow its owner, or outside build mode, is
+  refused), INV-COD-02 (its only ways out are the egress proxy and the git proxy), INV-COD-04 (a
+  workspace's binding is deleted with the workspace, in each of its ways), INV-COD-14 (a session's
+  only other socket is its git socket) and INV-COD-16 (a push leaves a session only through the git
+  proxy), with 6 more required mutants (M-COD01-08, M-COD01-09, M-COD04-10 to M-COD04-13). The git
+  proxy's compose rules join the shared search of every compose file that starts the sandbox
+  (development workflow, since 1.7.0). No gap is registered or closed (52 closed, none open).
+- Erasure (principle II, since 1.8.0): an owner entering erasure has their git sockets closed at
+  once, which revokes their tokens, and the erasure's later step deletes their link and bindings;
+  a push belongs to a session's socket, which no request of the proxy outlives.
+- Sections unchanged: principles II to IV, VII, VIII, X and XI; Domain model and invariant
+  catalogue; Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013 and 016 and the gap report of 001 name the version;
+  spec 016 carries the git rules (tasks T061 to T071), spec 002 the erasure of links and bindings,
+  spec 003 the binding that goes with its thread, spec 006 the push event and its keys, spec 009
+  the git proxy as a caller of the outbound policy, spec 011 the git proxy's service, network and
+  volumes in the self-host stack, spec 012 the SDK's link and repository methods and the pushes of
+  `coding_result`, and spec 013 the session's git socket and the clone in a sandbox of its own.
+-->
+
+<!--
 Sync Impact Report (3.0.0)
 - Version change: 2.0.0 -> 3.0.0 (MAJOR: principle IX relaxed in one point, a coding session's
   network; principle VI's last sentence restated; nothing removed). It takes effect when the pull
@@ -409,7 +462,7 @@ conversations, files and credentials of many customers in one database; one miss
 cross-tenant breach.
 Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-CNV-01 to 05, INV-CNV-07, INV-CNV-09,
 INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06, INV-KNW-01 to 05,
-INV-TOL-03, INV-TRN-01, INV-AUT-04, INV-AUT-06, INV-AUT-15 to 17, PI-07.
+INV-TOL-03, INV-TRN-01, INV-AUT-04, INV-AUT-06, INV-AUT-15 to 17, PI-07, INV-COD-22.
 
 ### II. Erasure is fenced and durable
 
@@ -463,7 +516,7 @@ public field are fixed messages: no raw exception text, hosts, credentials or ot
 identifiers. Rationale: a leak through a log line, an error message or a default secret is
 still a leak.
 Invariants: INV-IAM-01, INV-IAM-03, INV-INF-04, INV-INF-06, INV-INF-07, PI-09, PI-10, INV-ARC-03,
-INV-DST-01, INV-DST-02, INV-AUT-07, INV-AUT-18.
+INV-DST-01, INV-DST-02, INV-AUT-07, INV-AUT-18, INV-COD-23.
 
 ### VI. Outbound access is policy-gated
 
@@ -476,7 +529,9 @@ fetch is a server-side request forgery.
 Code that a model wrote has no network of its own (principle IX). The requests that a coding
 session makes through the platform's egress proxy are outbound fetches of the platform: each
 passes this policy and the session's allow-list, and an owner can never add a private address.
-Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06, INV-COD-15.
+The requests that the platform's git proxy makes for a coding session go only to the operator's
+git host, over HTTPS, and each passes this policy too.
+Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06, INV-COD-15, INV-COD-20.
 
 ### VII. One published language
 
@@ -512,7 +567,14 @@ bypassed, when it cannot start: there is no fallback to a weaker runtime. A codi
 Run's snapshot turns it on MAY reach the outside through the platform's egress proxy only, by a
 socket made for that session: HTTPS downloads from allow-listed host names, each request passing
 principle VI, with no credential and within bounds; when the proxy stops, the session has no
-network at all. A runtime states what it guarantees and never claims more. The default runtime, and the one that the configuration that
+network at all. A coding session whose Run's snapshot asks for it, and whose workspace its owner
+bound to a repository, MAY also fetch from and push to that one repository through the platform's
+git proxy only, by a socket that the platform opened for that session: the proxy, never the
+session, holds the credential, which the platform mints for that session, narrowed to that
+repository and to its contents, for at most an hour; the proxy forwards only fetches, and pushes
+that create or fast-forward the one branch that the platform named for the workspace, never a
+deletion, a tag or another ref; when the proxy stops, the session cannot push. A runtime states
+what it guarantees and never claims more. The default runtime, and the one that the configuration that
 the platform generates selects, MUST be one that separates tenants from each other and hides the
 host. A runtime that does not (it shares tenants or shows the host) MAY run generated code only
 when the operator states, in a setting whose name and value say so and which no generated
@@ -526,10 +588,11 @@ same allowlisted environment and no network, and there is no elevated shell. The
 holds the sandbox service MUST hold only the configuration that the service reads, never the
 platform's whole configuration, and MUST share a network only with the service that calls it, with
 no way to the platform's other services, the host or the internet but the sockets of the egress
-proxy, which forward only HTTPS downloads from public addresses, within bounds; it is the second
-wall, for when the first one fails.
+proxy, which forward only HTTPS downloads from public addresses, within bounds, and the sockets of
+the git proxy, which forward only each session's git traffic with its own repository, within
+bounds; it is the second wall, for when the first one fails.
 Invariants: INV-SBX-01 to 11, PI-14, INV-COD-02, INV-COD-05, PI-16, INV-COD-14, INV-COD-16,
-INV-COD-17.
+INV-COD-17, INV-COD-19, INV-COD-21, INV-COD-24.
 
 ### X. Agent execution is explicit, bounded and durable
 
@@ -644,4 +707,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 3.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-19
+**Version**: 4.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-19

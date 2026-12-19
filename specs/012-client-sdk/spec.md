@@ -108,3 +108,13 @@ Full model: [data-model.md](data-model.md).
   `read_only`, which makes a key that may only read (INV-AUT-11); the SDK does not send it yet
   (adding it releases the package, 015 research, M12). No status and no route is added, and PI-11
   is unchanged.
+- The coding agent ([016](../016-coding-agent/contracts/clients-and-self-hosting.md)) adds no
+  status either. Its SDK surface is the workspaces client and the typed events of a Run's coding
+  frames (phase 2a; the mapping is INV-COD-18, in the context `coding`), `refused_hosts` in
+  `CodingResultEvent` (phase 2b) and, since phase 2c (2026-12-19), `client.git` for the owner's
+  linked GitHub account (`start_github_link`, `complete_github_link`, `retrieve_github_link`,
+  `delete_github_link`), `workspaces.create_from_repository` and `pushes` in `CodingResultEvent`
+  (each push's branch, outcome and commit ids). Like the workspaces client, the git client is
+  synchronous; it never sees a token, since the sign-in's code goes to Core, which keeps none.
+  They reach users with the next release of the `projectdavid` package; an older SDK keeps
+  working, since Core's answers and frames only gain fields.

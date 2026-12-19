@@ -179,7 +179,11 @@ Full model: [data-model.md](data-model.md).
   allow-list of private origins (016 T058), so it refuses every private address. A name that does
   not resolve raises `DestinationUnresolved`, a kind of the policy's error, so that the proxy tells
   the guest that the host cannot be reached instead of refused (016 research E47); every other
-  caller still treats it as a refusal.
+  caller still treats it as a refusal. Since constitution v4.0.0 (the same day) the git proxy of
+  coding sessions ([016](../016-coding-agent/contracts/git-push.md)) is a caller too: it reaches
+  only the operator's git host (github.com and its API) over HTTPS, resolves it through the egress
+  proxy's use of `resolve_public_destination`, forwards only when every address is public, pins the
+  checked address for the session and follows no redirect (INV-COD-20, in the context `coding`).
 - The agent harness ([014](../014-agent-harness/spec.md)) changes no tool rule: the opt-in gate of
   platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
   ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent

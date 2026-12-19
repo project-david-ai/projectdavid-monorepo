@@ -99,3 +99,7 @@ make the check part of the upgrade and of the doctor.
 ## Phase 2b of the coding agent (spec 016)
 
 - [X] T033 Record the coding session's egress socket in this context: the session's directory of the egress proxy mounted alone and read-only at `/run/egress`, `--host-uds=open` for sessions with network only (`isolation/gvisor.py`, `isolation/base.py`), the sandbox container's read-only mount of the proxy's sockets and its listed `CODING_EGRESS_RUN_DIR`, and the sandbox container's one way out in FR-013 (016: T032, T035, T037; INV-COD-14) [done 2026-12-19: plan.md, spec.md and migration-plan.md section 10; no invariant of this context changes]
+
+## Phase 2c of the coding agent (spec 016)
+
+- [X] T034 Record the coding session's git socket in this context: the session's directory of the git proxy mounted alone and read-only at `/run/git`, `--host-uds=open` for sessions with network or git only (`isolation/gvisor.py`, `isolation/base.py`), the clone of a workspace in a one-off execution through a fetch-only socket, the sandbox container's read-only mount of the git proxy's sockets volume and its one listed name (`CODING_GIT_RUN_DIR`), and the migration plan's section 11; this context's invariants and mutants are unchanged (016: T067, T070) [done 2026-12-19]

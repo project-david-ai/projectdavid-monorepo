@@ -70,3 +70,7 @@ metadata and public addresses put no UDP or TCP on the wire through the producti
 ## Phase 6: A new caller of the outbound policy (spec 016, phase 2b)
 
 - [X] T014 Record the egress proxy of coding sessions as a caller of the outbound policy: it resolves each listed host name with `resolve_public_destination`, forwards only when every address is public, pins the checked address for the session, and does not offer the operator's allow-list of private origins (016: T033, T058; INV-COD-15 in the context `coding`) [done 2026-12-19: spec.md, Assumptions; no rule of this context changes. Later the same day (016 E47): a name that does not resolve raises `DestinationUnresolved`, a kind of `OutboundPolicyError`, so the other callers are unchanged]
+
+## Phase 7: The git proxy as a caller of the outbound policy (spec 016, phase 2c)
+
+- [X] T015 Record the git proxy of coding sessions as a caller of the outbound policy: it reaches only the operator's git host over HTTPS, resolves it through the egress proxy's use of `resolve_public_destination`, forwards only when every address is public, pins the checked address for the session and follows no redirect; the rule is INV-COD-20 in the context `coding` (016: T066) [done 2026-12-19]
