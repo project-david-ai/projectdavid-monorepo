@@ -1,9 +1,10 @@
 """Core's client of the operator's GitHub App (spec 016 phase 2c; contracts/git-push.md, 2 and 6).
 
 The operator registers one GitHub App for the deployment, with the repository permissions Contents
-(read and write) and Metadata (read) and nothing else. Its private key and its client secret are
-files that only Core's API reads: the key signs the app's short-lived JSON Web Tokens and never
-leaves this process (INV-COD-23). This module:
+(read and write) and Metadata (read), and Pull requests (read and write) when owners may open pull
+requests from their workspaces' branches (tasks T074), and nothing else. Its private key and its
+client secret are files that only Core's API reads: the key signs the app's short-lived JSON Web
+Tokens and never leaves this process (INV-COD-23). This module:
 
 - finds a repository's installation of the app, with the app's JSON Web Token;
 - checks an account's access to a repository with a token narrowed to that repository and to
@@ -11,7 +12,9 @@ leaves this process (INV-COD-23). This module:
 - mints the installation token of a session or of a clone, narrowed to one repository and to
   ``contents`` read or write, and revokes tokens;
 - completes an owner's sign-in: the code's exchange with the state's PKCE verifier, the account's
-  id and login, and the user token's deletion.
+  id and login, and the user token's deletion;
+- finds and opens a pull request from a workspace's branch, with a token narrowed to that
+  repository and to ``pull_requests`` (write) that its caller revokes (INV-COD-25).
 
 Every call goes to ``api.github.com`` or ``github.com`` over HTTPS verified against public roots,
 without the deployment's proxy settings, and follows no redirect to another host. No token is
@@ -64,6 +67,17 @@ class SignInFailed(Exception):
     """GitHub refused the sign-in's code, for whatever reason."""
 
 
+class PullRequestRefused(Exception):
+    """GitHub refused to open a pull request. ``kind`` says why, from the fields of GitHub's
+    answer, never its words: ``head`` (the branch is not on GitHub), ``base`` (no such base
+    branch), ``commits`` (nothing to merge), ``exists`` (one is open already) or ``other``.
+    """
+
+    def __init__(self, kind: str):
+        super().__init__(kind)
+        self.kind = kind
+
+
 @dataclass(frozen=True)
 class App:
     """The operator's app: its id, its client id, its slug and the two secrets' contents."""
@@ -95,6 +109,18 @@ class InstallationToken:
 
 
 @dataclass(frozen=True)
+class PullRequest:
+    """An open pull request of a repository, as Core answers it: its number and its address on
+    GitHub, its branch, the branch it goes into, and whether it is a draft."""
+
+    number: int
+    url: str
+    head: str
+    base: str
+    draft: bool
+
+
+@dataclass(frozen=True)
 class Access:
     """What a check found: the repository and the account's base permission on it."""
 
@@ -112,6 +138,28 @@ def pkce_challenge(verifier: str) -> str:
     """RFC 7636's ``S256`` challenge of a verifier."""
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _refusal_kind(response: httpx.Response) -> str:
+    """Why GitHub refused a pull request (``PullRequestRefused``), from its answer's errors."""
+    try:
+        answer = response.json()
+    except ValueError:
+        return "other"
+    errors = answer.get("errors") if isinstance(answer, dict) else None
+    for error in errors if isinstance(errors, list) else ():
+        if not isinstance(error, dict):
+            continue
+        if error.get("code") == "invalid" and error.get("field") in ("head", "base"):
+            return str(error["field"])
+        message = error.get("message")
+        if isinstance(message, str) and message.startswith("No commits between"):
+            return "commits"
+        if isinstance(message, str) and message.startswith(
+            "A pull request already exists"
+        ):
+            return "exists"
+    return "other"
 
 
 def _expiry(value: Any) -> Optional[float]:
@@ -388,6 +436,103 @@ class GitHubApp:
         finally:
             self.revoke(check.token)
         return Access(repository=repository, permission=permission)
+
+    # -- pull requests (tasks T074; INV-COD-25) ----------------------------------------------
+
+    @staticmethod
+    def _pull_request(value: Any, full_name: str, head: str, base: str) -> PullRequest:
+        """GitHub's pull request, checked: of this repository, from ``head`` into ``base``,
+        with GitHub's own address for it (Core never answers a link to anywhere else).
+        """
+        if not isinstance(value, dict):
+            raise GitHubUnavailable("answer")
+        number, url, draft = (
+            value.get("number"),
+            value.get("html_url"),
+            value.get("draft"),
+        )
+        head_ref = (
+            value.get("head", {}).get("ref")
+            if isinstance(value.get("head"), dict)
+            else None
+        )
+        base_ref = (
+            value.get("base", {}).get("ref")
+            if isinstance(value.get("base"), dict)
+            else None
+        )
+        if (
+            isinstance(number, bool)
+            or not isinstance(number, int)
+            or number <= 0
+            or not isinstance(url, str)
+            or url.lower() != f"{WEB}/{full_name}/pull/{number}".lower()
+            or head_ref != head
+            or base_ref != base
+            or not isinstance(draft, bool)
+        ):
+            raise GitHubUnavailable("answer")
+        return PullRequest(number=number, url=url, head=head, base=base, draft=draft)
+
+    def find_pull_request(
+        self, full_name: str, head: str, base: str, token: str
+    ) -> Optional[PullRequest]:
+        """The open pull request from the repository's own branch ``head`` into ``base``, if
+        there is one."""
+        query = urlencode(
+            {
+                "state": "open",
+                "head": f"{full_name.split('/', 1)[0]}:{head}",
+                "base": base,
+                "per_page": "1",
+            }
+        )
+        response = self._api("GET", f"/repos/{full_name}/pulls?{query}", bearer=token)
+        if response.status_code in (401, 403, 404):
+            raise NotAvailable()
+        if response.status_code != 200:
+            raise GitHubUnavailable("status")
+        try:
+            found = response.json()
+        except ValueError as error:
+            raise GitHubUnavailable("answer") from error
+        if not isinstance(found, list):
+            raise GitHubUnavailable("answer")
+        if not found:
+            return None
+        return self._pull_request(found[0], full_name, head, base)
+
+    def open_pull_request(
+        self,
+        full_name: str,
+        *,
+        head: str,
+        base: str,
+        title: str,
+        body: Optional[str],
+        draft: bool,
+        token: str,
+    ) -> PullRequest:
+        """A pull request from the repository's own branch ``head`` into ``base``; a refusal
+        raises ``PullRequestRefused`` with its kind."""
+        request: dict[str, Any] = {
+            "title": title,
+            "head": head,
+            "base": base,
+            "draft": draft,
+        }
+        if body:
+            request["body"] = body
+        response = self._api(
+            "POST", f"/repos/{full_name}/pulls", bearer=token, body=request
+        )
+        if response.status_code in (401, 403, 404):
+            raise NotAvailable()
+        if response.status_code == 422:
+            raise PullRequestRefused(_refusal_kind(response))
+        if response.status_code != 201:
+            raise GitHubUnavailable("status")
+        return self._pull_request(self._json(response), full_name, head, base)
 
     # -- an owner's sign-in ------------------------------------------------------------------
 

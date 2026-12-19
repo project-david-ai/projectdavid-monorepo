@@ -4,7 +4,9 @@ Only the thread's owner reaches its workspace. Every other caller, a participant
 the answer for a thread that does not exist, so a route never confirms another tenant's thread
 (INV-IAM-08). The sandbox service holds the workspace and does the transfers in one-off sandbox
 executions; this router checks the caller and moves the bytes between the Files service and the
-sandbox. A read-only key may read the status and nothing else (INV-AUT-11).
+sandbox. A read-only key may read the status and nothing else (INV-AUT-11). A workspace cloned
+from a repository may have a pull request opened from its branch, at its owner's request only
+(tasks T074, INV-COD-25).
 """
 
 from __future__ import annotations
@@ -72,6 +74,29 @@ class WorkspaceStatus(BaseModel):
 
 class WorkspaceExported(BaseModel):
     file_id: str
+
+
+class PullRequestOpen(BaseModel):
+    """A pull request from the workspace's own branch (tasks T074): its title, its text, the
+    branch of the repository that it goes into (the repository's default branch when it is left
+    out) and whether it is a draft. No field names the head: it is the workspace's branch.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=coding_git.MAX_TITLE_CHARS)
+    body: Optional[str] = Field(default=None, max_length=coding_git.MAX_BODY_CHARS)
+    base: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    draft: bool = False
+
+
+class PullRequestOpened(BaseModel):
+    number: int
+    url: str
+    head: str
+    base: str
+    draft: bool
+    # False when a pull request from the branch into that base was open already.
+    created: bool
 
 
 def _owned_thread(db: Session, thread_id: str, user_id: str) -> Thread:
@@ -254,6 +279,45 @@ def export_workspace(
         )
     logging_utility.info("Workspace export stored as file %s", created.id)
     return {"file_id": created.id}
+
+
+@router.post(
+    "/{thread_id}/workspace/pull-request",
+    response_model=PullRequestOpened,
+    status_code=status.HTTP_201_CREATED,
+)
+def open_pull_request(
+    thread_id: str,
+    request: PullRequestOpen,
+    response: Response,
+    db: Session = Depends(get_db),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    """Open a pull request from the workspace's branch on GitHub: 201 when it is opened, 200
+    with the open one when a pull request from that branch into that base exists already.
+    """
+    owner_id = auth_key.user_id
+    _owned_thread(db, thread_id, owner_id)
+    try:
+        opened = coding_git.open_pull_request(
+            db,
+            owner_id,
+            thread_id,
+            title=request.title,
+            body=request.body,
+            base=request.base,
+            draft=request.draft,
+        )
+    except GitFailure as failure:
+        raise _refused(failure) from None
+    if not opened["created"]:
+        response.status_code = status.HTTP_200_OK
+    logging_utility.info(
+        "Pull request of thread %s %s",
+        thread_id,
+        "opened" if opened["created"] else "found open",
+    )
+    return opened
 
 
 @router.delete(

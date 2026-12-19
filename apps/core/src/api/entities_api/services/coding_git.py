@@ -13,7 +13,10 @@ from, through the platform's git proxy, which holds the credential outside the s
 - opens, refreshes and closes the session's socket on the git proxy's control socket, which only
   Core's API and the proxy mount, with a grant whose token it mints after the admission's
   transaction has ended, checked before each mint, and revokes every token that comes back
-  (INV-COD-23). A token never reaches the database, a log, the admission's answer or a client.
+  (INV-COD-23). A token never reaches the database, a log, the admission's answer or a client;
+- opens a pull request from a workspace's own branch at its owner's request, with a token minted
+  for that request alone, narrowed to the repository's pull requests and revoked before the
+  answer; no session and no proxy ever holds it (tasks T074; INV-COD-25).
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from src.api.entities_api.services.github_app import (
     GitHubApp,
     GitHubUnavailable,
     NotAvailable,
+    PullRequestRefused,
     SignInFailed,
 )
 
@@ -87,6 +91,34 @@ TEXT_CLONE = "The repository could not be cloned."
 TEXT_TOO_LARGE = "The workspace would be larger than this deployment allows."
 TEXT_CLONE_TIME = "The repository took too long to clone."
 TEXT_UNAVAILABLE = "Git for coding sessions is not available."
+# Pull requests from a workspace's branch (tasks T074; contracts/git-push.md, section 10).
+TEXT_NOT_BOUND = "The thread's workspace was not cloned from a repository."
+TEXT_REPOSITORY_WRITE = (
+    "The repository is not available: install the app on it and check that your linked "
+    "account can write to it."
+)
+TEXT_TITLE = "A pull request needs a title."
+TEXT_PULL_BASE = "A pull request goes into another branch of the repository."
+TEXT_PULL_REQUESTS = (
+    "The deployment's GitHub App cannot open pull requests on this repository."
+)
+TEXT_NOT_PUSHED = "The session's branch is not on GitHub yet."
+TEXT_NO_BASE = "The base branch does not exist."
+TEXT_NO_COMMITS = "The session's branch has no commits that the base lacks."
+TEXT_PULL_EXISTS = (
+    "A pull request from the session's branch into the base is already open."
+)
+TEXT_PULL_REFUSED = "GitHub refused the pull request."
+#: GitHub's own limits for a pull request's title and text.
+MAX_TITLE_CHARS = 256
+MAX_BODY_CHARS = 65536
+#: A refusal's kind (``github_app.PullRequestRefused``) and what the owner is told.
+PULL_REFUSALS = {
+    "head": (409, TEXT_NOT_PUSHED),
+    "base": (422, TEXT_NO_BASE),
+    "commits": (409, TEXT_NO_COMMITS),
+    "exists": (409, TEXT_PULL_EXISTS),
+}
 
 # -- names (section 2) ---------------------------------------------------------------------------
 
@@ -1060,3 +1092,114 @@ def store_binding(
     db.add(binding)
     db.commit()
     return binding
+
+
+# -- pull requests from a workspace's branch (tasks T074; contracts/git-push.md, section 10) -------
+
+
+def open_pull_request(
+    db: Any,
+    owner_id: str,
+    thread_id: str,
+    *,
+    title: Any,
+    body: Any = None,
+    base: Any = None,
+    draft: bool = False,
+    client: Optional[GitHubApp] = None,
+) -> dict[str, Any]:
+    """A pull request from the workspace's own branch into ``base`` (the repository's default
+    branch when it is left out), at the owner's request; an open one from that branch into that
+    base is answered instead of a second one (``created`` false).
+
+    The checks run in the contract's order, each with its fixed text: git on and the owner
+    permitted, the title and the base, the workspace's binding, the owner's link, the app's
+    installation and the linked account's write access to the repository, a base other than the
+    branch. Only then is a token minted, for this request alone, narrowed to the repository and
+    to ``pull_requests`` (write); it never reaches the git proxy, a session or the database, and
+    it is revoked before the answer (INV-COD-25). The head is always the binding's branch: no
+    request names another.
+    """
+    config = _usable(owner_id)
+    assert config.app is not None
+    if (
+        not isinstance(title, str)
+        or not title.strip()
+        or len(title) > MAX_TITLE_CHARS
+        or (
+            body is not None
+            and (not isinstance(body, str) or len(body) > MAX_BODY_CHARS)
+        )
+        or not isinstance(draft, bool)
+    ):
+        raise GitFailure(422, TEXT_TITLE)
+    if base is not None and not valid_ref_name(base, MAX_REF_CHARS):
+        raise GitFailure(422, TEXT_INVALID)
+    binding = binding_of(db, thread_id, owner_id)
+    if binding is None:
+        raise GitFailure(409, TEXT_NOT_BOUND)
+    link = link_of(db, owner_id)
+    if link is None:
+        raise GitFailure(409, TEXT_LINK_FIRST)
+    client = client or GitHubApp(config.app)
+    try:
+        installation = client.installation_id(binding.full_name)
+        access = client.access(
+            installation,
+            link.login,
+            repository_id=binding.repository_id,
+            full_name=binding.full_name,
+        )
+    except NotAvailable:
+        raise GitFailure(422, TEXT_REPOSITORY_WRITE) from None
+    except GitHubUnavailable:
+        raise GitFailure(503, TEXT_UNAVAILABLE) from None
+    if not access.allows(PUSH):
+        raise GitFailure(422, TEXT_REPOSITORY_WRITE)
+    head = binding.branch
+    target = access.repository.default_branch if base is None else base
+    if target == head:
+        raise GitFailure(422, TEXT_PULL_BASE)
+    try:
+        token = client.mint(
+            installation,
+            {"pull_requests": "write"},
+            repository_id=binding.repository_id,
+        )
+    except NotAvailable:
+        # The installation covers the repository (the check above), so the app lacks the
+        # permission, or the installation went in between.
+        raise GitFailure(409, TEXT_PULL_REQUESTS) from None
+    except GitHubUnavailable:
+        raise GitFailure(503, TEXT_UNAVAILABLE) from None
+    created = False
+    try:
+        found = client.find_pull_request(token.full_name, head, target, token.token)
+        if found is None:
+            found = client.open_pull_request(
+                token.full_name,
+                head=head,
+                base=target,
+                title=title,
+                body=body,
+                draft=draft,
+                token=token.token,
+            )
+            created = True
+    except PullRequestRefused as refusal:
+        status, text = PULL_REFUSALS.get(refusal.kind, (422, TEXT_PULL_REFUSED))
+        raise GitFailure(status, text) from None
+    except NotAvailable:
+        raise GitFailure(422, TEXT_REPOSITORY_WRITE) from None
+    except GitHubUnavailable:
+        raise GitFailure(503, TEXT_UNAVAILABLE) from None
+    finally:
+        client.revoke(token.token)
+    return {
+        "number": found.number,
+        "url": found.url,
+        "head": found.head,
+        "base": found.base,
+        "draft": found.draft,
+        "created": created,
+    }
