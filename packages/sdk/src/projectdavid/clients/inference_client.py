@@ -259,6 +259,9 @@ class InferenceClient(BaseAPIClient):
                 async with client.stream(
                     "POST", "/v1/completions", json=payload
                 ) as response:
+                    if response.is_error:
+                        # Read the refusal so that the caller's error carries Core's detail.
+                        await response.aread()
                     response.raise_for_status()
                     lines = response.aiter_lines()
                     try:
