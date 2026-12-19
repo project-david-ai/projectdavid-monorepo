@@ -301,6 +301,11 @@ services:
       - CODING_EGRESS_BYTES_IN
       - CODING_EGRESS_BYTES_OUT
       - CODING_EGRESS_REQUEST_SECONDS
+      # The operator's private origins and its own CA for them (T058): an internal name that
+      # public resolvers do not know comes from the operator's own override (extra_hosts),
+      # and the CA file is mounted there too.
+      - CODING_EGRESS_PRIVATE_ORIGINS
+      - CODING_EGRESS_PRIVATE_CA_FILE
     # Public resolvers: its rules refuse the private addresses that a host's own resolver often
     # has, and a resolver inside a private network could answer a public name with an internal
     # address.

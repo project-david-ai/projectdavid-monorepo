@@ -129,14 +129,20 @@ def session_egress(
     if control is None or not control.present():
         log.warning("A coding session asked for network; no egress proxy answers.")
         return {"network": UNAVAILABLE}
-    answer = control.ask(
-        {
-            "op": "open",
-            "key": key,
-            "owner": owner_hash(owner_id),
-            "hosts": list(hosts) if isinstance(hosts, (list, tuple)) else hosts,
-        }
-    )
+    request: dict[str, Any] = {
+        "op": "open",
+        "key": key,
+        "owner": owner_hash(owner_id),
+        "hosts": list(hosts) if isinstance(hosts, (list, tuple)) else hosts,
+    }
+    private = policy.get("private")
+    if private:
+        # The operator's private origins on the list (T058): the proxy resolves these, and
+        # only these, with their networks.
+        request["private"] = (
+            list(private) if isinstance(private, (list, tuple)) else private
+        )
+    answer = control.ask(request)
     name = (answer or {}).get("session")
     if (
         answer is None

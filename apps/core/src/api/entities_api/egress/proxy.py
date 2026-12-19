@@ -18,9 +18,12 @@ Each connection is a ``CONNECT`` tunnel to one listed host on port 443 (``rules.
 The proxy ends the guest's TLS with a certificate of the deployment's CA, checks each request
 inside the tunnel (steps 2 to 4), applies the session's bounds, resolves the name itself and
 checks every answer with principle VI's policy, pinning the checked address for the session
-(step 5), and forwards the request over TLS verified against public roots (step 6). A redirect
-goes back to the client, whose next request is checked from the start. Each request it decides
-is one log line, without a path, a query, a header value or a body (INV-COD-17).
+(step 5), and forwards the request over TLS verified against public roots (step 6). A host that
+Core marked as one of the operator's private origins, and that the proxy's own setting lists too,
+is resolved with that origin's networks instead, and its certificate may also come from the
+operator's own CA (tasks T058, ``private.py``). A redirect goes back to the client, whose next
+request is checked from the start. Each request it decides is one log line, without a path, a
+query, a header value or a body (INV-COD-17).
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ import h11
 
 from .ca import EgressCA
 from .hosts import HostList, exact_name, operator_entry
+from .private import IPNetwork, PrivateOrigins
 from .rules import (
     ANSWERS,
     BUDGET,
@@ -132,6 +136,7 @@ RESPONSE_DROPPED = frozenset(
 )
 
 Resolver = Callable[[str], Awaitable[str]]
+PrivateResolver = Callable[[str, tuple[IPNetwork, ...]], Awaitable[str]]
 
 
 class _Cut(Exception):
@@ -165,11 +170,31 @@ async def public_destination(host: str) -> str:
         raise Unresolved(host) from None
 
 
-def upstream_context() -> ssl.SSLContext:
-    """TLS to the allowed host, verified against public roots for the host's name."""
+async def private_destination(host: str, networks: tuple[IPNetwork, ...]) -> str:
+    """Principle VI for an operator's private origin: every address of the name lies in the
+    networks that the operator listed for it; one is pinned. A lookup that fails or does not end
+    in time raises ``Unresolved``, as for any name."""
+    from src.api.entities_api.services.outbound_network_policy import (
+        DestinationUnresolved,
+        resolve_operator_destination,
+    )
+
+    lookup = resolve_operator_destination(("https", host, 443), networks)
+    try:
+        return await asyncio.wait_for(lookup, RESOLVE_SECONDS)
+    except (asyncio.TimeoutError, DestinationUnresolved):
+        raise Unresolved(host) from None
+
+
+def upstream_context(operator_ca: bytes = b"") -> ssl.SSLContext:
+    """TLS to the allowed host, verified against public roots for the host's name; with
+    ``operator_ca``, the context for the operator's private origins, which trusts the operator's
+    own CA certificates as well."""
     import certifi
 
     context = ssl.create_default_context(cafile=certifi.where())
+    if operator_ca:
+        context.load_verify_locations(cadata=operator_ca.decode("ascii"))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.set_alpn_protocols(["http/1.1"])
     return context
@@ -201,6 +226,11 @@ class Session:
     #: Core's key of the attempt that the socket was opened for, and the list as Core gave it.
     key: str = ""
     listed: tuple = ()
+    #: The hosts that Core marked as the operator's private origins, as Core gave them, and those
+    #: of them that the proxy's own setting lists too: only these are resolved with an origin's
+    #: networks (T058).
+    marked: tuple = ()
+    private: frozenset = frozenset()
     server: Any = None
     tasks: set = field(default_factory=set)
     window: collections.deque = field(default_factory=collections.deque)
@@ -238,6 +268,9 @@ class EgressProxy:
         upstream: Optional[ssl.SSLContext] = None,
         upstream_port: int = 443,
         clock: Callable[[], float] = time.monotonic,
+        private: PrivateOrigins = PrivateOrigins(),
+        resolve_private: Optional[PrivateResolver] = None,
+        private_upstream: Optional[ssl.SSLContext] = None,
     ):
         self.run_dir = run_dir
         self.control_dir = control_dir
@@ -245,6 +278,11 @@ class EgressProxy:
         self.ca = ca
         self.resolve = resolve or public_destination
         self.upstream = upstream or upstream_context()
+        #: The operator's private origins (its own setting), how their names are resolved, and
+        #: the TLS context for them: public roots, and the operator's CA when it gave one.
+        self.private = private
+        self.resolve_private = resolve_private or private_destination
+        self.private_upstream = private_upstream or self.upstream
         #: Always 443 in a deployment (the tunnel's port, section 3); a test's server may differ.
         self.upstream_port = upstream_port
         self.clock = clock
@@ -382,10 +420,11 @@ class EgressProxy:
         if op == "status":
             return {"ok": True, "sessions": len(self.sessions)}
         if op == "open":
-            key, owner, hosts = (
+            key, owner, hosts, private = (
                 request.get("key"),
                 request.get("owner"),
                 request.get("hosts"),
+                request.get("private", []),
             )
             if not isinstance(key, str) or not ATTEMPT_KEY.fullmatch(key):
                 return {"ok": False, "error": "key"}
@@ -398,8 +437,20 @@ class EgressProxy:
                 or not all(operator_entry(host) for host in hosts)
             ):
                 return {"ok": False, "error": "hosts"}
+            # The operator's private origins on the list, as Core marked them: exact names of
+            # the list, never a name that the list does not hold.
+            if (
+                not isinstance(private, list)
+                or len(set(map(str, private))) != len(private)
+                or not all(exact_name(host) and host in hosts for host in private)
+            ):
+                return {"ok": False, "error": "private"}
             for session in self._of_key(key):
-                if session.owner == owner and session.listed == tuple(hosts):
+                if (
+                    session.owner == owner
+                    and session.listed == tuple(hosts)
+                    and session.marked == tuple(private)
+                ):
                     # The attempt's socket for the same list: kept.
                     return {"ok": True, "session": session.session_id}
             # Another list, or none yet: the attempt's older socket closes first.
@@ -407,7 +458,9 @@ class EgressProxy:
                 await self.close_session(session.session_id)
             session_id = secrets.token_hex(16)
             try:
-                await self.open_session(session_id, owner, hosts, key=key)
+                await self.open_session(
+                    session_id, owner, hosts, key=key, private=private
+                )
             except OSError:
                 log.error("A coding session's egress socket could not be made.")
                 return {"ok": False, "error": "socket"}
@@ -434,7 +487,13 @@ class EgressProxy:
     # -- sessions ------------------------------------------------------------------------------
 
     async def open_session(
-        self, session_id: str, owner: str, hosts: list[str], *, key: str = ""
+        self,
+        session_id: str,
+        owner: str,
+        hosts: list[str],
+        *,
+        key: str = "",
+        private: list[str] | tuple[str, ...] = (),
     ) -> Session:
         directory = os.path.join(self.sessions_dir, session_id)
         # Mounted alone into the session's sandbox, read-only: the runtime's user lists it and
@@ -448,6 +507,9 @@ class EgressProxy:
             directory,
             key=key,
             listed=tuple(hosts),
+            marked=tuple(private),
+            # Core's marks, and only those that this proxy's own setting lists as well.
+            private=frozenset(private) & self.private.hosts,
         )
         try:
             certificate = os.path.join(directory, CA_FILE)
@@ -901,9 +963,19 @@ class EgressProxy:
         async with lock:
             address = session.pins.get(host)
             if address is None:
-                address = await self.resolve(host)
+                if host in session.private:
+                    # One of the operator's private origins: its own networks (T058).
+                    networks = self.private.networks_of(host)
+                    address = await self.resolve_private(host, networks)
+                else:
+                    address = await self.resolve(host)
                 session.pins[host] = address
             return address
+
+    def _context(self, session: Session, host: str) -> ssl.SSLContext:
+        """Public roots for every host; the operator's CA as well for its private origins only,
+        so that it can never vouch for a public host."""
+        return self.private_upstream if host in session.private else self.upstream
 
     @staticmethod
     async def _drop_upstream(upstream: dict[str, Any]) -> None:
@@ -913,13 +985,19 @@ class EgressProxy:
         if writer is not None:
             writer.transport.abort()
 
-    async def _connect(self, host: str, address: str, upstream: dict[str, Any]) -> None:
+    async def _connect(
+        self,
+        host: str,
+        address: str,
+        upstream: dict[str, Any],
+        context: ssl.SSLContext,
+    ) -> None:
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(
                     address,
                     self.upstream_port,
-                    ssl=self.upstream,
+                    ssl=context,
                     server_hostname=host,
                     ssl_handshake_timeout=CONNECT_SECONDS,
                     limit=HEAD_LIMIT,
@@ -952,7 +1030,9 @@ class EgressProxy:
             reused = bool(upstream)
             if not upstream:
                 try:
-                    await self._connect(host, address, upstream)
+                    await self._connect(
+                        host, address, upstream, self._context(session, host)
+                    )
                 except _Unreachable:
                     return await self._refuse_late(
                         session, conn, writer, request, counted

@@ -7,10 +7,11 @@ network without its bounds.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 from .policy import EgressConfigError, switch_from_env
+from .private import PrivateOrigins, PrivateOriginsError, parse_private_origins
 
 KIB = 1024
 MIB = 1024 * KIB
@@ -45,6 +46,10 @@ class ProxySettings:
     ca_cert_file: str = DEFAULT_CA_CERT_FILE
     ca_key_file: str = DEFAULT_CA_KEY_FILE
     bounds: EgressBounds = EgressBounds()
+    #: The operator's private origins (tasks T058), and the file of the operator's own CA
+    #: certificates that their hosts' certificates may also come from, read once at start.
+    private: PrivateOrigins = PrivateOrigins()
+    private_ca_file: str = ""
 
     @property
     def creates_ca(self) -> bool:
@@ -150,6 +155,16 @@ def proxy_settings_from_env(environ: Mapping[str, str]) -> ProxySettings:
             ),
         ),
     )
+    try:
+        private = parse_private_origins(environ.get("CODING_EGRESS_PRIVATE_ORIGINS"))
+    except PrivateOriginsError as error:
+        raise EgressConfigError(str(error)) from None
+    private_ca_file = _absolute(
+        "CODING_EGRESS_PRIVATE_CA_FILE",
+        environ.get("CODING_EGRESS_PRIVATE_CA_FILE"),
+        "",
+    )
+    settings = replace(settings, private=private, private_ca_file=private_ca_file)
     if (settings.ca_cert_file == DEFAULT_CA_CERT_FILE) != (
         settings.ca_key_file == DEFAULT_CA_KEY_FILE
     ):
