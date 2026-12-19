@@ -123,8 +123,15 @@ def _engine_class():
                 return
             calls = turn[1] if kind == "calls" else [(turn[1], turn[2])]
             if kind == "cut":
-                # the provider said the reply ended at its completion budget
+                # the provider said the reply ended at its completion budget, and the worker
+                # kept the reason as ``_provider_deltas`` does
                 self._provider_finish_reason = "length"
+            if kind == "cut-passed-on":
+                # the same, from a worker that reads the stream normaliser itself and passes
+                # its last frame on (vLLM, Ollama, Together's default worker and others)
+                yield json.dumps(
+                    {"type": "provider_finish", "reason": "length", "run_id": run_id}
+                )
             self.set_tool_response_state(True)
             self.set_function_call_state(
                 [
@@ -1212,6 +1219,220 @@ def test_a_cut_off_reply_executes_none_of_its_calls(db, make, sandbox, no_pause)
     ]
 
 
+@pytest.mark.invariant("INV-COD-11")
+def test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker(
+    db, make, sandbox, no_pause
+):
+    """GAP-55: the workers that read the stream normaliser themselves pass its last frame on
+    instead of keeping the finish reason, which the engine read only where
+    ``_provider_deltas`` kept it, so the complete calls of their cut-off replies ran."""
+    bundle = _bundle(db, make)
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [
+            ("cut-passed-on", "terminal", {"command": f"rm -r {PATH_CANARY}"}),
+            ("call", "terminal", {"command": "ls"}),
+            ("answer",),
+        ],
+    )
+
+    assert _status(run) == "completed"
+    # only the second turn's call reached the sandbox
+    assert [c.arguments["command"] for c in sandbox.default.calls] == ["ls"]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[0] == coding_tool.TEXT_CUT_OFF
+    assert [a.tool_name for a in db.query(Action).all()] == ["terminal"]
+
+
+# --- INV-COD-11 on a stream that requires native tool calls (tasks T055) -------------------------
+
+
+class _TurnExecution:
+    """The execution service of a Run, reduced to what a worker writes to it in one turn."""
+
+    def __init__(self):
+        self.statuses: list = []
+
+    async def assert_execution_active(self, run_id):
+        return None
+
+    async def update_run_status(self, run_id, status):
+        self.statuses.append(status)
+
+
+def _native(delta, finish=None):
+    return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+
+def _native_call(index, call_id, name, arguments):
+    function = {"name": name, "arguments": arguments}
+    return _native(
+        {
+            "tool_calls": [
+                {"index": index, "id": call_id, "type": "function", "function": function}
+            ]
+        }
+    )
+
+
+# A reply that its completion budget cut off in its second call: the first call's arguments are
+# complete, the second's are not. The transport's own end follows the provider's usage.
+CUT_OFF_REPLY = [
+    _native({"role": "assistant", "content": ""}),
+    _native_call(0, "call_ls", "terminal", '{"command": "ls"}'),
+    _native_call(
+        1,
+        "call_big",
+        "file_editor",
+        '{"command": "create", "path": "/workspace/big.py", "file_te',
+    ),
+    _native({}, "length"),
+    {
+        "choices": [],
+        "usage": {"prompt_tokens": 9, "completion_tokens": 16, "total_tokens": 25},
+    },
+    {"_projectdavid_sse_done": True},
+]
+# The same reply with no finish reason at all: the provider stopped without saying why.
+UNFINISHED_REPLY = [frame for frame in CUT_OFF_REPLY if frame != _native({}, "length")]
+
+# ``managed``: Qwen's worker reading native frames only, as every managed worker does through
+# ``_provider_deltas``; ``bonsai``: the default worker in its native mode, which reads the
+# stream normaliser itself.
+STRICT_STREAMS = ("managed", "bonsai")
+
+
+def _strict_worker(kind, *, coding, transcript=CUT_OFF_REPLY):
+    """The real worker of ``kind`` over ``transcript``, for one turn of ``stream``; ``coding``
+    is what the engine sets for a coding Run. Returns (worker, model)."""
+    if kind == "managed":
+        from src.api.entities_api.orchestration.workers.base_workers.qwen_base import (
+            QwenBaseWorker as base,
+        )
+
+        model, name = "some/model", "ManagedWorker"
+    else:
+        from src.api.entities_api.orchestration.workers.base_workers.default_base import (
+            DefaultBaseWorker as base,
+        )
+
+        # the default worker's native mode is chosen by its class's name and the model
+        model, name = "Prism-ML/Ternary-Bonsai-27B", "TogetherDefaultWorker"
+
+    class Turn(base):
+        NATIVE_STREAM_ONLY = kind == "managed"
+        USE_NATIVE_TOOLS = False
+
+        def __init__(self):
+            self.assistant_id = "assistant"
+            self.assistant_config = {}
+            self._native_exec_svc = _TurnExecution()
+            self.saved: list = []
+            self._decision_payload = None
+            self._batfish_owner_user_id = "owner"
+            self._coding = SimpleNamespace(mode="build") if coding else None
+
+        def _get_client_instance(self, api_key):
+            return self
+
+        def _execute_stream_request(self, client, payload):
+            raise AssertionError("Unexpected transport")
+
+        async def stream_chat_completion(self, **kwargs):
+            for frame in transcript:
+                yield frame
+
+        async def _ensure_config_loaded(self):
+            pass
+
+        async def _handle_role_based_identity_swap(self, **kwargs):
+            pass
+
+        async def _set_up_context_window(self, **kwargs):
+            return [{"role": "user", "content": "Write big.py."}]
+
+        def prepare_native_tool_context(self, ctx):
+            return ctx, [{"type": "function", "function": {"name": "terminal"}}]
+
+        def start_cancellation_monitor(self, run_id):
+            return asyncio.Event()
+
+        def _save_assistant_message(
+            self, thread_id, assistant_id, run_id, content="", *, is_error, **kw
+        ):
+            self.saved.append(content)
+
+    return type(name, (Turn,), {})(), model
+
+
+def _strict_turn(worker, model):
+    async def go():
+        return [
+            json.loads(frame)
+            async for frame in worker.stream(
+                "thread", "message", "run", "assistant", model, api_key="k"
+            )
+        ]
+
+    return asyncio.run(go())
+
+
+@pytest.mark.invariant("INV-COD-11")
+@pytest.mark.parametrize("kind", STRICT_STREAMS)
+def test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine(
+    kind, monkeypatch
+):
+    from projectdavid_common.validation import StatusEnum
+
+    monkeypatch.delenv("G97_DISABLE_NATIVE_BONSAI", raising=False)
+    worker, model = _strict_worker(kind, coding=True)
+
+    frames = _strict_turn(worker, model)
+
+    # the turn ends as a turn with calls does: its calls handed to the engine, the cut one with
+    # no arguments, never with the part that its budget left
+    assert [(c["id"], c["name"], c["arguments"]) for c in worker._function_calls] == [
+        ("call_ls", "terminal", {"command": "ls"}),
+        ("call_big", "file_editor", {}),
+    ]
+    # the Run waits for its calls' answers, as after any turn with calls
+    assert worker._native_exec.statuses == [StatusEnum.pending_action.value]
+    [saved] = worker.saved
+    assert "call_ls" in saved and "call_big" in saved and "file_te" not in saved
+    # and the engine learns that the budget cut the reply off, so it answers the calls with
+    # the cut-off rule's text and executes none
+    if kind == "managed":
+        assert worker._provider_finish_reason == "length"
+    else:
+        assert {"type": "provider_finish", "reason": "length", "run_id": "run"} in frames
+    assert [f for f in frames if f.get("type") == "error"] == []
+
+
+@pytest.mark.invariant("INV-COD-11")
+@pytest.mark.parametrize(
+    ("coding", "transcript"),
+    [(False, CUT_OFF_REPLY), (True, UNFINISHED_REPLY)],
+    ids=["another Run's cut-off reply", "a coding Run's reply without a finish"],
+)
+@pytest.mark.parametrize("kind", STRICT_STREAMS)
+def test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run(
+    kind, coding, transcript, monkeypatch
+):
+    monkeypatch.delenv("G97_DISABLE_NATIVE_BONSAI", raising=False)
+    worker, model = _strict_worker(kind, coding=coding, transcript=transcript)
+
+    # only a reply that the provider says its budget cut off is handed over, and only a
+    # coding Run's
+    with pytest.raises(
+        ValueError, match="without tool_calls finish|without a complete turn"
+    ):
+        _strict_turn(worker, model)
+
+    assert worker.saved == [] and worker._native_exec.statuses == []
+    assert not getattr(worker, "_function_calls", None)
+
+
 # --- INV-COD-04: the workspace belongs to its thread's owner -------------------------------------
 
 
@@ -1293,6 +1514,53 @@ def test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one(
         routes.coding_workspaces.TEXT_MISSING,
     )
     assert recorded.calls == [("status", (owner.id, thread.id))]
+
+
+@pytest.mark.invariant("INV-COD-04")
+def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch):
+    """The import reads the archive's storage by its id alone, so the route answers every
+    file but the owner's own live one like a missing one before anything is read."""
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    services = importlib.import_module("projectdavid_services.services.file_service")
+    # the suite never opens a connection to the Files service's share
+    monkeypatch.setattr(services, "SambaClient", lambda *args, **kwargs: None)
+
+    owner, other = make.user(), make.user()
+    thread = make.thread(owner)
+    reads, imported = [], []
+
+    def fetch(db_, samba, file_id, destination, *, limit):
+        reads.append(file_id)
+        destination.write_bytes(b"archive")
+
+    def import_archive(owner_id, thread_id, archive):
+        imported.append((owner_id, thread_id, archive.read()))
+        return {"thread_id": thread_id}
+
+    monkeypatch.setattr(routes.coding_workspaces, "fetch_archive", fetch)
+    monkeypatch.setattr(routes.coding_workspaces, "import_archive", import_archive)
+
+    def put(file_id):
+        return answer(
+            routes.put_workspace,
+            thread.id,
+            routes.WorkspacePut(source_file_id=file_id),
+            db=db,
+            auth_key=principal(owner.id),
+            asked=(thread.id, file_id),
+        )
+
+    missing = put("file_missing")
+    assert missing == (404, routes.TEXT_FILE_MISSING)
+    # another tenant's file, and the owner's own deleted one, are told like a missing one
+    assert put(make.file(other).id) == missing
+    assert put(make.file(owner, deleted=True).id) == missing
+    assert reads == [] and imported == []
+
+    mine = make.file(owner)
+    assert put(mine.id)[0] is None
+    assert reads == [mine.id]
+    assert imported == [(owner.id, thread.id, b"archive")]
 
 
 @pytest.mark.invariant("INV-COD-04")
@@ -1614,6 +1882,53 @@ def test_an_erased_owners_sessions_close_and_their_workspaces_are_drained(
     account_drain.drain_account("owner_a", roots=(root,))
     assert not (root / digest("owner_a")).exists()
     assert (root / digest("owner_b")).is_dir()
+
+
+@pytest.mark.invariant("INV-SBX-07")
+def test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only(
+    coding, tmp_path, monkeypatch
+):
+    """A coding session's sandbox mounts only coding workspaces, never one of the Code
+    Interpreter's, so its sweeps run beside live sessions; any other process still stops them
+    (spec 016, T053)."""
+    from sandbox.services import run_workspaces
+
+    service = coding.default
+    admission = _admission()
+    view = _view(service, admission)
+    assert coding.run(service.call(admission, "file_editor", view))["outcome"] == "ok"
+    sessions = service.session_pids()
+    assert sessions, "the live session has processes"
+    others: set = set()
+
+    def namespace_idle(allowed=frozenset()):
+        # the sandbox's namespace as its check sees it, apart from the service itself: the
+        # sessions' processes and ``others``; idle when ``allowed`` names all of them
+        return sessions | others <= set(allowed)
+
+    monkeypatch.setattr(run_workspaces, "namespace_idle", namespace_idle)
+    base = tmp_path / "account_executions"
+    owner = base / digest("tenant_c")
+
+    def stale():
+        run, execution = owner / ("run-" + digest("old")), owner / "execution-old"
+        for path in (run, execution):
+            path.mkdir(parents=True, exist_ok=True)
+            long_ago = time.time() - run_workspaces.RETENTION_SECONDS - 3600
+            os.utime(path, (long_ago, long_ago))
+        return run, execution
+
+    # beside the live session, both sweeps run
+    run, execution = stale()
+    assert run_workspaces.sweep_beside_coding_sessions(base, service) == (1, 1)
+    assert not run.exists() and not execution.exists()
+    # another process stops them, and so do processes of sessions that they are not told of
+    run, execution = stale()
+    others.add(max(sessions) + 1_000_003)
+    assert run_workspaces.sweep_beside_coding_sessions(base, service) == (0, 0)
+    others.clear()
+    assert run_workspaces.sweep_beside_coding_sessions(base, None) == (0, 0)
+    assert run.exists() and execution.exists()
 
 
 @pytest.mark.invariant("INV-COD-04")

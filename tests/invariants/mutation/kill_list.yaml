@@ -3843,6 +3843,33 @@ mutants:
     tests: [test_sandbox.py::test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot]
     rationale: Erasure goes on while a workspace of the account is left.
 
+  - id: M-SBX07-09
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/services/run_workspaces.py
+    edits:
+      - find: "    beside = frozenset(coding.session_pids()) if coding is not None else frozenset()\n"
+        replace: "    beside = frozenset()\n"
+    tests: [test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only]
+    rationale: The Code Interpreter's sweeps wait while any coding session lives, so its stale workspaces stay for as long as sessions keep the sandbox busy.
+
+  - id: M-SBX07-10
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/services/run_workspaces.py
+    edits:
+      - find: "    the sweep.\n    \"\"\"\n    if (\n        activity.is_busy()\n        or not namespace_idle(allowed=allowed_pids)\n"
+        replace: "    the sweep.\n    \"\"\"\n    if (\n        activity.is_busy()\n        or False\n"
+    tests: [test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only]
+    rationale: The sweep of run workspaces runs beside any process, one that still uses a workspace included.
+
+  - id: M-SBX07-11
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/services/run_workspaces.py
+    edits:
+      - find: "    a directory behind. Same idle guard as the run sweeper.\n    \"\"\"\n    if (\n        activity.is_busy()\n        or not namespace_idle(allowed=allowed_pids)\n"
+        replace: "    a directory behind. Same idle guard as the run sweeper.\n    \"\"\"\n    if (\n        activity.is_busy()\n        or False\n"
+    tests: [test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only]
+    rationale: The sweep of leftover executions runs beside any process, one that still uses a workspace included.
+
   - id: M-SBX08-01
     invariant: INV-SBX-08
     file: apps/core/src/api/sandbox/services/isolation/legacy.py
@@ -6917,6 +6944,15 @@ mutants:
     tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
     rationale: "A binding outlives the workspace it described."
 
+  - id: M-COD04-14
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "        record = files.get_file_by_id(source, user_id=owner_id)\n"
+        replace: "        record = {\"bytes\": 0}\n"
+    tests: [test_coding_agent.py::test_an_import_reads_only_a_file_of_the_threads_owner]
+    rationale: "An import reads any tenant's archive, or a deleted one, by its id alone."
+
   - id: M-COD05-01
     invariant: INV-COD-05
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
@@ -7132,6 +7168,87 @@ mutants:
         replace: "                    and getattr(self, \"_provider_finish_reason\", None) == \"never\"\n"
     tests: [test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls]
     rationale: A tool call cut off by the completion budget is executed with its truncated arguments.
+
+  - id: M-COD11-02
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            self._note_provider_finish(chunk)\n"
+        replace: "                            pass\n"
+    tests: [test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker]
+    rationale: On a worker that passes the normaliser's last frame on (vLLM, Ollama, Together's default worker), the calls of a cut-off reply run (GAP-55).
+
+  - id: M-COD11-03
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "            normalizer_options[\"cut_off_calls\"] = True\n"
+        replace: "            normalizer_options[\"cut_off_calls\"] = False\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A coding Run on a managed model fails at its first cut-off reply instead of being told to work in smaller steps.
+
+  - id: M-COD11-04
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "        if getattr(self, \"_coding\", None):\n            # A coding Run's cut-off reply"
+        replace: "        if True:\n            # A coding Run's cut-off reply"
+    tests: [test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run]
+    rationale: Every Run's strict stream hands over a cut-off reply, whose calls an ordinary Run then executes.
+
+  - id: M-COD11-05
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                cut_off_calls=bool(getattr(self, \"_coding\", None)),\n"
+        replace: "                cut_off_calls=False,\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A coding Run on the default worker's native mode fails at its first cut-off reply.
+
+  - id: M-COD11-06
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                cut_off_calls=bool(getattr(self, \"_coding\", None)),\n"
+        replace: "                cut_off_calls=True,\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run]
+    rationale: The default worker's native mode hands every Run's cut-off reply over, and an ordinary Run executes its calls.
+
+  - id: M-COD11-07
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        except ValueError:\n            return \"{}\"\n"
+        replace: "        except ValueError:\n            return arguments\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A cut-off call keeps the part of its arguments that its budget left, which no worker can read back, so the turn fails.
+
+  - id: M-COD11-08
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            cut_off_calls and effective_finish_reason == \"length\" and pending_tool_calls\n"
+        replace: "            cut_off_calls and effective_finish_reason != \"stop\" and pending_tool_calls\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run]
+    rationale: A coding Run's strict stream hands over a reply that ended for any reason, not only one that its budget cut off.
+
+  - id: M-COD11-09
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                and not (cut_off_calls and finish_reason == \"length\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: A strict stream refuses a coding Run's cut-off reply as soon as its finish arrives.
+
+  - id: M-COD11-10
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            if strict_native_tool_calls and not cut_off:\n"
+        replace: "            if strict_native_tool_calls:\n"
+    tests: [test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine]
+    rationale: The default worker's native mode refuses a coding Run's cut-off reply at the stream's end.
 
   - id: M-COD14-01
     invariant: INV-COD-14

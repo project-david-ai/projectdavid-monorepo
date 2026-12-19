@@ -1231,12 +1231,16 @@ invariants:
       reported and never swallowed or raised into the request, and what it leaves is found again
       by the sweepers. The end of an execution, the idle sweepers and the account erasure drain
       use the same removal, and erasure is refused while any workspace of the account is left.
+      The idle sweepers remove nothing while any process but the service's own runs beside them,
+      except the processes of live coding sessions, whose sandboxes mount only coding workspaces
+      (spec 016, T053).
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree
       - apps/core/src/api/sandbox/services/isolation/workspace.py::sweep_stale_executions
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_beside_coding_sessions
       - apps/core/src/api/sandbox/services/account_drain.py::drain_account
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
   - id: INV-SBX-08
@@ -1983,16 +1987,19 @@ invariants:
       A workspace belongs to its thread's owner and is kept under the owner and the thread: only a
       call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace
       routes answer a thread that the caller does not own, a participant's included, like a
-      missing one. A workspace is deleted at the end of its retention, by its owner, with its
-      thread, and by its owner's erasure, which also closes the owner's sessions; an owner under
-      erasure has no call admitted. Until then it outlives the sandbox's container: every compose
-      file that the platform ships keeps the workspaces on a named volume that only the sandbox
-      mounts, and the sandbox image gives that volume to the user that runs the service. A
-      workspace's binding to a repository (INV-COD-22) is deleted with the workspace, in each of
-      these ways, and when the workspace is emptied or replaced by an import.
+      missing one, and an import of any file but the owner's own live one like a missing file,
+      before anything is read from storage. A workspace is deleted at the end of its retention,
+      by its owner, with its thread, and by its owner's erasure, which also closes the owner's
+      sessions; an owner under erasure has no call admitted. Until then it outlives the sandbox's
+      container: every compose file that the platform ships keeps the workspaces on a named
+      volume that only the sandbox mounts, and the sandbox image gives that volume to the user
+      that runs the service. A workspace's binding to a repository (INV-COD-22) is deleted with
+      the workspace, in each of these ways, and when the workspace is emptied or replaced by an
+      import.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::put_workspace
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_unbind
       - apps/core/src/api/entities_api/services/coding_git.py::delete_binding
       - apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts
@@ -2098,15 +2105,21 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      A tool call in a reply that its completion budget cut off is not executed: where the
-      worker's stream hands the engine such a reply, each call of the reply gets the fixed text
-      that asks for smaller steps, nothing reaches the sandbox, and the turn ends with its
-      checkpoint (a stream that requires native tool calls refuses a cut-off reply itself, before
-      the engine sees a call: spec 016, E42).
+      A tool call in a reply that its completion budget cut off is not executed: whatever the
+      worker, the engine learns the turn's finish reason, each call of such a reply gets the
+      fixed text that asks for smaller steps, nothing reaches the sandbox, and the turn ends
+      with its checkpoint. A stream that requires native tool calls hands a coding Run's
+      cut-off reply to the engine, each call with its arguments only when they are complete, and
+      still refuses the cut-off reply of every other Run (spec 016, E42, T055).
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_note_provider_finish
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_cut_off_arguments
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream
   - id: INV-COD-12
     kind: aggregate
     context: coding
@@ -4091,3 +4104,35 @@ gaps:
       - test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt
       - test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools
       - test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to
+  - id: GAP-55
+    severity: medium
+    status: closed
+    title: The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves
+    invariants: [INV-COD-11]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+    impact: >-
+      The engine read a turn's finish reason only where ``_provider_deltas`` kept it. The
+      workers of vLLM and Ollama deployments, Together's default, Hermes, Llama, NVIDIA and
+      ServiceNow models read the stream normaliser themselves and pass its last frame on to
+      the client instead, so for a coding Run on one of them the engine never learned that the
+      completion budget had cut a reply off: every call of the reply that the worker could read
+      ran, and the model was never told to work in smaller steps. The proof of the rule set the
+      finish reason itself, as ``_provider_deltas`` does, and so never saw it.
+    remediation: >-
+      Let the engine read the finish reason from the frame that such a worker passes on, so
+      that the rule holds whatever the worker.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-19 (spec 016 T055, found while the strict streams were given the rule):
+      the engine keeps the reason of every ``provider_finish`` frame that a worker passes on
+      (``_note_provider_finish``), as ``_provider_deltas`` keeps it for the others, so a coding
+      Run's cut-off reply executes none of its calls on every worker. The frame still reaches
+      the client as before.
+    regression_tests:
+      - test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker
+      - test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine
