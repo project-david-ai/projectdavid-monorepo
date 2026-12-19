@@ -55,6 +55,14 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.25.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.24.0...orm-v1.25.0) (2026-12-19)
+
+
+### Features
+
+* **core:** integrate vector storage billing and entitlement enforcement ([ed02bf4](https://github.com/project-david-ai/projectdavid-monorepo/commit/ed02bf4e0836240cb83a9b83358f33c74ed610a6))
+* **core:** integrate vector storage billing and entitlement enforcement ([429151a](https://github.com/project-david-ai/projectdavid-monorepo/commit/429151a3dd55b774c369bf0d290df4fc2f1905c4))
+
 ## [1.24.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.23.0...orm-v1.24.0) (2026-12-18)
 
 

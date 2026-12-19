@@ -30,6 +30,20 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.76.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.75.1...core-v1.76.0) (2026-12-19)
+
+
+### Features
+
+* **core:** integrate vector storage billing and entitlement enforcement ([ed02bf4](https://github.com/project-david-ai/projectdavid-monorepo/commit/ed02bf4e0836240cb83a9b83358f33c74ed610a6))
+* **core:** integrate vector storage billing and entitlement enforcement ([429151a](https://github.com/project-david-ai/projectdavid-monorepo/commit/429151a3dd55b774c369bf0d290df4fc2f1905c4))
+* **core:** OpenAI-compatible chat completions for managed models ([4e4250b](https://github.com/project-david-ai/projectdavid-monorepo/commit/4e4250b8dcc84fba01ebe6bfd1ed65b34fab23ef))
+
+
+### Bug Fixes
+
+* **core:** erasure waits for inference calls that outlive their request ([59c5a6c](https://github.com/project-david-ai/projectdavid-monorepo/commit/59c5a6cdf1b122c5e6505642c369f572a19c6ae3))
+
 ## [1.75.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.75.0...core-v1.75.1) (2026-12-18)
 
 
