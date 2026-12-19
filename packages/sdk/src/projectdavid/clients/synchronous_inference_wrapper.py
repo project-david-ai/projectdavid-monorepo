@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from contextlib import suppress
-from typing import Any, Dict, Generator, Optional, Union, cast
+from typing import Any, Dict, Generator, List, Optional, Union, cast
 
 import nest_asyncio
 from projectdavid_common import ToolValidator, UtilsInterface
@@ -41,6 +41,23 @@ LOG = UtilsInterface.LoggingUtility()
 _CODING_FRAMES = frozenset(
     {"coding_call", "coding_output", "coding_edit", "coding_result"}
 )
+# The fields of one push in a coding result (phase 2c); an entry of another shape is skipped.
+_PUSH_FIELDS = ("branch", "outcome", "old_commit", "new_commit")
+
+
+def _coding_pushes(value: Any) -> List[Dict[str, Optional[str]]]:
+    """The call's pushes, each with its four fields as text or ``None``."""
+    found = []
+    for entry in value if isinstance(value, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("outcome"), str):
+            continue
+        found.append(
+            {
+                key: entry.get(key) if isinstance(entry.get(key), str) else None
+                for key in _PUSH_FIELDS
+            }
+        )
+    return found
 
 
 class SynchronousInferenceStream:
@@ -657,6 +674,7 @@ class SynchronousInferenceStream:
                 for host in (hosts if isinstance(hosts, list) else [])
                 if isinstance(host, str)
             ][:5],
+            pushes=_coding_pushes(chunk.get("pushes")),
         )
 
     def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:

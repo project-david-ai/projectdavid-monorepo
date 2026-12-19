@@ -380,6 +380,10 @@ class CodingResultEvent(StreamEvent):
 
     ``refused_hosts`` (phase 2b) names at most five hosts whose requests the egress proxy
     refused during the call; it is empty for a session without network.
+
+    ``pushes`` (phase 2c) holds one entry for each push that the session made during the call:
+    ``branch``, ``outcome`` (``pushed``, ``refused``, ``rejected`` by the host, or ``failed``),
+    ``old_commit`` and ``new_commit``; it is empty for a session without git.
     """
 
     action_id: Optional[str] = None
@@ -388,6 +392,7 @@ class CodingResultEvent(StreamEvent):
     duration_ms: Optional[int] = None
     truncated: bool = False
     refused_hosts: List[str] = field(default_factory=list)
+    pushes: List[Dict[str, Optional[str]]] = field(default_factory=list)
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────

@@ -202,3 +202,41 @@ def test_upload_directory_refuses_before_uploading_when_too_large(tmp_path):
             client.upload_directory(
                 "thread_1", str(tmp_path), include_ignored=True, max_bytes=1024
             )
+
+
+def test_create_from_repository_puts_the_repository_and_only_the_given_names():
+    seen = []
+    bound = dict(
+        STATUS,
+        repository="github.com/acme/app",
+        branch="projectdavid/fix-parser",
+        base_commit="b" * 40,
+    )
+
+    def handler(request):
+        seen.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json=bound)
+
+    with _client(handler) as client:
+        assert client.create_from_repository("thread_1", "github.com/acme/app") == bound
+        client.create_from_repository(
+            "thread_1", "github.com/acme/app", branch="fix-parser", base="main"
+        )
+        with pytest.raises(ValueError):
+            client.create_from_repository("thread_1", "")
+    assert seen == [
+        (
+            "PUT",
+            "/v1/threads/thread_1/workspace",
+            {"repository": "github.com/acme/app"},
+        ),
+        (
+            "PUT",
+            "/v1/threads/thread_1/workspace",
+            {
+                "repository": "github.com/acme/app",
+                "branch": "fix-parser",
+                "base": "main",
+            },
+        ),
+    ]

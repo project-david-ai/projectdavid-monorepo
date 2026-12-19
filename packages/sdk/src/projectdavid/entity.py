@@ -12,6 +12,7 @@ from .clients.computer_client import ComputerClient
 from .clients.datasets_client import DatasetsClient
 from .clients.deployments_client import DeploymentsClient
 from .clients.files_client import FileClient
+from .clients.git_client import GitClient
 from .clients.inference_client import InferenceClient
 from .clients.mcp_client import McpClient
 from .clients.messages_client import MessagesClient
@@ -93,6 +94,7 @@ class Entity:
         self._models_client: Optional[ModelsClient] = None
         self._deployments_client: Optional[DeploymentsClient] = None
         self._workspaces_client: Optional[WorkspacesClient] = None
+        self._git_client: Optional[GitClient] = None
 
         # Utils
         self._run_monitor: Optional[HttpRunMonitor] = None
@@ -165,6 +167,13 @@ class Entity:
                 base_url=self.base_url, api_key=self.api_key
             )
         return self._workspaces_client
+
+    @property
+    def git(self) -> GitClient:
+        """The owner's linked GitHub account, for git in coding sessions (spec 016)."""
+        if self._git_client is None:
+            self._git_client = GitClient(base_url=self.base_url, api_key=self.api_key)
+        return self._git_client
 
     @property
     def usage(self) -> UsageClient:

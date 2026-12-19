@@ -127,3 +127,48 @@ def test_an_unknown_frame_type_is_still_skipped(stream):
         stream._map_chunk_to_event({"type": "coding_unknown", "run_id": "run_1"})
         is None
     )
+
+
+def test_a_result_carries_the_calls_pushes_and_skips_entries_of_another_shape(stream):
+    pushed = {
+        "branch": "projectdavid/thread-1",
+        "outcome": "pushed",
+        "old_commit": None,
+        "new_commit": "a" * 40,
+    }
+    event = stream._map_chunk_to_event(
+        {
+            "type": "coding_result",
+            "run_id": "run_1",
+            "action_id": "act_3",
+            "outcome": "ok",
+            "pushes": [
+                pushed,
+                {
+                    "branch": "projectdavid/thread-1",
+                    "outcome": "refused",
+                    "old_commit": 7,
+                },
+                {"outcome": ["pushed"]},
+                "pushed",
+            ],
+        }
+    )
+    assert isinstance(event, CodingResultEvent)
+    assert event.pushes == [
+        pushed,
+        {
+            "branch": "projectdavid/thread-1",
+            "outcome": "refused",
+            "old_commit": None,
+            "new_commit": None,
+        },
+    ]
+    assert event.to_dict()["pushes"] == event.pushes
+
+
+def test_a_result_without_git_has_no_pushes(stream):
+    event = stream._map_chunk_to_event(
+        {"type": "coding_result", "run_id": "run_1", "outcome": "ok", "pushes": "x"}
+    )
+    assert event.pushes == []

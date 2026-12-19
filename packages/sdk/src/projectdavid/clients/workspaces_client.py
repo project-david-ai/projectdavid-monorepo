@@ -2,7 +2,8 @@
 
 A Run whose Assistant declares the coding tool works on its thread's workspace: a directory that
 lives in Core's sandbox service, not on the client's machine. This client makes the workspace
-(empty, from an archive in the Files service, or from a local directory), reads its status,
+(empty, from an archive in the Files service, from a local directory, or, in phase 2c, cloned
+from a GitHub repository that the session may then push to on its own branch), reads its status,
 exports the result as a diff or an archive, and deletes it. Only the thread's owner reaches it;
 any other key gets the answer for a missing thread.
 """
@@ -130,6 +131,36 @@ class WorkspacesClient(BaseAPIClient):
             _path(thread_id),
             json={"source_file_id": file_id},
             timeout=TRANSFER_TIMEOUT,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def create_from_repository(
+        self,
+        thread_id: str,
+        repository: str,
+        branch: Optional[str] = None,
+        base: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """The workspace cloned from a GitHub repository, bound to it (phase 2c).
+
+        ``repository`` is ``github.com/<owner>/<name>``; the operator's app must be installed on
+        it and the owner's linked account must be able to read it (``client.git``).
+        The session's branch is ``branch`` after the operator's prefix (``thread-<thread id>``
+        when it is left out): an existing branch of that name is checked out, otherwise it starts
+        from ``base`` (the repository's default branch when it is left out). A Run that asks for
+        git fetches, and in build mode pushes to that branch alone. The status names the
+        repository, the branch and the commit that the workspace started from.
+        """
+        if not isinstance(repository, str) or not repository:
+            raise ValueError("repository must be 'github.com/<owner>/<name>'.")
+        body: Dict[str, Any] = {"repository": repository}
+        if branch is not None:
+            body["branch"] = branch
+        if base is not None:
+            body["base"] = base
+        response = self.client.put(
+            _path(thread_id), json=body, timeout=TRANSFER_TIMEOUT
         )
         response.raise_for_status()
         return response.json()
