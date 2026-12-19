@@ -1,6 +1,6 @@
 # src/projectdavid/events.py
-from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, Literal, Optional, TypedDict, Union
+from dataclasses import asdict, dataclass, field
+from typing import Any, Callable, Dict, List, Literal, Optional, TypedDict, Union
 
 
 @dataclass
@@ -376,13 +376,18 @@ class CodingEditEvent(StreamEvent):
 
 @dataclass
 class CodingResultEvent(StreamEvent):
-    """A coding call ends: ok, running (still running), refused or failed."""
+    """A coding call ends: ok, running (still running), refused or failed.
+
+    ``refused_hosts`` (phase 2b) names at most five hosts whose requests the egress proxy
+    refused during the call; it is empty for a session without network.
+    """
 
     action_id: Optional[str] = None
     outcome: str = ""
     exit_code: Optional[int] = None
     duration_ms: Optional[int] = None
     truncated: bool = False
+    refused_hosts: List[str] = field(default_factory=list)
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────

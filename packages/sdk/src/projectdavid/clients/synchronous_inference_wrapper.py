@@ -644,6 +644,7 @@ class SynchronousInferenceStream:
                 operation=text("operation") or "",
                 diff=text("diff") or "",
             )
+        hosts = chunk.get("refused_hosts")
         return CodingResultEvent(
             run_id=run_id,
             action_id=action_id,
@@ -651,6 +652,11 @@ class SynchronousInferenceStream:
             exit_code=number("exit_code"),
             duration_ms=number("duration_ms"),
             truncated=chunk.get("truncated") is True,
+            refused_hosts=[
+                host
+                for host in (hosts if isinstance(hosts, list) else [])
+                if isinstance(host, str)
+            ][:5],
         )
 
     def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:
