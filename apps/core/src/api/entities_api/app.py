@@ -1,3 +1,5 @@
+import threading
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from projectdavid_common import UtilsInterface
@@ -8,6 +10,7 @@ from src.api.entities_api.routers import api_router
 from src.api.entities_api.routers.openai_compat_router import (
     router as openai_compat_router,
 )
+from src.api.entities_api.services import coding_git
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
@@ -60,6 +63,13 @@ def create_app(init_db: bool = True) -> FastAPI:
             "startup",
             validate_mcp_credential_configuration,
         )
+
+        def close_git_sockets_when_off() -> None:
+            # Spec 016 phase 2c: with the switch off, every git socket closes and every
+            # token is revoked; nothing waits for it.
+            threading.Thread(target=coding_git.close_all_when_off, daemon=True).start()
+
+        app.add_event_handler("startup", close_git_sockets_when_off)
 
     @app.get("/")
     def read_root():

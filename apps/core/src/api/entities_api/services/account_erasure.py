@@ -20,6 +20,7 @@ from src.api.entities_api.models.models import (
     User,
 )
 
+from .coding_git import close_owner_later, delete_owner_facts
 from .erasure_state import (
     COMPLETE,
     PENDING,
@@ -132,6 +133,9 @@ def begin_erasure(user_id: str) -> str:
         prepare_erasure_accounting(db, user_id, newly_quarantined=state is None)
         db.commit()
 
+    # The git sockets of the owner's coding sessions close now, which revokes their tokens
+    # (spec 016 phase 2c); nothing waits for it.
+    close_owner_later(user_id)
     return PENDING
 
 
@@ -463,6 +467,10 @@ def erase_user(storage, user_id: str) -> None:
         )
 
         db.execute(delete(Scratchpad).where(Scratchpad.owner_id == user_id))
+
+        # The owner's git link and workspace bindings (spec 016 phase 2c), before the
+        # threads they point at.
+        delete_owner_facts(db, user_id)
 
         db.execute(delete(Thread).where(Thread.id.in_(exclusive_threads)))
 

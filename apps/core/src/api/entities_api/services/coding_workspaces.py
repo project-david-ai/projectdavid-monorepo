@@ -29,6 +29,9 @@ STATUS_FIELDS = (
     "expires_at",
     "session_live",
     "source_sha256",
+    # Phase 2c: the id of the repository the workspace was cloned from (null otherwise), for
+    # Core to check its binding against; the route answers the binding's names instead.
+    "repository_id",
 )
 DEFAULT_WORKSPACE_BYTES = 1024**3
 CHUNK = 1 << 20
@@ -201,6 +204,72 @@ def delete(owner_id: str, thread_id: str) -> bool:
         return bool(response.json().get("deleted"))
     except (ValueError, AttributeError):
         raise WorkspaceFailure(503, TEXT_UNAVAILABLE) from None
+
+
+def clone(
+    owner_id: str,
+    thread_id: str,
+    *,
+    socket: str,
+    full_name: str,
+    repository_id: int,
+    branch: str,
+    base: str,
+    seconds: int,
+) -> tuple[dict[str, Any], str]:
+    """The thread's workspace cloned from its repository (phase 2c): the clone runs in a
+    one-off sandbox whose only way out is the clone's own git socket. The sandbox gets names
+    and the socket, never a token. Answers the status and the commit the work starts from.
+    """
+    from src.api.entities_api.services import coding_git
+
+    url, headers = _endpoint("clone")
+    try:
+        with _client(seconds + 120) as client:
+            response = client.post(
+                url,
+                headers=headers,
+                json={
+                    "owner_id": owner_id,
+                    "thread_id": thread_id,
+                    "socket": socket,
+                    "repository": full_name,
+                    "repository_id": repository_id,
+                    "branch": branch,
+                    "base": base,
+                    "seconds": seconds,
+                },
+            )
+    except httpx.HTTPError:
+        log.warning("The sandbox's workspace clone could not be reached.")
+        raise WorkspaceFailure(503, TEXT_UNAVAILABLE) from None
+    if response.status_code != 200:
+        try:
+            code = response.json().get("detail")
+        except (ValueError, AttributeError):
+            code = None
+        if response.status_code == 409:
+            raise WorkspaceFailure(409, TEXT_BUSY)
+        if response.status_code == 413:
+            raise WorkspaceFailure(413, TEXT_TOO_LARGE)
+        if response.status_code == 504:
+            raise WorkspaceFailure(504, coding_git.TEXT_CLONE_TIME)
+        if response.status_code == 422 and code == "base_missing":
+            raise WorkspaceFailure(422, coding_git.TEXT_INVALID)
+        if response.status_code == 502:
+            raise WorkspaceFailure(502, coding_git.TEXT_CLONE)
+        raise WorkspaceFailure(503, TEXT_UNAVAILABLE)
+    body = response.json()
+    status = _status(body)
+    base_commit = body.get("base_commit") if isinstance(body, dict) else None
+    if (
+        not isinstance(base_commit, str)
+        or len(base_commit) != 40
+        or any(c not in "0123456789abcdef" for c in base_commit)
+        or status.get("repository_id") != repository_id
+    ):
+        raise WorkspaceFailure(502, coding_git.TEXT_CLONE)
+    return status, base_commit
 
 
 def _delete_quietly(owner_id: str, thread_id: str) -> None:
