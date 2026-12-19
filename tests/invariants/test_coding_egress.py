@@ -432,18 +432,25 @@ def fetch(proxy: Proxy, session: str, host: str = "pypi.org", **request) -> Answ
         tunnel.close()
 
 
-def request_lines(caplog) -> list[dict]:
-    lines = []
-    for record in caplog.records:
-        if record.name != "coding.egress":
-            continue
-        try:
-            line = json.loads(record.getMessage())
-        except ValueError:
-            continue
-        if line.get("event") == "coding_egress_request":
-            lines.append(line)
-    return lines
+def request_lines(caplog, *, at_least: int = 0, wait: float = 10.0) -> list[dict]:
+    """The proxy's request lines in the captured log. The proxy writes a request's line after
+    its answer, so a test that reads the log right after an answer waits for ``at_least``
+    lines (a busy machine can run the test's thread first)."""
+    deadline = time.monotonic() + wait
+    while True:
+        lines = []
+        for record in list(caplog.records):
+            if record.name != "coding.egress":
+                continue
+            try:
+                line = json.loads(record.getMessage())
+            except ValueError:
+                continue
+            if line.get("event") == "coding_egress_request":
+                lines.append(line)
+        if len(lines) >= at_least or time.monotonic() >= deadline:
+            return lines
+        time.sleep(0.01)
 
 
 # =================================================================================================
@@ -478,7 +485,7 @@ def test_a_host_off_the_list_is_refused_before_its_name_is_resolved(
     answer = Tunnel(proxy, session, target).connect
     assert (answer.status, answer.text) == (403, TEXT[rules.NOT_LISTED])
     assert resolver.asked == [] and upstream.seen == []
-    [line] = request_lines(caplog)
+    [line] = request_lines(caplog, at_least=1)
     assert (line["status"], line["outcome"]) == (403, rules.NOT_LISTED)
 
 
