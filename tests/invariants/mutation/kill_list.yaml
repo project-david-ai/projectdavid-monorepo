@@ -7344,8 +7344,8 @@ mutants:
     invariant: INV-COD-14
     file: apps/core/src/api/entities_api/egress/__main__.py
     edits:
-      - find: "        install()\n        verify()\n"
-        replace: "        install()\n"
+      - find: "        install(exceptions=exceptions)\n        verify(exceptions=exceptions)\n"
+        replace: "        install(exceptions=exceptions)\n"
     tests: [test_coding_egress.py::test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
     rationale: The proxy serves without checking that its rules refuse the private ranges.
 
@@ -7398,8 +7398,8 @@ mutants:
     invariant: INV-COD-14
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "                if session.owner == owner and session.listed == tuple(hosts):\n"
-        replace: "                if session.owner == owner:\n"
+      - find: "                    and session.listed == tuple(hosts)\n"
+        replace: ""
     tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
     rationale: An attempt keeps its socket for the list it first had after its admission's list changed, so a host that the operator denied since stays reachable.
 
@@ -7484,6 +7484,33 @@ mutants:
     tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
     rationale: The generated stack's sandbox mounts Core's control socket, read-only or not, where connecting needs no write.
 
+  - id: M-COD14-27
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                or not all(exact_name(host) and host in hosts for host in private)\n"
+        replace: "                or not all(exact_name(host) for host in private)\n"
+    tests: [test_coding_egress.py::test_the_proxy_answers_its_control_sockets_only_with_valid_requests]
+    rationale: Core's request can mark a host that its list does not hold as one of the operator's private origins.
+
+  - id: M-COD14-28
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    and session.marked == tuple(private)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_core_hands_the_proxy_its_marks_and_a_socket_is_kept_only_for_the_same_marks]
+    rationale: An attempt keeps the socket of its first marks when Core's marks change, so a host is still resolved with private networks after the operator took its origin away.
+
+  - id: M-COD14-29
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "        request[\"private\"] = (\n            list(private) if isinstance(private, (list, tuple)) else private\n        )\n"
+        replace: "        pass\n"
+    tests: [test_coding_egress.py::test_core_hands_the_proxy_its_marks_and_a_socket_is_kept_only_for_the_same_marks]
+    rationale: Core never hands the proxy its marks, so the operator's private origins are never reached.
+
   - id: M-COD15-01
     invariant: INV-COD-15
     file: apps/core/src/api/entities_api/egress/rules.py
@@ -7542,7 +7569,7 @@ mutants:
     invariant: INV-COD-15
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "                    ssl=self.upstream,\n"
+      - find: "                    ssl=context,\n"
         replace: "                    ssl=ssl._create_unverified_context(),\n"
     tests: [test_coding_egress.py::test_a_host_is_reached_only_over_tls_verified_for_its_name]
     rationale: The proxy connects to the host with a context that verifies nothing.
@@ -7636,6 +7663,195 @@ mutants:
         replace: "        raise OutboundPolicyError(\"Destination resolution failed\") from None\n"
     tests: [test_coding_egress.py::test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again]
     rationale: Principle VI no longer tells a failed lookup from a refused address, so the proxy cannot either.
+
+  - id: M-COD15-18
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        parsed.scheme != \"https\"\n        or parsed.username is not None\n"
+        replace: "        parsed.username is not None\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A private origin may be plain HTTP, so the proxy's TLS to it proves nothing.
+
+  - id: M-COD15-19
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        or not exact_name(host)\n    ):\n        raise PrivateOriginsError(TEXT_ORIGIN)\n"
+        replace: "    ):\n        raise PrivateOriginsError(TEXT_ORIGIN)\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A private origin may be an IP literal, a wildcard or a name that is not exact.
+
+  - id: M-COD15-20
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        network.version == allowed.version and network.subnet_of(allowed)  # type: ignore[arg-type]\n"
+        replace: "        True\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A private origin's network may be public, loopback, link-local (the metadata service) or the whole address space.
+
+  - id: M-COD15-21
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        network = ipaddress.ip_network(value, strict=True)\n"
+        replace: "        network = ipaddress.ip_network(value, strict=False)\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: A network with host bits set is taken as the wider network that holds it.
+
+  - id: M-COD15-22
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "    if len(parsed.networks()) > MAX_NETWORKS:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: The operator's origins may list more networks than the proxy writes rules for.
+
+  - id: M-COD15-23
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/private.py
+    edits:
+      - find: "        if host in {listed for listed, _networks in origins}:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_egress.py::test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only]
+    rationale: Two origins with one host may each give networks, and which ones count is left to chance.
+
+  - id: M-COD15-24
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "        host for host in config.private_origins.hosts if host not in config.denied_hosts\n"
+        replace: "        host for host in config.private_origins.hosts\n"
+    tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
+    rationale: The operator's deny list does not take a private origin off the sessions' lists.
+
+  - id: M-COD15-25
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    names = set(listed.names) | set(added) | set(private)\n"
+        replace: "    names = set(listed.names) | set(added)\n"
+    tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
+    rationale: The operator's private origins are marked but never put on a session's list.
+
+  - id: M-COD15-26
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "        policy[\"private\"] = private\n"
+        replace: "        policy[\"private\"] = sorted(set(private) | set(added))\n"
+    tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
+    rationale: An owner's own hosts are marked as private origins, so an owner reaches private addresses.
+
+  - id: M-COD15-27
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            private=frozenset(private) & self.private.hosts,\n"
+        replace: "            private=frozenset(private),\n"
+    tests: [test_coding_egress.py::test_only_a_host_that_core_marked_and_the_proxy_lists_is_resolved_with_its_networks, test_coding_egress.py::test_the_operators_ca_vouches_for_its_private_origins_and_never_for_another_host]
+    rationale: The proxy resolves with private networks any host that Core's request marks, whether its own setting lists it or not.
+
+  - id: M-COD15-28
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    networks = self.private.networks_of(host)\n"
+        replace: "                    networks = tuple(n for _h, ns in self.private.origins for n in ns)\n"
+    tests: [test_coding_egress.py::test_only_a_host_that_core_marked_and_the_proxy_lists_is_resolved_with_its_networks]
+    rationale: A private origin's name may resolve into the networks of every other origin.
+
+  - id: M-COD15-29
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        return self.private_upstream if host in session.private else self.upstream\n"
+        replace: "        return self.private_upstream\n"
+    tests: [test_coding_egress.py::test_the_operators_ca_vouches_for_its_private_origins_and_never_for_another_host]
+    rationale: The operator's CA vouches for every host, public ones included.
+
+  - id: M-COD15-30
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    except (asyncio.TimeoutError, DestinationUnresolved):\n        raise Unresolved(host) from None\n"
+        replace: "    except DestinationUnresolved:\n        raise Unresolved(host) from None\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: A private origin's lookup that does not end in time is not answered as an unreachable host.
+
+  - id: M-COD15-31
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        or not all(operator_address(address, networks) for address in addresses)\n"
+        replace: "        or not any(operator_address(address, networks) for address in addresses)\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: One answer inside the operator's networks launders the others, public or private.
+
+  - id: M-COD15-32
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        address.scope_id or address.ipv4_mapped or address.sixtofour or address.teredo\n    ):\n        return False\n    return any(address in network for network in networks)\n"
+        replace: "        address.ipv4_mapped or address.sixtofour or address.teredo\n    ):\n        return False\n    return any(address in network for network in networks)\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: A scoped IPv6 answer passes the operator's networks, and the scope picks the interface it leaves by.
+
+  - id: M-COD15-33
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "        raise DestinationUnresolved(\"Private destination resolution failed\") from None\n"
+        replace: "        raise OutboundPolicyError(\"Private destination resolution failed\") from None\n"
+    tests: [test_coding_egress.py::test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it]
+    rationale: A private origin's failed lookup is taken for a refused destination.
+
+  - id: M-COD15-34
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "            net.version == allowed.version and net.subnet_of(allowed)  # type: ignore[arg-type]\n"
+        replace: "            True\n"
+    tests: [test_coding_egress.py::test_the_rules_let_through_only_the_private_origins_networks_ahead_of_the_refusing_ones]
+    rationale: "The proxy's rules let through any network given as an exception: public, loopback or link-local (the metadata service)."
+
+  - id: M-COD15-35
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "    if len(exceptions) > MAX_EXCEPTIONS:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_egress.py::test_the_rules_let_through_only_the_private_origins_networks_ahead_of_the_refusing_ones]
+    rationale: More exceptions than fit before the refusing rules get the refusing rules' priorities.
+
+  - id: M-COD15-36
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "            if inside and not excepted(neighbour) and not refused(str(neighbour)):\n"
+        replace: "            if False:\n"
+    tests: [test_coding_egress.py::test_the_check_after_the_rules_finds_an_exception_wider_than_the_operators_network]
+    rationale: The check after the rules does not see an exception wider than the operator's network.
+
+  - id: M-COD15-37
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/wall.py
+    edits:
+      - find: "            if excepted(address):\n"
+        replace: "            if True:\n"
+    tests: [test_coding_egress.py::test_the_check_after_the_rules_finds_an_exception_wider_than_the_operators_network]
+    rationale: The check after the rules probes no refused network at all.
+
+  - id: M-COD15-38
+    invariant: INV-COD-15
+    file: apps/core/src/api/entities_api/egress/__main__.py
+    edits:
+      - find: "    exceptions = settings.private.networks()\n"
+        replace: "    exceptions = settings.private.networks() + (\"10.0.0.0/8\",)\n"
+    tests: [test_coding_egress.py::test_the_proxy_excepts_exactly_its_private_origins_networks_and_reads_their_ca_as_root]
+    rationale: The proxy's rules let through more than the networks of the operator's private origins.
 
   - id: M-COD16-01
     invariant: INV-COD-16
