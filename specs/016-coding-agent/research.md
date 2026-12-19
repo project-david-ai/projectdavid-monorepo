@@ -259,6 +259,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   takes both (h11, the HTTP library that it uses, reads either), and the forwarding proof of
   INV-COD-16 opens a tunnel each way.
   `git grep -n 'HTTP/1.0' -- tests/invariants/test_coding_egress.py`.
+- **E47** (phase 2b, found by the CI job `image` with the real internet) A lookup in the proxy's
+  container can fail for a moment: after the sessions, the job's single `getaddrinfo` of
+  `pypi.org` failed in one run and needed a second try a second later in the next, while the
+  sessions' own downloads had resolved their names. Principle VI raised the same error for a name
+  that does not resolve as for an address that it refuses, so the proxy answered such a failure
+  `403 This destination is not permitted.`, which pip does not retry, and an install would have
+  failed on a resolver's hiccup. Principle VI now raises `DestinationUnresolved`, a kind of its
+  error that every existing caller still catches, and the proxy answers a lookup that fails or does
+  not end within 10 seconds with the 502 of a host that cannot be reached, pins nothing, and
+  resolves the name again on the next request (INV-COD-15 restated, M-COD15-14 to M-COD15-17).
+  `git grep -n 'class DestinationUnresolved' -- apps/core/src/api/entities_api/services/outbound_network_policy.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 

@@ -123,7 +123,9 @@ that repeats a refused request slows itself down (research D47).
    for the session, so DNS rebinding cannot move a later request. An owner can never add a private
    address. Principle VI also lets an operator list private origins with their networks, as it does
    for MCP servers; the proxy does not offer that yet, so it refuses every private address (task
-   T058).
+   T058). A name that does not resolve, or not within 10 seconds, refuses nothing, since no
+   address was found: the guest gets the 502 of step 6, which clients such as pip retry, nothing
+   is pinned, and the next request resolves the name again (research E47).
 6. **Upstream.** The proxy verifies the host's certificate against public roots (`certifi`) for the
    allowed name, with TLS 1.2 or later; a host that cannot be reached, or whose certificate fails,
    gets 502. It hands redirects to the client, whose next request is checked from step 1, so a
@@ -232,7 +234,7 @@ the model sees what its tool prints):
 | a `Host` that differs from the tunnel's name, or an upgrade | 403 | `This request is not allowed from a coding session.` |
 | too many requests or connections | 429 | `Too many requests from this coding session; wait and retry.` |
 | bytes spent | 403 | `The coding session's network budget is spent.` |
-| the host cannot be reached, or its certificate fails | 502 | `The host could not be reached from the coding session.` |
+| the name does not resolve, the host cannot be reached, or its certificate fails | 502 | `The host could not be reached from the coding session.` |
 
 Each answer carries its status's own reason phrase (`Forbidden`, `Too Many Requests`, `Bad
 Gateway`), `Content-Type: text/plain` and `Connection: close`. A download cut by the byte budget or

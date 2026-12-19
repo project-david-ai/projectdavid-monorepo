@@ -26,8 +26,8 @@ Sync Impact Report (3.0.0)
   of private origins, which VI allows for MCP servers, is not offered to the proxy yet, so it
   refuses every private address (spec 016, T058).
 - Invariants: INV-COD-14 to INV-COD-17 (context `coding`, aggregate WorkspaceSession) are
-  catalogued and enforced, with 29 proofs in tests/invariants/test_coding_egress.py (65 cases) and
-  INV-COD-17 on the session events proof of test_coding_agent.py, and 46 required mutants
+  catalogued and enforced, with 30 proofs in tests/invariants/test_coding_egress.py (66 cases) and
+  INV-COD-17 on the session events proof of test_coding_agent.py, and 50 required mutants
   (M-COD14-01 to M-COD17-11). INV-COD-01 is restated (a declaration with network that the
   deployment does not allow its owner, or with hosts that are not exact names, too many or denied,
   is refused) and INV-COD-02 too (no network of its own; the only way out is that of INV-COD-14).
