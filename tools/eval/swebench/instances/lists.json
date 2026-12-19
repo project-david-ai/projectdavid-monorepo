@@ -1,0 +1,60 @@
+{
+  "dataset": "SWE-bench Verified (test split)",
+  "population": {
+    "file": "verified.txt",
+    "count": 500,
+    "sha256": "a6b0fd7c8c2969a0eef892e032250adcfa6d32362d395c246930e61b575ac9b9",
+    "by_repository": {
+      "astropy/astropy": 22,
+      "django/django": 231,
+      "matplotlib/matplotlib": 34,
+      "mwaskom/seaborn": 2,
+      "pallets/flask": 1,
+      "psf/requests": 8,
+      "pydata/xarray": 22,
+      "pylint-dev/pylint": 10,
+      "pytest-dev/pytest": 19,
+      "scikit-learn/scikit-learn": 32,
+      "sphinx-doc/sphinx": 44,
+      "sympy/sympy": 75
+    }
+  },
+  "seed": "projectdavid-swebench-2026-12-19",
+  "method": "each repository's ids ordered by sha256(seed + newline + id); each list takes its share of every repository from the front of that order, development first; shares proportional to the population by the largest remainder, ties to the name that sorts first",
+  "lists": {
+    "development": {
+      "file": "development.txt",
+      "count": 50,
+      "sha256": "e9133ab42a6e98e635dc60265e461a19cf3db2c17dcd2713e63d1c6ab0947dfd",
+      "by_repository": {
+        "astropy/astropy": 2,
+        "django/django": 23,
+        "matplotlib/matplotlib": 4,
+        "psf/requests": 1,
+        "pydata/xarray": 2,
+        "pylint-dev/pylint": 1,
+        "pytest-dev/pytest": 2,
+        "scikit-learn/scikit-learn": 3,
+        "sphinx-doc/sphinx": 4,
+        "sympy/sympy": 8
+      }
+    },
+    "held_out": {
+      "file": "held_out.txt",
+      "count": 100,
+      "sha256": "cbe81e22f0983a48061a1eba745f6cc0b6ac84200904030aecc634049b7ce56b",
+      "by_repository": {
+        "astropy/astropy": 5,
+        "django/django": 46,
+        "matplotlib/matplotlib": 7,
+        "psf/requests": 2,
+        "pydata/xarray": 4,
+        "pylint-dev/pylint": 2,
+        "pytest-dev/pytest": 4,
+        "scikit-learn/scikit-learn": 6,
+        "sphinx-doc/sphinx": 9,
+        "sympy/sympy": 15
+      }
+    }
+  }
+}
