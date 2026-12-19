@@ -1949,7 +1949,9 @@ invariants:
       routes answer a thread that the caller does not own, a participant's included, like a
       missing one. A workspace is deleted at the end of its retention, by its owner, with its
       thread, and by its owner's erasure, which also closes the owner's sessions; an owner under
-      erasure has no call admitted.
+      erasure has no call admitted. Until then it outlives the sandbox's container: every compose
+      file that the platform ships keeps the workspaces on a named volume that only the sandbox
+      mounts, and the sandbox image gives that volume to the user that runs the service.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
@@ -1959,6 +1961,11 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/service.py::sweep
       - apps/core/src/api/sandbox/services/account_drain.py
       - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - apps/core/docker/sandbox/Dockerfile
   - id: INV-COD-05
     kind: aggregate
     context: coding

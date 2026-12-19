@@ -6775,6 +6775,33 @@ mutants:
     tests: [test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained]
     rationale: An erased owner's sessions keep running over the workspaces the drain removes.
 
+  - id: M-COD04-07
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - coding_workspaces:/app/coding_workspaces\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own]
+    rationale: The generated compose file keeps the workspaces in the container, and every recreation of it loses them before their retention ends.
+
+  - id: M-COD04-08
+    invariant: INV-COD-04
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - ${SHARED_PATH:-./shared_data}:/app/shared_data\n"
+        replace: "      - ${SHARED_PATH:-./shared_data}:/app/shared_data\n      - coding_workspaces:/app/coding_workspaces\n"
+    tests: [test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own]
+    rationale: The API mounts the coding workspaces' volume too and reads every tenant's workspace outside the sandbox.
+
+  - id: M-COD04-09
+    invariant: INV-COD-04
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "RUN mkdir -p /app /app/coding_workspaces /var/log/supervisor && \\\n"
+        replace: "RUN mkdir -p /app /var/log/supervisor && \\\n"
+    tests: [test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own]
+    rationale: The image has no directory for the volume, so a new volume is root's and the service cannot create a workspace on it.
+
   - id: M-COD05-01
     invariant: INV-COD-05
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py

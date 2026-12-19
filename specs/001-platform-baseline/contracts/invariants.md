@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 3 | 0 | 0 | 3 |
 | **all** | 144 | 0 | 0 | 144 |
 
-427 test functions prove them, 50 gaps are registered (0 open, 50 closed) and 773 mutants are required to be killed.
+428 test functions prove them, 50 gaps are registered (0 open, 50 closed) and 776 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1207,11 +1207,11 @@ File operations act only under the workspace's mount path, resolved inside the g
 
 ### INV-COD-04: aggregate CodingWorkspace, enforced
 
-A workspace belongs to its thread's owner and is kept under the owner and the thread: only a call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace routes answer a thread that the caller does not own, a participant's included, like a missing one. A workspace is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, which also closes the owner's sessions; an owner under erasure has no call admitted.
+A workspace belongs to its thread's owner and is kept under the owner and the thread: only a call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace routes answer a thread that the caller does not own, a participant's included, like a missing one. A workspace is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, which also closes the owner's sessions; an owner under erasure has no call admitted. Until then it outlives the sandbox's container: every compose file that the platform ships keeps the workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that volume to the user that runs the service.
 
-- Code: `apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread`, `apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/account_drain.py`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`
-- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`, `test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace`, `test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one`
-- Mutants: M-COD04-01, M-COD04-02, M-COD04-03, M-COD04-04, M-COD04-05, M-COD04-06
+- Code: `apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread`, `apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/account_drain.py`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `apps/core/docker/sandbox/Dockerfile`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`, `test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace`, `test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one`, `test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own`
+- Mutants: M-COD04-01, M-COD04-02, M-COD04-03, M-COD04-04, M-COD04-05, M-COD04-06, M-COD04-07, M-COD04-08, M-COD04-09
 
 ### INV-COD-05: aggregate WorkspaceSession, enforced
 

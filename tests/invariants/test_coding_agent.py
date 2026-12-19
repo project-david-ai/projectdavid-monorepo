@@ -15,15 +15,21 @@ Three kinds of proof, each over production code:
   test_coding_sessions.py`` (CI job ``probes``, required there).
 * Routes and rules: the declaration at the Assistant and Run routes, the workspace routes,
   Core's admission of a call and the session events the sandbox reports.
+* Deployment files. The compose files that the platform ships keep the workspaces on a volume
+  that only the sandbox mounts, and the sandbox image gives that volume to the service user
+  (INV-COD-04); the image job of the workflow ``sandbox-isolation`` proves the same on a real
+  engine, across two containers.
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import importlib
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import tempfile
@@ -34,6 +40,7 @@ from types import SimpleNamespace
 import httpx
 import jwt
 import pytest
+import yaml
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from projectdavid_common import ValidationInterface
@@ -1580,6 +1587,119 @@ def test_a_workspace_is_removed_when_its_retention_ends(coding):
     coding.run(service.sweep())
     assert store.meta("owner_a", "thread_old") is None
     assert store.meta("owner_a", "thread_new") is not None
+
+
+#: Every file that ships the sandbox service, and how each holds its compose file (the generator
+#: holds it as a string). INV-SBX-11 proves that no other compose file of the repository defines
+#: the sandbox service.
+COMPOSE_SOURCES = {
+    "apps/core/docker-compose.dev.example.yml": "yaml",
+    "packages/platform/docker-compose.yml": "yaml",
+    "packages/platform/projectdavid_platform/docker-compose.yml": "yaml",
+    "apps/core/src/api/entities_api/cli/generate_docker_compose.py": "python",
+}
+SANDBOX_DOCKERFILE = "apps/core/docker/sandbox/Dockerfile"
+SANDBOX_SUPERVISOR = "apps/core/docker/sandbox/supervisord.conf"
+
+
+def _compose_document(path: Path, kind: str) -> dict:
+    text = path.read_text(encoding="utf-8")
+    if kind == "python":
+        for node in ast.walk(ast.parse(text)):
+            if (
+                isinstance(node, ast.Assign)
+                and any(getattr(t, "id", "") == "compose_yaml" for t in node.targets)
+                and isinstance(node.value, ast.Constant)
+            ):
+                text = node.value.value
+                break
+        else:
+            pytest.fail(f"no compose_yaml in {path}")
+    return yaml.safe_load(text)
+
+
+def _image_commands(dockerfile: str) -> list[str]:
+    """The shell commands of the image's last stage, in order (``&&`` splits a RUN)."""
+    lines = [
+        line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")
+    ]
+    instructions = re.sub(r"\\\n", " ", "\n".join(lines)).splitlines()
+    stage = []
+    for instruction in instructions:
+        word = instruction.strip().split(" ", 1)[0].upper()
+        if word == "FROM":
+            stage = []
+        elif word == "RUN":
+            stage.extend(
+                " ".join(command.split())
+                for command in instruction.strip()[3:].split("&&")
+            )
+    return stage
+
+
+@pytest.mark.invariant("INV-COD-04")
+def test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own(code_root):
+    # A container that the deployment recreates (every upgrade does) would otherwise lose every
+    # workspace before its retention ends (spec 016, E39 and T054).
+    from sandbox.services.coding.settings import DEFAULTS
+
+    root = DEFAULTS.workspace_root
+    found = [
+        (relative, kind)
+        for relative, kind in COMPOSE_SOURCES.items()
+        if (code_root / relative).is_file()
+    ]
+    if not found:
+        pytest.fail("no compose file was found")
+    for relative, kind in found:
+        document = _compose_document(code_root / relative, kind)
+        services = document["services"]
+        mounts = [str(entry).split(":") for entry in services["sandbox"].get("volumes") or []]
+        named = [
+            parts[0]
+            for parts in mounts
+            if len(parts) >= 2
+            and parts[1] == root
+            and not parts[0].startswith((".", "/", "~", "$"))
+        ]
+        assert len(named) == 1, f"{relative}: no named volume at {root}"
+        volume = named[0]
+        assert volume in (document.get("volumes") or {}), f"{relative}: {volume}"
+        assert all(len(parts) < 3 or parts[2] != "ro" for parts in mounts if parts[0] == volume)
+        # Only the sandbox mounts it: no other service reads a tenant's workspace.
+        others = [
+            name
+            for name, service in services.items()
+            if name != "sandbox"
+            and any(
+                str(entry).split(":")[0] == volume
+                for entry in (service or {}).get("volumes") or []
+            )
+        ]
+        assert not others, f"{relative}: {others} mount {volume}"
+
+    # A new volume takes the owner of the image's directory: the image makes the directory and
+    # gives it to the user that runs the service, or the service cannot write to the volume.
+    supervisor = (code_root / SANDBOX_SUPERVISOR).read_text(encoding="utf-8")
+    user = re.search(r"^user=(\S+)$", supervisor, flags=re.MULTILINE).group(1)
+    commands = _image_commands((code_root / SANDBOX_DOCKERFILE).read_text("utf-8"))
+    made = [
+        index
+        for index, command in enumerate(commands)
+        if command.startswith("mkdir ") and root in command.split()[1:]
+    ]
+    assert made, f"the image does not make {root}"
+    owned = [
+        index
+        for index, command in enumerate(commands)
+        if index >= made[0]
+        and command.startswith(f"chown -R {user}:{user} ")
+        and any(
+            root == path or root.startswith(path.rstrip("/") + "/")
+            for path in command.split()[3:]
+        )
+    ]
+    assert owned, f"the image does not give {root} to {user}"
 
 
 # --- INV-COD-02: a session runs only in the runtime that isolates it -----------------------------

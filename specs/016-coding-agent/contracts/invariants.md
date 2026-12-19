@@ -15,7 +15,7 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 13 | 0 | 0 | 13 |
 
-38 test functions prove them, 0 open gaps touch them and 52 mutants are required to be killed.
+39 test functions prove them, 0 open gaps touch them and 55 mutants are required to be killed.
 
 ## Verify
 
@@ -56,11 +56,11 @@ File operations act only under the workspace's mount path, resolved inside the g
 
 ### INV-COD-04: aggregate CodingWorkspace, enforced
 
-A workspace belongs to its thread's owner and is kept under the owner and the thread: only a call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace routes answer a thread that the caller does not own, a participant's included, like a missing one. A workspace is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, which also closes the owner's sessions; an owner under erasure has no call admitted.
+A workspace belongs to its thread's owner and is kept under the owner and the thread: only a call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace routes answer a thread that the caller does not own, a participant's included, like a missing one. A workspace is deleted at the end of its retention, by its owner, with its thread, and by its owner's erasure, which also closes the owner's sessions; an owner under erasure has no call admitted. Until then it outlives the sandbox's container: every compose file that the platform ships keeps the workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that volume to the user that runs the service.
 
-- Code: `apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread`, `apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/account_drain.py`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`
-- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`, `test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace`, `test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one`
-- Mutants: M-COD04-01, M-COD04-02, M-COD04-03, M-COD04-04, M-COD04-05, M-COD04-06
+- Code: `apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread`, `apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::sweep`, `apps/core/src/api/sandbox/services/account_drain.py`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `apps/core/docker/sandbox/Dockerfile`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_workspace_is_removed_when_its_retention_ends`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`, `test_coding_agent.py::test_deleting_a_thread_deletes_its_workspace`, `test_coding_agent.py::test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one`, `test_coding_agent.py::test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own`
+- Mutants: M-COD04-01, M-COD04-02, M-COD04-03, M-COD04-04, M-COD04-05, M-COD04-06, M-COD04-07, M-COD04-08, M-COD04-09
 
 ### INV-COD-05: aggregate WorkspaceSession, enforced
 
@@ -163,6 +163,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-COD04-04 | INV-COD-04 | `apps/core/src/api/sandbox/services/coding/service.py` | The sweep finds expired workspaces and keeps them. | `test_a_workspace_is_removed_when_its_retention_ends` |
 | M-COD04-05 | INV-COD-04 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | An owner under erasure still gets calls admitted, which write into a workspace the erasure is removing. | `test_an_owner_under_erasure_gets_no_call_and_their_sessions_close` |
 | M-COD04-06 | INV-COD-04 | `apps/core/src/api/sandbox/services/coding/service.py` | An erased owner's sessions keep running over the workspaces the drain removes. | `test_an_erased_owners_sessions_close_and_their_workspaces_are_drained` |
+| M-COD04-07 | INV-COD-04 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated compose file keeps the workspaces in the container, and every recreation of it loses them before their retention ends. | `test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own` |
+| M-COD04-08 | INV-COD-04 | `packages/platform/projectdavid_platform/docker-compose.yml` | The API mounts the coding workspaces' volume too and reads every tenant's workspace outside the sandbox. | `test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own` |
+| M-COD04-09 | INV-COD-04 | `apps/core/docker/sandbox/Dockerfile` | The image has no directory for the volume, so a new volume is root's and the service cannot create a workspace on it. | `test_the_workspaces_outlive_the_sandbox_container_on_a_volume_of_its_own` |
 | M-COD05-01 | INV-COD-05 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | Admission skips the attempt check, so a lost worker's call runs beside the attempt that took over. | `test_a_superseded_attempt_executes_nothing_and_its_session_closes` |
 | M-COD05-02 | INV-COD-05 | `apps/core/src/api/sandbox/services/coding/service.py` | The sandbox keeps the old attempt's session after a takeover, so the newer attempt works in a shell the lost worker started. | `test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older` |
 | M-COD05-03 | INV-COD-05 | `apps/core/src/api/sandbox/services/coding/service.py` | Another Run of the owner on the thread takes over a session that a live Run still uses. | `test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older` |
