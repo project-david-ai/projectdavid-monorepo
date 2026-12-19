@@ -385,27 +385,48 @@ def test_pull_request_needs_push_and_a_title_fits_github(repo, deployment, cli):
 
 
 @pytest.mark.parametrize(
-    "remote",
+    "remote, repository",
     [
-        "https://github.com/acme/app.git",
-        "https://token@github.com/acme/app",
-        "ssh://git@github.com/acme/app.git",
-        "git@github.com:acme/app",
+        ("https://github.com/acme/app.git", "github.com/acme/app"),
+        ("https://token@github.com/acme/app", "github.com/acme/app"),
+        ("ssh://git@github.com/acme/app.git", "github.com/acme/app"),
+        ("git@github.com:acme/app", "github.com/acme/app"),
+        # A GitHub Enterprise Server and a GHE.com subdomain (tasks T072).
+        ("https://GitHub.Example.com/acme/app.git", "github.example.com/acme/app"),
+        ("ssh://git@github.example.com:2222/acme/app", "github.example.com/acme/app"),
+        ("octocorp@octocorp.ghe.com:acme/app.git", "octocorp.ghe.com/acme/app"),
     ],
 )
-def test_github_remotes_are_recognised(repo, remote):
+def test_github_remotes_are_recognised(repo, remote, repository):
     git(repo, "remote", "add", "origin", remote)
-    assert code.github_origin(repo) == ("github.com/acme/app", None)
+    assert code.github_origin(repo) == (repository, None)
 
 
 def test_push_needs_a_github_remote_and_build_mode(repo, deployment, cli):
     assert cli("x", "--push", "--model", "m", cwd=repo) == code.EXIT_USAGE
     assert "remote is on GitHub" in cli.err
+    assert deployment.requests == []
     git(repo, "remote", "add", "origin", "https://gitlab.com/acme/app.git")
+    # Another host than github.com is served only when the owner's link names it.
+    assert cli("x", "--push", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert "this remote is on gitlab.com" in cli.err
+    deployment.link = {"host": "github.com", "login": "octocat"}
     assert cli("x", "--push", "--model", "m", cwd=repo) == code.EXIT_USAGE
     assert cli("x", "--push", "--plan", "--model", "m", cwd=repo) == code.EXIT_USAGE
     assert "--push needs build mode" in cli.err
-    assert deployment.requests == []
+    assert [(method, path) for method, path, _body in deployment.requests] == [
+        ("GET", "/v1/git/links/github"),
+        ("GET", "/v1/git/links/github"),
+    ]
+
+
+def test_push_clones_from_the_deployments_own_github_host(repo, deployment, cli):
+    git(repo, "remote", "add", "origin", "https://github.example.com/acme/app.git")
+    deployment.link = {"host": "github.example.com", "login": "octocat"}
+    assert cli("fix it", "--push", "--model", "m", cwd=repo) == 0, cli.err
+    (workspace,) = deployment.workspaces.values()
+    assert workspace["body"] == {"repository": "github.example.com/acme/app"}
+    assert "Cloning github.example.com/acme/app into a new workspace" in cli.err
 
 
 def test_a_refusal_shows_cores_text_and_leaves_no_thread_behind(repo, deployment, cli):

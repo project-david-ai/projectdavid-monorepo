@@ -100,17 +100,21 @@ WORKSPACE = "/workspace"
 _RUNNING = frozenset({"queued", "pending", "in_progress", "processing", "retrying"})
 _BUSY = "The workspace is in use."
 _THREAD_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+#: A remote of a repository on a GitHub host: github.com, a GHE.com subdomain or a GitHub
+#: Enterprise Server (Core says which one the deployment serves; tasks T072).
 _GITHUB_REMOTE = re.compile(
     r"""
-    (?: https:// (?: [^@/\s]+ @ )? github\.com/    # with or without a credential, never kept
-      | ssh://git@github\.com (?: :22 )? /
-      | git@github\.com:
+    (?: https:// (?: [^@/\s]+ @ )? (?P<web> [A-Za-z0-9.-]+ ) /    # a credential is never kept
+      | ssh:// [A-Za-z0-9._-]+ @ (?P<ssh> [A-Za-z0-9.-]+ ) (?: : [0-9]{1,5} )? /
+      | [A-Za-z0-9._-]+ @ (?P<scp> [A-Za-z0-9.-]+ ) :
     )
     (?P<owner> [A-Za-z0-9][A-Za-z0-9-]{0,38} ) / (?P<name> [A-Za-z0-9._-]{1,100}? )
     (?: \.git )? /?
     """,
     re.VERBOSE,
 )
+#: The git host of a deployment that names no other.
+GITHUB = "github.com"
 
 T = TypeVar("T")
 
@@ -284,7 +288,7 @@ def find_root(directory: Path) -> Tuple[Path, bool]:
 
 
 def github_origin(root: Path) -> Optional[Tuple[str, Optional[str]]]:
-    """``github.com/<owner>/<name>`` of the checkout's remote, and the base of the session's branch.
+    """``<host>/<owner>/<name>`` of the checkout's remote, and the base of the session's branch.
 
     The remote is the current branch's upstream remote, else ``origin``. The base is the upstream
     branch when there is one; otherwise ``None``, and Core starts from the repository's default
@@ -308,7 +312,8 @@ def github_origin(root: Path) -> Optional[Tuple[str, Optional[str]]]:
     match = _GITHUB_REMOTE.fullmatch(url)
     if not match:
         return None
-    return f"github.com/{match['owner']}/{match['name']}", base
+    host = (match["web"] or match["ssh"] or match["scp"]).lower()
+    return f"{host}/{match['owner']}/{match['name']}", base
 
 
 def diff_summary(root: Path, diff: Path) -> str:
@@ -723,6 +728,16 @@ class CodingAgent:
         title, body = pull_request_text(prompt)
         return self.client.workspaces.open_pull_request(thread_id, title, body=body)
 
+    def linked_host(self) -> Optional[str]:
+        """The git host of the owner's linked account, which is the deployment's; None without
+        a link or when Core cannot say."""
+        try:
+            link = self.client.git.retrieve_github_link()
+        except httpx.HTTPError:
+            return None
+        host = link.get("host") if isinstance(link, dict) else None
+        return host if isinstance(host, str) and host else None
+
 
 def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "\u2026"
@@ -1047,7 +1062,16 @@ class CodeCommand:
             if repository is None:
                 raise CodeError(
                     "--push needs a git checkout whose remote is on GitHub "
-                    "(github.com/<owner>/<name>).",
+                    "(<host>/<owner>/<name>).",
+                    EXIT_USAGE,
+                )
+            host = repository[0].split("/", 1)[0]
+            if host != GITHUB and agent.linked_host() != host:
+                # Another host is served only when the deployment's git host is that one: the
+                # owner's link on it says so (a GitHub Enterprise Server, a GHE.com subdomain).
+                raise CodeError(
+                    f"--push needs a remote on the deployment's git host and your account on "
+                    f"it linked; this remote is on {host}.",
                     EXIT_USAGE,
                 )
         assistant_id = agent.assistant(declaration, model)

@@ -139,6 +139,8 @@ class ScriptedDeployment:
         self.diffs: List[bytes] = [b""]
         #: The pull requests opened from the workspaces' branches, by thread.
         self.pulls: Dict[str, Dict[str, Any]] = {}
+        #: The owner's linked account on the deployment's git host, or None.
+        self.link: Optional[Dict[str, Any]] = None
         self.run_status = "completed"
         self.run_error: Optional[str] = None
         #: Refusals by (method, path pattern): a list of (status, detail), used in turn.
@@ -247,6 +249,10 @@ class ScriptedDeployment:
         found = re.fullmatch(r"/v1/threads/([^/]+)/workspace/pull-request", path)
         if method == "POST" and found:
             return self._pull_request(found.group(1), body)
+        if method == "GET" and path == "/v1/git/links/github":
+            if self.link is None:
+                return 404, {"detail": "Git account link not found"}
+            return 200, self.link
         found = re.fullmatch(r"/v1/threads/([^/]+)/workspace/export", path)
         if method == "POST" and found:
             diff = self.diffs[min(self._exports, len(self.diffs) - 1)]
@@ -379,10 +385,10 @@ class ScriptedDeployment:
         if found is not None and found["base"] == base:
             return 200, dict(found, created=False)
         number = len(self.pulls) + 1
-        name = status["repository"].split("/", 1)[1]
+        host, name = status["repository"].split("/", 1)
         self.pulls[thread_id] = {
             "number": number,
-            "url": f"https://github.com/{name}/pull/{number}",
+            "url": f"https://{host}/{name}/pull/{number}",
             "head": status["branch"],
             "base": base,
             "draft": bool(body.get("draft")),

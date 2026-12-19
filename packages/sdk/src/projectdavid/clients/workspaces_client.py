@@ -144,8 +144,10 @@ class WorkspacesClient(BaseAPIClient):
     ) -> Dict[str, Any]:
         """The workspace cloned from a GitHub repository, bound to it (phase 2c).
 
-        ``repository`` is ``github.com/<owner>/<name>``; the operator's app must be installed on
-        it and the owner's linked account must be able to read it (``client.git``).
+        ``repository`` is ``<host>/<owner>/<name>`` on the deployment's git host: github.com
+        unless the operator serves a GHE.com subdomain or a GitHub Enterprise Server (the host
+        of ``client.git.retrieve_github_link()``). The operator's app must be installed on it
+        and the owner's linked account must be able to read it.
         The session's branch is ``branch`` after the operator's prefix (``thread-<thread id>``
         when it is left out): an existing branch of that name is checked out, otherwise it starts
         from ``base`` (the repository's default branch when it is left out). A Run that asks for
@@ -153,7 +155,7 @@ class WorkspacesClient(BaseAPIClient):
         repository, the branch and the commit that the workspace started from.
         """
         if not isinstance(repository, str) or not repository:
-            raise ValueError("repository must be 'github.com/<owner>/<name>'.")
+            raise ValueError("repository must be '<host>/<owner>/<name>'.")
         body: Dict[str, Any] = {"repository": repository}
         if branch is not None:
             body["branch"] = branch
