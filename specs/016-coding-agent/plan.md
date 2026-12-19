@@ -144,6 +144,27 @@ The invariants line of VI gains `INV-COD-15`; that of IX gains `INV-COD-14`, `IN
 accepted on 2026-12-17); the Sync Impact Report, the catalogue, the tests and the kill list change
 in the same pull request.
 
+Since version 1.6.0 (2026-12-18) principle IX also says that the commands a model sends to the
+computer tool's shell run in the same sandbox with no network, and that the sandbox's container
+holds only what its service reads and shares a network only with its caller. Both steps leave the
+first and second sentences quoted above as they were, so the quotes still hold. If the computer
+shell is to share a coding session's network (013 T028), step 2 also changes its "no network" in
+the same way, and is MAJOR for the same reason.
+
+Since version 1.7.0 (2026-12-18) the development workflow says that a control which lives in
+deployment configuration reaches every compose file that the repository ships, with a check that
+finds them by itself, and that the migration plan gives a deployment with a compose file of its own
+the exact change, read-only checks, the rollback and the credentials to rotate. Phase 2b's egress
+proxy and the coding sandbox's network are such controls: their pull request changes every shipped
+compose file, extends the search of INV-SBX-11 (or a rule of its own) to them, and carries those
+steps for a deployment with its own compose file.
+
+Since version 1.8.0 (2026-12-18) principle II says that erasure deletes nothing until the work
+admitted before the quarantine has ended and recorded its evidence, model calls that run on after
+their caller has gone included, and that only proof closes such work in its place (PI-18). Every
+phase that adds work which can outlive its request (a coding session, a call of the proxy) makes
+erasure wait for it the same way, or closes it with the attempt that admitted it.
+
 ## Phases and pull requests
 
 Each phase is one pull request into `dev` (phase 2 is two), with every check green, never merged by
@@ -255,6 +276,7 @@ layer over it, so that no client reaches Core in a way the SDK cannot.
 | Content (command output, diffs) in the coding frames of a Run's stream | a client cannot show the work as it happens without it; the frames go only to the stream of the request that drives the Run, are capped like the model's view and are never stored or logged (research D30, R12) |
 | A route source other than managed models (`local`) | self-hosted deployments may have no managed models; the source is off by default, never billed by the platform, never a provider key, and serves a fine-tuned model only to its owner (research D31, D37, R13) |
 | A fix to the Run path in a route's pull request (the owner check on fine-tuned models) | the route needs the check for its `local` source; adding it once in the resolver that both paths share closes PG-02 instead of leaving a second, weaker path (research D37) |
+| A second change to the Run path in the route's pull request (a managed call runs to its end when its reader leaves) | decided on 2026-12-18 for the route, whose client may leave; the call is read in the managed transport that both paths share, so a Run stopped while the model answers settles the same way instead of keeping a hold that nothing settles (research D38, INV-INF-14) |
 | Edits under `apps/` in phases 1 to 3 although the root `AGENTS.md` still says `apps/` is not edited | the same departure as in [014 plan](../014-agent-harness/plan.md#complexity-tracking): the monorepo is the source of truth since the cutover |
 
 Beyond those, the shared decisions in [001 plan](../001-platform-baseline/plan.md#complexity-tracking)

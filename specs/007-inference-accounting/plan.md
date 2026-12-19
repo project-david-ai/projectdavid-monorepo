@@ -13,6 +13,15 @@ Credential and the process invariants PI-03 (dispatch once), PI-04 (honest recov
 every rule today, so the context has no remediation tasks. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
+Since then the OpenAI-compatible route of [016](../016-coding-agent/plan.md) added INV-INF-08 to
+INV-INF-14 (2026-12-17 and 2026-12-18): 17 invariants, 38 test functions and 42 required mutants.
+On 2026-12-18 the review of that pull request found that an erasure could delete the attempt of a
+managed call that ran on after its caller left, and refused the call's end: the end of an attempt
+admitted before the quarantine is now recorded while the erasure is pending, the erasure waits for
+it, and the operator command `daemons/recover_inference_attempts.py` closes the attempt of a call
+that died, with proof (PI-18 and GAP-50 belong to identity, [002](../002-identity-access/plan.md);
+this context's part is T010).
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -40,23 +49,23 @@ minute on 4 cores
 **Constraints**: no edit under `apps/` or `packages/`; offline; encryption and fingerprint keys
 generated at test time (gitleaks runs on every commit)
 
-**Scale/Scope**: 3 aggregates, 10 invariants (7 aggregate, 3 process), no open gap
+**Scale/Scope**: 3 aggregates, 17 invariants (14 aggregate, 3 process), no open gap
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v1.8.0 (principle II rechecked on 2026-12-18; the other rows unchanged since v1.0.0).*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-INF-02, INV-INF-03, INV-INF-05, INV-INF-06 enforced; foreign provider keys are not found |
-| II Erasure fenced and durable | Passes | PI-03 enforced: accounting admission takes the quarantine fence |
+| II Erasure fenced and durable | Passes | PI-03 enforced: accounting admission takes the quarantine fence; since 2026-12-18 the end of an admitted attempt is recorded while erasure is pending, and erasure waits for it (PI-18, owned by identity) |
 | III Aggregates own their invariants | Passes | usage arithmetic held in the service and the database (INV-INF-01) |
 | IV Evidence append-only and verifiable | Passes | attempt identity is immutable; observations are written once (INV-INF-02, PI-03, PI-04) |
 | V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 16 of 16 mutants killed |
+| VIII Invariants are executable | Passes | 17 of 17 invariants proved, 42 of 42 mutants killed |
 
 ## Project Structure
 

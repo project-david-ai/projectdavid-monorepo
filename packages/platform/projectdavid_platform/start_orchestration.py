@@ -395,10 +395,9 @@ class Orchestrator:
         "SHELL_SERVER_URL": "ws://sandbox:8000/ws/computer",
         "SHELL_SERVER_EXTERNAL_URL": "ws://localhost:8000/ws/computer",
         "CODE_EXECUTION_URL": "ws://sandbox:8000/ws/execute",
-        # Computer shell only: it no longer affects the Code Interpreter.
-        "DISABLE_FIREJAIL": "true",
-        # Where generated code runs. gVisor separates tenants and hides the host;
-        # "none" and "firejail" need an explicit, loudly named acknowledgement.
+        # Where generated code and the computer shell run. gVisor separates tenants
+        # and hides the host; "none" and "firejail" need an explicit, loudly named
+        # acknowledgement.
         "SANDBOX_RUNTIME": "gvisor",
         "WEB_FAVICONS_ENABLED": "true",
         "INGESTION_CPU_THREADS": "4",
@@ -473,7 +472,6 @@ class Orchestrator:
             "SHELL_SERVER_URL",
             "SHELL_SERVER_EXTERNAL_URL",
             "CODE_EXECUTION_URL",
-            "DISABLE_FIREJAIL",
             "SANDBOX_RUNTIME",
             "SHARED_PATH",
             "AUTO_MIGRATE",

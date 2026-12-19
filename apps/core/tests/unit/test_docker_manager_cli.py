@@ -153,3 +153,16 @@ def test_verbose_compose_generation_failure_includes_traceback():
     assert "Traceback (most recent call last)" in result.output
     assert "RuntimeError: compose exploded" in result.output
     manager_type.assert_not_called()
+
+
+def test_a_compose_name_without_a_value_gives_no_value():
+    """The sandbox lists its settings by name only (INV-SBX-11): .env supplies them."""
+    from entities_api.cli.docker_manager import DockerManager
+
+    manager = DockerManager.__new__(DockerManager)
+    manager.compose_config = {
+        "services": {"sandbox": {"environment": ["SANDBOX_RUNTIME", "OTHER=value"]}}
+    }
+    assert manager._get_env_from_compose_service("sandbox", "SANDBOX_RUNTIME") is None
+    assert manager._get_env_from_compose_service("sandbox", "OTHER") == "value"
+    assert manager._get_env_from_compose_service("sandbox", "MISSING") is None

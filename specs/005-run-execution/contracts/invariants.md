@@ -12,16 +12,16 @@ Aggregates: Run.
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
 | aggregate | 7 | 0 | 0 | 7 |
-| process | 3 | 0 | 0 | 3 |
-| **all** | 10 | 0 | 0 | 10 |
+| process | 4 | 0 | 0 | 4 |
+| **all** | 11 | 0 | 0 | 11 |
 
-28 test functions prove them, 0 open gaps touch them (2 closed) and 70 mutants are required to be killed.
+31 test functions prove them, 0 open gaps touch them (4 closed) and 76 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_run_completion.py test_runs.py
+python -m pytest test_run_completion.py test_runs.py test_tool_history.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -112,6 +112,15 @@ A model turn that ends with no reply and no tool call completes no run and leave
 - Closed gaps: GAP-19 (medium)
 - Mutants: M-PI13-01, M-PI13-02, M-PI13-03, M-PI13-04, M-PI13-05, M-PI13-06, M-PI13-07, M-PI13-08, M-PI13-09, M-PI13-10, M-PI13-11, M-PI13-12, M-PI13-13, M-PI13-14, M-PI13-15, M-PI13-16, M-PI13-17, M-PI13-18, M-PI13-19, M-PI13-20, M-PI13-21
 
+### PI-17: process across runs, conversation, accounting, enforced
+
+A prompt that Core writes as text itself (the vLLM worker of the Run path and the local source of the OpenAI-compatible route) carries every tool exchange in a form that every model family's template prints: each call in its assistant turn, as the `<fc>` block that Core's system prompt asks a model to write, never as an empty turn or `null`, and each result in a user turn that names the tool it came from, never left to a template that knows no `tool` role. While a model writes its calls, the end of each call closes its block, so two calls written back to back are two calls and neither is lost.
+
+- Code: `apps/core/src/api/entities_api/clients/renderers/tool_history.py::text_protocol_history`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state`
+- Tests: `test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model`, `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls`
+- Closed gaps: GAP-46 (medium), GAP-47 (medium)
+- Mutants: M-PI17-01, M-PI17-02, M-PI17-03, M-PI17-04, M-PI17-05, M-PI17-06
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -125,7 +134,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-06 | [Tool integration and outbound network](../../../specs/009-tool-integration/spec.md) | runs, tooling | enforced | none |
 | PI-07 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | identity, runs, ledger | enforced | none |
 | PI-11 | [Client SDK (published language consumer)](../../../specs/012-client-sdk/spec.md) | runs, sdk | enforced | none |
-| PI-14 | [Execution sandbox (Code Interpreter isolation)](../../../specs/013-execution-sandbox/spec.md) | runs, sandbox | enforced | none |
+| PI-14 | [Execution sandbox (Code Interpreter and computer shell isolation)](../../../specs/013-execution-sandbox/spec.md) | runs, sandbox | enforced | none |
 | PI-15 | [Agent harness (Agent Mode execution)](../../../specs/014-agent-harness/spec.md) | runs, ledger, harness | enforced | none |
 
 ## Gaps
@@ -140,6 +149,8 @@ No open gap: the code upholds every invariant of this context.
 |---|---|---|---|---|---|
 | GAP-13 | medium | INV-RUN-04 | PATCH /v1/runs/{id}/fields writes terminal timestamps without a status change | Closed 2026-12-12: completed_at and failed_at are no longer in MUTABLE_RUN_FIELDS, so only a status transition writes them, together with the status. Because an earlier version of the route stored them, a patch that still carries one answers 422 (as one that carries usage does) and is refused whole, instead of being dropped without a word; the lifecycle fields the engine patches (started_at, current_turn, last_error, incomplete_details, meta_data) are unchanged. | `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status` |
 | GAP-19 | medium | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run | Closed 2026-12-13: the three workers that save what a model said (DeepSeek, Qwen and the default worker, which serve the DeepSeek models, the Qwen and Kimi models, and the models that have no worker of their own) ask `_flag_empty_turn` once their stream has ended, with the visible reply of the turn and the tool calls they parsed. A turn with neither (reasoning only, a stream with nothing in it, white space, a plan with no answer or call) saves nothing, so nothing reaches the thread or its history, writes no status and sends no `complete` frame; the `EMPTY_TURN` line of the log names the run, the model and why the provider stopped. The engine asks the model once more (`EMPTY_TURN_RETRIES`; a turn of the same run, in the same context, because nothing was saved) and, when that turn ends the same way, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the fixed words in `last_error`, moves the run to `failed` and streams them in the error frame. A turn that gave something earns the next empty one its own second try, a turn with a reply or a tool call is saved and ends as it always did, and a research role is still judged by the research branch of the engine. The fix has limits. The Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the visible reply, so they never saved the wrapper, but a turn with nothing in it still completes the run there, and the NVIDIA and ServiceNow workers, which run through the legacy SDK, keep their behaviour. A model that ends every turn empty now costs two provider calls before its run fails. | `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran` |
+| GAP-46 | medium | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results | Closed 2026-12-18 (spec 016, phase 1, found while the local source was checked): the shared template entry point rewrites every exchange first (`text_protocol_history`), so the Run path's vLLM worker, the Sovereign Forge deployments and the route's local source all send each call and each result, for every family. | `test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model` |
+| GAP-47 | medium | PI-17 | Two tool calls written back to back were lost | Closed 2026-12-18 (spec 016, phase 1): `_handle_chunk_accumulation` and `_update_stream_state` close the block on the normaliser's call report, so each call gets a block of its own whatever the size of the deltas. | `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls` |
 
 ## Required mutants
 
@@ -217,3 +228,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI13-19 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker completes the run itself at the end of an empty turn. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
 | M-PI13-20 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker tells the stream that an empty turn is complete. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
 | M-PI13-21 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed. | `test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run` |
+| M-PI17-01 | PI-17 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | The templates get the exchange as stored again, so a call turn is empty or null and most families drop the results (GAP-46). | `test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_the_route_sends_a_clients_tool_exchange_to_a_local_model` |
+| M-PI17-02 | PI-17 | `apps/core/src/api/entities_api/clients/renderers/tool_history.py` | The results are written out but the calls are not, so the model reads answers to questions it cannot see that it asked. | `test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_the_route_sends_a_clients_tool_exchange_to_a_local_model` |
+| M-PI17-03 | PI-17 | `apps/core/src/api/entities_api/clients/renderers/tool_history.py` | Tool results keep their tool role, which six of the eight templates do not print (GAP-46). | `test_every_family_sees_each_call_and_each_result_of_the_run_path` |
+| M-PI17-04 | PI-17 | `apps/core/src/api/entities_api/clients/renderers/tool_history.py` | A result reaches the model as a bare user message that says neither that it is a result nor which tool it came from. | `test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_the_route_sends_a_clients_tool_exchange_to_a_local_model` |
+| M-PI17-05 | PI-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The engine ignores the end of a call again, so two calls with nothing between them share one block and both are lost (GAP-47). | `test_two_calls_written_back_to_back_are_two_calls` |
+| M-PI17-06 | PI-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The stream state that the workers parse their calls from merges back-to-back calls into one block (GAP-47). | `test_two_calls_written_back_to_back_are_two_calls` |

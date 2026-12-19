@@ -146,3 +146,16 @@ def test_non_http_scope_does_not_register():
         RequestActivityMiddleware(app, registry)({"type": "lifespan"}, _receive, _send)
     )
     assert registry.active_count("owner") == 0
+
+
+def test_detached_work_counts_without_a_request_until_released():
+    registry = RequestActivityRegistry()
+    first = registry.retain_account("owner")
+    second = registry.retain_account("owner")
+    assert registry.active_count("owner") == 2
+    assert registry.active_count("unrelated") == 0
+    first()
+    first()  # idempotent
+    assert registry.active_count("owner") == 1
+    second()
+    assert registry.active_count("owner") == 0

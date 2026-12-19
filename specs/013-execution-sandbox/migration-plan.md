@@ -15,6 +15,12 @@ deployment only inside a sandbox image built from it, and the release publishes 
 image knows nothing of `SANDBOX_RUNTIME` and, with the generated `DISABLE_FIREJAIL=true`, still runs
 code with no isolation (GAP-21 as it was). Deploying the new image is what changes that.
 
+A later change (2026-12-18) brings the computer shell into the same runtime and gives the sandbox
+container only the settings it reads and a network that only the API shares. It changes the compose
+files, so a deployment that keeps a compose file of its own has steps to take: they are in
+[section 9](#9-the-computer-shell-and-the-container-boundary-2026-12-18). Sections 1 to 8 describe the
+change of 2026-12-14 and are updated only where the later one changes what they say.
+
 ## 1. What changes for a deployment
 
 | You run today | After the upgrade |
@@ -27,9 +33,8 @@ code with no isolation (GAP-21 as it was). Deploying the new image is what chang
 | Docker Desktop on Windows or macOS | The question is the kernel of Docker's VM: run the doctor (section 2.5) |
 
 **An installation that keeps its old `.env`** (`DISABLE_FIREJAIL=true`, no `SANDBOX_RUNTIME`) and pulls
-the new image gets gVisor without any edit to the file. The line may stay: it now chooses only how the
-computer shell runs, and the sandbox log says that it no longer turns the sandbox off for generated
-code. The Code Interpreter then runs in gVisor if the container's and the host's settings allow it
+the new image gets gVisor without any edit to the file. The line may stay: it chooses nothing any more
+(since the change of section 9, not even how the computer shell runs), and the sandbox log says so. The Code Interpreter then runs in gVisor if the container's and the host's settings allow it
 (sections 2.3 and 2.4). If they do not, **every execution is refused** with the fixed sentence of
 section 4 until they do; it never falls back to running without isolation. The compose file of an
 existing installation is its own and does not change by itself, so apply those settings and run the
@@ -82,13 +87,10 @@ platform compose and its packaged copy, the generated one). They are checked by 
 
 ```yaml
   sandbox:
-    cap_add:
-      - SYS_ADMIN
     security_opt:
       - seccomp:unconfined
-      - apparmor:unconfined      # new in this change
-    devices:
-      - /dev/fuse
+      - apparmor:unconfined      # new on 2026-12-14
+    # no cap_add and no devices since 2026-12-18 (section 9)
 ```
 
 **A deployment that already exists keeps its own compose file: add the `apparmor:unconfined` line
@@ -98,19 +100,19 @@ result with runsc's own error lines. "Profile" is the AppArmor profile of sectio
 
 | Container settings | Host restricts user namespaces (the default) | Host restriction off |
 |---|---|---|
-| Docker's default AppArmor profile, with `SYS_ADMIN`, `seccomp:unconfined` and `/dev/fuse` (**the compose file before this change**) | **fails**: `error setting up chroot: error converting mounts: mount(...) failed: permission denied`, in runsc's sandbox and gofer processes. The profile has `deny mount` | **fails**, the same |
-| `apparmor:unconfined`, `seccomp:unconfined`, `SYS_ADMIN`, `/dev/fuse` (**the compose file now**) | **fails** without the profile: `re-executing self: fork/exec /proc/self/exe: permission denied`; **ready** with the profile loaded | **ready** |
-| The same without `SYS_ADMIN` and `/dev/fuse` | the same as the row above | **ready** |
+| Docker's default AppArmor profile, with `SYS_ADMIN`, `seccomp:unconfined` and `/dev/fuse` (**the compose file before 2026-12-14**) | **fails**: `error setting up chroot: error converting mounts: mount(...) failed: permission denied`, in runsc's sandbox and gofer processes. The profile has `deny mount` | **fails**, the same |
+| `apparmor:unconfined`, `seccomp:unconfined`, `SYS_ADMIN`, `/dev/fuse` (**the compose file of 2026-12-14**) | **fails** without the profile: `re-executing self: fork/exec /proc/self/exe: permission denied`; **ready** with the profile loaded | **ready** |
+| The same without `SYS_ADMIN` and `/dev/fuse` (**the compose file since 2026-12-18**) | the same as the row above | **ready** |
 | Docker's default seccomp filter (the other settings as in the row above) | **fails**, with the profile loaded and with the restriction off alike: `pivot_root failed ... operation not permitted` with `SYS_ADMIN`, `fork/exec /proc/self/exe: operation not permitted` without it. The filter refuses what runsc does | **fails**, the same |
 | `systempaths=unconfined` instead of `apparmor:unconfined` | no help: the mount error remains | no help |
 | `privileged: true` | not needed; ready only with the restriction off; INV-SBX-09 refuses it | |
 
 What gVisor needs from the container is therefore **`seccomp:unconfined` and `apparmor:unconfined`**.
-It does not need `SYS_ADMIN` or `/dev/fuse` (measured). They are kept because the computer shell
-still uses Firejail in the same container (T019); the sandbox service runs as `sandboxuser`, not as
-root, and runsc runs rootless, so the capabilities in the container's bounding set are not effective
-for the service. Trimming them, and replacing the two `unconfined` settings by profiles derived from
-Docker's defaults that allow what rootless runsc needs, is T024.
+It does not need `SYS_ADMIN` or `/dev/fuse` (measured). They were kept while the computer shell still
+used Firejail in the same container (T019); since that shell runs in the runtime (2026-12-18, section
+9) the compose files add neither. The sandbox service runs as `sandboxuser`, not as root, and runsc
+runs rootless. Replacing the two `unconfined` settings by profiles derived from Docker's defaults that
+allow what rootless runsc needs is what remains of T024.
 
 ### 2.4 The host
 
@@ -156,11 +158,10 @@ docker exec --user sandboxuser sandbox_api python -m sandbox.cli.doctor --debug 
 ```
 
 On a candidate host, before any change to the deployment, the same command runs from the new image with
-the settings of section 2.3: `docker run --rm --user sandboxuser --cap-add SYS_ADMIN --security-opt
-seccomp:unconfined --security-opt apparmor=unconfined --device /dev/fuse <image> python -m
-sandbox.cli.doctor`. When it is not ready, the report says which setting of the container or the host
-applies (`hint:` lines), and `--debug` adds the error lines of runsc's own logs for the stage that
-failed.
+the settings of section 2.3: `docker run --rm --user sandboxuser --security-opt
+seccomp:unconfined --security-opt apparmor=unconfined <image> python -m sandbox.cli.doctor`. When it
+is not ready, the report says which setting of the container or the host applies (`hint:` lines), and
+`--debug` adds the error lines of runsc's own logs for the stage that failed.
 
 ### 2.6 If it ran with no isolation until now
 
@@ -196,9 +197,14 @@ on every refused execution:
   sandbox.cli.doctor' in the sandbox container to see why.`
 - `Sandbox runtime configuration is invalid: <the reason>` when `SANDBOX_RUNTIME` names a runtime that
   does not exist, a limit is not a number, or an unsafe runtime is chosen without the acknowledgement.
-- `DISABLE_FIREJAIL=true no longer turns the sandbox off for generated code (it only affects the
-  computer shell). Generated code runs in the gvisor runtime; SANDBOX_RUNTIME chooses it.` when the old
-  switch is still set.
+- `DISABLE_FIREJAIL=true no longer chooses anything: generated code and the computer shell run in the
+  gvisor runtime, which SANDBOX_RUNTIME chooses.` when the old switch still reaches the container (the
+  compose files of this repository no longer pass it; a compose file that hands over the whole `.env`
+  does).
+
+The computer shell refuses in the same way (section 9): its client reads `Computer shell unavailable.
+Contact the operator.` when the runtime is refused or failed its check, and `Elevated computer shells
+are not available.` when it asks for an elevated shell. No shell starts outside the runtime.
 
 ## 5. Rollback
 
@@ -242,17 +248,17 @@ change verified and what each deployment must verify before it relies on the def
 
 ## 8. After this change
 
-- **The computer shell** (T019) still wraps its commands in Firejail and still reads
-  `DISABLE_FIREJAIL`; the generated configuration keeps `DISABLE_FIREJAIL=true` for it. It is a different
-  entry point, outside this change.
-- **Trim the container** once the computer shell no longer shares it: drop `SYS_ADMIN` and `/dev/fuse`, and
-  replace `apparmor:unconfined` by a profile derived from Docker's default that allows what rootless runsc
-  needs (T019).
-- **Separate the execution workers from the control plane.** The sandbox service still holds the
-  credentials it uses to upload artifacts and to authenticate. The guest never sees them (INV-SBX-01),
-  but the process that holds them runs on the same host as the guest. Use only scoped per-run upload
-  tokens, run the sandbox on hosts with no route to the database or to Core's internal interfaces
-  beyond the calls it needs, and give the host's role no more.
+- **The computer shell** (T019): done on 2026-12-18 by T025 (section 9). It runs in the runtime of
+  generated code and `DISABLE_FIREJAIL` chooses nothing.
+- **Trim the container** (T024): `SYS_ADMIN` and `/dev/fuse` are gone (2026-12-18, T026). Still to do:
+  replace `seccomp:unconfined` and `apparmor:unconfined` by profiles derived from Docker's defaults that
+  allow what rootless runsc needs.
+- **Separate the execution workers from the control plane.** Since 2026-12-18 the sandbox container
+  holds one credential, `ADMIN_API_KEY`, and reaches only the API (T026). The guest never sees it
+  (INV-SBX-01), but the process that holds it runs on the same host as the guest, and the key is wider
+  than the sandbox's calls need: a credential that the API accepts for its internal sandbox routes and
+  nothing else is T027. Running the sandbox on hosts of its own, with no route to Core's internal
+  interfaces beyond the calls it needs, remains.
 - **A tier for long-lived agents.** The AWS agent runtime has Firecracker microVMs for short-lived agents
   (up to 8 hours) and EC2 instances for long-lived ones (up to 14 days)
   ([architecture-note.md](architecture-note.md)). For the instance tier, a microVM-based `SandboxRuntime`
@@ -260,3 +266,214 @@ change verified and what each deployment must verify before it relies on the def
   measurements of T020 first.
 - **Retire `none` and Firejail** from the selectable runtimes once no deployment sets the
   acknowledgement.
+
+## 9. The computer shell and the container boundary (2026-12-18)
+
+The computer tool's shell runs commands that a model wrote, so it is code of the kind that principle
+IX of the constitution covers. Until this change it ran `bash` in the sandbox container itself,
+outside the runtime of section 1, and that container held the whole configuration file and shared
+the stack's network with every other service (GAP-48, GAP-49). Since this change there are two
+walls: the runtime around each shell (INV-SBX-10), and a container that holds only what the sandbox
+service reads and reaches only the API (INV-SBX-11).
+
+### 9.1 What changes
+
+| Before | Since this change |
+|---|---|
+| The shell ran in the sandbox container, in Firejail unless `DISABLE_FIREJAIL=true` (which the generated configuration set), with the service's environment and the container's network | The shell runs in the runtime of generated code, gVisor by default: a workspace of its own, the allowlisted environment, no network and the hardened limits; when the session ends, the shell and everything it started are removed (INV-SBX-10) |
+| An elevated shell on request (`sudo` in the image) | Refused in fixed words; the image has no `sudo` and no sudoers rule |
+| The compose files handed the sandbox container the whole `.env` (`env_file`) | The twenty names that the sandbox service reads, listed without values; `ADMIN_API_KEY` is the one credential among them |
+| The sandbox container shared `my_custom_network` with the database, the cache, the vector store, the file share and the other services | It joins only `sandbox_network`, which the API alone shares: internal (no route to another network or to the internet), and its bridge has no gateway address on the host (the isolated gateway mode) |
+| The development compose file published the sandbox's port 8000 on the host | No port: the API is the only way in |
+| `cap_add: SYS_ADMIN`, `devices: /dev/fuse` and a start after the database | None of them |
+
+What a tenant notices: a command that needs the network (a package install, a download, a clone)
+fails in the shell, until the egress allow-list of the coding agent gives the shell a network of its
+own (T028). An agent that asks for an elevated shell reads `Elevated computer shells are not
+available.`, and one whose shell cannot start in the runtime reads `Computer shell unavailable.
+Contact the operator.` (section 4). Files left in the workspace are uploaded as before.
+
+What a developer notices: with the development compose file, a browser on the host no longer reaches
+the sandbox's port, where the shell viewer's `SHELL_SERVER_EXTERNAL_URL` points by default. Routing
+the viewer through the API is T030.
+
+### 9.2 A deployment with a compose file of its own
+
+The compose files of this repository carry the change. A deployment that keeps a compose file of its
+own makes the same changes to it, together with an image built from this change (T029):
+
+```yaml
+services:
+  api:
+    networks:
+      - my_custom_network          # the network it already has
+      - sandbox_network
+  sandbox:
+    image: <a sandbox image built from this change>
+    security_opt:
+      - seccomp:unconfined
+      - apparmor:unconfined
+    # No env_file. Copy the environment list of the sandbox service in
+    # packages/platform/docker-compose.yml as it is: names only, no values.
+    environment:
+      - ADMIN_API_KEY
+      - SANDBOX_API_BASE_URL
+      - SANDBOX_RUNTIME
+      # ... and the rest of that list
+    networks:
+      - sandbox_network            # and no other
+    # No cap_add, no devices, no ports and no dependency on the database.
+
+networks:
+  sandbox_network:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+```
+
+- **Docker Engine 28.0 or later.** The isolated gateway mode arrived in 28.0 and needs an internal
+  network. Read in the engine's source and release notes, not run: Engine 27 knows the option but not
+  the mode and refuses to create the network (`unknown gateway mode`), so nothing starts; Engine 26
+  and older do not know the option and ignore it, so the bridge keeps its address on the host and the
+  host's own services stay reachable from the sandbox. Check the bridge (section 9.3) rather than
+  trust the version.
+- **The API's address.** The sandbox calls the API at `SANDBOX_API_BASE_URL` (by default
+  `http://fastapi_cosmic_catalyst:9000`, the API's container name in these compose files). The name
+  must resolve on `sandbox_network`, so it names the API's container or service, never an address of
+  the host.
+- **Nothing else calls the sandbox.** The reverse proxy of these compose files sends `/ws/` to the
+  API, which opens the sandbox's sockets itself.
+
+The order: build or pull the image; change the compose file; `docker compose up -d api sandbox`
+recreates the two containers (the API restarts once, to join the new network); run the doctor
+(section 2.5); then the checks of section 9.3.
+
+**As an override file.** A deployment does not have to edit the compose file that it keeps. Compose
+merges the files it is given in order, and reads `docker-compose.override.yml` after
+`docker-compose.yml` by default; its tags `!reset` (drop what an earlier file set) and `!override`
+(replace it instead of merging) state the change without the earlier file's text (`!override` needs
+Docker Compose 2.24.4 or later):
+
+```yaml
+services:
+  api:
+    networks:
+      - sandbox_network            # added to the networks it already has
+  sandbox:
+    env_file: !reset []
+    environment: !override
+      # The environment list of the sandbox service in packages/platform/docker-compose.yml,
+      # names only, as it is.
+      - ADMIN_API_KEY
+      - SANDBOX_API_BASE_URL
+      # ... and the rest of that list
+    networks: !override
+      - sandbox_network
+    cap_add: !reset []
+    devices: !reset []
+    ports: !reset []
+    depends_on: !reset []
+
+networks:
+  sandbox_network:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+```
+
+Where the override file already has an entry for the API, `networks` goes into that entry: a mapping
+holds a key once. A name listed without a value takes its value from the project's `.env` file, so
+the container gets the listed names and nothing else of that file (measured, section 9.6). Mind that
+`docker compose config` prints every value it resolves, credentials included: where the stack serves,
+validate with `docker compose config --quiet` and read the merged result as names (section 9.3).
+
+**A deployment upgraded by image pins only.** A tool that upgrades a deployment by changing its image
+pins and nothing else never brings this change. The governed Core deployment of this repository
+(`tools/deploy/core-production.py`) is such a tool: it refuses any other change of the effective
+configuration, so the change is made once, by hand, by the person who owns the deployment, and later
+upgrades keep it because they change only the pins (T031 would make such an upgrade check the
+boundary). The order there:
+
+1. The new sandbox image through that tool, as for any release. From then on the shell runs in the
+   runtime (INV-SBX-10), while the container still holds what it held.
+2. The compose change, then `docker compose up -d --no-deps api sandbox` with the project name and
+   files that the tool uses; the API restarts once.
+3. The doctor (section 2.5) and the checks of section 9.3.
+4. The credentials of section 9.4.
+
+The change can also come before the new image: an image from before this change, given the new
+settings, runs the code interpreter as before, but its computer shell cannot start, because it asks
+Firejail for a network namespace and the new settings drop the capability that Firejail needs for one
+(inferred from that image's code, not run). That closes the container's exposure before a release
+carries the new image, at the cost of the computer shell until then; it is the decision of the person
+who owns the deployment.
+
+### 9.3 Checks
+
+Where the stack serves, use only checks that read, and print names, never values:
+
+```
+# Before the containers change: the merged configuration, as names (never print the output of
+# `docker compose config` itself, which holds every resolved value).
+docker compose config --format json | python3 -c 'import json, sys
+s = json.load(sys.stdin)["services"]
+print(sorted(s["sandbox"].get("environment") or {}), sorted(s["sandbox"]["networks"]), sorted(s["api"]["networks"]))
+print({k: s["sandbox"].get(k) for k in ("env_file", "cap_add", "devices", "ports", "depends_on")})'
+# The names the container holds: the listed ones and those the image sets.
+docker inspect sandbox_api --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort
+# The networks it joins: sandbox_network alone.
+docker inspect sandbox_api --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+# Internal, with the isolated gateway mode.
+docker network inspect <project>_sandbox_network --format '{{.Internal}} {{json .Options}}'
+# The bridge has no IPv4 address on the host: no "inet" line (an "inet6 fe80::" line, the
+# link-local address that a kernel with IPv6 on gives every interface, can remain).
+ip -4 addr show dev "br-$(docker network inspect <project>_sandbox_network --format '{{.Id}}' | cut -c1-12)"
+```
+
+The boundary check of the CI job `image` (`apps/core/tests/sandbox_isolation/container_boundary.py`)
+goes further: it puts canary values in place of every credential, starts containers, a listener on
+the host and a stand-in API of its own, and takes its compose project down at the end. Run it on a
+staging host of the same kind, **never on a host where the stack serves**. It refuses to start when
+its compose project already has containers, and the fixed container names of the compose files
+clash with a running stack anyway.
+
+### 9.4 Credentials
+
+A sandbox container that held the whole configuration file, with a shell outside the runtime (the
+arrangement of this repository's compose files and generated configuration before this change),
+let a shell command read every credential in that file and connect to the services on the shared
+network. Where a deployment ran that arrangement, treat those credentials as exposed for the period
+it served tenants: the database's, the cache's, the vector store's and the file share's, the signing
+secrets, `ADMIN_API_KEY` and any provider key in the file. Rotate them **after** the new containers
+serve, so the rotation is not exposed again. Whether a deployment ran it is for its operator to
+check (T029).
+
+### 9.5 Rollback
+
+Going back means restoring the compose file, or the override file, from its copy and running
+`docker compose up -d --no-deps api sandbox` again. The new image can stay: with the old settings it
+is what the first step of the order in section 9.2 runs (the shell stays in the runtime, and the
+container holds again what it held). An old image with the new settings cannot start its computer
+shell (section 9.2). Going back brings back the exposure of section 9.4, so, as in section 5, it is a
+decision of the person who owns the deployment. There is no switch that gives the shell a network:
+that is T028.
+
+### 9.6 Measured and inferred
+
+| Statement | Status |
+|---|---|
+| The real-runtime suite (`apps/core/tests/sandbox_isolation`, now with the shell probes): in gVisor the shell has no network, none of the service's settings, no view of the host or of another workspace and no way to root; the expected failures document what Firejail and `none` do not hide | **Measured** on one Firecracker guest with all three runtimes (70 passed, 17 expected failures). The CI job `real runtimes` runs the same suite on every change |
+| `internal: true` alone: no route to another network, to a published port or to the internet, and no outside name resolves; but a service of the host that listens on every address answers through the bridge's gateway address | **Measured**, Docker Engine 29.9.3 on one Firecracker guest (IPv6 off in its kernel) |
+| With the isolated gateway mode the bridge has no address on the host, and that service does not answer | **Measured**, the same engine |
+| On a kernel with IPv6 on, the bridge has no IPv4 address but keeps the link-local IPv6 address that the kernel gives every interface | **Measured** by the CI job `image` (Ubuntu 24.04 runner), 2026-12-18 |
+| Nothing answers from the sandbox through that link-local address: Docker 26.0.2 and later turn IPv6 off on a container's interface in a network without IPv6 (its fix for CVE-2024-32473) | **Inferred** from Docker's advisory; the boundary check probes the address from the sandbox in the CI job `image` |
+| The boundary check holds for the development compose file and for the platform's, and fails on four seeded regressions (a whole env file, a credential's name added to the list, the gateway mode taken away, the stack's shared network) | **Measured** on the same engine with a stand-in image; with the real image by the CI job `image` |
+| The override file of section 9.2 gives the sandbox what the shipped compose files give it: no `env_file`, the listed names with their values from `.env` and nothing else of it, `sandbox_network` alone, no added capability, device, port or dependency; the API on both networks. `!reset` works whether the earlier file set the key or not, and on its string, list and mapping forms | **Measured** with Docker Compose 5.7.1 (`docker compose config` on stand-in projects with canary values) |
+| Engine 27 refuses the isolated gateway mode and Engine 26 and older ignore it | **Inferred** from the engine's source and release notes, not run |
+| The new image runs with the old container settings (the shell in the runtime); an image from before this change runs the code interpreter with the new settings but cannot start its shell | **Inferred** from the code of both images, not run |
+| Docker Engine before 28.0, rootless Docker, Docker Desktop, a network with IPv6 turned on (`enable_ipv6`) | **Not run** |
+| What a deployment with a compose file of its own runs | **Not verified** (T029 needs its operator) |

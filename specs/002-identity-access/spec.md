@@ -13,9 +13,11 @@
 Identity and access owns users, their API keys and account erasure. It is upstream of every
 other context: it authenticates each request, resolves the owner every other rule is decided
 against, and holds the erasure quarantine that every admission path must honour. Its rules are
-the invariants `INV-IAM-01` to `INV-IAM-09` and the process invariant `PI-02` in
+the invariants `INV-IAM-01` to `INV-IAM-10` and the process invariants `PI-02` and `PI-18` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_iam.py`. Where the code does not keep a rule, the rule still stands and
+`tests/invariants/test_iam.py` (INV-IAM-10, the key of the OpenAI-compatible routes, in
+`tests/invariants/test_openai_compat.py`; PI-18, erasure and the inference calls still running,
+in `tests/invariants/test_inference_accounting.py` and `tests/invariants/test_openai_compat.py`). Where the code does not keep a rule, the rule still stands and
 the shortfall is a registered gap.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -41,6 +43,12 @@ authentication or protected_keys"`.
    key, **Then** exactly its owner is resolved (INV-IAM-02).
 3. **Given** a protected service key, **When** its owner uses self-service key management,
    **Then** the key cannot be created, listed, revealed or revoked there (INV-IAM-03).
+4. **Given** the OpenAI-compatible routes of [016](../016-coding-agent/spec.md) turned on,
+   **When** a key is sent as `Authorization: Bearer`, **Then** those routes put it through the same
+   key check and every other route ignores it; **When** a request sends two different keys, or
+   a key that is unknown, expired, revoked or of an account being erased, **Then** it gets one
+   fixed answer; **When** a read-only key asks for a completion, **Then** it is refused with 403
+   (INV-IAM-10).
 
 ---
 
@@ -49,13 +57,15 @@ authentication or protected_keys"`.
 An administrator starts erasure of an account. In one idempotent transaction the platform
 writes a pending erasure receipt and revokes every key, protected keys included, without
 deleting data. From then on the account authenticates nowhere and no run, execution or
-accounting attempt starts for it, while other tenants are unaffected.
+accounting attempt starts for it, while other tenants are unaffected. The work admitted before the
+quarantine is allowed to end and record its evidence, and the erasure deletes nothing until it has
+(since 2026-12-18 this covers the model calls that run on after their caller has gone).
 
 **Why this priority**: erasure is a legal obligation; work that slips past the fence recreates
 the data being erased.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_iam.py -k "erasure or
-unknown_user"`.
+unknown_user"` and `python -m pytest test_inference_accounting.py test_openai_compat.py -k erasure`.
 
 **Acceptance Scenarios**:
 
@@ -66,6 +76,14 @@ unknown_user"`.
    **Then** it is refused with 409; **Given** an unknown user, **Then** 404 (INV-IAM-04).
 3. **Given** a receipt, **When** its key is inspected, **Then** it is a domain-separated,
    versioned SHA-256 of the user id and the user id is not stored (INV-IAM-05).
+4. **Given** an account whose inference call was admitted before the quarantine and has not ended
+   (its attempt reserved or streaming, in this process or another, or a managed call still running
+   after its caller left), **When** the erasure is completed, **Then** it is refused (409), the
+   receipt stays pending and nothing is deleted; **When** the call ends, **Then** its end and its
+   usage are recorded although the erasure is pending, and a retry deletes the account with its
+   records; **Given** a call that died with its process, **Then** an operator closes its attempt
+   only with proof that it cannot run, never because of its age; another tenant's calls neither
+   block the erasure nor go with it (PI-18, INV-IAM-04).
 
 ---
 
@@ -131,6 +149,18 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
 - Erasure while requests are in flight: quarantine admits no new request, and completion is
   refused (409) while already admitted requests are still counted, so the receipt stays pending
   and erasure can be retried.
+- Erasure while a model call is in flight: a managed call runs on after its request ends (016
+  research, D38), and any call can run in another process than the one that erases. Completion is
+  refused (409) while an attempt of the account is reserved or streaming, and while a managed call
+  of the account still runs in the erasing process (until its end is recorded and its request to
+  settle has returned). The call's end is recorded while the erasure is pending, because the end
+  of admitted work is not new work. A call whose process died leaves its attempt `streaming`: an
+  operator closes it with `python -m src.api.entities_api.daemons.recover_inference_attempts`
+  (a dry run unless `--confirmed-inactive`) after checking that it cannot run (PI-18, PI-04).
+- Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
+  key, so a billing service that holds credit for an account settles or releases it before it asks
+  for the erasure; an erasure started in Core alone leaves such holds to the service's own
+  reconciliation.
 - Erasure of an account that still has non-terminal runs, sandboxes, datasets, training jobs or
   fine-tuned models: completion is refused (409) and the receipt stays pending; nothing is
   deleted half-way.
@@ -171,7 +201,9 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   revoke protected keys. Invariant: INV-IAM-03.
 - **FR-004** (mutation fence): A user with an erasure receipt MUST admit no mutation (409), an
   unknown user MUST be not found (404), and every mutation path MUST take this fence in its own
-  transaction. Invariant: INV-IAM-04.
+  transaction; the end of work admitted before the quarantine (an ingestion worker's
+  acknowledgement, an inference attempt's terminal observation or proven recovery) is not new work
+  and MUST still be recorded. Invariant: INV-IAM-04.
 - **FR-005** (receipt privacy): The erasure receipt MUST be keyed by a domain-separated,
   versioned SHA-256 of the user id and MUST NOT store the user id. Invariant: INV-IAM-05.
 - **FR-006** (external identity): An external identity MUST map to at most one user.
@@ -190,6 +222,16 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
 - **FR-010** (quarantine first): Erasure MUST start with one idempotent transaction that writes
   the pending receipt and revokes every key without deleting data, after which authentication,
   run admission, ledger admission and accounting all refuse the account. Invariant: PI-02.
+- **FR-011** (bearer key): A key sent as `Authorization: Bearer` MUST be accepted only on the
+  OpenAI-compatible routes and there MUST pass the one key check (hash, expiry, the erasure
+  fence, the kind of key); a request that sends a key in both headers MUST send the same key, and
+  every refused key MUST get one fixed answer. Invariant: INV-IAM-10 (since 2026-12-17, spec 016
+  phase 1).
+- **FR-012** (erasure waits for calls): Erasure MUST delete nothing while an inference call
+  admitted before the quarantine has not ended, in any process; a managed call that runs on after
+  its caller left MUST keep its owner active until it has recorded its end and its request to
+  settle has returned; only proof that a call cannot run, never its age, MUST close its attempt in
+  its place. Invariant: PI-18 (since 2026-12-18; was violated: GAP-50).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -203,16 +245,19 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 10 invariants of this context (9 aggregate, 1 process) are proved by at least
-  one test (28 test functions: 19 in `test_iam.py` and 9 more that prove INV-IAM-08 on the
-  routes of the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`
-  and `test_knowledge.py`); checked by `test_registry.py`.
-- **SC-002**: All 45 required identity mutants are killed (M-IAM-01 to M-IAM-43, M-PI02-01 and
-  M-PI02-02); checked by
+- **SC-001**: All 12 invariants of this context (10 aggregate, 2 process) are proved by at least
+  one test (36 test functions: 20 in `test_iam.py`; 10 more that prove INV-IAM-08 on the routes of
+  the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`,
+  `test_knowledge.py` and `test_execution_authority_boundaries.py`; 3 that prove INV-IAM-10 in
+  `test_openai_compat.py`; and 3 that prove PI-18, 1 in `test_inference_accounting.py` and 2 in
+  `test_openai_compat.py`); checked by `test_registry.py`.
+- **SC-002**: All 56 required identity mutants are killed (M-IAM-01 to M-IAM-43, M-IAM10-01 to
+  M-IAM10-04, M-PI02-01, M-PI02-02 and M-PI18-01 to M-PI18-07); checked by
   `python mutation/run_kill_list.py --context identity`.
-- **SC-003**: After remediation, the 2 gaps of this context (GAP-05 and GAP-10, both medium) are
-  closed, each detected by its strict expected failure turning into an unexpected pass. Both
-  were closed on 2026-12-12; none is open.
+- **SC-003**: After remediation, the 3 gaps of this context (GAP-05, GAP-10 and GAP-50, all
+  medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures turning
+  into unexpected passes and closed on 2026-12-12; GAP-50 was raised in a review and registered and
+  closed together on 2026-12-18. None is open.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 
@@ -230,8 +275,10 @@ Full model: [data-model.md](data-model.md).
 - Sign-in through external identity providers happens before the API and is out of scope; this
   spec starts at the user row and the API key.
 - Erasure completion (deleting resources after quarantine) is specified only as far as the
-  invariants reach: the quarantine, the receipt and the fence. Its full reconciliation is
-  reviewed, not tested.
+  invariants reach: the quarantine, the receipt, the fence and, since 2026-12-18, the wait for the
+  inference calls admitted before the quarantine (PI-18). The rest of its reconciliation is
+  reviewed, not tested, except where another context's invariant proves its part (the vector
+  inventory, the sandboxes' workspaces).
 - The workspaces that the code interpreter keeps for an account are part of what the erasure
   drain removes, and the drain refuses to finish while one is left (INV-SBX-07, GAP-25); that
   rule is specified in [013](../013-execution-sandbox/spec.md).
@@ -251,3 +298,9 @@ Full model: [data-model.md](data-model.md).
   fence that it used to skip (INV-AUT-11, INV-AUT-21, GAP-44). The kind of a key is its stored
   prefix, covered by the key's hash, so no column was added; finer scopes are the maintainer's
   decision (015 research, M1).
+- The OpenAI-compatible routes of [016](../016-coding-agent/spec.md) (phase 1, off unless the
+  operator sets `OPENAI_COMPAT_ENABLED=true`) take the key the way OpenAI clients send it, as
+  `Authorization: Bearer`, besides `X-API-Key`. They resolve it with the same dependency as every
+  other route, so the hash, the expiry, the erasure fence and the kind of key apply unchanged, and
+  they answer every refusal in OpenAI's error shape with one fixed text. No other route reads the
+  bearer (INV-IAM-10).

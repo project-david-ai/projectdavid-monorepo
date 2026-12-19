@@ -112,6 +112,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | Invariant | Owner | Spans | Status | Gaps |
 |---|---|---|---|---|
 | PI-13 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation | enforced | none |
+| PI-17 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation, accounting | enforced | none |
 
 ## Gaps
 

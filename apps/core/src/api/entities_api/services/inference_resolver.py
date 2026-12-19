@@ -7,7 +7,11 @@ from typing import Optional
 
 from projectdavid_common import UtilsInterface
 from projectdavid_common.schemas.enums import StatusEnum
-from projectdavid_orm.projectdavid_orm.models import BaseModel, InferenceDeployment
+from projectdavid_orm.projectdavid_orm.models import (
+    BaseModel,
+    FineTunedModel,
+    InferenceDeployment,
+)
 from sqlalchemy.orm import Session
 
 logging_utility = UtilsInterface.LoggingUtility()
@@ -23,6 +27,23 @@ _MODEL_HUB_REVISION_KEY = re.compile(r"[0-9a-f]{24}", re.ASCII)
 
 def _selector_target(model_tag: str) -> str:
     return model_tag.removeprefix("vllm/").strip()
+
+
+def usable_by(query, owner_user_id: Optional[str]):
+    """Keep only the deployments the owner may use (INV-TRN-03).
+
+    A deployment that serves a fine-tuned model is used only for that model's owner, whichever
+    identifier matched it (its fine-tuned model, its own id, its base model or the base model's
+    path). Without an owner, no fine-tuned deployment is used.
+    """
+    if not owner_user_id:
+        return query.filter(InferenceDeployment.fine_tuned_model_id.is_(None))
+    return query.outerjoin(
+        FineTunedModel, FineTunedModel.id == InferenceDeployment.fine_tuned_model_id
+    ).filter(
+        InferenceDeployment.fine_tuned_model_id.is_(None)
+        | (FineTunedModel.user_id == owner_user_id)
+    )
 
 
 def _model_hub_root() -> str:
@@ -87,6 +108,10 @@ class InferenceResolver:
        Decoded from Q's canonical registered projection endpoint. Exactly one
        active base deployment must match; ambiguous variants fail closed.
 
+    Every lookup names the owner the model is resolved for. A deployment that serves a
+    fine-tuned model is resolved only for that model's owner, whichever of the identifiers
+    above matched it; for anyone else it does not exist (INV-TRN-03).
+
     Deployment architectures supported:
 
     Legacy (DeploymentSupervisor):
@@ -106,7 +131,9 @@ class InferenceResolver:
         )
 
     @staticmethod
-    def resolve_vllm_route(db: Session, model_tag: str) -> Optional[dict]:
+    def resolve_vllm_route(
+        db: Session, model_tag: str, *, owner_user_id: Optional[str]
+    ) -> Optional[dict]:
         """Resolve a live endpoint together with its deployment context capacity.
 
         ``resolve_vllm_url`` remains the canonical routing decision. This helper
@@ -114,12 +141,14 @@ class InferenceResolver:
         deployment-ID, Hugging Face, and Model Hub routing semantics stay
         unchanged.
         """
-        url = InferenceResolver.resolve_vllm_url(db, model_tag)
+        url = InferenceResolver.resolve_vllm_url(
+            db, model_tag, owner_user_id=owner_user_id
+        )
         if not url:
             return None
 
         deployments = (
-            db.query(InferenceDeployment)
+            usable_by(db.query(InferenceDeployment), owner_user_id)
             .filter(InferenceDeployment.status == StatusEnum.active)
             .order_by(InferenceDeployment.last_seen.desc())
             .all()
@@ -160,7 +189,9 @@ class InferenceResolver:
         }
 
     @staticmethod
-    def resolve_vllm_url(db: Session, model_tag: str) -> Optional[str]:
+    def resolve_vllm_url(
+        db: Session, model_tag: str, *, owner_user_id: Optional[str]
+    ) -> Optional[str]:
         """
         Find the active inference endpoint for a requested model tag.
 
@@ -170,6 +201,8 @@ class InferenceResolver:
                 - "vllm/vllm_dep_..."       Deployment PK — fine-tuned or base
                 - "vllm/ftm_..."            Fine-tuned model ID
                 - "vllm/bm_..."             Base model ID
+            owner_user_id: the user the model is resolved for; a fine-tuned model resolves
+                only for its owner (None resolves no fine-tuned model).
 
         Returns:
             Full URL string ready to use as base_url in VLLMRawStream,
@@ -190,8 +223,12 @@ class InferenceResolver:
         )
 
         deployment = (
-            db.query(InferenceDeployment)
-            .outerjoin(BaseModel, BaseModel.id == InferenceDeployment.base_model_id)
+            usable_by(
+                db.query(InferenceDeployment).outerjoin(
+                    BaseModel, BaseModel.id == InferenceDeployment.base_model_id
+                ),
+                owner_user_id,
+            )
             .filter(
                 InferenceDeployment.status == StatusEnum.active,
                 (

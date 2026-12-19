@@ -28,6 +28,7 @@ from . import execution_ledger as _execution_ledger  # noqa: E402, F401
 from . import provider_keys as _provider_keys  # noqa: E402, F401
 from .base import Base
 from .inference_usage import InferenceUsageAttempt  # noqa: F401
+from .vector_inventory import billing_transport_tables as _billing_transport_tables
 from .vector_inventory import erasure_cutoffs as _erasure_cutoffs
 from .vector_inventory import lifecycle_pauses as _lifecycle_pauses
 from .vector_inventory import raw_receipts as _raw_receipts
@@ -37,6 +38,7 @@ _vector_inventory_tables(Base.metadata)
 _raw_receipts(Base.metadata)
 _lifecycle_pauses(Base.metadata)
 _erasure_cutoffs(Base.metadata)
+_billing_transport_tables(Base.metadata)
 
 # --- Association Tables ---
 

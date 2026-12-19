@@ -6,13 +6,14 @@
 
 **Tests**: requested (every invariant needs a test and the suite needs a required kill list).
 
-**Organization**: Phase 1 records what the baseline delivered for this context (done). The
-context has no registered gap, so there is no Convergence phase.
+**Organization**: Phase 1 records what the baseline delivered for this context (done). Phase 3
+(Convergence) closes GAP-45, which the design of the coding agent
+([016](../016-coding-agent/research.md), E34) found and its phase 1 closed.
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1, US2)
+- **[Story]**: the user story in spec.md (US1 to US3)
 
 ## Phase 1: Baseline (done)
 
@@ -30,4 +31,11 @@ context has no registered gap, so there is no Convergence phase.
 
 ## Dependencies and execution order
 
-- Phase 1 is complete; T006 is optional and independent.
+- Phase 1 is complete; T006 is optional and independent; T007 is done.
+
+## Phase 3: Convergence
+
+- [X] T007 [US3] GAP-45 (medium): resolve a fine-tuned model for inference only for its owner, in the resolver that the Run path, the stateless mode and the OpenAI-compatible route share; catalogue INV-TRN-03 (aggregate FineTunedModel) with its proof in `tests/invariants/test_openai_compat.py` and the required mutants M-TRN03-01 and M-TRN03-02 [done in `apps/core`, 2026-12-17: `usable_by` in `services/inference_resolver.py`; every lookup of the resolver names the owner, and the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server] (016: T014, T015; 001: T084)
+
+**Checkpoint (2026-12-17)**: 3 invariants proved by 3 test functions, 4 of 4 mutants killed,
+GAP-45 closed, no gap open.

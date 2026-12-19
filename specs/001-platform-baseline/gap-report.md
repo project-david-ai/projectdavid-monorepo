@@ -9,26 +9,34 @@ closed, GAP-21 to GAP-24 after the maintainer decided that gVisor becomes the de
 registered and closed with INV-AGT-05), 2026-12-15 (the agent harness context: GAP-27 to GAP-30
 registered and closed), 2026-12-16 (the execution authority context: GAP-31 to GAP-36 registered
 and closed; the same day GAP-37 to GAP-44, the findings that its investigation had left for the
-maintainer, registered and closed in the same pull request) |
-**Constitution**: v1.5.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (118 invariants, 44 gaps: 0 open, 44 closed)
+maintainer, registered and closed in the same pull request), 2026-12-17 (the first phase of the
+coding agent: GAP-45 registered and closed with INV-TRN-03), 2026-12-18 (the coding agent's local
+source: GAP-46 and GAP-47 registered and closed with PI-17; the computer shell and the sandbox
+container: GAP-48 and GAP-49 registered and closed with INV-SBX-10 and INV-SBX-11; constitution
+v1.7.0, no gap registered; a managed call runs to its end when its reader leaves: INV-INF-14,
+no gap registered; erasure waits for such a call, raised in the review of that pull request:
+GAP-50 registered and closed with PI-18, constitution v1.8.0) |
+**Constitution**: v1.8.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (131 invariants, 50 gaps: 0 open, 50 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 647 of 647 required mutants of those guards are killed by the suite. The
+enforced in code, and 719 of 719 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
-- **4 critical, all closed** (two on 2026-12-11, one on 2026-12-14, one on 2026-12-16): any tenant
-  could read any thread by id (GAP-01), a model could make the web reader fetch internal and cloud
-  metadata addresses (GAP-04), the configuration that the platform generated ran the code a model
-  wrote with no isolation (GAP-21, sandbox context), and the endpoint that two inference workers
-  send a prompt to could be chosen by a field of the Run, outside the outbound policy (GAP-33,
-  execution authority context).
-- **10 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
-  2026-12-16): thread
+- **5 critical, all closed** (two on 2026-12-11, one on 2026-12-14, one on 2026-12-16, one on
+  2026-12-18): any tenant could read any thread by id (GAP-01), a model could make the web reader
+  fetch internal and cloud metadata addresses (GAP-04), the configuration that the platform
+  generated ran the code a model wrote with no isolation (GAP-21, sandbox context), the endpoint
+  that two inference workers send a prompt to could be chosen by a field of the Run, outside the
+  outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
+  model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
+  context).
+- **11 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16, one on 2026-12-18): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -36,15 +44,20 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   executes as an agent, no durable record of its steps (GAP-27) and nothing that owned the Run
   while it executed, so two workers could run it and a lost one was never noticed (GAP-28), and
   the identity that every worker acts under, which was read from a field of the Run that a client
-  writes (GAP-32), and a database connection URL with a literal password in the source of a public
-  repository (GAP-37).
-- **20 medium** and **10 low**, all closed (GAP-31, GAP-34 to GAP-36 and GAP-38 to GAP-44 on
-  2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
+  writes (GAP-32), a database connection URL with a literal password in the source of a public
+  repository (GAP-37), and a sandbox container that held the platform's whole configuration and
+  shared the stack's network with every other service (GAP-49).
+- **24 medium** and **10 low**, all closed (GAP-46, GAP-47 and GAP-50 on 2026-12-18, GAP-45 on
+  2026-12-17,
+  GAP-31, GAP-34 to GAP-36 and
+  GAP-38 to GAP-44 on 2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
   GAP-25 and GAP-26 on 2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
   existence oracle (403 instead of 404), dropped updates, unbounded or forgeable download links,
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
-  hash chain, a run that completed although its model had said nothing and a default token
-  cap that a thinking model spent before its first word. The dropped
+  hash chain, a run that completed although its model had said nothing, a default token
+  cap that a thinking model spent before its first word, prompts that hid a run's tool calls
+  and results from the model, and an erasure that could delete the usage record of a call that had
+  not ended. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -83,9 +96,26 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   application that skipped the erasure fence and the kind of a key (GAP-44, medium). It also built,
   in the safest form that keeps existing behaviour, the three decisions that the investigation
   could not make alone: a read-only kind of key, the standalone sandbox token kept and bounded, and
-  a share that carries the use of an Assistant and never the credential behind its tools.
+  a share that carries the use of an Assistant and never the credential behind its tools. The
+  first phase of the coding agent (2026-12-17) closed the gap that its design had found: the
+  resolver that every inference path shares served a fine-tuned model to any owner who had its id,
+  and a request that named the base model could reach the deployment that serves another owner's
+  adapter (GAP-45, medium). Checking its local source (2026-12-18) found that the prompts Core
+  writes as text itself, for the models that vLLM serves, showed a tool call as an empty turn and,
+  in six of the eight family templates, dropped the result (GAP-46), and that two calls written back
+  to back were lost (GAP-47), both medium, of the runs context. The maintainer then asked, the same
+  day, for the two exposures that the sandbox context had left outside its seam to be closed in the
+  same pull request: the computer shell, which ran a model's commands outside the sandbox with the
+  service's whole environment (GAP-48, critical), and the sandbox container, which held the
+  platform's whole configuration and shared the stack's network (GAP-49, high). What a deployment
+  with a compose file of its own must do is in
+  [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md),
+  section 9. The review of that pull request asked, the same day, whether account erasure saw a
+  managed call that runs on after its request has ended: it did not, so erasure could delete the
+  usage record of a call that had not ended, and the call's own end was refused while the erasure
+  was pending (GAP-50, medium, identity context).
 
-All 44 gaps are registered and all 44 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 50 gaps are registered and all 50 are closed. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -94,7 +124,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 44 closed ones keep their entries
+catalogue is updated. The 50 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -110,6 +140,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-04 | critical | closed 2026-12-11 | VI | PI-06 | Model-directed web reads reached loopback, private and metadata addresses |
 | GAP-21 | critical | closed 2026-12-14 | IX | INV-SBX-09 | The configuration the platform generated ran generated code with no isolation |
 | GAP-33 | critical | closed 2026-12-16 | VI, XI | INV-AUT-05 | The metadata of a Run chose where the vLLM and Ollama workers sent the prompt, outside the outbound policy |
+| GAP-48 | critical | closed 2026-12-18 | IX | INV-SBX-10 | The computer shell ran outside the sandbox with the service's environment |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -120,6 +151,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-28 | high | closed 2026-12-15 | X | INV-HRN-08, INV-HRN-09 | Nothing owned a Run that was executing, so two workers could execute it and a lost one was never noticed |
 | GAP-32 | high | closed 2026-12-16 | I, III, XI | INV-AUT-03, INV-AUT-04 | A client could write the engine's own bookkeeping into a Run's metadata, and every worker took the user it acts as from it |
 | GAP-37 | high | closed 2026-12-16 | V, XI | INV-AUT-18 | The source of a public repository carried a database connection URL with a literal password |
+| GAP-49 | high | closed 2026-12-18 | IX | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole configuration file |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -140,6 +172,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-30 | medium | closed 2026-12-15 | X | INV-HRN-05 | The turn budget of a Run restarted at every call |
 | GAP-31 | medium | closed 2026-12-16 | XI | INV-AUT-01, INV-AUT-02 | The scratchpad and delegation tools ran without the Assistant declaring them: the gate covered seven of the twelve routed names |
 | GAP-44 | medium | closed 2026-12-16 | II, XI | INV-AUT-21 | The training application skipped the erasure fence of the main API and had no notion of the kind of a key |
+| GAP-45 | medium | closed 2026-12-17 | I | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone, for any owner |
+| GAP-46 | medium | closed 2026-12-18 | III | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results |
+| GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -1100,10 +1135,10 @@ control failed: six found by the investigation and eight that it had listed for 
 and that were then fixed in the same pull request. None of them needs a table, a column, a status,
 a process or a dependency, and a plain chat turn issues the same number of SQL statements before
 and after (measured). Three product decisions with no single right answer were built in the
-safest form that keeps existing behaviour and are named for the maintainer to confirm (a read-only
-kind of key, the standalone sandbox token kept and bounded, a share that carries the use and never
-the credential); the stale instruction files for agents, first left alone, were corrected on the
-maintainer's decision (M10).
+safest form that keeps existing behaviour and named for the maintainer, whose review of 2026-12-17
+accepted them as built (a read-only kind of key, the standalone sandbox token kept and bounded, a
+share that carries the use and never the credential); the stale instruction files for agents,
+first left alone, were corrected on the maintainer's decision (M10).
 
 ### GAP-31: the scratchpad and delegation tools ran without the Assistant declaring them (closed)
 
@@ -1393,6 +1428,172 @@ maintainer's decision (M10).
 - **What it does not do**: the training application keeps its own authentication; the two copies of
   the rules are kept equal by a proof, not by sharing code.
 
+## Training gap (closed on 2026-12-17)
+
+### GAP-45: Core resolved a fine-tuned model for inference by its id alone (closed)
+
+- **Where it was**: `services/inference_resolver.py`. The resolver maps a model name to an active
+  vLLM deployment by the fine-tuned model's id, the deployment's own id, the base model's id or the
+  base model's path. It never read the fine-tuned model's owner; Core's API names the fine-tuned
+  models only in account erasure, and the owner checks were in the training service's routes. Found
+  by the design of the coding agent ([016 research](../016-coding-agent/research.md), E34, proposed
+  there as PG-02).
+- **Impact**: where owners share a deployment with training, a Run, or a call of the stateless
+  mode of the inference route, of one owner could use another owner's fine-tuned model whose id it
+  had, and a request that named the base model could reach the deployment that serves another
+  owner's adapter.
+- **Resolution**: every lookup of the resolver names the owner it resolves for (the Run's owner on
+  the Run path, the key's owner in the stateless mode and on the OpenAI-compatible route), and a
+  deployment that serves a fine-tuned model is used only for that model's owner, whichever
+  identifier matched it; with no owner, no fine-tuned deployment is used. The stateless mode now
+  refuses an opaque id (`vllm/` and a name with no slash, such as `vllm/ftm_...`) that resolves
+  nowhere, as the Run path already did, instead of sending it to the configured server.
+- **Regression test**: `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`
+  (the route, the Run path and the stateless mode, for the owner and for a stranger).
+- **Guard**: M-TRN03-01 (the resolver matches a fine-tuned deployment for any owner) and
+  M-TRN03-02 (the stateless mode sends an unresolved id to the configured server).
+- **What it does not do**: the training service's routes keep their own checks; whether an owner
+  may share a fine-tuned model with another is not modelled.
+
+## Run tool history gaps (closed on 2026-12-18)
+
+### GAP-46: a prompt that Core rendered itself hid tool calls and dropped tool results (closed)
+
+- **Where it was**: `clients/vllm_raw_stream.py` (`render_prompt`) and the family templates of
+  `clients/renderers/`, which the vLLM worker of the Run path, the Sovereign Forge deployments and
+  the `local` source of the OpenAI-compatible route use. Found while that source was checked
+  ([016 research](../016-coding-agent/research.md), E37).
+- **Impact**: the templates print a message's role and text. A call turn has no text of its own, so
+  the model saw an empty assistant turn (or `null`, for a client's call turn on the route), and six
+  of the eight templates print no `tool` message, so in those families the model never saw a
+  result. It called again, or answered without the result, and nothing reported an error.
+- **Resolution**: the shared entry point rewrites every exchange before any template runs
+  (`text_protocol_history` in `clients/renderers/tool_history.py`): each call becomes the `<fc>`
+  block of Core's tool protocol in its assistant turn, and each run of results one user turn that
+  names its tool. PI-17 states the rule.
+- **Regression tests**: `test_every_family_sees_each_call_and_each_result_of_the_run_path` and
+  `test_the_route_sends_a_clients_tool_exchange_to_a_local_model` (`test_tool_history.py`), and 14
+  Core unit tests over the real worker (`tests/unit/test_vllm_tool_history.py`).
+- **Guard**: M-PI17-01 to M-PI17-04 (the exchange handed to the templates as stored, the calls left
+  out, the results left in the `tool` role, a result that names no tool).
+- **What it does not do**: the workers that hand the provider a list of messages are unchanged:
+  the provider's own template prints their exchanges.
+
+### GAP-47: two tool calls written back to back were lost (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py` (`_handle_chunk_accumulation`,
+  `_update_stream_state`).
+- **Impact**: the stream normaliser reports the text of each call and, at its closing tag, the call
+  itself. The engine ignored the second report and collected the text of every call into one block
+  until the stream ended, so two calls with nothing between them made one block holding two
+  objects, which the parser cannot read: neither ran. The workers that parse calls from text (vLLM,
+  Hermes, Ollama, Llama and the default worker) were affected; those that take structured calls
+  were not.
+- **Resolution**: both accumulations close the block on the normaliser's call report, so each call
+  gets a block of its own whatever the size of the deltas.
+- **Regression test**: `test_two_calls_written_back_to_back_are_two_calls` (`test_tool_history.py`).
+- **Guard**: M-PI17-05 and M-PI17-06 (each accumulation ignores the end of a call again).
+
+## Computer shell and sandbox container gaps (closed on 2026-12-18)
+
+### GAP-48: the computer shell ran outside the sandbox with the service's environment (closed)
+
+- **Where it was**: `sandbox/services/shell_session.py` and the sandbox image
+  (`apps/core/docker/sandbox/Dockerfile`). The sandbox context of 2026-12-14 had left the computer
+  shell outside its seam (013 T019).
+- **Impact**: the shell started `bash` under a Firejail call of its own, or with no isolation at all
+  when the retired `DISABLE_FIREJAIL` switch was set, which every generated configuration did; it
+  inherited the sandbox service's whole environment, credentials included; an elevated session ran
+  `bash` through `sudo`, which the image allowed; and the shell's network filter left the internet
+  open. Commands that a model chose could read the service's credentials and the files of other
+  sessions, and reach whatever the container's network reached.
+- **Resolution**: each session starts `bash` through the configured runtime (gVisor by default: its
+  own kernel, no network, a read-only root, the session's workspace as the only writable host path)
+  with the allowlisted environment of generated code. An elevated session, a configuration that the
+  sandbox refuses and a runtime that failed its start-up check are refused in fixed words, with
+  nothing started. The image has no `sudo`, no sudoers rule and no network filter for the shell.
+  INV-SBX-10 states the rule, and principle IX of the constitution says it (v1.6.0).
+- **Regression tests**: the four INV-SBX-10 proofs of `test_sandbox.py` and the session-end proof
+  (`test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`), the Core unit tests of
+  `tests/unit/test_sandbox_computer_shell.py`, and the shell probes of
+  `apps/core/tests/sandbox_isolation/test_computer_shell.py` against the three real runtimes.
+- **Guard**: M-SBX10-01 to M-SBX10-13.
+- **What it does not do**: the shell has no network until the egress allow-list of the coding agent
+  ([013 tasks](../013-execution-sandbox/tasks.md), T028), and no terminal.
+
+### GAP-49: the sandbox container shared the stack's network and the whole configuration file (closed)
+
+- **Where it was**: every compose file that starts the sandbox: `packages/platform/docker-compose.yml`
+  and its packaged copy, `apps/core/docker-compose.dev.example.yml` and the generator
+  `apps/core/src/api/entities_api/cli/generate_docker_compose.py`.
+- **Impact**: the sandbox container sat on the one bridge network of the stack, with the database,
+  Redis, Qdrant, Samba and the other services, and received the whole `.env`, which holds the
+  database passwords, the signing secrets and the provider keys. A process in the container itself
+  (an unsafe runtime, the computer shell before GAP-48 was closed, or code that escaped a sandbox)
+  could read every secret of the deployment and reach every internal service directly. The
+  container was also granted `SYS_ADMIN` and `/dev/fuse`, which only the shell's Firejail call used.
+- **Resolution**: the sandbox joins only `sandbox_network`, which the API alone shares: internal, and
+  with Docker's isolated gateway mode, because on a real engine an internal network alone still let
+  a container reach the host's own services through its bridge's address (Docker Engine 28.0 or
+  later). It publishes no port, receives only the names that the sandbox service reads in place of
+  the `.env` file (`ADMIN_API_KEY` the one credential), and gets no added capability or device. The
+  orchestration tooling reads a name listed without a value as unset. INV-SBX-11 states the rule,
+  and principle IX says it.
+- **Regression tests**: `test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`,
+  `test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out` and
+  `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`; on a real
+  engine, the boundary check of the CI job `image`
+  (`apps/core/tests/sandbox_isolation/container_boundary.py`) for the development compose file and
+  the platform's.
+- **Guard**: M-SBX09-12, M-SBX09-13 and M-SBX11-01 to M-SBX11-09.
+- **What it does not do**: the one credential is the platform's admin key, which is wider than the
+  sandbox's calls need (013 T027); a deployment that keeps a compose file of its own makes the change
+  itself and rotates what its container held (013 T029, migration plan section 9).
+
+## Erasure gap (closed on 2026-12-18)
+
+### GAP-50: erasure could delete the usage record of a call that had not ended (closed)
+
+- **Where it was**: `services/account_erasure.py` (`erase_user`), `services/inference_usage_service.py`
+  (`finalize_attempt`, `recover_abandoned_attempt`) and `clients/unified_async_client.py`
+  (`_ManagedCall`). Raised in the review of the pull request that lets a managed call run to its end
+  after its reader leaves (INV-INF-14, [016 research](../016-coding-agent/research.md), D38), which
+  asked for administrative erasure to be checked in that window, with the accounting evidence kept,
+  against the erasure controls that had reached `dev` since the work began.
+- **Impact**: erasure waited for the account's requests in progress, its Runs, its ingestion and its
+  sandboxes, but not for its inference attempts. A managed call runs on in a task of its own after
+  its request ends, and its Run, when it has one, is already cancelled; any call can also run in a
+  process other than the one that erases. Erasure then deleted the account, and the user deletion
+  took the call's attempt with it. The call's own end was refused as well, because the terminal
+  observation took the same fence as new work, so even while the erasure was pending the attempt
+  stayed `streaming`: the provider's usage of the call was never recorded, and a billing service had
+  nothing to settle the call's hold from. The accounting of the vector inventory that reached `dev`
+  meanwhile (`assert_erasure_accounted`) covers vector storage only, so it did not see this either.
+- **Resolution**: erasure refuses with 409, keeping the receipt pending and deleting nothing, while an
+  attempt of the account is reserved or streaming (`require_inference_drain`, read under the user's
+  row lock, so it holds whichever process runs the call); a managed call counts as its owner's
+  activity in the request activity registry until its task ends, that is until its end is recorded
+  and its request to settle has returned (`RequestActivityRegistry.retain_account`); the terminal
+  observation and the recovery with proof take a fence of their own that refuses only an owner that
+  is gone (`_admit_end`), since the end of admitted work is not new work; and the operator command
+  `python -m src.api.entities_api.daemons.recover_inference_attempts --owner-id ID` lists an
+  account's unfinished attempts and, with `--attempt-id ID --confirmed-inactive`, closes one whose
+  call cannot run any more (PI-04: `incomplete`, no counts). Age never closes an attempt. A retry of
+  the erasure then completes, and the account's attempts go with it. PI-18 states the rule, and
+  principle II says it since constitution v1.8.0.
+- **Regression tests**: `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`
+  (the service, with two attempts of the owner and one of another tenant),
+  `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence` and
+  `test_erasure_waits_until_a_finished_managed_call_has_settled` (the route, with the provider and
+  the settlement held back).
+- **Guard**: M-PI18-01 to M-PI18-07.
+- **What it does not do**: Core serves the record of an attempt only to a key of its owner, and the
+  quarantine revokes every key, so a billing service that holds credit for an account settles or
+  releases it before it asks Core to erase the account; an erasure started in Core alone leaves the
+  service's holds to its own reconciliation. That the drain and a late end exclude each other under
+  MySQL's row locks (both take the user row first) is reviewed, not proved (T043). A call whose
+  process dies leaves its attempt `streaming` until an operator closes it.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1519,7 +1720,7 @@ maintainer's decision (M10).
   keyed by tenant (M7, GAP-40); the Assistant schemas accept `webhook_url` and `webhook_secret` and
   nothing sends to them, which a proof now keeps true (M8, INV-AUT-19); `current_turn` is no longer
   among the fields that a Run's owner may patch (M9, GAP-39). **Built in the safest form that keeps
-  existing behaviour, for the maintainer to confirm**: an API key could not be made to do less than
+  existing behaviour, and accepted by the maintainer on 2026-12-17**: an API key could not be made to do less than
   its owner, so a read-only kind of key exists (M1, INV-AUT-11); `POST /v1/tools/sandbox/authorize`
   signs a 60-second execution token for any key holder without naming an Assistant or a Run, and
   nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12); a
@@ -1536,16 +1737,27 @@ maintainer's decision (M10).
 
 ## What was verified and what was not
 
-- **Verified offline**: 653 invariant test cases against the real production code (118
-  invariants, 15 contexts), 647 required mutants (all killed), registry checks for catalogue,
-  markers, kill list, closed gaps and rendered contracts. The tests take about 2 to 3 minutes on 4
-  cores (124, 126, 141 and 133 seconds for 971 and then 972 tests, and 165 to 188 seconds in four
-  runs for the 1031 of the final tree, on 2026-12-16; 92 seconds for 931 on 2026-12-15) and the kill list 11
-  to 15 minutes as an unprivileged user (878 seconds for the 647 mutants of the final tree on
-  2026-12-16, 685 seconds for the 579 before the extension while other commands ran, 8 minutes 11
-  seconds for the 539 of 2026-12-15 and 7 minutes 22 seconds for the 436 of 2026-12-14; both vary
-  with the load of the machine), so the whole suite takes about 18 minutes; the kill list runs
-  every night, the tests on every change.
+- **Verified offline**: 721 invariant test cases against the real production code (131 invariants,
+  15 contexts), 719 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (252
+  seconds as an unprivileged user for the 1137 after PI-18 on 2026-12-18, 209 seconds for the 1129
+  after INV-INF-14 the same day, 216 seconds for the
+  1124 after constitution v1.7.0 the same day, 173 seconds
+  for the 1123 after the computer shell and tool history work earlier that day, 166 seconds for the
+  1092 before it; 166 seconds as root and 177 seconds as
+  an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
+  972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
+  seconds for 931 on 2026-12-15) and the kill list 11 to 18 minutes (1040 seconds for the 719
+  mutants after PI-18, all killed, as an unprivileged user while other test
+  suites shared the machine; 79 seconds for the 125 mutants
+  of the sandbox context, the only one that constitution v1.7.0 touched; 812 seconds for the 706 mutants
+  after the computer shell and tool history work of 2026-12-18 and 653 seconds for the 676 mutants
+  earlier that day, as an unprivileged user, all killed; 696 seconds for the 672 mutants on 2026-12-17,
+  as root, where M-SBX07-02 survives and is killed as an unprivileged user; as an unprivileged user,
+  878 seconds for the 647 mutants of the final tree on 2026-12-16, 685 seconds for the 579 before
+  the extension while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7
+  minutes 22 seconds for the 436 of 2026-12-14; both vary with the load of the machine), so the
+  whole suite takes about 18 minutes; the kill list runs every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

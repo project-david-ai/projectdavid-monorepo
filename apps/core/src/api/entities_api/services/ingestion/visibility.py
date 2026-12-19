@@ -20,6 +20,7 @@ from src.api.entities_api.services.ingestion.payload_contract import (
     MANAGED_MARKER,
     RAW_MARKER,
 )
+from src.api.entities_api.services.ingestion.storage_entitlement import require_read
 
 _RAW_BYTES = table(
     "pd_raw_bytes",
@@ -82,20 +83,25 @@ def published_generations(db, store_id, owner_id, now):
     return generations
 
 
-def visibility_filter(generations, caller_filters=None, *, raw_ids=()):
+def visibility_filter(
+    generations, caller_filters=None, *, raw_ids=(), include_legacy=True
+):
     """Preserve unmarked vectors; expose only exact published native identities.
 
     Nest caller conditions under AND so a caller's should/must_not cannot
     replace the publication boundary. Never fall back to an unfiltered query.
     """
-    alternatives = [
-        {
-            "must": [
-                {"is_empty": {"key": MANAGED_MARKER}},
-                {"is_empty": {"key": RAW_MARKER}},
-            ]
-        }
-    ]
+    alternatives = []
+    if include_legacy:
+        alternatives.append(
+            {
+                "must": [
+                    {"is_empty": {"key": MANAGED_MARKER}},
+                    {"is_empty": {"key": RAW_MARKER}},
+                ]
+            }
+        )
+
     if raw_ids:
         alternatives.append(
             {"must": [_match(RAW_MARKER, True), {"has_id": list(raw_ids)}]}
@@ -111,7 +117,7 @@ def visibility_filter(generations, caller_filters=None, *, raw_ids=()):
                 ]
             }
         )
-    required = [{"should": alternatives}]
+    required = [{"should": alternatives}] if alternatives else [{"has_id": []}]
     if caller_filters:
         required.append(caller_filters)
     return {"must": required}
@@ -145,6 +151,7 @@ def query_visible_store(
     """
     with session_factory.begin() as db:
         require_mutable_user(db, owner_id)
+        enrolled = require_read(db, owner_id)
         store = db.execute(
             select(VectorStore)
             .where(VectorStore.id == store_id, VectorStore.user_id == owner_id)
@@ -189,9 +196,16 @@ def query_visible_store(
                 ).scalars()
             )
             raw_ids = [point for point in raw_ids if point not in paused]
-        return manager.query_store(
+        if enrolled is not None and not generations and not raw_ids:
+            return []
+        result = manager.query_store(
             store_name=store.collection_name,
             query_vector=query_vector,
-            filters=visibility_filter(generations, filters, raw_ids=raw_ids),
+            filters=visibility_filter(
+                generations, filters, raw_ids=raw_ids, include_legacy=enrolled is None
+            ),
             **query_options,
         )
+        if enrolled is not None:
+            require_read(db, owner_id)
+        return result

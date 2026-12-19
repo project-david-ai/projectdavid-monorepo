@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import HTTPException
 from projectdavid_common.validation import StatusEnum
-from projectdavid_orm import IngestionActivity
+from projectdavid_orm import InferenceUsageAttempt, IngestionActivity
 from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -30,7 +30,7 @@ from src.api.entities_api.services.request_activity import (
 def drain_db(monkeypatch):
     engine = create_engine("sqlite:///:memory:")
     try:
-        for model in (User, ApiKey, Run, IngestionActivity):
+        for model in (User, ApiKey, Run, IngestionActivity, InferenceUsageAttempt):
             model.__table__.create(engine)
         erasures.create(engine)
         factory = sessionmaker(engine)
@@ -124,6 +124,53 @@ def test_unrelated_request_does_not_block_target_http_drain(drain_db, monkeypatc
     )
     storage._erase_physical_files.assert_not_called()
     _assert_pending(drain_db)
+
+
+@pytest.mark.parametrize("status", ["pending", "streaming"])
+def test_an_unfinished_inference_attempt_blocks_erasure_and_keeps_it(
+    drain_db, monkeypatch, status
+):
+    # A call admitted before the quarantine may still run in another process,
+    # after its request ended: its attempt is the evidence its accounting needs.
+    monkeypatch.setattr(account_erasure, "request_activity", RequestActivityRegistry())
+    storage = Mock()
+    with drain_db() as db:
+        db.add(
+            InferenceUsageAttempt(
+                attempt_id="attempt_owner",
+                owner_user_id="owner",
+                provider="bedrock",
+                requested_model="bedrock/model",
+                upstream_model="model",
+                transport_status=status,
+                created_at_us=1,
+                started_at_us=None if status == "pending" else 2,
+            )
+        )
+        db.commit()
+    with pytest.raises(HTTPException) as error:
+        account_erasure.erase_user(storage, "owner")
+    assert error.value.status_code == 409
+    assert "inference accounting" in error.value.detail
+    storage._erase_physical_files.assert_not_called()
+    _assert_pending(drain_db)
+    with drain_db() as db:
+        assert db.get(InferenceUsageAttempt, "attempt_owner") is not None
+
+
+def test_a_managed_call_keeps_its_owner_active_after_its_request(drain_db, monkeypatch):
+    registry = RequestActivityRegistry()
+    monkeypatch.setattr(account_erasure, "request_activity", registry)
+    storage = Mock()
+    release = registry.retain_account("owner")
+    with pytest.raises(HTTPException) as error:
+        account_erasure.erase_user(storage, "owner")
+    assert error.value.status_code == 409
+    assert "active request" in error.value.detail
+    _assert_pending(drain_db)
+    release()
+    release()  # idempotent
+    assert registry.active_count("owner") == 0
 
 
 def test_completed_receipt_remains_idempotent(drain_db, monkeypatch):

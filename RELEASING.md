@@ -8,7 +8,9 @@ thing that runs is a dry-run plan; every job that writes anywhere is switched of
 ## How a release happens
 
 1. Work lands on `dev` through pull requests, with conventional commit messages.
-2. "Promote dev to main" moves verified work to `main`.
+2. "Promote dev to main" moves verified work to `main`. Each new release candidate requests a
+   review from the maintainer named by `PROMOTION_REVIEWER` in `.github/workflows/promote.yml`
+   and closes the older candidates whose source dev commit it contains, so one stays open.
 3. On every push to `main`, release-please looks at the commits since each package's last release
    and opens or updates **one release pull request per package that has releasable changes**
    (`chore(main): release orm 1.21.1`). It holds the version bump in `pyproject.toml` and the

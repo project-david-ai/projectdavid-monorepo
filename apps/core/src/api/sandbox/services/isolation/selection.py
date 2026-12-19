@@ -171,9 +171,8 @@ def startup_check(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         return _status
     if legacy_switch_set(environ):
         logger.warning(
-            "DISABLE_FIREJAIL=true no longer turns the sandbox off for generated "
-            "code (it only affects the computer shell). Generated code runs in the "
-            "%s runtime; SANDBOX_RUNTIME chooses it.",
+            "DISABLE_FIREJAIL=true no longer chooses anything: generated code and the "
+            "computer shell run in the %s runtime, which SANDBOX_RUNTIME chooses.",
             runtime.name,
         )
     try:

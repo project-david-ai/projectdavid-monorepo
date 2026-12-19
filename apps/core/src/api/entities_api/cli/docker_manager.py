@@ -127,8 +127,6 @@ class DockerManager:
         "SMBCLIENT_PASSWORD": ("api", "SMBCLIENT_PASSWORD"),
         "SMBCLIENT_PORT": ("api", "SMBCLIENT_PORT"),
         "AUTO_MIGRATE": ("api", "AUTO_MIGRATE"),
-        "DISABLE_FIREJAIL": ("sandbox", "DISABLE_FIREJAIL"),
-        "SANDBOX_RUNTIME": ("sandbox", "SANDBOX_RUNTIME"),
     }
 
     _GENERATED_SECRETS = [
@@ -197,10 +195,9 @@ class DockerManager:
         "SHELL_SERVER_URL": "ws://sandbox_api:8000/ws/computer",
         "SHELL_SERVER_EXTERNAL_URL": "ws://localhost:8000/ws/computer",
         "CODE_EXECUTION_URL": "ws://sandbox_api:8000/ws/execute",
-        # Computer shell only: it no longer affects the Code Interpreter.
-        "DISABLE_FIREJAIL": "true",
-        # Where generated code runs. gVisor separates tenants and hides the host;
-        # "none" and "firejail" need an explicit, loudly named acknowledgement.
+        # Where generated code and the computer shell run. gVisor separates tenants
+        # and hides the host; "none" and "firejail" need an explicit, loudly named
+        # acknowledgement.
         "SANDBOX_RUNTIME": "gvisor",
         "SHARED_PATH": "./shared_data",
         "AUTO_MIGRATE": "1",
@@ -272,7 +269,6 @@ class DockerManager:
             "PROJECT_DAVID_CREDENTIAL_KEY",
             "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
             "SEARXNG_SECRET_KEY",
-            "DISABLE_FIREJAIL",
             "SANDBOX_RUNTIME",
             "SECRET_KEY",
             "DEFAULT_SECRET_KEY",
@@ -473,7 +469,9 @@ class DockerManager:
                 for item in environment:
                     match = pattern.match(item)
                     if match:
-                        return match.group(1) if match.group(1) is not None else ""
+                        # A name with no value takes it from .env: the compose file
+                        # gives none (the sandbox service lists its names this way).
+                        return match.group(1)
             return None
         except Exception:
             return None

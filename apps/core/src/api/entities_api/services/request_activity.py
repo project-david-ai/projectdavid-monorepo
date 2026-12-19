@@ -39,7 +39,20 @@ class RequestActivityRegistry:
             users = tuple(activity.users)
             for user_id in users:
                 self._counts[user_id] += 1
+        return self._releaser(users)
 
+    def retain_account(self, user_id: str) -> Callable[[], None]:
+        """Count one account's detached work until the returned release is called.
+
+        For work that outlives whatever request started it: a managed provider
+        call runs to its end in a task of its own (PI-18). It needs no open
+        request. The release is idempotent. Process-local, like every count here.
+        """
+        with self._lock:
+            self._counts[user_id] += 1
+        return self._releaser((user_id,))
+
+    def _releaser(self, users: tuple) -> Callable[[], None]:
         released = False
 
         def release() -> None:

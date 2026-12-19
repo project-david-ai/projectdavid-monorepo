@@ -62,7 +62,7 @@ it in [research.md](research.md), section 2):
 
 This context specifies the coding agent in four phases, the second in two pull requests, and a
 reference CLI as a later phase. Its proposed rules are `INV-COD-01` to `INV-COD-18` for the new
-context `coding` (this spec), `INV-INF-08` to `INV-INF-13` for `accounting`
+context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
 ([010](../010-training/spec.md)) and the process invariant `PI-16`, with two proposed gaps: `PG-01`
@@ -383,8 +383,9 @@ service.
 2. **Given** `local` turned on, **When** the key's owner lists the models, **Then** the list holds
    the base models with an active deployment, the owner's own fine-tuned models with an active
    deployment and the models of the deployment's own servers that `MODEL_LIMITS` names; a request
-   for one is served by the deployment's own inference, recorded as a usage attempt of the owner and
-   never sent to the managed billing service (INV-INF-13).
+   for one is served by the deployment's own inference, accounted as the Run path accounts such a
+   call (today it records nothing, research E35 and M17) and never sent to the managed billing
+   service (INV-INF-13).
 3. **Given** another owner's fine-tuned model, **When** it is requested through the route or by a
    Run, **Then** it is answered like an unknown model (INV-TRN-03).
 4. **Given** a host that cannot run gVisor, **When** a coding call arrives, **Then** it is refused
@@ -417,13 +418,20 @@ checkout unchanged, and no commit or push is ever made.
 
 ### Edge Cases
 
-- A client disconnects in the middle of a streamed completion: the provider stream is closed, the
-  attempt is finalised with the usage known; without final usage the hold stays for reconciliation
-  (as on the Run path).
+- A client disconnects in the middle of a streamed completion: the call is not cut short. It runs
+  to its end, its attempt is finalised with the provider's final usage and it settles, as if the
+  client had stayed, and it holds the owner's in-flight slot until then (INV-INF-09, INV-INF-14;
+  decided on 2026-12-18, research D38). An erasure of the owner's account in the meantime waits
+  until the call has recorded its end, and the call's usage is recorded although the erasure is
+  pending (PI-18, research D39).
 - A client retries after a 5xx: each retry is a new attempt with its own admission; an earlier
   attempt whose settlement was ambiguous stays held until reconciliation (research.md, R2).
-- A request carries `n` above 1, `logprobs`, a JSON response format, `stop`, legacy `functions` or a
-  tool that is not a function: refused with 400 naming the parameter, before anything is spent.
+- A request carries `n` above 1, `logprobs`, a JSON response format, `stop` for a model that does
+  not honour it, legacy `functions` or a tool that is not a function: refused with 400 naming the
+  parameter, before anything is spent.
+- A request's messages and completion budget exceed the model's window: the provider refuses it,
+  the route answers 400 `context_length_exceeded` and the hold is released (research.md, O22 and
+  M8).
 - A `tool` message answers no tool call of the preceding assistant message: refused with 400 before
   admission, because a provider would refuse it after admission.
 - A coding Assistant leaves its maximum completion tokens on Auto: coding Runs use the model's
@@ -453,10 +461,16 @@ checkout unchanged, and no commit or push is ever made.
   principle VI's policy, whatever its name.
 - A client disconnects in the middle of a coding Run: the Run is cancelled, as every Run is today
   when its stream closes (research E31); its session closes with the attempt, the workspace keeps
-  its changes, and nothing is replayed.
+  its changes, and nothing is replayed. A managed model call in progress runs to its end and
+  settles (INV-INF-14).
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
+- A client sends its tool exchange (an assistant message with tool calls, then `tool` messages) to a
+  model of the `local` source: Core writes the prompt as text itself, so each call reaches the model
+  as an `<fc>` block in its assistant turn and each result as a user turn named after its tool, for
+  every model family; the call turn is never sent as `null` (research E37; PI-17 in
+  [005](../005-run-execution/spec.md)).
 - An Assistant with the coding tool is run with a chat-only route (today the direct DeepSeek Flash
   route, research E32): the request that drives the Run is refused with a fixed text, so it never
   runs as plain chat (INV-COD-01).
@@ -484,7 +498,8 @@ Phase 1 (the route):
 - **FR-004** (billing): Each completion of a managed model MUST be exactly one accounted attempt of
   the key's owner through the managed transport that exists (claim, admission, dispatch,
   finalisation, settlement or rejection); nothing is dispatched without admission, and success
-  (`[DONE]` or the body) is sent only after settlement. Proposed invariant: INV-INF-09.
+  (`[DONE]` or the body) is sent only after settlement; a client that leaves MUST NOT cut the call
+  short (decided on 2026-12-18). Proposed invariant: INV-INF-09; catalogued with INV-INF-14.
 - **FR-005** (stateless): The route MUST create no Thread, Message, Run or Action, MUST execute no
   tool (tool calls are returned), and MUST store and log no text of the request or the reply.
   Proposed invariant: INV-INF-10.
@@ -499,9 +514,10 @@ Phase 1 (the route):
   cap) and a per-owner number of completions in flight MUST be checked before the attempt is
   claimed. Proposed invariant: INV-INF-12.
 - **FR-009** (catalogue): The managed model registry MUST state each model's context window from the
-  capability data that the maintainer provides, and the model list MUST show the window and the
-  completion cap; a model whose window that data does not yet give is listed without it
-  (research.md, M8).
+  capability data that the maintainer provides or, until that data gives it, from the provider's
+  published documentation, a rounded figure as its lower bound, or from a live check of the
+  provider's endpoint; the model list MUST show the window and the completion cap, and a model
+  whose window none of these gives is listed without it (research.md, M8, O18 and O22).
 
 Phase 2 (coding tools):
 
@@ -615,7 +631,8 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   turns on `local`; then it MUST also serve the open models that the deployment serves itself (base
   models with an active deployment, fine-tuned models to their owner only, and models of its own
   servers that `MODEL_LIMITS` names), each call going only to the deployment's own inference,
-  recorded as a usage attempt of the owner and never reaching the managed billing service. No
+  accounted as the Run path accounts such a call (research E35, M17) and never reaching the
+  managed billing service. No
   provider key is a source of the route (decided on 2026-12-17, research M15). A fine-tuned model
   MUST be resolved only for its owner on every path. Proposed invariants: INV-INF-13, INV-TRN-03.
 - **FR-036** (model limits, phase 1): A model outside the managed registry MUST take its context
@@ -695,10 +712,10 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 ## Assumptions
 
 - The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`; Qwen3 Coder
-  Next is the default coding model (a 256K-token window and 16K output on its provider's model card,
-  to be settled by the maintainer's model data, M8; Core caps its completions at 16,384), with
-  GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's 2,048-token completion cap is too small for file
-  creation.
+  Next is the default coding model (a 256K-token window and 16K output on its provider's model card;
+  its endpoint reports a limit of 262,144 tokens, output included, O22; Core caps its completions
+  at 16,384), with GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's 2,048-token completion cap
+  is too small for file creation.
 - Spec 015 (execution authority) is in review at the time of writing. Where it lands first, the
   coding tools join its single registry of routed tools and its read-only keys are refused by
   completions; where it does not, the coding tools join the platform tool gate that exists

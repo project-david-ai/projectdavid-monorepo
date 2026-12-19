@@ -15,11 +15,17 @@ transport status, authority and token counts), the tenants' provider keys and th
 credentials behind them. It takes the owner and the erasure fence from Identity and access
 ([002](../002-identity-access/spec.md)) and run lineage from Run execution
 ([005](../005-run-execution/spec.md)) and the Execution ledger
-([006](../006-execution-ledger/spec.md)); run usage flows back to runs as a read model. Its
-rules are the invariants `INV-INF-01` to `INV-INF-07` and the process invariants `PI-03`,
-`PI-04` and `PI-09` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_inference_accounting.py` and `tests/invariants/test_credentials.py`. The
-code keeps every rule today.
+([006](../006-execution-ledger/spec.md)); run usage flows back to runs as a read model. Since
+2026-12-17 it also holds the rules of the OpenAI-compatible route of
+[016](../016-coding-agent/spec.md) (phase 1), which spends through the same attempt ledger and
+the same managed transport as a Run. Since 2026-12-18 a managed call that its reader leaves
+runs to its end and settles, on the Run path as on the route, and the end of an attempt admitted
+before its account's quarantine is recorded while the erasure is pending, which waits for it
+(PI-18, owned by Identity and access). Its rules are the invariants
+`INV-INF-01` to `INV-INF-14` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+[contracts/invariants.md](contracts/invariants.md), proved by tests in
+`tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py` and
+`tests/invariants/test_openai_compat.py`. The code keeps every rule today.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -56,7 +62,9 @@ billing errors that cannot be explained afterwards.
 
 The run worker claims an attempt before calling the provider and finalises it once. A stuck
 attempt is recovered only with explicit proof that its worker is inactive, and recovery never
-replaces a real observation or makes up token counts. Accounts under erasure start no attempt.
+replaces a real observation or makes up token counts. Accounts under erasure start no attempt,
+but an attempt admitted before the quarantine still ends and records its usage, and the erasure
+waits for it.
 
 **Why this priority**: double dispatch double-bills; invented usage bills work that never
 happened.
@@ -77,6 +85,15 @@ happened.
    `incomplete` with authority `unavailable` and no token counts (PI-04).
 4. **Given** an attempt that already has a terminal observation, **When** recovery runs,
    **Then** the observation is kept (PI-04).
+5. **Given** an attempt claimed before its account's quarantine, **When** it is finalised, or
+   recovered with proof, while the erasure is pending, **Then** the observation is recorded;
+   **When** the erasure is completed before that, **Then** it is refused (409) and the attempt
+   stays (PI-18, owned by [002](../002-identity-access/spec.md)).
+6. **Given** an attempt whose call died with its process, **When** an operator runs
+   `python -m src.api.entities_api.daemons.recover_inference_attempts --owner-id ID`, **Then** the
+   owner's unfinished attempts are listed and nothing changes; **When** the operator adds
+   `--attempt-id ID --confirmed-inactive`, **Then** that attempt is recovered as in scenario 3,
+   and an attempt that has ended is left as it is (PI-04).
 
 ---
 
@@ -107,6 +124,81 @@ encryption and fingerprint keys, the platform refuses to store secrets.
    is named in usage lineage, **Then** nothing is released and the reservation conflicts
    (PI-09).
 
+---
+
+### User Story 4 - The OpenAI-compatible route spends like a Run (Priority: P1)
+
+An agent that speaks OpenAI's API (OpenHands, the official clients) uses a Project David key to
+call `POST /v1/chat/completions`. A managed model's completion is one accounted attempt of the
+key's owner through the managed transport, admitted and settled by the billing service like a
+Run's call; nothing runs on the platform, nothing is stored, and every refusal is decided before
+anything is spent ([016](../016-coding-agent/spec.md), phase 1; the route is off unless the
+operator turns it on).
+
+**Why this priority**: the route spends the owner's credit with no Run around it, so it must not
+be a cheaper way past admission, settlement or the owner's limits.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_openai_compat.py -k "not
+bearer and not refused_key and not read_only and not fine_tuned"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** the default source, **When** the owner lists or asks for models, **Then** only the
+   public managed models and the ones commissioned for the owner exist; a private, unknown or
+   unlisted model and a provider's model get the same `model_not_found`; a provider credential in
+   the request is refused by name (INV-INF-08).
+2. **Given** a completion, **When** it succeeds, **Then** it is one claimed, admitted and settled
+   attempt of the owner, and its body or `[DONE]` is sent only after the settlement; **When** the
+   owner has no credit, **Then** 402 and the provider is never called; **When** the provider
+   confirms the request invalid (a value it refuses, or an input longer than the model's window,
+   answered `context_length_exceeded`), **Then** the hold is released; **When** the final usage is
+   missing, the settlement is not acknowledged or the provider refuses in any other way, **Then**
+   nothing is sent as done and the hold stays for reconciliation; **When** the caller leaves
+   before the end, **Then** the call still runs to its end and settles, and keeps the owner's
+   in-flight slot until then (INV-INF-09).
+3. **Given** a request whose messages carry tool calls and results, **When** it is served, **Then**
+   no Thread, Message, Run or Action exists afterwards, the model's tool call is returned to the
+   caller, and no text of the request or the reply is in any table or log line (INV-INF-10).
+4. **Given** an unknown parameter or one the route cannot honour, **Then** it is refused with 400
+   naming it; **Given** one it accepts and does not apply, **Then** it is named in
+   `X-ProjectDavid-Ignored-Params`; a provider's or a local server's error text never reaches the
+   caller (INV-INF-11).
+5. **Given** a body, a message count, a tool count or a budget over its limit, or an owner whose
+   completions in flight are at the limit, **Then** the request is refused and nothing is claimed
+   (INV-INF-12).
+6. **Given** the operator's `local` source, **Then** active deployments of the deployment's own
+   models and the models that `MODEL_LIMITS` names are served by the deployment's own inference,
+   never by the managed billing service; a provider's model is never served (INV-INF-13).
+
+### User Story 5 - A managed call is never cut short by its reader (Priority: P1)
+
+A user stops a Run, or leaves the page that shows it, while a managed model is answering; a
+turn ends without reading its stream on; a client leaves the OpenAI-compatible route halfway
+through a reply. The call runs to its end anyway, in a task of its own: its attempt is finalised
+with what the provider reported, and its hold settles (or is released when the provider confirms
+the request invalid), exactly as if it had been read to the end. The Run is cancelled at once as
+before; only the model call in progress finishes (decided on 2026-12-18,
+[016](../016-coding-agent/research.md), D38).
+
+**Why this priority**: a call cut short leaves its hold on the owner's credit with no final usage
+to settle it, so the credit stays locked until a reconciliation; reading the call to its end
+settles it at once at the price of the reply, within its budget.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_openai_compat.py -k "leaves"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a managed call of a Run whose reader is cancelled (the Run is stopped), whose stream
+   is closed (the page is left) or whose turn ends without reading on, **When** the provider
+   finishes, **Then** the attempt is `completed` with the provider's final usage and one
+   settlement, even though the Run was cancelled first (INV-INF-14).
+2. **Given** such a call, **When** its reader has left, **Then** nothing more of the reply reaches
+   the reader, even when the stream is read again (INV-INF-14).
+3. **Given** a client that leaves the route before the provider's final usage or after it,
+   **When** the provider finishes, **Then** the call settles, and the owner's in-flight slot is
+   held until it ends (INV-INF-09, INV-INF-14).
+
+
 ### Edge Cases
 
 - Exact replays of an attempt reservation return the original row; any difference conflicts.
@@ -116,6 +208,11 @@ encryption and fingerprint keys, the platform refuses to store secrets.
   refused (M-PI04-01 accepts a truthy value and is killed).
 - Concurrency: resolution locks the provider key row against revocation. SQLite ignores row
   locks, so this is reviewed, not proved.
+- The process stops while a managed call whose reader left is still running: the call is
+  cancelled with the process, its attempt ends `cancelled` and its hold stays for
+  reconciliation, as for any call the process dies in. A process that is killed instead leaves
+  the attempt `streaming`, and an erasure of the account waits until an operator has closed it
+  with proof (PI-18, PI-04).
 
 ## Requirements *(mandatory)*
 
@@ -139,13 +236,47 @@ encryption and fingerprint keys, the platform refuses to store secrets.
 - **FR-007** (write-only secret): No read model, log representation or listing MUST carry a
   provider secret. Invariant: INV-INF-07.
 - **FR-008** (dispatch once): Each attempt MUST be dispatched at most once and observed at most
-  once, and accounting admission MUST be fenced by account quarantine. Invariant: PI-03.
+  once, and accounting admission MUST be fenced by account quarantine; the terminal observation
+  of an attempt admitted before the quarantine is not new work and MUST still be recorded while
+  the erasure is pending. Invariants: PI-03, PI-18 (owned by 002).
 - **FR-009** (honest recovery): Recovery of a stuck attempt MUST need explicit proof that the
-  worker is inactive, MUST NOT replace a terminal observation and MUST NOT invent token counts.
-  Invariant: PI-04.
+  worker is inactive, MUST NOT replace a terminal observation and MUST NOT invent token counts;
+  the operator command that applies it MUST change nothing without that proof, also while the
+  account's erasure is pending. Invariant: PI-04.
 - **FR-010** (secret release): A provider secret MUST be released only for the owner's active
   key of the requested provider, and usage lineage MUST refuse revoked or mismatched keys.
   Invariant: PI-09.
+- **FR-011** (route models): With its default source the OpenAI-compatible route MUST serve only
+  the managed models that are public or commissioned for the key's owner, MUST accept no provider
+  credential in a request, and MUST answer a model that is unknown, private, outside the sources
+  turned on or not served for the owner with the same `model_not_found`. Invariant: INV-INF-08.
+- **FR-012** (route billing): Each completion of a managed model through the route MUST be exactly
+  one accounted attempt of the key's owner through the managed transport; nothing MUST be
+  dispatched without admission, and the body or `[DONE]` MUST be sent only after the provider's
+  final usage and an acknowledged settlement; a request that the provider confirms invalid (a value
+  it refuses, or an input longer than the model's window) MUST release its hold, and any other
+  refusal MUST keep it for reconciliation; a caller who leaves MUST NOT cut the call short, and
+  the call MUST keep the owner's in-flight slot until it ends. Invariant: INV-INF-09.
+- **FR-013** (route statelessness): The route MUST create no Thread, Message, Run or Action, MUST
+  execute no tool, and MUST NOT store or log any text of the request or the reply.
+  Invariant: INV-INF-10.
+- **FR-014** (route parameters and errors): The route MUST refuse unknown parameters and
+  parameters it cannot honour for the model (such as `stop`), naming them; MUST name the
+  parameters it accepts without applying; and MUST answer every error with an OpenAI error object
+  with a fixed text. Invariant: INV-INF-11.
+- **FR-015** (route limits): The body size, the message and tool counts, the completion budget and
+  the owner's completions in flight MUST be checked before the attempt is claimed.
+  Invariant: INV-INF-12.
+- **FR-016** (route sources): The route MUST serve the deployment's own open models only when the
+  operator turns `local` on, MUST send such a call only to the deployment's own inference and
+  never to the managed billing service, and MUST never serve a provider's model.
+  Invariant: INV-INF-13.
+- **FR-017** (calls run to their end): A managed call MUST run to its end whoever stops reading
+  it (a Run stopped or cancelled, a closed stream, a turn that ends, a client that leaves the
+  route): its attempt MUST be finalised with what the provider reported and its hold settled, or
+  released when the provider confirms the request invalid, also after its Run was cancelled;
+  nothing more MUST reach the reader that left, and only a shutdown of the process MUST cancel it.
+  Invariant: INV-INF-14.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -161,10 +292,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 10 invariants of this context (7 aggregate, 3 process) are proved by at least
-  one test (14 test functions); checked by `test_registry.py`.
-- **SC-002**: All 16 required accounting mutants are killed; checked by
-  `python mutation/run_kill_list.py --context accounting`.
+- **SC-001**: All 17 invariants of this context (14 aggregate, 3 process) are proved by at least
+  one test (38 test functions: 8 in `test_inference_accounting.py`, 6 in `test_credentials.py` and
+  24 in `test_openai_compat.py`); checked by `test_registry.py`.
+- **SC-002**: All 42 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
+  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01 and M-INF14-02); checked
+  by `python mutation/run_kill_list.py --context accounting`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test.
 
@@ -186,3 +319,10 @@ Full model: [data-model.md](data-model.md).
   operator's configuration, and a model that needs a registered route and has none is refused
   before any request is made ([015](../015-execution-authority/spec.md), INV-AUT-05, GAP-33).
   Admission, settlement and the attempt records are untouched.
+- The OpenAI-compatible route ([016](../016-coding-agent/spec.md), phase 1) is off unless the
+  operator sets `OPENAI_COMPAT_ENABLED=true`, and its managed models also need the three switches
+  of the managed path. A managed completion is a stateless attempt (no Run lineage) of the key's
+  owner in this ledger. A call to the deployment's own models (the `local` source) is accounted
+  as the Run path accounts such a call: the accounting scope covers Hyperbolic, Together AI and
+  Bedrock only, so it records no attempt, on the route as on the Run path; whether those calls
+  are metered is left to the maintainer (016 research, M17).

@@ -143,8 +143,8 @@ def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     report: dict[str, Any] = {"host": host_facts()}
     if legacy_switch_set(environ):
         report["notes"] = [
-            "DISABLE_FIREJAIL=true no longer turns the sandbox off for generated code "
-            "(it only affects the computer shell); SANDBOX_RUNTIME chooses the runtime."
+            "DISABLE_FIREJAIL=true no longer chooses anything; SANDBOX_RUNTIME chooses the "
+            "runtime of generated code and of the computer shell."
         ]
     try:
         name, source = resolve_runtime_name(environ)

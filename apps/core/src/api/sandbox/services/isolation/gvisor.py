@@ -1,10 +1,11 @@
 """gVisor (``runsc``) runtime: one user-space kernel per execution.
 
-Each execution gets its own sentry. The code sees a minimal read-only root
-filesystem, the interpreter's read-only files, its own workspace and a private
-``/tmp``. There is no network (``--network=none``), no host ``/proc``, no
-other tenant's files and no service credentials. System calls are served by
-the sentry, not the host kernel.
+Each execution gets its own sentry, and so does each computer shell session.
+The code sees a minimal read-only root filesystem, the interpreter's read-only
+files, its own workspace and a private ``/tmp``. There is no network
+(``--network=none``), no host ``/proc``, no other tenant's files and no
+service credentials. System calls are served by the sentry, not the host
+kernel.
 
 The module has two layers. The builders (``build_oci_spec``,
 ``runsc_command``, ``guest_environment``, ``create_rootfs``) are pure and are
@@ -38,7 +39,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from .base import Launched, LaunchRequest, SandboxRuntime
+from .base import SHELL_COMMAND, Launched, LaunchRequest, SandboxRuntime
 from .policy import (
     IsolationConfigError,
     IsolationUnavailable,
@@ -276,8 +277,13 @@ def build_oci_spec(
     limits: ResourceLimits,
     binds: Sequence[Bind],
     use_cgroups: bool = False,
+    command: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """The OCI runtime spec for one execution. Pure: no filesystem access."""
+    """The OCI runtime spec for one execution. Pure: no filesystem access.
+
+    The guest runs ``python -u <script>`` from the workspace, or ``command``
+    when one is given (the computer shell), with its errors on its output.
+    """
     tmp_bytes = limits.tmp_bytes if limits.tmp_bytes is not None else DEFAULT_TMP_BYTES
     read_only = ["rbind", "ro", "nosuid", "nodev"]
     mounts: list[dict[str, Any]] = [
@@ -343,20 +349,15 @@ def build_oci_spec(
         ceiling = limits.memory_bytes + limits.memory_bytes // 4
         linux["resources"] = {"memory": {"limit": ceiling, "swap": ceiling}}
 
+    if command is None:
+        command = [python, "-u", f"{GUEST_WORKSPACE}/{script_name}"]
+
     return {
         "ociVersion": "1.0.0",
         "process": {
             "terminal": False,
             "user": {"uid": 0, "gid": 0},
-            "args": [
-                "/bin/sh",
-                "-c",
-                'exec "$@" 2>&1',
-                "sh",
-                python,
-                "-u",
-                f"{GUEST_WORKSPACE}/{script_name}",
-            ],
+            "args": ["/bin/sh", "-c", 'exec "$@" 2>&1', "sh", *command],
             "env": [f"{key}={value}" for key, value in guest_env.items()],
             "cwd": GUEST_WORKSPACE,
             "rlimits": rlimits,
@@ -559,9 +560,13 @@ class GVisorRuntime(SandboxRuntime):
         binds = read_only_binds(settings, python, request.env)
         rootfs = ensure_rootfs(settings.state_dir, binds)
         workspace = os.path.realpath(request.workspace)
-        script = os.path.realpath(request.script)
-        if os.path.dirname(script) != workspace:
-            raise IsolationUnavailable("The script must be inside the workspace.")
+        if request.shell:
+            script_name, guest_command = "", list(SHELL_COMMAND)
+        else:
+            script = os.path.realpath(request.script)
+            if os.path.dirname(script) != workspace:
+                raise IsolationUnavailable("The script must be inside the workspace.")
+            script_name, guest_command = os.path.basename(script), None
         container_id = "sbx-" + secrets.token_hex(8)
         bundle = os.path.join(settings.state_dir, "bundles", container_id)
         os.makedirs(bundle, mode=0o700)
@@ -569,7 +574,7 @@ class GVisorRuntime(SandboxRuntime):
             spec = build_oci_spec(
                 rootfs=rootfs,
                 workspace=workspace,
-                script_name=os.path.basename(script),
+                script_name=script_name,
                 python=python,
                 guest_env=guest_environment(
                     request.env, pythonpath=settings.pythonpath
@@ -577,6 +582,7 @@ class GVisorRuntime(SandboxRuntime):
                 limits=request.limits,
                 binds=binds,
                 use_cgroups=settings.use_cgroups,
+                command=guest_command,
             )
             config = os.path.join(bundle, "config.json")
             descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -616,7 +622,12 @@ class GVisorRuntime(SandboxRuntime):
             with open(stderr_path, "wb") as stderr_file:
                 process = await asyncio.create_subprocess_exec(
                     *command,
-                    stdin=asyncio.subprocess.DEVNULL,
+                    # runsc hands its standard input to the guest: the shell's commands.
+                    stdin=(
+                        asyncio.subprocess.PIPE
+                        if request.shell
+                        else asyncio.subprocess.DEVNULL
+                    ),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=stderr_file,
                     cwd=bundle,

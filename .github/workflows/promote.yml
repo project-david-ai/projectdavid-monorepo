@@ -2,9 +2,11 @@ name: Promote dev to main
 
 # When CI is requested on a push to dev, open (or keep) one "Promote dev to main" pull request.
 # Completion is a fallback regardless of CI result. Required PR checks gate merging into main.
-# A person reviews and merges it; nothing is merged or published automatically. This is the
-# monorepo version of the auto-pr workflow every legacy repository has. It writes to the
-# repository, so it stays off until PROMOTIONS_ENABLED is set.
+# A person reviews and merges it; nothing is merged or published automatically. Each new
+# release candidate requests that review from PROMOTION_REVIEWER and closes the older
+# candidates it supersedes (prepare-candidate), so one stays open. This is the monorepo
+# version of the auto-pr workflow every legacy repository has. It writes to the repository,
+# so it stays off until PROMOTIONS_ENABLED is set.
 
 on:
   workflow_run:
@@ -203,6 +205,8 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           MAIN_SHA: ${{ steps.verify.outputs.main }}
           DEV_SHA: ${{ steps.verify.outputs.dev }}
+          # The maintainer who approves promotions into main.
+          PROMOTION_REVIEWER: frankie336
         run: |
           set -euo pipefail
           dev="$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')"
@@ -229,7 +233,39 @@ jobs:
           fi
           pr="$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // ""')"
           if [[ -z "$pr" ]]; then
-            gh pr create --base main --head "$branch" \
+            url="$(gh pr create --base main --head "$branch" \
               --title "Promote dev to main (${DEV_SHA:0:8})" \
-              --body "Prepared from tested dev commit $DEV_SHA. Review engineering changes and generated release metadata together. Required CI and Main Authority still gate the merge."
+              --body "Prepared from tested dev commit $DEV_SHA. Review engineering changes and generated release metadata together. Required CI and Main Authority still gate the merge.")"
+            echo "$url"
+            # Request the review only on a pull request this run opened, so a retry never
+            # re-requests a review already given. A refused request is reported and leaves
+            # the candidate open.
+            pr="${url##*/}"
+            if [[ ! "$pr" =~ ^[0-9]+$ ]] ||
+              ! gh api --method POST "repos/$GH_REPO/pulls/$pr/requested_reviewers" \
+                -f "reviewers[]=$PROMOTION_REVIEWER" --silent; then
+              echo "::warning title=Review not requested::Request a review from $PROMOTION_REVIEWER on $url by hand."
+            fi
+            # Close the older candidates this one supersedes: a candidate whose source dev
+            # commit is an ancestor of DEV_SHA has nothing that this one does not promote.
+            # Only the run that opened the new candidate does this; a failure is reported.
+            if [[ "$pr" =~ ^[0-9]+$ ]]; then
+              if ! open="$(gh pr list --base main --state open --limit 100 \
+                  --json number,headRefName --jq '.[] | "\(.number) \(.headRefName)"')"; then
+                echo "::warning title=Superseded candidates not checked::Close the candidates that #$pr supersedes by hand."
+                open=""
+              fi
+              while read -r number ref; do
+                older="${ref#release-candidate/}"
+                if [[ "$number" == "$pr" || ! "$ref" =~ ^release-candidate/[0-9a-f]{40}$ ]] ||
+                  ! git merge-base --is-ancestor "$older" "$DEV_SHA" 2>/dev/null; then
+                  continue
+                fi
+                if ! gh api --method POST "repos/$GH_REPO/issues/$number/comments" --silent \
+                    -f body="Superseded by #$pr, which promotes dev at $DEV_SHA and so contains this candidate's source $older." ||
+                  ! gh api --method PATCH "repos/$GH_REPO/pulls/$number" -f state=closed --silent; then
+                  echo "::warning title=Candidate not closed::Close #$number by hand; #$pr supersedes it."
+                fi
+              done <<< "$open"
+            fi
           fi

@@ -343,6 +343,7 @@ async def completions(
                     max_tokens=stream_request.max_tokens,
                     temperature=stream_request.temperature,
                     top_p=stream_request.top_p,
+                    owner_user_id=authenticated_user_id,
                 )
         except Exception as exc:
             raise internal_error(

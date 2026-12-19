@@ -40,6 +40,7 @@ class StatelessInferenceService:
         max_tokens: int,
         temperature: float,
         top_p: float,
+        owner_user_id: Optional[str] = None,
     ) -> str:
         if model.strip().lower().startswith("deepseek-ai/"):
             raise ValueError("Stateless DeepSeek inference is not yet enabled")
@@ -54,6 +55,7 @@ class StatelessInferenceService:
             max_tokens=max_tokens,
             temperature=temperature,
             top_p=top_p,
+            owner_user_id=owner_user_id,
         )
 
         content_parts: List[str] = []
@@ -78,9 +80,10 @@ class StatelessInferenceService:
         max_tokens: int,
         temperature: float,
         top_p: float,
+        owner_user_id: Optional[str] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         if hasattr(worker, "_stream_vllm_raw"):
-            target_url = self._resolve_vllm_target(worker, model)
+            target_url = self._resolve_vllm_target(worker, model, owner_user_id)
             return worker._stream_vllm_raw(
                 messages=messages,
                 model=provider_model,
@@ -114,13 +117,26 @@ class StatelessInferenceService:
             stream=True,
         )
 
-    def _resolve_vllm_target(self, worker: Any, model: str) -> str:
+    def _resolve_vllm_target(
+        self, worker: Any, model: str, owner_user_id: Optional[str] = None
+    ) -> str:
         db = self.session_factory()
         try:
-            resolved = InferenceResolver.resolve_vllm_url(db, model)
+            # A fine-tuned model resolves only for its owner (INV-TRN-03).
+            resolved = InferenceResolver.resolve_vllm_url(
+                db, model, owner_user_id=owner_user_id
+            )
         finally:
             db.close()
 
+        # An opaque id must resolve in the registry, never fall back to the configured
+        # server, as on the Run path: another owner's fine-tuned model is then answered like
+        # an unknown one.
+        if not resolved and InferenceResolver.requires_registered_route(model):
+            raise ValueError(
+                "MODEL_ROUTE_UNAVAILABLE: no active registered endpoint "
+                "for the requested model; activate it before sending"
+            )
         return resolved or worker.base_url
 
     @staticmethod

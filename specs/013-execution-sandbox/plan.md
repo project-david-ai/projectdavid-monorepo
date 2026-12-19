@@ -1,4 +1,4 @@
-# Implementation Plan: Execution sandbox (Code Interpreter isolation)
+# Implementation Plan: Execution sandbox (Code Interpreter and computer shell isolation)
 
 **Branch**: `013-execution-sandbox` | **Date**: 2026-12-14 | **Spec**: [spec.md](spec.md)
 
@@ -12,9 +12,12 @@ never weakened silently. Three runtimes sit behind it: `gvisor`, the default and
 that separates tenants and hides the host, hardened by default; `firejail`, the legacy wrapper,
 repaired so that it can start; and `none`. The last two do not separate tenants or hide the host, so
 generated code runs in them only behind an explicit, loudly named acknowledgement meant for local
-development. Make the rules of the sandbox executable: 10 invariants (9 on the three aggregates, 1
-process), proved by 66 test functions and guarded by 98 required mutants, with every gap of the
-context closed (GAP-20 to GAP-25). The default changed in this work (on the maintainer's decision
+development. Make the rules of the sandbox executable: 12 invariants (11 on the three aggregates, 1
+process), proved by 74 test functions and guarded by 125 required mutants, with every gap of the
+context closed (GAP-20 to GAP-25, GAP-48, GAP-49). The computer shell runs through the same seam
+(INV-SBX-10), and the container of the sandbox service holds only the settings that the service
+reads and shares a network with the API alone (INV-SBX-11); both were added on 2026-12-18 at the
+maintainer's request. The default changed in this work (on the maintainer's decision
 of 2026-12-14): the generated configuration and the sandbox image select and ship gVisor, every
 runtime starts from the hardened limits, and a host that cannot run gVisor refuses executions
 instead of running them unisolated. What a deployer does to upgrade, and how to roll back, is in
@@ -51,20 +54,23 @@ the sandbox service container
 **Project Type**: service inside a web application
 
 **Performance Goals**: a trivial execution under gVisor in under 0.1 s (measured 0.071 s p50 on the
-benchmark machine); the context's 130 invariant cases in a few seconds and its 98 mutants in about
-a minute
+benchmark machine); the context's 140 invariant cases in a few seconds and its 125 mutants in
+about a minute (79 s as an unprivileged user, four cores).
 
 **Constraints**: preserve the WebSocket protocol and the file infrastructure; no dedicated compute
 per tenant; no permanent VM per customer; a runtime that cannot start refuses executions and never
 falls back to a weaker one; no real credential in a test (canary values only)
 
-**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 10 invariants, 6 gaps (all closed), 98
-mutants
+**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 12 invariants, 8 gaps (all closed), 122
+mutants; two surfaces run untrusted code through the seam (the Code Interpreter and the computer
+shell)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.2.0, which this work amends (see the Sync Impact Report in that file).*
+v1.2.0, which this work amends (see the Sync Impact Report in that file); rechecked against
+v1.6.0, which the computer shell and container work of 2026-12-18 amends, and against v1.7.0,
+which adds a rule to the development workflow for controls that live in deployment configuration.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -72,11 +78,22 @@ v1.2.0, which this work amends (see the Sync Impact Report in that file).*
 | II Erasure fenced and durable | Passes | INV-SBX-07: the erasure drain removes hostile trees and refuses while a workspace is left |
 | III Aggregates own their invariants | Passes | the runtime, the limits and the workspace are decided in the isolation seam, not in the handler |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words) and INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed) enforced |
+| V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 98 of 98 mutants killed |
-| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 09 and PI-14; GAP-20 to GAP-25 closed |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 125 of 125 mutants killed |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11 and PI-14; GAP-20 to GAP-25, GAP-48 and GAP-49 closed |
+
+Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
+elevated shell, and the sandbox's container holds only what the service reads and shares a network
+only with the API.
+
+Version 1.7.0 adds a rule to the development workflow, and this work meets it: a control that lives
+in deployment configuration reaches every compose file that the repository ships, with a check that
+finds those files by itself (INV-SBX-11 searches the tree since then, M-SBX11-10 to M-SBX11-12), and
+a deployment that keeps a compose file of its own gets the exact change, read-only checks, the
+rollback and the credentials to rotate from the migration plan (sections 9.2 to 9.5); the control is
+in place there only once those checks pass.
 
 Principle IX is new with this work and was widened when the gaps were closed (constitution
 v1.2.0): the default runtime is the isolating one, a runtime that does not isolate runs generated
@@ -117,18 +134,19 @@ specs/013-execution-sandbox/
 apps/core/src/api/sandbox/services/isolation/   # the seam: base, policy, environment, selection, watchdog, workspace, legacy, gvisor
 apps/core/src/api/sandbox/cli/doctor.py         # operator tool: what the runtime can do on this host, which setting stops it, runsc's logs (--debug)
 apps/core/src/api/sandbox/services/code_execution_service.py   # the handler: environment, limits, disposal, fixed words
+apps/core/src/api/sandbox/services/shell_session.py   # the computer shell: one bash per session through the same runtime (INV-SBX-10)
 apps/core/src/api/sandbox/services/{core_artifacts,run_workspaces,account_drain}.py   # workspaces, sweepers, erasure drain
 apps/core/docker/sandbox/Dockerfile             # gVisor install (INSTALL_GVISOR=true by default), pinned digest
 apps/core/docker/sandbox/apparmor/sandbox-runsc # host AppArmor profile: user namespaces for the image's runsc and nothing else
-apps/core/docker-compose.dev.example.yml, packages/platform/docker-compose.yml (and its packaged copy), apps/core/src/api/entities_api/cli/generate_docker_compose.py   # the sandbox container's measured settings
+apps/core/docker-compose.dev.example.yml, packages/platform/docker-compose.yml (and its packaged copy), apps/core/src/api/entities_api/cli/generate_docker_compose.py   # the sandbox container's measured settings, its own network and its listed settings (INV-SBX-11)
 apps/core/.env.example, apps/core/env.example, packages/platform/projectdavid_platform/.env.example   # SANDBOX_RUNTIME=gvisor
 apps/core/src/api/entities_api/cli/docker_manager.py, packages/platform/projectdavid_platform/start_orchestration.py   # the generated defaults
 apps/core/tests/unit/test_sandbox_*.py          # unit tests of the seam, the gVisor specification and workspace disposal
-apps/core/tests/sandbox_isolation/              # probes against the real runtimes
+apps/core/tests/sandbox_isolation/              # probes against the real runtimes, the computer shell's included, and container_boundary.py (the container on a real Docker engine)
 tools/sandbox-bench/                            # benchmark and compatibility harness
 .github/workflows/sandbox-isolation.yml         # the real-runtime probes, and the sandbox image under the generated configuration with the shipped AppArmor profile
 tests/invariants/test_sandbox.py                # the proofs
-tests/invariants/mutation/kill_list.yaml        # M-SBX01-01 to M-SBX09-11 and M-PI14-01 to M-PI14-11
+tests/invariants/mutation/kill_list.yaml        # M-SBX01-01 to M-SBX11-09 and M-PI14-01 to M-PI14-11
 ```
 
 **Structure Decision**: the isolation code lives in one package beside the handler, so that the
@@ -144,6 +162,7 @@ live with the sandbox's own tests so that they run where `runsc` and Firejail ca
 | Edits under `apps/core` and `packages/platform` although the root `AGENTS.md` still says `apps/` and `packages/` are not edited | the legacy repositories are archived and this monorepo is the source of truth since the cutover; earlier convergence work (the gap-closure and the empty-turn fix) edited these directories the same way. The rule in `AGENTS.md` and the matching line in the constitution's workflow section are stale and are left for the maintainer to correct |
 | A new workflow `sandbox-isolation.yml` instead of a job in `ci.yml` | a change to `ci.yml` runs every package's CI including all core image builds; the probes need `runsc` and Firejail installed and a sysctl, which no other job needs |
 | A new principle IX in the constitution, widened once | see the Constitution Check above |
+| The computer shell lost its network and its elevated mode, and the development compose file its published sandbox port, in the pull request that closed GAP-48 and GAP-49 | the maintainer asked for the exposure to be fixed at once (2026-12-18); downloads come back with the coding agent's egress allow-list (T028) and the viewer with a route through the API or the proxy (T030) |
 | The default behaviour changed in one pull request, not in steps | the first version of this work kept the default and left GAP-21 to GAP-24 open by decision; the maintainer then decided (2026-12-14) that open gaps of that severity made no sense and asked for the default to change. The upgrade guide and the rollback are therefore part of the change |
 
 Beyond those, the shared decisions in [001 plan](../001-platform-baseline/plan.md#complexity-tracking)
