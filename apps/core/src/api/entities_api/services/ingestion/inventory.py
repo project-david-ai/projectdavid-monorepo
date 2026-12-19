@@ -7,6 +7,8 @@ import json
 
 from sqlalchemy import column, inspect, select, table, text
 
+from .storage_entitlement import authorize_batch, authorize_event
+
 
 class InventoryConflict(RuntimeError):
     pass
@@ -213,6 +215,25 @@ def record(db, claim, kind, evidence=None, *, stamp=None):
             == 1,
             "lost detach",
         )
+    if kind == "publish":
+        authorize_event(
+            db,
+            dict(
+                op_key=key["op"],
+                payer=key["p"],
+                store_id=key["s"],
+                assoc=key["a"],
+                source_id=key["f"],
+                generation=key["g"],
+                digest=fingerprint,
+                action_name=kind,
+                owner_seq=seq + 1,
+                store_seq=version + 1,
+                from_bytes=before,
+                to_bytes=after,
+                at_us=stamp,
+            ),
+        )
     sql(
         """INSERT INTO pd_native_events(op_key,payer,store_id,assoc,source_id,generation,
            action_name,digest,owner_seq,store_seq,from_bytes,to_bytes,at_us)
@@ -312,8 +333,27 @@ def save_raw_receipt(db, batch_id, request_digest, file_processed_at):
     )
 
 
-def record_raw(
+def record_raw(db, **point):
+    return _record_raw(db, authorize_event, **point)
+
+
+def record_raw_batch(db, points):
+    """Stage one ordered SQL batch under the owner lock, before any upsert."""
+    stamp = clock_us(db)
+    events = []
+
+    def collect(session, event):
+        events.append(event)
+
+    for point in points:
+        require(_record_raw(db, collect, stamp=stamp, **point), "duplicate raw point")
+    require(len(events) == len(points), "missing raw growth")
+    authorize_batch(db, events)
+
+
+def _record_raw(
     db,
+    authorize,
     *,
     payer,
     store_id,
@@ -464,6 +504,25 @@ def record_raw(
             "lost raw detach",
         )
     require(0 <= after < 2**63, "invalid store byte total")
+    if kind == "publish":
+        authorize(
+            db,
+            dict(
+                op_key=key["op"],
+                payer=key["p"],
+                store_id=key["s"],
+                assoc=key["a"],
+                source_id=key["f"],
+                generation=key["g"],
+                digest=receipt,
+                action_name=kind,
+                owner_seq=seq + 1,
+                store_seq=version + 1,
+                from_bytes=before,
+                to_bytes=after,
+                at_us=stamp,
+            ),
+        )
     sql(
         """INSERT INTO pd_native_events(op_key,payer,store_id,assoc,source_id,generation,
            action_name,digest,owner_seq,store_seq,from_bytes,to_bytes,at_us)
@@ -649,6 +708,26 @@ def _transition(db, row, *, raw, paused, stamp):
         )
     else:
         require(_forget_pause(db, kind, key), "inventory pause missing")
+    op_key = fingerprint(["lifecycle-v1", publish, tail.owner_seq + 1])
+    if not paused:
+        authorize_event(
+            db,
+            dict(
+                op_key=op_key,
+                payer=p,
+                store_id=s,
+                assoc=a,
+                source_id=f,
+                generation=g,
+                digest=receipt,
+                action_name="resume",
+                owner_seq=tail.owner_seq + 1,
+                store_seq=version + 1,
+                from_bytes=before,
+                to_bytes=after,
+                at_us=stamp,
+            ),
+        )
     db.execute(
         text(
             "INSERT INTO pd_native_events(op_key,payer,store_id,assoc,source_id,generation,"
@@ -657,7 +736,7 @@ def _transition(db, row, *, raw, paused, stamp):
         ),
         dict(
             key,
-            op=fingerprint(["lifecycle-v1", publish, tail.owner_seq + 1]),
+            op=op_key,
             action="suspend" if paused else "resume",
             digest=receipt,
             seq=tail.owner_seq + 1,

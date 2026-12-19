@@ -1,6 +1,7 @@
 """Durable logical vector inventory and immutable publication evidence."""
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 
 
 def raw_receipts(metadata):
@@ -114,3 +115,58 @@ def tables(metadata, *, lifecycle=True):
         mysql_engine="InnoDB",
     )
     return inventory, events, raw
+
+
+def billing_transport_tables(metadata):
+    """Pilot enrollment and independently committed authorization journal."""
+    owners = sa.Table(
+        "pd_storage_billing_owners",
+        metadata,
+        sa.Column("payer", sa.String(64), primary_key=True),
+        sa.Column("enrolled_at_us", sa.BigInteger(), nullable=False),
+        sa.Column("enrollment_digest", sa.String(64), nullable=False),
+        sa.Column("phase", sa.String(12), nullable=False),
+        *[
+            sa.Column(name, sa.BigInteger(), nullable=False)
+            for name in (
+                "funded_until_us",
+                "ack_seq",
+                "indexed_bytes",
+                "cursor_us",
+                "settled_through_us",
+                "last_cutoff_us",
+            )
+        ],
+        sa.Column("renewal_id", sa.String(64)),
+        sa.Column("quoted_at_us", sa.BigInteger()),
+        sa.Column("binding_digest", sa.String(64)),
+        sa.Column("activation_us", sa.BigInteger()),
+        sa.CheckConstraint(
+            "phase IN ('enrolling','open','closed','renewing','activating','rejecting','terminated')",
+            name="ck_pdsbo_phase",
+        ),
+        mysql_engine="InnoDB",
+    )
+    # No FK: a bounded separate connection must be able to durably record a
+    # proposal while the canonical owner transaction holds its user-row lock.
+    intents = sa.Table(
+        "pd_storage_billing_intents",
+        metadata,
+        sa.Column("authorization_id", sa.String(64), primary_key=True),
+        sa.Column("payer", sa.String(64), nullable=False),
+        sa.Column("op_key", sa.String(64), nullable=False),
+        sa.Column(
+            "proposal", sa.Text().with_variant(MEDIUMTEXT(), "mysql"), nullable=False
+        ),
+        sa.Column("quoted_at_us", sa.BigInteger(), nullable=False),
+        sa.Column("valid_until_us", sa.BigInteger(), nullable=False),
+        sa.Column("binding_digest", sa.String(64)),
+        sa.Column("state", sa.String(12), nullable=False),
+        sa.CheckConstraint(
+            "state IN ('prepared','granted','fenced','accepted','rejected','denied')",
+            name="ck_pdsbi_state",
+        ),
+        sa.Index("ix_pdsbi_owner_state", "payer", "state"),
+        mysql_engine="InnoDB",
+    )
+    return owners, intents

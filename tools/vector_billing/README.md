@@ -1,10 +1,17 @@
 # Step 36D.3b — raw publication proof
 
-18 December 2026. The keyed retry fix is under test in the vector worktree.
+18 December 2026. **All 22 isolated MySQL tests passed** in the supplied
+vector worktree run (MySQL 8.0.45, in-memory Qdrant client 1.20.1, 5.68 s,
+two warnings). The lost-acknowledgement retry and concurrent stale-snapshot
+retry each left one physical point, one visible point, one event and 13 bytes.
+The mixed inventory test reached 4,128 bytes and verified both point digests.
+The unconfirmed Qdrant write logged the expected error and passed.
+This proof does not exercise the Portal wallet or authorise live charging.
+
 The local diagnostic passed 21 cases with Qdrant clients 1.13.3 and 1.20.0.
 The concurrent retry requires MySQL and was skipped in both diagnostics.
 Eight existing vector and ingestion modules passed 123 tests with shadow
-publication disabled. MySQL verification of the fix remains pending.
+publication disabled.
 
 ## MySQL baseline at `e1456d65` before the fixes
 

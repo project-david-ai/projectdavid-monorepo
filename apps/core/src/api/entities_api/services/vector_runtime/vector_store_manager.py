@@ -134,6 +134,7 @@ class VectorStoreManager(BaseVectorStore):
         vector_name: Optional[str] = None,
         *,
         metered: bool = False,
+        point_ids: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Upsert vectors + payloads into *store_name*.
@@ -168,9 +169,21 @@ class VectorStoreManager(BaseVectorStore):
 
         if metered and any("text" in md for md in metadata):
             raise ValueError("Metered metadata cannot override text.")
+        if point_ids is not None:
+            if (
+                not metered
+                or len(point_ids) != len(vectors)
+                or len(set(point_ids)) != len(point_ids)
+                or any(
+                    str(uuid.UUID(identifier)) != identifier for identifier in point_ids
+                )
+            ):
+                raise ValueError("Invalid preauthorized vector identities.")
+        else:
+            point_ids = [self._generate_vector_id() for _ in vectors]
         points = [
             qdrant.PointStruct(
-                id=self._generate_vector_id(),
+                id=identifier,
                 vector={vector_name: vec} if vector_name is not None else vec,
                 payload={
                     "text": txt,
@@ -178,7 +191,7 @@ class VectorStoreManager(BaseVectorStore):
                     **({RAW_MARKER: True} if metered else {}),
                 },
             )
-            for txt, vec, meta in zip(texts, vectors, metadata)
+            for identifier, txt, vec, meta in zip(point_ids, texts, vectors, metadata)
         ]
 
         upsert_kwargs = {"collection_name": store_name, "points": points, "wait": True}

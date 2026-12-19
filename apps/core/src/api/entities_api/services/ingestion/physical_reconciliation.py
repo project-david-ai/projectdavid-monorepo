@@ -206,6 +206,32 @@ def _native_orphan(db, store, point, payload):
     return True
 
 
+def verify_opening_inventory(client, db, snapshot):
+    """Never silently omit an unmarked legacy point from a new billing baseline."""
+    for store in snapshot.stores.values():
+        require(not purge_started(store), "store purge in progress")
+        _verify_retained(client, store, snapshot, db)
+        offset = None
+        while True:
+            points, cursor = client.scroll(
+                collection_name=store.collection_name,
+                limit=256,
+                offset=offset,
+                with_payload=_FIELDS,
+                with_vectors=False,
+            )
+            for point in points:
+                payload = point.payload or {}
+                require(
+                    _raw_payload(payload) or _native_payload(payload),
+                    "unclassified vector requires reconciliation before enrollment",
+                )
+            if cursor is None:
+                break
+            require(cursor != offset, "opening inventory cursor did not advance")
+            offset = cursor
+
+
 def reconcile_page(
     client, sessions, payer, store_id, *, offset=None, limit=128, apply=False
 ):

@@ -13,6 +13,10 @@ from projectdavid_common import UtilsInterface, ValidationInterface
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.clients.vector_storage_bridge import (
+    StorageBridgeUnavailable,
+    StorageCreditUnavailable,
+)
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import VectorStore, VectorStoreFile
@@ -26,6 +30,7 @@ from src.api.entities_api.services.ingestion.inventory import (
     raw_receipt,
     raw_request_identity,
     record_raw,
+    record_raw_batch,
     save_raw_receipt,
 )
 from src.api.entities_api.services.ingestion.lifecycle import (
@@ -42,6 +47,10 @@ from src.api.entities_api.services.ingestion.native_api import (
     admit_attachment,
     read_attachments,
     validate_embedding_model,
+)
+from src.api.entities_api.services.ingestion.storage_entitlement import (
+    require_metered,
+    require_read,
 )
 from src.api.entities_api.services.ingestion.store_deletion import (
     begin_store_deletion,
@@ -88,6 +97,14 @@ def _storage_call(operation, *args, **kwargs):
         return operation(*args, **kwargs)
     except HTTPException:
         raise
+    except StorageCreditUnavailable as exc:
+        raise HTTPException(
+            status_code=402, detail="Insufficient vector storage credit."
+        ) from exc
+    except StorageBridgeUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Vector storage funding unavailable."
+        ) from exc
     except IngestionConflict as exc:
         raise HTTPException(status_code=404, detail="Vector store not found.") from exc
     except StoreExistsError as exc:
@@ -645,6 +662,9 @@ def upsert_vectors(
                     detail="Idempotency-Key already used for a different upload.",
                 )
             return _replay_raw_upload(data, store.id, receipt)
+    enrolled = _storage_call(
+        require_metered, db, store.user_id, shadow=shadow, count=len(data.vectors)
+    )
     if any(len(v) != store.vector_size for v in data.vectors):
         raise HTTPException(
             status_code=422, detail="Vector dimensions do not match store."
@@ -679,7 +699,38 @@ def upsert_vectors(
             if path is not None and not isinstance(path, str):
                 raise HTTPException(status_code=422, detail="Invalid file path.")
             evidence.append((path, len(payload) + len(packed), digest))
+
+        def record_points(point_ids):
+            if len(point_ids) != len(evidence):
+                raise RuntimeError("Raw publication count mismatch")
+            points = []
+            for point_id, (path, size, digest) in zip(point_ids, evidence):
+                points.append(
+                    dict(
+                        payer=store.user_id,
+                        store_id=store.id,
+                        collection_name=store.collection_name,
+                        point_id=str(point_id),
+                        batch_id=batch_id,
+                        file_path=path,
+                        nbytes=size,
+                        digest=digest,
+                        kind="publish",
+                    )
+                )
+            if enrolled is not None and len(points) > 1:
+                record_raw_batch(db, points)
+            else:
+                for point in points:
+                    record_raw(db, **point)
+
         try:
+            # Reserve all enrolled growth before Qdrant receives any point.
+            point_ids = (
+                [str(uuid.uuid4()) for _ in evidence] if enrolled is not None else None
+            )
+            if point_ids is not None:
+                record_points(point_ids)
             result = _storage_call(
                 runtime.add_to_store,
                 store.collection_name,
@@ -688,22 +739,12 @@ def upsert_vectors(
                 metadata,
                 vector_name=data.vector_name,
                 metered=True,
+                **({"point_ids": point_ids} if point_ids is not None else {}),
             )
-            if len(result["point_ids"]) != len(evidence):
-                raise RuntimeError("Raw publication count mismatch")
-            for point_id, (path, size, digest) in zip(result["point_ids"], evidence):
-                record_raw(
-                    db,
-                    payer=store.user_id,
-                    store_id=store.id,
-                    collection_name=store.collection_name,
-                    point_id=str(point_id),
-                    batch_id=batch_id,
-                    file_path=path,
-                    nbytes=size,
-                    digest=digest,
-                    kind="publish",
-                )
+            if point_ids is None:
+                record_points(result["point_ids"])
+            elif result["point_ids"] != point_ids:
+                raise RuntimeError("Raw publication identity mismatch")
             record = None
             if data.file:
                 record = service.create_vector_store_file(
@@ -719,7 +760,20 @@ def upsert_vectors(
                     request_digest,
                     record.processed_at if record else None,
                 )
+            if enrolled is not None:
+                # Physical publication may have crossed the funded boundary.
+                require_read(db, store.user_id)
             db.commit()
+        except StorageCreditUnavailable as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=402, detail="Insufficient vector storage credit."
+            ) from exc
+        except StorageBridgeUnavailable as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=503, detail="Vector storage funding unavailable."
+            ) from exc
         except Exception:
             db.rollback()
             # Never delete on ambiguous commit. Unpublished marked points stay hidden.
