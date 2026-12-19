@@ -8,6 +8,10 @@ O13), made narrower where a service that any owner with credit can use needs it.
 differs from the design, this text says what was built and research D44 to D48 say why. Rules:
 INV-COD-14 to INV-COD-17, catalogued in the context `coding` ([invariants.md](invariants.md)).
 Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md](coding-tools.md).
+Pushes do not pass this proxy, in phase 2c either (designed on 2026-12-19, not built): a session
+pushes only its own branch of its workspace's repository, through a separate git proxy that holds
+the credential ([git-push.md](git-push.md)), and this proxy still refuses every push and every
+credential.
 
 ## 1. Levels and the declaration
 
@@ -60,6 +64,9 @@ egress proxy (Core's code in a container of its own, on a network that reaches t
   starts it again, as `reset` does.
 - A session without network has no socket, no `--host-uds` and none of these variables, and its
   instruction block says that there is no network.
+- In phase 2c a session may hold one more socket, its git socket at `/run/git`, which reaches only
+  its workspace's repository through the git proxy (git-push.md, section 4). It is independent of
+  this one: a session can have git without network, and this proxy neither sees nor changes it.
 - The proxy is Core's code (`src/api/entities_api/egress`), started from Core's API image as
   `python -m src.api.entities_api.egress` (research D44), and reuses Core's outbound policy
   (`services/outbound_network_policy.py`: `resolve_public_destination`, research E22); it pins the
@@ -112,7 +119,8 @@ that repeats a refused request slows itself down (research D47).
 3. **Downloads only.** `GET` and `HEAD`; `POST` only for a git fetch negotiation (a path that ends in
    `/git-upload-pack`, at most 1 MiB of body). Every other method, git's push service
    (`/git-receive-pack`, also as a query) and every other request body are refused. Git over SSH
-   is not offered.
+   is not offered. A push leaves a session only through the git proxy of phase 2c, to the
+   session's own branch (git-push.md).
 4. **No credential.** A request that carries `Authorization` or `Proxy-Authorization` is refused; a
    `Cookie` header is removed, and so is `Set-Cookie` from responses, with every hop-by-hop
    header. The proxy adds no credential, and the guest holds none, so a token pasted into a prompt
@@ -215,8 +223,8 @@ for any name under it, so only domains the operator trusts belong there.
 | **Reaching the platform** (metadata service, databases, Core, other sessions) | The guest has no interface; the proxy applies principle VI to every address, refuses IP literals and pins what it checked; its own namespace refuses private, link-local and metadata ranges again; the proxy's own network has no route to the platform's services; a session's socket is its own, and its mounts hold no other socket. | A sandbox escape, which spec 013 already names; network adds no path into the platform. |
 | **A sandbox escape into the sandbox service's container** | The container's network still reaches only the API; its one way out is the proxy's sockets, through which only HTTPS downloads from public addresses pass, within each session's bounds, each logged. | The control socket opens a session for the host names that the sandbox service gives, so an attacker there could choose them and carry data out in download URLs (R8). Binding each list to the Run that declared it, with a grant that Core signs and the proxy checks, is task T059. |
 | **Theft of the platform's or another tenant's data** | No credential of the platform in the guest; only the owner's workspace is mounted; nothing internal is reachable (row above). | Nothing of the platform's is reachable to take. |
-| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials refused, so an attacker's token cannot authorise an upload; git push refused; `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
-| **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review; nothing is pushed. | The owner's review of the diff (research R5). |
+| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials refused, so an attacker's token cannot authorise an upload; git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
+| **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review, or, with git (phase 2c), as commits on the session's own branch, which the owner reviews before merging. | The owner's review of the diff or the branch (research R5). |
 | **Cost** (bandwidth and compute paid by the operator) | Byte bounds, the CPU budget, sessions per owner, the record, and billing (M14). | Until compute is billed, the budgets are the bound (M14). |
 | **The proxy as a target** | Its own container and network, the CA key only in its own volume, no capability and no root once it serves, rules in its own namespace, per-session sockets, no content logged or stored, fail closed (research R9). | A compromise of the CA key lets an attacker impersonate hosts to the platform's own guests only; the key is rotated by removing the `coding_egress_ca` volume (or replacing the operator's files) and restarting the proxy. |
 

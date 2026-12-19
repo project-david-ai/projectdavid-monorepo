@@ -13,7 +13,11 @@ baseline) can use them. Phase 2 adds two coding tools, `terminal` and `file_edit
 a gVisor session sandbox bound to one attempt of an Agent Mode Run, on a workspace that belongs to
 the thread, in two pull requests: 2a with no network, and 2b with an allow-listed network for
 downloads, reached only through an egress proxy of the platform that applies principle VI's policy
-(decided on 2026-12-17, research D17). Phase 3 replaces the legacy truncation for coding Runs with condensation: old tool
+(decided on 2026-12-17, research D17); a third pull request, 2c (decided on 2026-12-19, research
+D49, not built), lets a session push its own branch of the repository that its workspace was cloned
+from, through a git proxy of the platform that holds a credential the session never sees
+([contracts/git-push.md](contracts/git-push.md)). Phase 3 replaces the legacy truncation for coding
+Runs with condensation: old tool
 outputs masked first, the middle summarised only when needed, the task and whole tool exchanges
 always kept. Phase 4 compares Core's coding agent with OpenHands on the same model on a fixed list
 of SWE-bench Verified tasks. The agent is Core's own loop and harness ([014](../014-agent-harness/plan.md));
@@ -37,9 +41,13 @@ policy module and the `cryptography` package that Core already depends on (for i
 phase 4's tool has its own environment with the `swebench` package and an OpenHands release (both
 MIT), outside Core's dependencies; the SDK needs none new (its directory upload packs with the
 standard library and, in a git repository, asks `git` for the file list); the later ACP mode of the
-CLI uses the protocol's Python SDK (`agent-client-protocol`, Apache 2.0)
+CLI uses the protocol's Python SDK (`agent-client-protocol`, Apache 2.0); phase 2c's git proxy
+reuses the egress proxy's wall and Core's outbound policy, and reads packs with a bounded reader of
+its own or a vetted library (research D54, O28), decided when it is built
 
-**Storage**: no table and no column. The route writes inference usage attempts that exist. A
+**Storage**: no table and no column in phases 1 to 2b; phase 2c adds two tables of the context
+`coding`, `coding_git_links` and `coding_workspace_repositories`, with a migration in the ORM
+package (research D52). The route writes inference usage attempts that exist. A
 workspace is a directory tree of the sandbox service (tree, baseline, undo history, metadata); a
 session is sandbox state; their record is execution ledger events; a summary is a thread message.
 The proxy's record is log lines and the session's closing event. The managed model registry (code,
@@ -54,12 +62,13 @@ scripted stream; the platform package's tests (`packages/platform/tests/`) for t
 the required kill list, and the Core unit tests
 
 **Target Platform**: the Core API container (route, engine, condensation), the sandbox container
-(sessions, workspaces) and, from phase 2b, the egress proxy container, on the hosted platform and in
+(sessions, workspaces), from phase 2b the egress proxy container and, in phase 2c, the git proxy
+container, on the hosted platform and in
 the self-host stack alike; clients on the user's machine through the SDK; the evaluation runs on a
 separate x86_64 machine with Docker
 
 **Project Type**: modules inside the existing web application and sandbox service, and one new
-container in phase 2b: the egress proxy
+container in phase 2b, the egress proxy, and one in phase 2c, the git proxy
 
 **Performance Goals**: the route adds a key check, a validation pass and two Redis operations to
 each completion, and nothing per token; the first token arrives as on the Run path. A coding call
@@ -67,46 +76,56 @@ adds one admission round trip to Core; a session starts once per attempt (gVisor
 execution measured a p50 of 70.8 ms in [013 benchmarks](../013-execution-sandbox/benchmarks.md); a
 session's start-up, memory per live session and density are measured in phase 2). With network on,
 a request through the proxy adds one TLS termination and the policy check per connection, and one
-name resolution per host per session. Masking costs no model call; a summary costs one accounted
-call per condensation
+name resolution per host per session. With git, a session's first call adds the minting of a token
+(two calls to GitHub's API, after the admission's transaction), as does each replacement every 30
+minutes, and a push adds the proxy's reading of its pack. Masking costs no model call; a summary
+costs one accounted call per condensation
 
 **Constraints**: managed models only on the route, unless a self-hosted operator turns on the open
 models that the deployment serves itself (never billed by the platform, never a provider key); no tool executed by the route; no content stored or
 logged, the coding frames of a Run's stream included; no network in a session unless its Run's
 snapshot turns the allow-list on, and then downloads only, through the egress proxy only; no
-fallback to a weaker runtime; nothing replayed after a lost worker; ordinary chat and every existing
+credential in a session, and a push only through the git proxy, to the session's own branch,
+created or fast-forwarded (phase 2c); no fallback to a weaker runtime; nothing replayed after a
+lost worker; ordinary chat and every existing
 route unchanged
 
 **Scale/Scope**: 2 route groups (3 paths), 2 coding tools, 4 workspace routes, 7 SDK workspace
 methods, 4 stream frame types, 1 new container (the egress proxy), 3 aggregates, 26 proposed rules
 (18 `coding`, 6 `accounting`, 1 `identity`, 1 `training`) plus 1 process invariant, 2 proposed
-gaps, 1 proposed amendment in two steps; a reference CLI and its ACP mode later
+gaps, 1 proposed amendment in two steps; phase 2c adds 1 container (the git proxy), 4 link routes,
+2 tables, 6 rules (`coding`) and a third step of the amendment; a reference CLI and its ACP mode
+later
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.3.0. The design passes for phases 1, 3 and 4 as the constitution stands; phase 2 needs the
-amendment of principles IX and VI below, made in two steps by its two pull requests (2a and 2b).
+amendment of principles IX and VI below, made in two steps by its first two pull requests (2a and
+2b), and a third step for 2c.
 Re-checked on 2026-12-19 for phase 2a against v2.0.0, which that pull request carries: step 1 of
 the amendment is applied, so principle IX passes for 2a. Re-checked on 2026-12-19 for phase 2b
 against v3.0.0, which the same pull request carries (2b joined 2a's pull request, still open, under
 the rule of one open pull request into `dev`): step 2 is applied, so principles VI and IX pass for
-2b.*
+2b. Checked on 2026-12-19 for phase 2c, as designed, against v3.0.0: principles I, II, IV, V and XI
+pass as they stand; IX and VI need step 3 below, which the phase 2c pull request would carry as
+v4.0.0.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18) |
-| II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step (INV-COD-04, PI-16) |
+| I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
+| II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step; in 2c, erasure closes the owner's git sockets, which revokes their tokens, and deletes the link and the bindings in its later step (INV-COD-04, INV-COD-22, INV-COD-23, PI-16) |
 | III Aggregates own their invariants | Passes | usage only through the inference usage service; Run and Action statuses only through their services; workspaces only through their service; the `condensation` key of a message's metadata is reserved for the engine (INV-INF-09, INV-COD-13) |
-| IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body; the coding frames of the stream are never stored, so the record stays what INV-COD-10 allows (INV-COD-10, INV-COD-13, INV-COD-17, INV-COD-18) |
-| V Secrets never leave, errors say nothing | Passes | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16) |
-| VI Outbound access policy-gated | Passes (for 2b since v3.0.0, step 2 applied) | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it, and refuses every private address, since the operator's private origins are not offered to it (INV-COD-15, research D17, task T058) |
+| IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body; the coding frames of the stream are never stored, so the record stays what INV-COD-10 allows; in 2c, a push's event holds commit ids and sizes, never a name, a message or a token (INV-COD-10, INV-COD-13, INV-COD-17, INV-COD-18, INV-COD-24) |
+| V Secrets never leave, errors say nothing | Passes | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none; in 2c, the app's key stays in the API and the token minted for a session goes only to the git proxy, is never stored or logged and is revoked at close (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16, INV-COD-23) |
+| VI Outbound access policy-gated | Passes (for 2b since v3.0.0, step 2 applied) | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it, and refuses every private address, since the operator's private origins are not offered to it (INV-COD-15, research D17, task T058); 2c needs step 3: the git proxy's requests to the git host pass the policy too (INV-COD-20) |
 | VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes; the four coding frames are new stream types that the SDK maps to typed events, and an older SDK skips them (INV-COD-13, INV-COD-18) |
 | VIII Invariants are executable | Passes as a plan | every proposed rule names its test and its required mutant (contracts/proposed-invariants.md); each is catalogued by the phase that builds it (tasks.md) |
-| IX Untrusted code in a disposable, least-privilege sandbox | Passes (2a since v2.0.0, step 1; 2b since v3.0.0, step 2) | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy, and the sandbox's container reaches nothing but the proxy's sockets (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16) |
+| IX Untrusted code in a disposable, least-privilege sandbox | Passes (2a since v2.0.0, step 1; 2b since v3.0.0, step 2) | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy, and the sandbox's container reaches nothing but the proxy's sockets (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16); 2c needs step 3: a session may push its own branch of its workspace's repository through the git proxy, which holds the credential (INV-COD-19, INV-COD-21, INV-COD-24) |
 | X Agent execution explicit, bounded and durable | Passes | coding needs Agent Mode and a declared mode in the Run's snapshot; the engine stays the one loop; a session dies with its attempt, which X says since v2.0.0; nothing is replayed (INV-COD-01, INV-COD-05, INV-COD-07, PI-16) |
+| XI Authority decided by the platform | Passes | the coding tools are routed names that only a coding Run's snapshot authorises (INV-AUT-01, INV-AUT-02); in 2c, the repository and the branch come from the owner's binding through Core, never from the model or a field that a client writes to a Run, and what the token may do is fixed when Core mints it (INV-COD-21, INV-COD-22, INV-COD-23) |
 
-### The amendment (step 1 applied in v2.0.0 by phase 2a; step 2 in v3.0.0 by phase 2b)
+### The amendment (step 1 applied in v2.0.0 by phase 2a; step 2 in v3.0.0 by phase 2b; step 3 proposed for phase 2c)
 
 **Step 1, with phase 2a.** Principle IX, first sentence, today: "Code that a model wrote or a tenant supplied (the Code
 Interpreter and any runtime of the same kind) MUST run in a sandbox that is created for that one
@@ -154,10 +173,40 @@ added, names its one way out ("with no way to the platform's other services, the
 internet but the sockets of the egress proxy, which forward only HTTPS downloads from public
 addresses, within bounds").
 
+**Step 3, with phase 2c (proposed on 2026-12-19; research D49).** Principle IX, after the sentence
+that step 2 added ("A coding session whose Run's snapshot turns it on MAY reach the outside through
+the platform's egress proxy only, ... when the proxy stops, the session has no network at all."),
+gains one sentence:
+
+"A coding session whose Run's snapshot asks for it, and whose workspace its owner bound to a
+repository, MAY also fetch from and push to that one repository through the platform's git proxy
+only, by a socket that the platform opened for that session: the proxy, never the session, holds
+the credential, which the platform mints for that session, narrowed to that repository and to its
+contents, for at most an hour; the proxy forwards only fetches, and pushes that create or
+fast-forward the one branch that the platform named for the workspace, never a deletion, a tag or
+another ref; when the proxy stops, the session cannot push."
+
+The sentence on the sandbox's container names the second way out: "... with no way to the
+platform's other services, the host or the internet but the sockets of the egress proxy, which
+forward only HTTPS downloads from public addresses, within bounds, and the sockets of the git proxy,
+which forward only each session's git traffic with its own repository, within bounds; it is the
+second wall, for when the first one fails."
+
+Principle VI's last sentence gains: "The requests that the platform's git proxy makes for a coding
+session go only to the operator's git host, over HTTPS, and each passes this policy too."
+
+The invariants line of IX gains `INV-COD-19`, `INV-COD-21` and `INV-COD-24`; that of VI
+`INV-COD-20`; that of V `INV-COD-23`; that of I `INV-COD-22`. This step relaxes IX again (a
+session's code may cause writes to a repository outside the platform, with a credential that the
+platform holds for it), so this plan treats it as a MAJOR version (4.0.0), as steps 1 and 2 were
+(research M7); the Sync Impact Report, the catalogue, the tests and the kill list change in the
+same pull request. Not applied by this design: the phase 2c pull request applies it, in these
+words or in words that its review changes.
+
 Since version 1.6.0 (2026-12-18) principle IX also says that the commands a model sends to the
 computer tool's shell run in the same sandbox with no network, and that the sandbox's container
-holds only what its service reads and shares a network only with its caller. Both steps leave the
-first and second sentences quoted above as they were, so the quotes still hold. If the computer
+holds only what its service reads and shares a network only with its caller. The three steps leave
+the first and second sentences quoted above as they were, so the quotes still hold. If the computer
 shell is to share a coding session's network (013 T028), step 2 also changes its "no network" in
 the same way, and is MAJOR for the same reason.
 
@@ -167,7 +216,9 @@ finds them by itself, and that the migration plan gives a deployment with a comp
 the exact change, read-only checks, the rollback and the credentials to rotate. Phase 2b's egress
 proxy and the coding sandbox's network are such controls: their pull request changes every shipped
 compose file, extends the search of INV-SBX-11 (or a rule of its own) to them, and carries those
-steps for a deployment with its own compose file.
+steps for a deployment with its own compose file. Phase 2c's git proxy, its two volumes and the
+API's files of the operator's app are such controls too, delivered the same way (contracts
+clients-and-self-hosting.md, section 4).
 
 Since version 1.8.0 (2026-12-18) principle II says that erasure deletes nothing until the work
 admitted before the quarantine has ended and recorded its evidence, model calls that run on after
@@ -177,14 +228,15 @@ erasure wait for it the same way, or closes it with the attempt that admitted it
 
 ## Phases and pull requests
 
-Each phase is one pull request into `dev` (phase 2 is two), with every check green, never merged by
-its author.
+Each phase is one pull request into `dev` (phase 2 is three: 2a, 2b and 2c), with every check
+green, never merged by its author.
 
 | Phase | Pull request | Builds | Catalogues | Depends on |
 |---|---|---|---|---|
 | 1 | `feat(core)`: OpenAI-compatible chat completions for managed models | the route, the bearer dependency, the in-flight limit, a context window per model; for self-hosted deployments the `local` source (the deployment's own open models), the model limits map and the owner check on fine-tuned models in the shared resolver | INV-IAM-10 (002), INV-INF-08 to 13 (007), INV-TRN-03 (010), closing PG-02 | nothing |
 | 2a | `feat(core)`: coding tools in gVisor sessions | the `coding` tool type, `terminal`, `file_editor`, sessions with a CPU-time budget, workspaces and their routes, admission by attempt, the environment image, the coding frames of the stream, the SDK's workspace methods and coding events, the coding settings in the self-host env example | context `coding` (this spec), INV-COD-01 to 11, INV-COD-18, PI-16; step 1 of the amendment | spec 014 (merged); spec 015 if it lands first |
 | 2b | `feat(core)`: allow-listed network for coding sessions | the egress proxy container, the per-session socket and the guest relay, the `network` and `allowed_hosts` fields, the default and deny lists, the bounds, the log and the session's totals; the proxy, its network, the socket volume and the CA files in the self-host stack | INV-COD-14 to 17; step 2 of the amendment | phase 2a |
+| 2c | `feat(core)`: pushes from coding sessions through a git proxy (designed on 2026-12-19) | the git proxy container, Core's client of the operator's GitHub App (links, access checks, tokens), the link routes, a workspace cloned from a repository and its binding, the `git` field, the per-session git socket and relay, the push checks with a bounded pack reader, the bounds, the log, the push events and frames; the proxy, its network and volumes in the self-host stack; the SDK's link and repository methods; two tables | INV-COD-19 to 24; step 3 of the amendment | phases 2a and 2b (the git socket is mounted as the egress socket is, and the proxy reuses the egress proxy's wall) |
 | 3 | `feat(core)`: context condensation for coding Runs | masking, summaries, the exchange-preserving fallback, `context_exhausted`, windows from the managed registry or the model limits map | INV-COD-12, INV-COD-13; PG-01 as an open gap of `runs` | phase 2a |
 | 4 | `chore(tools)`: SWE-bench comparison | `tools/eval/swebench/`, the instance lists, the report | nothing (a measurement) | phases 1, 2a and 3 (both arms run without network) |
 | Later | `feat(sdk)`: reference CLI | `projectdavid-code`: pack, run, stream, confirm, `git apply`; never commits or pushes | nothing new (it uses the SDK surface of phase 2a) | phase 2a |
@@ -206,6 +258,7 @@ specs/016-coding-agent/
 │   ├── coding-tools.md            # phase 2: the declaration and the two tools
 │   ├── workspace-session.md       # phase 2: workspaces, sessions, admission, limits
 │   ├── egress-and-abuse.md        # phase 2b: network levels, the egress proxy, bounds, threats and controls
+│   ├── git-push.md                # phase 2c: the link, the workspace's repository, the git proxy, the branch, the token, threats
 │   ├── clients-and-self-hosting.md # SDK methods, coding stream events, self-hosted deployments, the CLI
 │   ├── context-condensation.md    # phase 3: masking, summaries, fallback
 │   ├── evaluation-protocol.md     # phase 4: the comparison
@@ -256,6 +309,16 @@ apps/core/src/api/entities_api/egress/      # phase 2b, as built (no image of it
 ├── proxy.py                                 # control and per-session sockets, TLS, principle VI's policy and pinning, bounds, forwarding, the log
 └── __main__.py                              # `python -m src.api.entities_api.egress`: settings, CA, wall, then serve
 apps/core/src/api/sandbox/services/coding/egress.py  # 2b: the sandbox service's client of the proxy, the guest's variables, the fact line
+apps/core/src/api/entities_api/gitproxy/     # phase 2c, proposed: the git proxy (`python -m src.api.entities_api.gitproxy`)
+├── rules.py                                 # the repository, the service, the advertisement rewrite, the push's commands, the fixed texts and `ng` reasons
+├── pack.py                                  # the bounded pack reader and the fast-forward proof
+├── proxy.py                                 # control socket (Core only), per-session sockets, grants and tokens in memory, upstream with principle VI, bounds, the log
+└── __main__.py                              # settings, the egress proxy's wall, then serve
+apps/core/src/api/entities_api/services/github_app.py   # phase 2c, proposed: the app's JWT, installations, access checks, tokens, revocation, the sign-in
+apps/core/src/api/entities_api/routers/git_links_router.py  # phase 2c, proposed: the link routes
+apps/core/src/api/sandbox/services/coding/git.py         # phase 2c, proposed: the session's git socket, the guest's git variables, the clone of a repository
+packages/orm/src/projectdavid_orm/projectdavid_orm/models.py  # phase 2c, proposed: coding_git_links, coding_workspace_repositories (and their migration)
+tests/invariants/test_coding_git.py          # phase 2c, proposed
 apps/core/docker/sandbox/                    # 2a: the image's `standard` coding environment, built by a stage of its own
 packages/sdk/src/projectdavid/
 ├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
@@ -296,6 +359,10 @@ layer over it, so that no client reaches Core in a way the SDK cannot.
 | Proposed ids written in a spec | the catalogue owns ids; every proposal says that the next free number is taken when it is catalogued |
 | A sandbox that lives for one attempt instead of one execution | a persistent shell is what coding needs (research D15); the amendment is proposed above and the alternative is kept as a fallback (research, section 9) |
 | A new container, the egress proxy (phase 2b) | a session's only path out must apply principle VI and must itself reach nothing of the platform; neither Core's API container, which is on the platform's networks, nor the sandbox image, which lacks the policy module, fits (research D26). As built it is a new service of Core's API image, not a new image (research D44) |
+| A second proxy container, the git proxy (phase 2c) | a push needs a credential, which must not sit in the egress proxy (credential-free, and the parser of every session's traffic), in Core's API (on the platform's networks, and the holder of the app's key) or in the sandbox (beside untrusted code) (research D50, D53) |
+| A credential that the platform holds for an owner's repository (phase 2c) | a push needs one; it is the narrowest that GitHub issues (one repository, its contents, one hour, per session), it never reaches a session, and the only long-lived secret is the operator's app key, which stays in the API (research D51, M18) |
+| Two tables, where phases 1 to 2b add none (phase 2c) | a link and a binding must be facts that Core holds and that neither the sandbox service nor a client can change (research D52) |
+| A pack reader in the git proxy (phase 2c) | refusing forced updates needs the pushed commits' ancestry, which the pack shows, with one question to the host where the pack's chain of parents leaves it; it is bounded, and M19 records the alternative that needs none (research D54) |
 | A deployment CA that guests trust | without ending TLS the proxy cannot hold requests to downloads, refuse credentials or check `Host` (research D25); the CA is trusted by guests only and its key stays in the proxy (research R9) |
 | A second request header for keys | OpenAI clients send `Authorization: Bearer`; it is accepted on the two route groups only, through the one key check (research D5) |
 | OpenAI's vocabulary at the edge of the route | it is the client's protocol; inside, the attempt, its statuses and its accounting are Core's (research D3) |

@@ -1,15 +1,17 @@
 # Data model: Coding agent
 
-A design, and since phases 1, 2a and 2b a description of code for what they built: the route
-(phase 1, merged 2026-12-18), the workspace, the session, the coding calls, their frames and their
-ledger events (phase 2a, 2026-12-19) and the session's network (phase 2b, 2026-12-19); condensation
-(phase 3) is still proposed. The ids of phases 1, 2a and 2b are catalogued (`tests/invariants/invariants.yaml`, rendered
-in [contracts/invariants.md](contracts/invariants.md)); the others are the proposals of
-[contracts/proposed-invariants.md](contracts/proposed-invariants.md). **The coding agent declares no
-table and no column.** A workspace is a directory tree of the sandbox service, a session is sandbox
-state whose lease is the Run's attempt ([014](../014-agent-harness/data-model.md)), every coding call
-is an Action of the Run ([005](../005-run-execution/data-model.md)), the record is execution ledger
-events ([006](../006-execution-ledger/data-model.md)), a summary is a message of the thread
+A design, and since phases 1, 2a and 2b a description of code for what they built: the route (phase
+1, merged 2026-12-18), the workspace, the session, the coding calls, their frames and their ledger
+events (phase 2a, 2026-12-19) and the session's network (phase 2b, 2026-12-19); pushes through the
+git proxy (phase 2c, designed on 2026-12-19) and condensation (phase 3) are still proposed. The ids
+of phases 1, 2a and 2b are catalogued (`tests/invariants/invariants.yaml`, rendered in
+[contracts/invariants.md](contracts/invariants.md)); the others are the proposals of
+[contracts/proposed-invariants.md](contracts/proposed-invariants.md). **Phases 1 to 2b declare no
+table and no column; phase 2c proposes two** (section "Tables of phase 2c"). A workspace is a
+directory tree of the sandbox service, a session is sandbox state whose lease is the Run's attempt
+([014](../014-agent-harness/data-model.md)), every coding call is an Action of the Run
+([005](../005-run-execution/data-model.md)), the record is execution ledger events
+([006](../006-execution-ledger/data-model.md)), a summary is a message of the thread
 ([003](../003-conversation/data-model.md)), and the route writes the inference usage attempts that
 exist ([007](../007-inference-accounting/data-model.md)). What is new in a table is a vocabulary:
 event types, reason codes and allow-listed detail keys of the ledger.
@@ -37,6 +39,9 @@ Phases 2 and 3 (an Agent Mode Run whose snapshot declares {"type": "coding", "mo
                                           mounts: environment root (ro), workspace tree (rw or ro), /tmp
                                           phase 2b, network on: its own socket ──> egress proxy
                                             (list, principle VI, downloads only) ──> allow-listed HTTPS hosts
+                                          phase 2c, git on: its own git socket ──> git proxy
+                                            (one repository, its own branch, the token added) ──> github.com
+  Core ──control socket (grant and token; never through the sandbox service)──> git proxy
 ```
 
 A Run without the coding declaration never reaches the lower half: no tool is offered, no session
@@ -58,6 +63,7 @@ The files of one thread's coding work.
 | source digest | SHA-256 of the archive it was imported from, or none for an empty workspace |
 | bytes, files | sizes, bounded by the workspace limit |
 | created, last used, expires | times; `expires` is `last used` plus the retention |
+| repository (phase 2c) | for a workspace cloned from a repository: the repository's id and full name, the session's branch (the operator's prefix and the owner's name for it) and the commit it started from; held by Core (table `coding_workspace_repositories`), never by the sandbox service |
 
 Host layout, outside every guest except as stated:
 
@@ -74,7 +80,8 @@ delete are refused (409) while it is `in use`. It is deleted when it expires, wh
 it, when its thread is deleted and by the owner's erasure (principle II's later deletion step).
 
 Rules: INV-COD-03 (the guest does every path operation; the baseline and the undo history are out
-of the guest's reach), INV-COD-04 (owner, thread, routes, erasure).
+of the guest's reach), INV-COD-04 (owner, thread, routes, erasure); in phase 2c, INV-COD-22 (only
+the owner binds a repository, through Core, and the binding goes with the workspace).
 
 ### WorkspaceSession
 
@@ -91,6 +98,7 @@ One gVisor sandbox with one persistent shell, attached to one workspace for one 
 | calls | the number of calls it served |
 | CPU seconds | the CPU time its processes used, measured on the host, against its budget |
 | egress | requests forwarded and refused, bytes each way (phase 2b) |
+| git | (phase 2c) `none`, `fetch`, `push` or `unavailable` (asked for and not given), with the GitPolicy that it opened with; its git socket's name; requests, refusals, pushes and bytes each way |
 
 States and transitions:
 
@@ -106,6 +114,7 @@ States and transitions:
  ready | busy ──lifetime limit──> closed(lifetime)
  ready | busy ──memory, process, disk or CPU-time limit──> closed(limit)
  ready ──a call's EgressPolicy differs──> closed(network_changed)  the call opens a new session
+ready ──a call's GitPolicy differs──> closed(git_changed)          (phase 2c) the same
 ```
 
 `closed` is final. A newer attempt of the same Run gets a new session; its first call closes the
@@ -115,7 +124,23 @@ Rules: INV-COD-02 (gVisor only, no network of its own, no credential), INV-COD-0
 session, bound to the attempt), INV-COD-06 (bounded), INV-COD-07 (no replay, atomic and undoable
 edits), INV-COD-08 (edit semantics), INV-COD-09 (modes), INV-COD-10 (record), INV-COD-11 (cut-off
 calls), PI-16; in phase 2b, INV-COD-14 to INV-COD-17 (the only path out, its destinations, downloads
-only with no credential, bounds and record).
+only with no credential, bounds and record); in phase 2c, INV-COD-19 to 21, 23 and 24 (the git path,
+what it forwards, the session's branch, the token, bounds and record).
+
+### GitAccountLink (phase 2c, proposed)
+
+An owner's link to one account on the git host, proved by the host's own sign-in.
+
+| Field | Meaning |
+|---|---|
+| owner | the owner who completed the sign-in, fixed by Core from the key that completed it |
+| host | `github.com` (the only host of phase 2c, research D58) |
+| account id, login | the account's numeric id and its login, as GitHub's `GET /user` gave them |
+| linked at | when it was made |
+
+One link per owner and host; a new link replaces the old one. It holds no token: the user token of
+the sign-in is revoked as soon as the account is read. Deleting it, or the owner's erasure, makes
+Core close the git sockets of the owner's sessions, which revokes their tokens. Rules: INV-COD-22.
 
 ### ContextCondensation
 
@@ -151,6 +176,14 @@ Run with `context_exhausted`).
   (`egress/policy.py`, `session_policy`), never from a request or the model; the bounds (requests per
   minute, open connections, bytes each way, time per request) are the proxy's settings, the same for
   every session ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
+- **GitPolicy** (phase 2c): `{"git": "none"}`, or `{"git": "fetch"}` or `{"git": "push"}` with the
+  repository's full name, the session's branch and the git socket's name. Core computes it at each
+  admission from the Run's snapshot, the operator's settings, the workspace's binding and the
+  owner's link, never from a request or the model, and answers it to the sandbox service without
+  any token ([contracts/git-push.md](contracts/git-push.md), section 3).
+- **GitGrant** (phase 2c): what Core hands the git proxy for one session or one clone, on the
+  proxy's control socket only: the repository's id and full name, the branch, `fetch` or `push`, the
+  token and its expiry. Never stored, logged or sent anywhere else (INV-COD-23).
 - **ToolCallOutcome**: `ok` (a command's non-zero exit code is still `ok`: it is the command's
   result), `refused` (a fixed text: outside the workspace, plan mode, not unique, and so on),
   `running` (returned at its timeout, still running), `failed` (the session failed; fixed text) and
@@ -180,23 +213,29 @@ apply), written in the transaction that makes the step, with details from the le
 only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`,
 `duration_ms`, `mode`, `environment`, `calls`, `cpu_seconds`, `boundary_message_id`,
 `summary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`; since phase 2b,
-`network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`.
+`network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`; proposed for
+phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `git_bytes_out`,
+`refusal_code`, `old_commit`, `new_commit` and `pack_bytes`.
 
 | Event type | Written when | Details |
 |---|---|---|
 | `coding_session_opened` | a session reaches `ready` | `mode`, `environment`; since phase 2b `network` (`none`, `allowlist` or `unavailable`) |
 | `coding_session_closed` | a session closes | `reason_code` (below), `calls`, `duration_ms`, `cpu_seconds`; since phase 2b `network`, and, for a session that had the proxy's socket, `egress_requests`, `egress_refused`, `egress_bytes_in`, `egress_bytes_out` |
 | `coding_call_finished` | a coding Action reaches a terminal status | `tool_name`, `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`, `duration_ms` |
+| `coding_push_finished` (phase 2c) | Core reads, at the end of a coding call, a push that the session made during it; one event per push, with the call's Action | `outcome` (`pushed`, `refused`, `rejected`, `failed`), `refusal_code` when refused, `old_commit`, `new_commit` (40 hexadecimal digits each), `pack_bytes`, `duration_ms` |
 | `context_masked` | a mask boundary moves | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_truncated` | a failed summary leaves whole old exchanges out | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_summarised` | a summary is stored | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`, `turn`; the digest is the event's evidence digest |
 
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
-`idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, and since phase 2b `network_changed`; for the Run, `context_exhausted` (an
+`idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` (an
 `agent_run_failed` of spec 014 with that code). `operation` is one of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`. No event holds a command, a path, file
-content, output, a summary's text, an error text or a host name; the proxy's log lines (phase 2b)
-hold the host but never a path, a query, a header value or a body.
+content, output, a summary's text, an error text, a host name or the name of a repository or a
+branch; the proxy's log lines (phase 2b) hold the host but never a path, a query, a header value or
+a body, and the git proxy's (phase 2c) the repository's id and the commit ids but never a token, a
+path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
+`coding_session_closed` the git totals.
 
 ## What the client is told
 
@@ -238,10 +277,31 @@ hold the host but never a path, a query, a header value or a body.
 | `CODING_EGRESS_BYTES_IN`, `CODING_EGRESS_BYTES_OUT`, `CODING_EGRESS_REQUEST_SECONDS` | 2 GiB, 64 MiB, 300 | egress-and-abuse |
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, which it creates in its volume `coding_egress_ca` (an operator's own: both or neither) | egress-and-abuse |
 | `CODING_EGRESS_RUN_DIR` | `/run/coding-egress` (the volume `coding_egress`) | egress-and-abuse |
+| `CODING_GIT_ENABLED`, `CODING_GIT_OWNERS`, `CODING_GIT_DENIED_OWNERS` (phase 2c) | `false`, nobody, nobody | git-push |
+| `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_AUTHOR_NAME`, `CODING_GIT_AUTHOR_EMAIL` (phase 2c) | `projectdavid/`, none, none (both needed when git is on) | git-push |
+| `CODING_GIT_GITHUB_APP_ID`, `CODING_GIT_GITHUB_APP_SLUG`, `CODING_GIT_GITHUB_CLIENT_ID`, `CODING_GIT_GITHUB_PRIVATE_KEY_FILE`, `CODING_GIT_GITHUB_CLIENT_SECRET_FILE` (phase 2c) | none (the operator's app; read by the API only) | git-push |
+| `CODING_GIT_REQUESTS_PER_MINUTE`, `CODING_GIT_MAX_CONNECTIONS`, `CODING_GIT_BYTES_IN` (phase 2c) | 120, 4, 2 GiB | git-push |
+| `CODING_GIT_PUSH_BYTES`, `CODING_GIT_PUSHES_PER_SESSION`, `CODING_GIT_REQUEST_SECONDS`, `CODING_GIT_CLONE_SECONDS` (phase 2c) | 64 MiB, 60, 300, 300 | git-push |
+| `CODING_GIT_LINK_SECONDS`, `CODING_GIT_TOKEN_REFRESH_SECONDS` (phase 2c) | 600, 1,800 | git-push |
+| `CODING_GIT_CONTROL_DIR`, `CODING_GIT_RUN_DIR` (phase 2c) | `/run/coding-git-control` (the volume `coding_git_control`), `/run/coding-git` (the volume `coding_git`) | git-push |
 | `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 | coding-tools |
 | `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
+
+## Tables of phase 2c (proposed)
+
+The first tables of the context `coding`, in the ORM package with a migration, because a link and a
+binding must be facts that Core holds and that neither the sandbox service nor a client can change
+(research D52):
+
+| Table | Columns | Keys and deletion |
+|---|---|---|
+| `coding_git_links` | `id`, `owner_id`, `host`, `account_id`, `login`, `linked_at` | unique (`owner_id`, `host`); deleted with the owner (the erasure's later step) and by the owner |
+| `coding_workspace_repositories` | `thread_id`, `owner_id`, `host`, `repository_id`, `full_name`, `branch`, `base_commit`, `created_at` | key `thread_id`; deleted with the thread, with the workspace (expiry, the owner's delete, a replacing `PUT`) and with the owner |
+
+No column holds a token or a secret. A read of either answers another owner like a missing row
+(principle I).
 
 ## Process invariant
 
@@ -253,15 +313,15 @@ hold the host but never a path, a query, a header value or a body.
 
 | Context | Relationship |
 |---|---|
-| identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission |
-| conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine |
+| identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens |
+| conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c) |
 | agent (004) | the Assistant declares `coding` with its mode and must be in Agent Mode |
 | runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here |
-| ledger (006) | the events above; their detail keys join the allow-list |
+| ledger (006) | the events above, `coding_push_finished` in phase 2c; their detail keys join the allow-list |
 | accounting (007) | the route's attempts; the summary calls of phase 3; the context window of each model; the route's sources and the model limits map (INV-INF-13) |
-| tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b) |
+| tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
-| distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b) |
-| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the reference CLI and its ACP mode later |
-| sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b) |
+| distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b); the git proxy's service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
+| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode later |
+| sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
 | harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay |

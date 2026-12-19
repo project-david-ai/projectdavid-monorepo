@@ -22,6 +22,9 @@ questions:
    an allow-list like Claude Code's was chosen for M4.)
 6. How do client apps (a terminal CLI, a UI, an IDE) reach the coding agent, on the hosted platform
    and on a self-hosted Core with its own models? (Added on 2026-12-17.)
+7. How can a session push its work to the owner's repository without ever holding a credential,
+   and without a way to other repositories, other branches or the history of its own? (Added on
+   2026-12-19, when pushes through a git proxy like Claude Code's were chosen: D49.)
 
 ## 2. What exists (verified on `dev` at `cb63f42`)
 
@@ -270,6 +273,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   not end within 10 seconds with the 502 of a host that cannot be reached, pins nothing, and
   resolves the name again on the next request (INV-COD-15 restated, M-COD15-14 to M-COD15-17).
   `git grep -n 'class DestinationUnresolved' -- apps/core/src/api/entities_api/services/outbound_network_policy.py`.
+- **E48** (on `dev` at `d06c25e`, 2026-12-19, for phase 2c) Core has no client of GitHub and no git
+  credential of any kind: nothing in Core or the ORM package names GitHub's API, its installation
+  tokens or `x-access-token`; the egress proxy refuses git's push service by name; and the ORM
+  declares no table of the context `coding`.
+  `git grep -n -i -e 'api.github.com' -e 'x-access-token' -e 'access_tokens' -- apps/core/src packages/orm/src` (prints nothing);
+  `git grep -n 'GIT_PUSH = ' -- apps/core/src/api/entities_api/egress/rules.py`;
+  `git grep -n -i 'coding' -- packages/orm/src/projectdavid_orm/projectdavid_orm/models.py` (prints nothing).
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -441,6 +451,69 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   results) through `/api/chat`, made a new tool call and answered; an HTTP probe of both faults was
   answered 400 `unknown_parameter` and 502 by the code before the fix and 200 after it, and
   arguments that are not a JSON object 400 `invalid_value` naming `messages`.
+- **O24** (read 2026-12-19) Claude Code's GitHub proxy ([cloud environments](https://code.claude.com/docs/en/cloud-environments),
+  section "GitHub proxy"; [Claude Code in the cloud](https://code.claude.com/docs/en/claude-code-on-the-web);
+  [self-hosted environments, deploy](https://code.claude.com/docs/en/self-hosted-environments-deploy),
+  "Configure git"). In Anthropic-hosted environments "all GitHub operations go through a dedicated
+  proxy that keeps your real GitHub credentials outside the session's VM, independent of the
+  environment's access level"; "the git client inside the VM uses a scoped credential, which the
+  proxy verifies and swaps for your actual GitHub token"; "the proxy rejects branch deletions and
+  pushes of anything other than a branch, such as a tag. It doesn't limit which branches a push can
+  update", for which it points to GitHub's branch protection rules and rulesets; its API requests
+  are served only for the repositories attached to the session (another gets 403), and GitHub's
+  GraphQL endpoint is refused. The credentials stay encrypted on Anthropic's servers and never
+  enter a session's VM. A session that a person started authenticates with that person's stored
+  GitHub authorisation, and an automated one with the organisation's GitHub App installation
+  token; for self-hosted environments the documentation advises minting a short-lived,
+  least-scoped token per session, for the session's repositories only, and refuses deletions and
+  pushes to refs other than branches in the same way.
+- **O25** (read 2026-12-19) GitHub Apps (GitHub's documentation, read from the content files of
+  [github/docs](https://github.com/github/docs), and its REST description,
+  [github/rest-api-description](https://github.com/github/rest-api-description); the documentation
+  site itself was not reachable from the environment of this design). An installation access token
+  is created with `POST /app/installations/{installation_id}/access_tokens`, authenticated as the
+  app by a JSON Web Token signed with its private key, and may be narrowed with `repositories` or
+  `repository_ids` (at most 500) and with `permissions` (a subset of the app's); installation tokens
+  expire one hour after they are created, and `DELETE /installation/token` revokes one. Git over
+  HTTPS takes one as `https://x-access-token:<token>@github.com/<owner>/<repo>.git`, which needs the
+  Contents permission. `GET /repos/{owner}/{repo}/installation` names the app's installation for a
+  repository, and `GET /repos/{owner}/{repo}/collaborators/{username}/permission` gives a user's
+  permission on it (`admin`, `write`, `read` or `none`), with the Metadata permission.
+  `GET /repos/{owner}/{repo}/compare/{basehead}` (`BASE...HEAD`) compares two commits, "equivalent
+  to running the `git log BASE..HEAD` command", and answers a `status` of `ahead`, `behind`,
+  `identical` or `diverged`; an installation token with Contents read may call it. The best
+  practices say that an app that acts for a user should use a user access token, since "otherwise,
+  your app might allow a user to see or do things that they shouldn't", and that an app's private
+  key gives access to every account on which the app is installed. Editing files under
+  `.github/workflows` needs the separate Workflows permission, and GitHub refuses an app's push that
+  creates or changes a workflow file without it ("refusing to allow a GitHub App to create or update
+  workflow ... without `workflows` permission", as reported in issue trackers, for example issue 301
+  of `actions/create-github-app-token`).
+- **O26** (read 2026-12-19) Git's push protocol (`Documentation/gitprotocol-pack.adoc`,
+  `Documentation/gitprotocol-capabilities.adoc` and `builtin/send-pack.c` of
+  [git/git](https://github.com/git/git), branch `master`). A push sends its commands (a creation is
+  `zero-id SP new-id SP name`, a deletion `old-id SP zero-id SP name`, an update
+  `old-id SP new-id SP name`), optional `shallow` lines, then push options or a certificate, then
+  the pack. A client "MUST NOT send a thin pack" when the receiving end advertises `no-thin`, and
+  `send-pack` turns thin packs off when it sees it; a client must not ask for a deletion unless
+  `delete-refs` is advertised; it sends push options only when `push-options` is advertised, and
+  `git push -o` stops with "the receiving end does not support push options" otherwise; with
+  `report-status` the receiving end answers `ok <ref>` or `ng <ref> <reason>` for each ref, and git
+  prints the reason. Before it updates a ref, the receiving end checks "that it hasn't changed while
+  the request was being processed (the obj-id is still the same as the old-id)", so a creation (an
+  old id of zero) cannot replace a branch that exists.
+- **O27** (read 2026-12-19) A GitHub App's user sign-in (the same sources as O25): the browser goes
+  to `https://github.com/login/oauth/authorize` with the app's client id and a `state`; the code
+  that comes back is exchanged with the client id and secret for a user access token, which expires
+  after 8 hours, and its refresh token after 6 months, when expiry is on;
+  `DELETE /applications/{client_id}/token` deletes a user's token. The sign-in takes PKCE (RFC
+  7636): a `code_challenge` with `code_challenge_method` `S256` (`plain` is not supported) in the
+  sign-in address, and the `code_verifier` with the exchange, both "strongly recommended". The
+  installation id that GitHub sends to an app's setup address can be spoofed, so GitHub advises
+  checking it with a user access token before trusting it. A device flow exists and must be turned
+  on for the app.
+- **O28** (read 2026-12-19 on PyPI) `dulwich` 1.2.22, a Python implementation of git that reads and
+  writes pack files, is licensed `Apache-2.0 OR GPL-2.0-or-later`.
 
 ## 4. Decisions
 
@@ -520,7 +593,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   principles IX and VI (plan.md).
 - **D18 Results are exported, not pushed.** The owner exports a diff against the baseline, or an
   archive, as a file of the owner. The platform holds no git credential and pushes nothing; pushing
-  is the client's business.
+  is the client's business. Superseded on 2026-12-19 by D49: the export stays, and is still the
+  default, but a session whose Run asks for it may also push its own branch of its workspace's
+  repository, through a git proxy that holds the credential (phase 2c).
 - **D19 Condensation masks first and summarises second, for coding Runs only.** Masking is
   deterministic, free and as good as summarisation on the evidence (O5); a summary is made only when
   masking is not enough, is billed to the Run's owner, is stored as a thread message and is trusted
@@ -727,22 +802,118 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the call opens a new session with the new policy. Why: a withdrawn permission or a denied host must
   reach a live session, not only the next one, and a session's socket and host list are fixed when it
   opens. The workspace is kept; the shell's state is lost, as with any closed session.
+- **D49 A session may push, through a git proxy of the platform that holds the credential (decided
+  on 2026-12-19; supersedes D18).** A session whose Run asks for it fetches from and pushes to the
+  one repository that its workspace was created from, through the git proxy of
+  contracts/git-push.md, as Claude Code's cloud sessions do through their GitHub proxy (O13, O24).
+  Narrower than Claude Code, and why: one repository that its owner bound (Claude Code serves the
+  repositories attached to the session); one branch that the platform names, created or
+  fast-forwarded only (Claude Code refuses deletions and refs that are not branches but lets a push
+  update any branch, and leaves the rest to GitHub's rules, which a shared service cannot count on
+  its owners to set); and a token minted for each session that can write that repository's contents
+  only (Claude Code swaps a scoped credential for the user's own token). The export of a diff or an
+  archive stays, and stays the default. Why: a result that the owner downloads and applies by hand
+  is the step that pushes remove, and keeping the credential out of the session, as Claude Code
+  does, keeps it out of reach of injected text. Phase 2c builds it, after 2b, with step 3 of the
+  amendment (plan.md). Alternatives: section 9.
+- **D50 The git proxy is a service of its own, run from Core's API image.** `coding-git`, started as
+  `python -m src.api.entities_api.gitproxy` (as D44 for the egress proxy), on a network that reaches
+  the internet only, with the egress proxy's wall and resolvers (D46). Not the egress proxy: it must
+  stay without a credential (INV-COD-16) and it parses every session's traffic, so a token there
+  would sit beside the most exposed code. Not Core's API: it is on the platform's networks and holds
+  the app's key, so the code that parses a guest's packs must not run there. The split: the API
+  holds the key that mints and never sees a guest's bytes; the git proxy parses a guest's bytes and
+  holds only the narrowed tokens of live sessions.
+- **D51 The credential is an installation token of the operator's GitHub App, minted for each
+  session and narrowed to one repository and its contents (proposed on 2026-12-19; M18).** Core
+  mints it after checking the linked account's access, for an hour at most, replaces it within 30
+  minutes and revokes it when the session closes (contracts/git-push.md, section 6). Why: it is the
+  narrowest credential GitHub issues (one repository, one permission, one hour, O25), the only
+  long-lived secret is the app's key, which stays in the API, and Core stores no token of any user.
+  What it costs: GitHub advises a user access token for an action taken for a user, because an
+  installation token could let a user do what they may not (O25); the access check before every
+  token answers that, and an access that the owner loses reaches a live session within 30 minutes.
+  Pushes appear on GitHub as the app's (R19). Alternatives (section 9): the owner's user access
+  token, as Claude Code's sessions use for a person (O24); a fine-grained personal access token;
+  deploy keys.
+- **D52 The owner links an account once and names the repository when creating the workspace; Core
+  holds both, in two tables.** The link proves who the owner is on GitHub through GitHub's own
+  sign-in, completed with the same owner's key and the state's PKCE verifier (R21), and keeps no
+  token. The owner names the repository in the workspace's `PUT`; the model never does; it is bound
+  to the workspace with one branch (contracts/git-push.md, section 2). Both are rows of Core's
+  database (`coding_git_links`, `coding_workspace_repositories`, data-model.md), the first tables of
+  the context `coding`: in the sandbox's workspace metadata a binding would be the sandbox service's
+  word, which an escape into its container could change (R16), and in the thread's metadata it would
+  be a field that a client can write (principle XI). Alternative considered: the repository in the
+  Assistant's declaration, which ties an Assistant to one repository and leaves the workspace's
+  baseline unrelated to it.
+- **D53 Core, not the sandbox service, opens a session's git socket.** The git proxy's control
+  socket is in a volume that only the API and the proxy mount; the sandbox service mounts the
+  per-session sockets read-only and learns a socket's name from the admission answer, never its
+  token (contracts/git-push.md, section 4). Why: for the egress proxy the sandbox service opens each
+  socket with the list that Core gave it, so an escape into its container could choose hosts (R16,
+  T059); a credential that writes must go from Core to the proxy without passing a component that
+  runs beside untrusted code. Alternative considered: T059's design, a grant that Core signs and the
+  sandbox service carries, which would still have to carry the token encrypted to the proxy; a
+  socket between Core and the proxy is simpler and leaves nothing to carry.
+- **D54 One branch per workspace, created or fast-forwarded only, proved from the pushed pack
+  (proposed on 2026-12-19; M19).** The branch is the operator's prefix and the owner's name for it.
+  The proxy rewrites the push advertisement (adds `no-thin`, removes `delete-refs`, `push-options`
+  and `push-cert`, O26), reads the whole push and forwards it only when its one command creates the
+  branch or proves the old commit an ancestor of the new one: from the pack's commits, and where
+  their parents leave the pack, from the host's compare answer for that commit (at most 8 questions
+  a push); a refusal is git's own `ng` report. Why: a person may push review fixes to the agent's
+  branch, and instructions injected into the model to "clean up the history" must not discard them;
+  a name under a prefix is not a name that people give a default or release branch (and Core refuses
+  a binding to the default branch), and owners can name the prefix in their rules. What it costs: a
+  bounded pack reader in the proxy (written for the purpose, or a library such as O28), the proxy's
+  one question to the host's API, and a refusal when neither proves the update, after which the
+  model fetches and merges. Alternative (M19): allow forced updates of the session's own branch, as
+  Claude Code allows any branch update (O24), which needs no pack reader.
+- **D55 The token never carries `workflows`, or any permission but `contents`.** GitHub then refuses
+  a push that adds or changes a workflow file (O25), so injected code can neither add a workflow
+  that runs with the repository's secrets nor change one. What an existing workflow runs on a push
+  is still the agent's code (R17).
+- **D56 A workspace from a repository is a whole clone, made in a one-off sandbox through the git
+  proxy.** It is cloned as an archive is imported, in the guest and never on the host (D16), with a
+  token that can only read and that is revoked when the clone ends. The tree keeps `.git`, so the
+  session works with git as a developer does; the baseline is the checkout without `.git`, so the
+  diff export works as before. Shallow and partial clones are left out of phase 2c: a push from a
+  shallow clone sends `shallow` lines, which the proxy refuses, and a partial clone fetches objects
+  later, which the bounds and the proof would have to cover. A repository larger than the workspace
+  limit cannot be used in phase 2c.
+- **D57 Core records the pushes; the proxy logs the requests.** After each coding call Core reads
+  the session's pushes from the proxy's control socket and writes them as `coding_push_finished`
+  events with the call's Action, and in the call's `coding_result` frame (contracts/git-push.md,
+  section 6). Why: the ledger is Core's, and the end of a call is where Core already writes
+  `coding_call_finished`; the proxy has no database. The events hold commit ids and sizes, never a
+  name or a message (INV-COD-10).
+- **D58 Only github.com in phase 2c.** The app, the sign-in and the proxy's upstream are GitHub's.
+  GitHub Enterprise Server on a private network would need the operator's private origins of
+  principle VI (as T058 does for the egress proxy), and GitLab and Bitbucket have tokens and APIs of
+  their own; they are later steps (tasks T072).
+- **D59 Git is declared like network, and a change closes the session.** `git` (`none`, `fetch`,
+  `push`) is a field of the coding declaration, `fetch` and `push` in build mode only, behind the
+  operator's switch and owner gates, with the same rollout as network (listed owners first). The
+  GitPolicy is computed at each admission, and a live session whose policy changed closes with
+  `git_changed`, as D48 does for network. Build mode only, because a plan-mode session's workspace
+  is read-only, so it could not even fetch.
 
 ## 5. Relation to each bounded context
 
 | Context (spec) | What the design uses | What changes when it is built |
 |---|---|---|
-| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1) |
-| conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3) |
+| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c) |
+| conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c) |
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
-| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3) |
+| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3) |
-| tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) |
+| tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
-| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b) |
-| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); a CLI and its ACP mode later |
-| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028) |
+| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); a CLI and its ACP mode later |
+| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
 
@@ -764,13 +935,18 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - The package tools in use honour the proxy variables and a CA bundle named by a variable (pip, npm,
   git, cargo and Go do); a tool that does not cannot connect at all, which fails closed. Measured in
   phase 2b for pip, git and Python's own client; npm, cargo and Go were not run.
+- For phase 2c, read and not measured (2026-12-19): GitHub narrows an installation token to one
+  repository and the `contents` permission and refuses an app's push of a workflow file without
+  the `workflows` permission (O25); git honours the push advertisement that the git proxy rewrites
+  (O26); and a session can hold its git socket beside its egress socket. Phase 2c measures them with
+  a test app and a test repository before git is offered (tasks T071).
 
 ## 7. Left to the maintainer
 
 The review of this design on 2026-12-17 approved it and its phased plan. It accepted M2, M3, the
 open parts of M4, M7, M10 and M14 as proposed, the maintainer took on the data of M8, and it
-confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal, and
-M17 was added while phase 1 was built.
+confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal,
+M17 was added while phase 1 was built, and M18 and M19 with the design of phase 2c on 2026-12-19.
 
 - **M1** Whether tenant provider keys may use the route on the hosted platform (proposed: no; for
   self-hosted deployments, see M15).
@@ -841,6 +1017,18 @@ M17 was added while phase 1 was built.
   and on the Run path alike (E35). Proposed: yes, as usage attempts of the owner that no billing
   reads, once the accounting scope covers those providers and their workers report the final usage;
   until then the route accounts them as the Run path does, which records nothing.
+- **M18** The credential for pushes (phase 2c). Proposed: installation tokens of the operator's
+  GitHub App, minted for each session and narrowed to one repository's contents (D51). Alternative:
+  a user access token of the owner's linked account, as Claude Code's sessions use for a person
+  (O24) and as GitHub advises for an action taken for a user (O25): it carries the owner's own
+  identity and the organisation's rules for people, but it cannot be narrowed to one repository,
+  lives 8 hours, and needs a refresh token kept for 6 months, so Core would store a long-lived
+  secret for every linked owner.
+- **M19** Forced updates of a session's own branch (phase 2c). Proposed: refused; a push only
+  creates or fast-forwards the branch, proved from its pack and the host's answer (D54).
+  Alternative: allowed, as Claude Code allows any branch update (O24): simpler, with no pack reader
+  in the proxy, and an agent may amend or rebase its own commits; but a forced push can discard
+  commits that a person added to the branch.
 
 ## 8. Risks
 
@@ -859,10 +1047,12 @@ M17 was added while phase 1 was built.
 - **R4 Model quality.** The model's published SWE-bench figures depend on the scaffold (O8); the
   phase 4 comparison is what says whether Core's scaffold is good enough.
 - **R5 Steering by repository content.** A file in the workspace, a downloaded package or a
-  fetched page can contain text that tries to steer the model. The session has no platform
-  credential, edits stay in the workspace, and the owner receives a diff to review; nothing is
-  pushed. With network on, such text cannot add a host (the list is the Run's snapshot), upload,
-  push or send a credential (contracts/egress-and-abuse.md, section 6).
+  fetched page can contain text that tries to steer the model. The session has no credential,
+  edits stay in the workspace, and the owner receives a diff to review, or, with git (phase 2c),
+  commits on the session's own branch of the bound repository, created or fast-forwarded only,
+  which the owner reviews before merging. With network on, such text cannot add a host (the list is
+  the Run's snapshot), upload, push through the egress proxy or send a credential
+  (contracts/egress-and-abuse.md, section 6; contracts/git-push.md, section 7).
 - **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget, the
   condensation, the completion cap and admission before every call bound it; the evaluation reports
   cost per resolved task.
@@ -907,6 +1097,37 @@ M17 was added while phase 1 was built.
   platform through the proxy, but it could carry data out in download URLs (R8). Mitigation now: the
   first wall (gVisor) and the container's own limits; later, a grant that Core signs for each
   session's list and the proxy checks (tasks T059).
+- **R17 Pushed code runs in the repository's automation (phase 2c).** A workflow that runs on a push
+  to any branch runs the agent's commits, so a change that injected text made to a test or a build
+  script runs with the secrets that the workflow is given. Mitigations: no `workflows` permission
+  (D55), a branch prefix that owners can leave out of such workflows or protect with rulesets, the
+  owner gates, the record of every push, and the advice in quickstart.md. What remains: an owner
+  whose push workflows hand secrets to every branch.
+- **R18 The git proxy is a shared point of trust (phase 2c).** It holds the live tokens of the
+  sessions it serves and parses packs that guests made. Mitigations: tokens narrowed, short and
+  revoked at close; the pack reader bounded; no privilege and no route to the platform; nothing
+  stored. What remains: a flaw in the reader exposes the live tokens, each for one repository's
+  contents and for less than an hour.
+- **R19 Pushes are the app's (phase 2c).** GitHub shows the operator's app as the pusher; rules that
+  bind a person's own credentials, such as an organisation's single sign-on authorisation of
+  personal tokens, do not bind the app; and GitHub's limits for an installation are shared by every
+  session that writes to repositories of that installation. Mitigations: the linked account's
+  access is checked before every token, the prefix that rules can name, the bounds, and an
+  organisation's own choice to install the app. What remains: an organisation that relies on rules
+  for people should not install the app, or should restrict it with rulesets.
+- **R20 A sandbox escape reaches the git sockets of live sessions (phase 2c).** A process that
+  escaped into the sandbox service's container can connect to the git sockets of the sessions alive
+  at that moment, each serving one repository and one branch, fast-forward only, within bounds.
+  Mitigations: gVisor first; no token and no control socket in that container (D53); the log. What
+  remains: fast-forward commits on those branches, which their owners review before merging, beside
+  the workspaces that such an escape could already read.
+- **R21 Link confusion (phase 2c).** A sign-in that one owner started and another person completed
+  in their browser would link the second person's GitHub account to the first owner's account. The
+  same holds for a code that leaked from one person's sign-in and is sent with another owner's state
+  (an injected code). Mitigations: the state belongs to the owner who started it, is used once and
+  expires, the completion needs that owner's own key, and the code is exchanged with that state's
+  PKCE verifier, which a code issued for another sign-in does not match (contracts/git-push.md,
+  section 2). What remains: an owner who completes a link in a client that someone else controls.
 
 ## 9. Alternatives considered
 
@@ -955,6 +1176,27 @@ M17 was added while phase 1 was built.
   session, its edits or its plan mode as an agent of the editor. Not chosen (D35).
 - **Provider keys on the self-hosted route now**: they add a second credential path to the route
   (M1) for agents that can already call their provider directly. Left as a later option (M15).
+- **Pushing through the egress proxy, with a credential that it adds for the git host** (like
+  Claude Code's network secrets, O13): one proxy instead of two, but the egress proxy would hold a
+  credential beside every session's traffic, and its rule that no credential passes (INV-COD-16)
+  would end. Rejected for D50.
+- **The owner's user access token** (M18): the owner's own identity on GitHub, as GitHub advises for
+  actions taken for a user (O25), but a token that cannot be narrowed to one repository and a
+  refresh token that Core would keep for months. Not chosen (D51).
+- **A fine-grained personal access token from the owner**: it works with any host that has such
+  tokens, but it is a long-lived secret that the platform would store for each owner, scoped by the
+  owner (often wider than one repository), and its expiry is the owner's choice. Left for the hosts
+  other than GitHub (D58).
+- **Deploy keys over SSH**: one key per repository, write access to every branch and tag, no expiry,
+  and git over SSH, which the platform does not offer. Rejected.
+- **Core pushes on the owner's command** (an export to a branch, made through the host's API from
+  the workspace's diff): no git socket in a session, but the agent can neither fetch, merge nor see
+  the branch it works on, and the commits that the agent made are lost in one commit made through
+  the API. Kept as a possible export format; not chosen for pushes.
+- **Any branch, and forced updates, as Claude Code allows** (O24, M19): fewer refusals and no pack
+  reader, but a push could update a branch that people use or discard their commits. Not chosen
+  (D54).
+- **The repository in the Assistant's declaration**: rejected for D52.
 
 ## 10. Measurements (phase 2a, 2026-12-19)
 

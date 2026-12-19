@@ -1,9 +1,9 @@
 # Quickstart: the coding agent
 
-Phases 1 and 2a are built (sections 1 to 3; the route runs once the operator turns it on, and a
-coding Run needs gVisor in the sandbox, as the Code Interpreter does by default). Each later section
-says how a phase will be used and checked once it is built, so that the design can be judged
-against real use.
+Phases 1, 2a and 2b are built (sections 1 to 3; the route runs once the operator turns it on, and a
+coding Run needs gVisor in the sandbox, as the Code Interpreter does by default). Each later
+section, and phase 2c in section 3 (designed on 2026-12-19), says how a phase will be used and
+checked once it is built, so that the design can be judged against real use.
 
 ## 1. What can be checked today
 
@@ -11,6 +11,7 @@ against real use.
 cd tests/invariants
 python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03)
 python -m pytest test_coding_agent.py               # the proofs of phase 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
+python -m pytest test_coding_egress.py              # the proofs of phase 2b (INV-COD-14 to 17)
 python mutation/run_kill_list.py --context accounting --context identity --context training
 python mutation/run_kill_list.py --context coding   # as an ordinary user, not root
 python -m pytest -m "not mutation"                  # the whole suite without the mutants
@@ -131,6 +132,44 @@ test_coding_egress.py`, the network probes of the real-runtime suite, and, with 
 internet, `cd apps/core && python tests/sandbox_isolation/coding_network.py` once the sandbox image
 exists, never on a host where the stack serves
 ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
+
+### Phase 2c: let the session push its branch (designed, not built)
+
+The operator registers a GitHub App for the deployment (Contents read and write, nothing else, no
+webhook), gives the API its key and client secret as files, sets `CODING_GIT_ENABLED=true` and the
+first owners in `CODING_GIT_OWNERS`, and restarts the API and the git proxy
+([contracts/git-push.md](contracts/git-push.md), section 2;
+[contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4). An owner
+installs the app on the repository, links their GitHub account once, and creates the thread's
+workspace from the repository:
+
+```python
+link = client.git.start_github_link()            # open link["authorize_url"] in a browser
+client.git.complete_github_link(code, state)     # from the client's callback page
+client.workspaces.create_from_repository(thread.id, "github.com/acme/app", branch="fix-parser")
+```
+
+The Assistant declares:
+
+```json
+{"type": "coding", "mode": "build", "git": "push"}
+```
+
+In the session the workspace is a clone on the branch `projectdavid/fix-parser`; the model commits
+and runs `git push`, which creates the branch on GitHub or fast-forwards it, and the call's
+`coding_result` names the push. A tag, another branch, a deletion, a forced push or a push to
+another repository is refused, and git prints the reason. The owner reviews the branch and opens a
+pull request from it.
+
+Before turning `push` on for a repository, its owner checks what a push to `projectdavid/**` starts:
+a workflow that runs on a push to any branch runs the agent's commits with the secrets it is given
+(research R17). Leave the prefix out of such workflows (`branches-ignore: ['projectdavid/**']`), or
+give their secrets only to protected environments, as for an outside contributor's branch. The
+session cannot add or change a workflow file: its token has no `workflows` permission.
+
+The proofs, once built: `cd tests/invariants && python -m pytest test_coding_git.py`, the git probes
+of the real-runtime suite, and the CI job `image`'s pushes through the stack's git proxy to a
+stand-in host (contracts/git-push.md, section 9).
 
 ## 4. Phase 3: long Runs (planned)
 

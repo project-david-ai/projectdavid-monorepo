@@ -6,6 +6,8 @@ and `file_editor` tools (MIT, research O1), because they are proven and familiar
 on agent trajectories; the semantics below are Project David's. Rules: INV-COD-01 and INV-COD-06 to
 INV-COD-11 ([proposed-invariants.md](proposed-invariants.md)). Sessions and workspaces:
 [workspace-session.md](workspace-session.md). Network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md).
+Pushes to the workspace's own repository (phase 2c, designed on 2026-12-19, not built):
+[git-push.md](git-push.md).
 
 ## 1. Declaration
 
@@ -15,6 +17,7 @@ An Assistant declares the coding tool in its `tools`:
 {"type": "coding", "mode": "build"}
 {"type": "coding", "mode": "plan", "environment": "standard"}
 {"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"]}
+{"type": "coding", "mode": "build", "git": "push"}
 ```
 
 | Field | Rule |
@@ -23,6 +26,7 @@ An Assistant declares the coding tool in its `tools`:
 | `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
 | `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact host names of the owner |
+| `git` | optional, phase 2c (proposed): `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` (git-push.md, section 3) |
 
 Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
 and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
@@ -30,13 +34,15 @@ and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order)
 | Case | Text |
 |---|---|
 | more than one `coding` entry | `An Assistant can declare the coding tool only once.` |
-| a field other than the four above | `The coding tool has a field that it does not know.` |
+| a field other than those above | `The coding tool has a field that it does not know.` |
 | a missing or unknown mode | `The coding tool needs a mode: plan or build.` |
 | an environment the deployment does not have | `The coding tool names an environment that this deployment does not have.` |
 | `network` other than `none` or `allowlist`; `allowlist` while the operator's switch is off or the Assistant's owner is not permitted; `allowed_hosts` without `allowlist` | `Network for coding sessions is not enabled.` |
 | a host in `allowed_hosts` that is not an exact name (lower case, a dot, no wildcard, IP literal, port or user information), or `allowed_hosts` that is not a list | `A host in allowed_hosts is not a valid host name.` |
 | more distinct hosts than `CODING_EGRESS_MAX_OWNER_HOSTS` | `Too many hosts in allowed_hosts.` |
 | a host on the operator's deny list | `A host in allowed_hosts is not allowed.` |
+| (phase 2c) `git` other than `none`, `fetch` or `push`; `fetch` or `push` while the operator's git switch is off or the owner is not permitted | `Git for coding sessions is not enabled.` |
+| (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build mode.` |
 | a function of the Assistant's own named `terminal` or `file_editor` | `An Assistant that declares the coding tool cannot have a function named terminal or file_editor.` |
 | an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
 
@@ -50,7 +56,9 @@ is decided again at each call from the snapshot and the operator's settings as t
 the switch or the owner's permission is withdrawn, or a host denied, the instruction block and the
 `terminal` description say what is left, and a live session whose policy changed is closed before
 the call runs, so that the next one opens with the new policy (`network_changed`,
-workspace-session.md, section 3).
+workspace-session.md, section 3). In phase 2c the same holds for git: the GitPolicy is computed at
+each call from the snapshot, the operator's settings, the workspace's repository and the owner's
+link, and a live session whose GitPolicy changed closes with `git_changed` (git-push.md, section 3).
 
 The model is the one the request that drives the Run names, as for every Run: a managed model, a
 provider's model with the owner's own key, or a self-hosted deployment's own model (research D36).
@@ -68,7 +76,8 @@ research E32) is refused with the fixed text `The coding tool needs a model that
 And a short instruction block (the include list of the `coding` type): the workspace path, whether
 there is network and, if there is, the hosts it can download from, the mode, what the environment
 contains, and four habits (view before editing, keep each edit small, run the tests, search with
-`rg`).
+`rg`). In phase 2c it also names the workspace's repository and the session's branch, says whether
+the session may fetch or push, and that a push may only create or fast-forward that branch.
 
 ### `terminal`
 
@@ -129,8 +138,11 @@ In plan mode the `command` enum is `["view"]`.
 - A non-zero exit code is a normal result (outcome `ok`). Search and git run here: the environment
   provides `rg`, `grep`, `find` and `git`. Without network nothing can be fetched; with the
   allow-list (phase 2b), `pip install`, `git clone` and other downloads from the listed hosts work,
-  and nothing can be uploaded or pushed ([egress-and-abuse.md](egress-and-abuse.md)). There is never
-  a credential.
+  and nothing can be uploaded or pushed through the egress proxy
+  ([egress-and-abuse.md](egress-and-abuse.md)). With git (phase 2c), `git fetch` and `git push` of
+  the workspace's own repository go through the git proxy, and a push may only create or
+  fast-forward the session's branch ([git-push.md](git-push.md)). There is never a credential in
+  the session.
 - When the egress proxy refused requests during the call (phase 2b), the fact line says so, with at
   most five host names and the reason, for example
   `[network: 2 requests refused: example.org (not on the allow-list)]` (`and others` when there were
@@ -140,6 +152,10 @@ In plan mode the `command` enum is `["view"]`.
   none, because the deployment has no proxy or the proxy did not open its socket, says
   `[network: not available]` after each `terminal` result. The hosts named reach the client in the
   `coding_result` frame's `refused_hosts`.
+- (phase 2c) A push that the git proxy refuses is reported by git itself, with the proxy's reason
+  (` ! [remote rejected] <ref> (<reason>)`, git-push.md section 8). A session whose Run asks for git
+  and that has none says `[git: not available]` after each `terminal` result. The pushes of a call
+  reach the client in the `coding_result` frame's `pushes`.
 
 ## 4. `file_editor` semantics
 
@@ -203,9 +219,14 @@ outcome only (INV-COD-10).
   Run that does not declare the coding tool and calls either name is refused by the gate that
   exists. Before the names are activated, a read-only audit lists Assistants whose own functions
   use either name (`python -m src.api.entities_api.daemons.coding_tool_names_audit`).
-- **No git credential, no push.** The platform gives a session no credential of any kind, and the
-  egress proxy refuses a push and any credential sent from the guest (phase 2b); the owner takes
-  the result as an exported diff (workspace-session.md, section 2) and pushes it from their side.
+- **Pushes only through the git proxy (phase 2c; research D49 supersedes D18).** The platform
+  gives a session no credential of any kind, and the egress proxy refuses a push and any credential
+  sent from the guest (phase 2b). Without `git` (the default) the owner takes the result as an
+  exported diff (workspace-session.md, section 2) and pushes it from their side. With `git` `push`
+  on a workspace created from a repository, the session pushes its own branch through the git
+  proxy, which adds a credential that the session never sees, narrowed to that repository's
+  contents, and refuses anything but a creation or a fast-forward of that branch
+  ([git-push.md](git-push.md)).
 - **What a client sees (INV-COD-18).** Each call reaches the stream of the request that drives the
   Run as `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`, capped like
   the text the model sees and never stored
