@@ -26,7 +26,7 @@ import jwt
 
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
-from src.api.entities_api.services import coding_git
+from src.api.entities_api.services import coding_egress, coding_git
 
 log = logging.getLogger(__name__)
 
@@ -611,6 +611,13 @@ def _post_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
         ):  # best effort, like the sandbox's notice; the hour bounds a token
             log.warning(
                 "The git sockets of a coding attempt that ended were not closed."
+            )
+        # And its egress sockets, which the sandbox service also closes with the session (T059).
+        try:
+            coding_egress.close_attempt(run_id, attempt_id)
+        except Exception:  # best effort, like the sandbox's notice
+            log.warning(
+                "The egress sockets of a coding attempt that ended were not closed."
             )
 
 

@@ -1,14 +1,18 @@
 """The egress proxy of coding sessions (spec 016 phase 2b; contracts/egress-and-abuse.md).
 
-It listens only on Unix sockets in its run directory, a volume that only the proxy and the
-sandbox service mount, so nothing outside the platform can use it as a proxy (INV-COD-14):
+It listens only on Unix sockets, so nothing outside the platform can use it as a proxy
+(INV-COD-14):
 
-- ``control.sock``: the sandbox service opens a session's socket before the session starts,
-  reads the requests that were refused during each call, and closes the socket when the
-  session closes;
-- ``sessions/<id>/egress.sock``: one per session, mounted alone into that session's sandbox
-  beside the CA's certificate (``ca.pem``). A connection on it is that session's, whatever the
-  guest sends: the proxy never trusts a session name from the guest.
+- ``control.sock`` in its control directory, a volume that only the proxy and Core's API
+  mount: Core opens an attempt's socket for the host list of its admission, after the
+  admission's transaction, and closes it when the attempt ends (tasks T059);
+- ``control.sock`` in its run directory, a volume that only the proxy and the sandbox service
+  mount: the sandbox service reads the requests that were refused during each call and closes
+  a session's socket when the session closes. It never opens one, so a process that escaped
+  into the sandbox's container cannot choose the hosts;
+- ``sessions/<id>/egress.sock`` in the run directory: one per session, mounted alone into that
+  session's sandbox beside the CA's certificate (``ca.pem``). A connection on it is that
+  session's, whatever the guest sends: the proxy never trusts a session name from the guest.
 
 Each connection is a ``CONNECT`` tunnel to one listed host on port 443 (``rules.py``, step 1).
 The proxy ends the guest's TLS with a certificate of the deployment's CA, checks each request
@@ -27,6 +31,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import ssl
 import time
@@ -62,6 +67,12 @@ SESSION_SOCKET = "egress.sock"
 CA_FILE = "ca.pem"
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
 OWNER_HASH = re.compile(r"[0-9a-f]{64}")
+#: Core's key of an attempt's socket (a digest of the Run and a digest of the attempt), and
+#: the part that names the Run.
+ATTEMPT_KEY = re.compile(r"[0-9a-f]{32}:[0-9a-f]{32}")
+RUN_PREFIX = re.compile(r"[0-9a-f]{32}:")
+#: What the sandbox service may ask on its control socket: never ``open``.
+SANDBOX_OPS = frozenset({"status", "take", "close"})
 
 HEAD_LIMIT = 64 * 1024
 READ_SIZE = 64 * 1024
@@ -187,6 +198,9 @@ class Session:
     owner: str
     hosts: HostList
     directory: str
+    #: Core's key of the attempt that the socket was opened for, and the list as Core gave it.
+    key: str = ""
+    listed: tuple = ()
     server: Any = None
     tasks: set = field(default_factory=set)
     window: collections.deque = field(default_factory=collections.deque)
@@ -217,6 +231,7 @@ class EgressProxy:
         self,
         *,
         run_dir: str,
+        control_dir: str,
         bounds: EgressBounds,
         ca: EgressCA,
         resolve: Optional[Resolver] = None,
@@ -225,6 +240,7 @@ class EgressProxy:
         clock: Callable[[], float] = time.monotonic,
     ):
         self.run_dir = run_dir
+        self.control_dir = control_dir
         self.bounds = bounds
         self.ca = ca
         self.resolve = resolve or public_destination
@@ -234,6 +250,7 @@ class EgressProxy:
         self.clock = clock
         self.sessions: dict[str, Session] = {}
         self.control_server: Any = None
+        self.core_server: Any = None
 
     # -- the run directory and the control socket ---------------------------------------------
 
@@ -262,26 +279,56 @@ class EgressProxy:
         os.chmod(
             path, 0o666
         )  # nosec B103 - a socket on a volume that only two services mount
+        # Core's control socket, in a volume that only Core's API and the proxy mount: the only
+        # place where a session's socket is opened (T059).
+        os.makedirs(self.control_dir, mode=0o711, exist_ok=True)
+        core_path = os.path.join(self.control_dir, CONTROL_SOCKET)
+        if os.path.lexists(core_path):
+            os.unlink(core_path)
+        self.core_server = await asyncio.start_unix_server(
+            self._core_control, path=core_path, limit=CONTROL_LIMIT
+        )
+        # Connecting needs write access, and Core's API runs as another user.
+        os.chmod(
+            core_path, 0o666
+        )  # nosec B103 - a socket on a volume that only Core's API and the proxy mount
 
     async def stop(self) -> None:
         for session_id in list(self.sessions):
             await self.close_session(session_id)
-        if self.control_server is not None:
-            self.control_server.close()
-            await self.control_server.wait_closed()
-            self.control_server = None
-        path = os.path.join(self.run_dir, CONTROL_SOCKET)
-        if os.path.lexists(path):
-            os.unlink(path)
+        for server in (self.control_server, self.core_server):
+            if server is not None:
+                server.close()
+                await server.wait_closed()
+        self.control_server = self.core_server = None
+        for directory in (self.run_dir, self.control_dir):
+            path = os.path.join(directory, CONTROL_SOCKET)
+            if os.path.lexists(path):
+                os.unlink(path)
 
     async def _control(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """The sandbox service's control socket."""
+        await self._serve_control(reader, writer, self.command)
+
+    async def _core_control(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """Core's control socket."""
+        await self._serve_control(reader, writer, self.core_command)
+
+    async def _serve_control(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        handler: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
     ) -> None:
         """One request per connection, one JSON line each way."""
         try:
             line = await asyncio.wait_for(reader.readline(), CONTROL_SECONDS)
             request = json.loads(line)
-            answer = await self.command(request if isinstance(request, dict) else {})
+            answer = await handler(request if isinstance(request, dict) else {})
         except (
             ValueError,
             asyncio.TimeoutError,
@@ -298,31 +345,16 @@ class EgressProxy:
             writer.close()
 
     async def command(self, request: dict[str, Any]) -> dict[str, Any]:
+        """The sandbox service's requests: it reads a session's refusals and closes its
+        socket, never opens one (T059)."""
         op = request.get("op")
+        if op not in SANDBOX_OPS:
+            return {"ok": False, "error": "op"}
         if op == "status":
             return {"ok": True, "sessions": len(self.sessions)}
         session_id = request.get("session")
         if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
             return {"ok": False, "error": "session"}
-        if op == "open":
-            owner, hosts = request.get("owner"), request.get("hosts")
-            if not isinstance(owner, str) or not OWNER_HASH.fullmatch(owner):
-                return {"ok": False, "error": "owner"}
-            if (
-                not isinstance(hosts, list)
-                or not hosts
-                or len(hosts) > 2048
-                or not all(operator_entry(host) for host in hosts)
-            ):
-                return {"ok": False, "error": "hosts"}
-            if session_id in self.sessions:
-                return {"ok": False, "error": "exists"}
-            try:
-                await self.open_session(session_id, owner, hosts)
-            except OSError:
-                log.error("A coding session's egress socket could not be made.")
-                return {"ok": False, "error": "socket"}
-            return {"ok": True}
         session = self.sessions.get(session_id)
         if session is None:
             return {"ok": False, "error": "unknown"}
@@ -343,17 +375,80 @@ class EgressProxy:
             return {"ok": True, **(totals or {})}
         return {"ok": False, "error": "op"}
 
+    async def core_command(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Core's requests: an attempt's socket for the host list of its admission, opened or
+        kept, and the sockets of an attempt or a Run closed when they end (T059)."""
+        op = request.get("op")
+        if op == "status":
+            return {"ok": True, "sessions": len(self.sessions)}
+        if op == "open":
+            key, owner, hosts = (
+                request.get("key"),
+                request.get("owner"),
+                request.get("hosts"),
+            )
+            if not isinstance(key, str) or not ATTEMPT_KEY.fullmatch(key):
+                return {"ok": False, "error": "key"}
+            if not isinstance(owner, str) or not OWNER_HASH.fullmatch(owner):
+                return {"ok": False, "error": "owner"}
+            if (
+                not isinstance(hosts, list)
+                or not hosts
+                or len(hosts) > 2048
+                or not all(operator_entry(host) for host in hosts)
+            ):
+                return {"ok": False, "error": "hosts"}
+            for session in self._of_key(key):
+                if session.owner == owner and session.listed == tuple(hosts):
+                    # The attempt's socket for the same list: kept.
+                    return {"ok": True, "session": session.session_id}
+            # Another list, or none yet: the attempt's older socket closes first.
+            for session in self._of_key(key):
+                await self.close_session(session.session_id)
+            session_id = secrets.token_hex(16)
+            try:
+                await self.open_session(session_id, owner, hosts, key=key)
+            except OSError:
+                log.error("A coding session's egress socket could not be made.")
+                return {"ok": False, "error": "socket"}
+            return {"ok": True, "session": session_id}
+        if op == "close_key":
+            key = request.get("key")
+            if not isinstance(key, str) or not ATTEMPT_KEY.fullmatch(key):
+                return {"ok": False, "error": "key"}
+            closed = self._of_key(key)
+        elif op == "close_prefix":
+            prefix = request.get("prefix")
+            if not isinstance(prefix, str) or not RUN_PREFIX.fullmatch(prefix):
+                return {"ok": False, "error": "prefix"}
+            closed = [s for s in self.sessions.values() if s.key.startswith(prefix)]
+        else:
+            return {"ok": False, "error": "op"}
+        for session in closed:
+            await self.close_session(session.session_id)
+        return {"ok": True, "closed": len(closed)}
+
+    def _of_key(self, key: str) -> list[Session]:
+        return [session for session in self.sessions.values() if session.key == key]
+
     # -- sessions ------------------------------------------------------------------------------
 
     async def open_session(
-        self, session_id: str, owner: str, hosts: list[str]
+        self, session_id: str, owner: str, hosts: list[str], *, key: str = ""
     ) -> Session:
         directory = os.path.join(self.sessions_dir, session_id)
         # Mounted alone into the session's sandbox, read-only: the runtime's user lists it and
         # reads the CA's certificate; only the proxy writes it.
         os.mkdir(directory, 0o755)
         os.chmod(directory, 0o755)  # nosec B103 - read-only for others, see above
-        session = Session(session_id, owner, HostList.of(hosts), directory)
+        session = Session(
+            session_id,
+            owner,
+            HostList.of(hosts),
+            directory,
+            key=key,
+            listed=tuple(hosts),
+        )
         try:
             certificate = os.path.join(directory, CA_FILE)
             descriptor = os.open(

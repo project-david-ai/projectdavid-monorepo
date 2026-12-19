@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import dataclass, field
 
 import httpx
+from sandbox.services.coding.egress import SOCKET_NAME as EGRESS_SOCKET
 from sandbox.services.coding.git import admission_git
 
 
@@ -207,7 +208,11 @@ async def admit_coding_call(token: str) -> dict | CodingRefusal:
 
 
 def _egress_policy(value: object) -> dict:
-    """The session's EgressPolicy from Core's answer (phase 2b); anything else is none."""
+    """The session's EgressPolicy from Core's answer (phase 2b): ``allowlist`` with its hosts
+    and the name of the socket that Core opened for it (T059), ``unavailable`` when Core could
+    not open one, and ``none`` for anything else."""
+    if isinstance(value, dict) and value.get("network") == "unavailable":
+        return {"network": "unavailable", "hosts": ()}
     if not isinstance(value, dict) or value.get("network") != "allowlist":
         return {"network": "none", "hosts": ()}
     hosts = value.get("hosts")
@@ -225,7 +230,10 @@ def _egress_policy(value: object) -> dict:
         )
     ):
         return {"network": "none", "hosts": ()}
-    return {"network": "allowlist", "hosts": tuple(hosts)}
+    socket = value.get("socket")
+    if not isinstance(socket, str) or not EGRESS_SOCKET.fullmatch(socket):
+        return {"network": "unavailable", "hosts": ()}
+    return {"network": "allowlist", "hosts": tuple(hosts), "egress_socket": socket}
 
 
 async def report_coding_event(

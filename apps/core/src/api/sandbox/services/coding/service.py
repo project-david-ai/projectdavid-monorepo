@@ -38,6 +38,7 @@ from sandbox.services.isolation import (
 from . import git as session_git
 from . import helper, transfer_guest
 from .egress import (
+    SOCKET_NAME,
     TEXT_NOT_AVAILABLE,
     EgressClient,
     EgressConfigError,
@@ -78,8 +79,10 @@ EventSink = Callable[[str, "CodingSession", dict[str, Any]], Awaitable[None]]
 class CallAdmission:
     """What Core's admission answered for one call: none of it comes from the caller.
 
-    ``network`` and ``hosts`` are the session's EgressPolicy (phase 2b): ``allowlist`` with the
-    host list after the operator's switch, owner gates and deny list, or ``none``. The ``git``
+    ``network``, ``hosts`` and ``egress_socket`` are the session's EgressPolicy (phase 2b):
+    ``allowlist`` with the host list after the operator's switch, owner gates and deny list and
+    the name of the socket that Core opened for it on the egress proxy (T059), ``unavailable``
+    when Core could not open one, or ``none``. The ``git``
     fields are its GitPolicy (phase 2c): the level, the repository, the branch and the name of
     the socket that Core opened for the attempt on the git proxy, never a token.
     """
@@ -93,6 +96,7 @@ class CallAdmission:
     environment: str
     network: str = "none"
     hosts: tuple[str, ...] = ()
+    egress_socket: str = ""
     git: str = "none"
     git_repository: str = ""
     git_repository_id: int = 0
@@ -102,11 +106,16 @@ class CallAdmission:
     git_author_email: str = ""
 
 
-def egress_policy(admission: CallAdmission) -> tuple[str, tuple[str, ...]]:
-    """The EgressPolicy of an admission, in one comparable value (phase 2b)."""
+def egress_policy(admission: CallAdmission) -> tuple:
+    """The EgressPolicy of an admission, in one comparable value (phase 2b): a session whose
+    policy differs from the one it opened with closes with ``network_changed``. The socket's
+    name is part of it, so a session never keeps a socket that Core has replaced (T059).
+    """
+    if admission.network == "unavailable":
+        return "unavailable", ()
     if admission.network != "allowlist" or not admission.hosts:
         return "none", ()
-    return "allowlist", tuple(admission.hosts)
+    return "allowlist", tuple(admission.hosts), admission.egress_socket
 
 
 def refused(text: str, operation: str, outcome: str = "refused") -> dict[str, Any]:
@@ -424,20 +433,29 @@ class CodingService:
     async def _open_network(
         self, admission: CallAdmission, environment: CodingEnvironment
     ) -> tuple[str, str | None]:
-        """The session's network (phase 2b): ``none`` without the allow-list; otherwise its
-        own socket of the egress proxy (``allowlist``), or ``unavailable`` when the proxy or
-        the environment cannot give it one. Nothing is ever sent another way."""
-        if egress_policy(admission)[0] == "none":
+        """The session's network (phase 2b): ``none`` without the allow-list; otherwise the
+        socket that Core opened for it on the egress proxy (``allowlist``), or ``unavailable``
+        when Core, the proxy or the environment cannot give it one. This service never opens a
+        socket itself (T059), and nothing is ever sent another way."""
+        policy = egress_policy(admission)
+        if policy[0] == "none":
             return "none", None
         mount_point = os.path.join(environment.root, "run", "egress")
-        if self.egress is None or not os.path.isdir(mount_point):
-            log.warning("A coding session asked for network; this deployment has none.")
+        if (
+            policy[0] != "allowlist"
+            or self.egress is None
+            or not os.path.isdir(mount_point)
+        ):
+            log.warning("A coding session asked for network; it has none now.")
             return "unavailable", None
-        egress_id = await self.egress.open(admission.owner_id, admission.hosts)
-        if egress_id is None:
+        egress_id = admission.egress_socket
+        # A name, never a path: the directory of that one socket, or no network.
+        if not SOCKET_NAME.fullmatch(egress_id) or not os.path.isdir(
+            self.egress.directory(egress_id)
+        ):
             log.warning(
-                "A coding session asked for network and the egress proxy did not open "
-                "its socket; the session has no network."
+                "A coding session asked for network and the socket that Core opened for it "
+                "is gone; the session has no network."
             )
             return "unavailable", None
         log.info(

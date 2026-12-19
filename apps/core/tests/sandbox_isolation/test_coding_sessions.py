@@ -9,11 +9,12 @@ and a writable root. They also check that closing a session kills every process 
 transfers refuse an archive that climbs out, and that an exported diff applies with git.
 
 Phase 2b gives a session whose Run declares an allow-list one way out: its own socket of the egress
-proxy, mounted into the sandbox, which a relay in the guest serves on loopback. The probes here use
-a stand-in for the proxy (its control protocol, and one socket per session that answers 403 to
-every request), because the question is the path, not the proxy's decisions: the guest still has
-no interface but loopback and no resolver, its socket is the only one it can reach, and a session
-without network has none (the proxy's decisions are proven offline in
+proxy, which Core opened for the attempt and the admission names (T059), mounted into the sandbox,
+which a relay in the guest serves on loopback. The probes here use a stand-in for the proxy (the
+sandbox service's control protocol, which never opens a socket, and one socket per session that
+answers 403 to every request), because the question is the path, not the proxy's decisions: the
+guest still has no interface but loopback and no resolver, its socket is the only one it can
+reach, and a session without network has none (the proxy's decisions are proven offline in
 ``tests/invariants/test_coding_egress.py``, and against the internet in the image job).
 
 Phase 2c gives a session whose workspace is a repository's clone one more socket: its own socket of
@@ -37,6 +38,7 @@ import http.server
 import io
 import json
 import os
+import secrets
 import shutil
 import socket
 import socketserver
@@ -68,6 +70,7 @@ def _admission(
     mode: str = "build",
     run: str = "1",
     hosts: tuple[str, ...] = (),
+    egress_socket: str = "",
     git_socket: str | None = None,
 ):
     from sandbox.services.coding.service import CallAdmission
@@ -95,6 +98,7 @@ def _admission(
         environment="standard",
         network="allowlist" if hosts else "none",
         hosts=hosts,
+        egress_socket=egress_socket,
         **git,
     )
 
@@ -152,8 +156,10 @@ class Coding:
 
 
 class StandInProxy:
-    """The egress proxy's control protocol, and one socket per session that answers 403 to every
-    request and keeps the request's first line (phase 2b)."""
+    """The egress proxy's control protocol for the sandbox service, and one socket per session
+    that answers 403 to every request and keeps the request's first line (phase 2b). Core opens
+    a session's socket (``open``, T059); the sandbox service's control socket refuses to.
+    """
 
     def __init__(self, run_dir: Path):
         self.run_dir = run_dir
@@ -197,15 +203,22 @@ class StandInProxy:
             data += chunk
         return data
 
+    def open(self) -> str:
+        """What Core asks of the proxy after an admission: the attempt's socket, beside the
+        CA's certificate in a directory of its own, whose name the admission carries."""
+        name = secrets.token_hex(16)
+        directory = self.sessions / name
+        directory.mkdir(mode=0o755)
+        (directory / "ca.pem").write_text("stand-in CA certificate\n")
+        self._listen(directory / "egress.sock", self._session)
+        return name
+
     def _control(self, connection: socket.socket) -> None:
         request = json.loads(self._read(connection, b"\n") or b"{}")
         self.ops.append(request.get("op", ""))
         answer: dict = {"ok": True}
-        if request.get("op") == "open":
-            directory = self.sessions / request["session"]
-            directory.mkdir(mode=0o755)
-            (directory / "ca.pem").write_text("stand-in CA certificate\n")
-            self._listen(directory / "egress.sock", self._session)
+        if request.get("op") not in ("status", "take", "close"):
+            answer = {"ok": False, "error": "op"}
         elif request.get("op") in ("take", "close"):
             answer.update(
                 fact="", refused_hosts=[], requests=len(self.first_lines), refused=0
@@ -682,7 +695,10 @@ RESOLVE = (
 def test_a_session_with_network_reaches_only_its_own_proxy_socket_gvisor(
     coding, egress_proxy
 ):
-    admission = _admission("thread_egress", hosts=("pypi.org",))
+    # Core opened the attempt's socket before the call, and the admission names it (T059).
+    admission = _admission(
+        "thread_egress", hosts=("pypi.org",), egress_socket=egress_proxy.open()
+    )
     # The guest's tools go through the relay on loopback, which leads to the session's socket.
     assert _last_line(coding.terminal(admission, PROXY_LINE)) == "2"
     fetched = coding.terminal(admission, FETCH)
@@ -705,8 +721,9 @@ def test_a_session_with_network_reaches_only_its_own_proxy_socket_gvisor(
         admission, "ls /sys/class/net 2>/dev/null | grep -v '^lo$' | wc -l"
     )
     assert _last_line(interfaces) == "0", interfaces["text"]
-    # The proxy's own control socket is out of reach: only the session's socket is mounted.
-    assert egress_proxy.ops[0] == "open" and egress_proxy.ops.count("open") == 1
+    # The proxy's own control socket is out of reach: only the session's socket is mounted. The
+    # sandbox service only read the session's refusals and never asked for a socket.
+    assert egress_proxy.ops and "open" not in egress_proxy.ops
     coding.run(coding.service.close_run(admission.run_id, "run_ended"))
     assert egress_proxy.ops[-1] == "close"
 
@@ -723,7 +740,9 @@ def test_a_session_without_network_has_no_socket_and_no_proxy_gvisor(
 
 
 def test_a_session_whose_proxy_is_missing_has_no_network_and_says_so_gvisor(coding):
-    admission = _admission("thread_proxy_missing", hosts=("pypi.org",))
+    admission = _admission(
+        "thread_proxy_missing", hosts=("pypi.org",), egress_socket="0" * 32
+    )
     result = coding.terminal(admission, "echo hello")
     assert result["text"].rstrip().endswith("[network: not available]"), result["text"]
     assert _last_line(coding.terminal(admission, PROXY_LINE)) == "0"

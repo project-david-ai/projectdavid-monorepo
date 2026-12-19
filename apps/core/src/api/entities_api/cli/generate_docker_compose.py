@@ -307,6 +307,10 @@ services:
       # mount it. The app's private key and client secret are files that the API alone mounts
       # when an operator turns git on (CODING_GIT_GITHUB_PRIVATE_KEY_FILE, .env.example).
       - coding_git_control:/run/coding-git-control
+      # The egress proxy's control socket for Core (spec 016, tasks T059): the API opens each
+      # coding session's egress socket there, for the host list of the session's admission,
+      # and only the API and the proxy mount it; the sandbox never does.
+      - coding_egress_control:/run/coding-egress-control
     depends_on:
       db:
         condition: service_healthy
@@ -398,7 +402,7 @@ services:
       # container until their retention ends; only the sandbox mounts it.
       - coding_workspaces:/app/coding_workspaces
       # The egress proxy's sockets (phase 2b), read-only: a session whose Run has network gets
-      # its own socket from here, and the service asks the proxy for it.
+      # its own socket from here, which the API opened for the session's admission.
       - coding_egress:/run/coding-egress:ro
       # The git proxy's sockets (phase 2c), read-only: a session whose Run asks for git gets its
       # own socket from here, which the API opened with the session's grant.
@@ -484,11 +488,13 @@ services:
       - /tmp
     volumes:
       - coding_egress:/run/coding-egress
+      - coding_egress_control:/run/coding-egress-control
       - coding_egress_ca:/var/lib/coding-egress-ca
     # Only the proxy's own settings, never the whole .env: it holds no credential.
     environment:
       - CODING_EGRESS_ENABLED
       - CODING_EGRESS_RUN_DIR
+      - CODING_EGRESS_CONTROL_DIR
       - CODING_EGRESS_CA_CERT_FILE
       - CODING_EGRESS_CA_KEY_FILE
       - CODING_EGRESS_REQUESTS_PER_MINUTE
@@ -597,6 +603,7 @@ volumes:
   ollama_data:
   coding_workspaces:
   coding_egress:
+  coding_egress_control:
   coding_egress_ca:
   coding_git_control:
   coding_git:

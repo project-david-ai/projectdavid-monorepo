@@ -17,7 +17,7 @@ from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.models.models import Action
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run, Thread, User
-from src.api.entities_api.services import coding_git, coding_tool
+from src.api.entities_api.services import coding_egress, coding_git, coding_tool
 from src.api.entities_api.services.erasure_state import PENDING, erasure_state
 from src.api.entities_api.services.generated_artifact_registration import (
     ArtifactExecution,
@@ -386,6 +386,15 @@ def _admit_coding_call(claims: dict):
     )
     if git["level"] != coding_git.NONE:
         answer["git"] = git
+    # The session's egress socket (phase 2b), opened by Core alone, for the host list of this
+    # admission and after its transaction: the sandbox service mounts the socket that the
+    # answer names and can never open one for hosts of its own choosing (T059, INV-COD-14).
+    answer["egress"] = coding_egress.session_egress(
+        answer["egress"],
+        owner_id=answer["owner_id"],
+        run_id=answer["run_id"],
+        attempt_id=answer["attempt_id"],
+    )
     track_authenticated_request(answer["owner_id"])
     return answer
 

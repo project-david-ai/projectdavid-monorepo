@@ -34,7 +34,12 @@ async def _wait_for_stop() -> None:
 
 
 async def serve(settings: ProxySettings, ca: EgressCA) -> None:
-    proxy = EgressProxy(run_dir=settings.run_dir, bounds=settings.bounds, ca=ca)
+    proxy = EgressProxy(
+        run_dir=settings.run_dir,
+        control_dir=settings.control_dir,
+        bounds=settings.bounds,
+        ca=ca,
+    )
     await proxy.start()
     log.info("The egress proxy of coding sessions is ready.")
     try:
@@ -44,8 +49,9 @@ async def serve(settings: ProxySettings, ca: EgressCA) -> None:
 
 
 def prepare_run_dir(path: str, user: int, group: int) -> None:
-    """The sockets' volume belongs to the proxy's user, who sets its mode once it is that user
-    (``EgressProxy.start``): root here needs only CHOWN, not FOWNER."""
+    """A volume of the proxy's sockets (the sessions' and the sandbox's, or Core's) belongs to
+    the proxy's user, who sets its mode once it is that user (``EgressProxy.start``): root here
+    needs only CHOWN, not FOWNER."""
     os.makedirs(path, mode=0o755, exist_ok=True)
     info = os.stat(path)
     if (info.st_uid, info.st_gid) != (user, group):
@@ -88,6 +94,7 @@ def main() -> int:
         install()
         verify()
         prepare_run_dir(settings.run_dir, *UNPRIVILEGED)
+        prepare_run_dir(settings.control_dir, *UNPRIVILEGED)
         drop_privileges(*UNPRIVILEGED)
     except (WallError, OSError) as error:
         log.error("The egress proxy does not start: %s", error)
