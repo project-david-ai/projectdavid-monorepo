@@ -332,7 +332,7 @@ def inside() -> int:
 # --- on the host -----------------------------------------------------------------------------------
 
 PROXY_SIDE = r"""
-import json, socket
+import json, socket, time
 from src.api.entities_api.egress.wall import REFUSED_NETWORKS, refused, verify
 status = dict(line.split(":", 1) for line in open("/proc/1/status") if ":" in line)
 result = {
@@ -347,13 +347,24 @@ except Exception as error:
     result["wall"] = str(error)
 result["public_reachable"] = not refused("1.1.1.1")
 names = {}
-for name in ("pypi.org", "api", "sandbox", "db", "redis"):
-    try:
-        socket.getaddrinfo(name, 443)
-        names[name] = "resolved"
-    except OSError:
-        names[name] = "unresolved"
+# A public name gets a few tries: a resolver's passing failure says nothing of the wall. The
+# stack's names get one, and the error says whether the name is unknown or the lookup failed.
+for name, tries in (("pypi.org", 5), ("api", 1), ("sandbox", 1), ("db", 1), ("redis", 1)):
+    for attempt in range(1, tries + 1):
+        try:
+            socket.getaddrinfo(name, 443)
+            names[name] = "resolved"
+            break
+        except OSError as error:
+            names[name] = f"unresolved ({error})"
+            if attempt < tries:
+                time.sleep(1)
+    result.setdefault("tries", {})[name] = attempt
 result["names"] = names
+if names["pypi.org"] != "resolved":
+    result["resolver"] = [
+        line.strip() for line in open("/etc/resolv.conf") if line.strip()[:1] not in ("", "#")
+    ]
 print(json.dumps(result))
 """
 
@@ -484,7 +495,7 @@ def host(arguments: argparse.Namespace) -> int:
             "it resolves public names and none of the stack's",
             names.get("pypi.org") == "resolved"
             and all(
-                names.get(name) == "unresolved"
+                str(names.get(name)).startswith("unresolved")
                 for name in ("api", "sandbox", "db", "redis")
             ),
             names,
