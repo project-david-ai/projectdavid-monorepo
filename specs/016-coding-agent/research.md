@@ -321,6 +321,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   before it raises; the first is left as it is, and both clients keep the printed logs off
   standard output (D77, D78).
   `git grep -n 'print(' -- packages/common/src/projectdavid_common/utilities/logging_service.py`.
+- **E54** (found while checking what a CLI session leaves on the deployment, after T044) The
+  workspaces client left its own files in the owner's Files: `upload_directory` uploaded the
+  packed directory and `download_diff` exported the diff to a file on each call, and neither
+  deleted its file, whose id the caller never learns. Core's import copies the archive into the
+  workspace before it answers, and an export is an ordinary file of the owner with no expiry
+  (`workspaces_router.py`), so a CLI session left one archive, and one diff for each turn, in the
+  owner's list of files, for good. Both methods now delete their file once Core has answered the
+  import, whatever the answer, or once the diff is read; a delete that fails is logged and never
+  hides the answer. `export` still keeps its file, which is the caller's.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1151,8 +1160,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   clone of the checkout's GitHub remote, from its upstream branch, and the CLI prints the session's
   branch. The SDK's printed logs (E53) go nowhere unless `--verbose` sends them to standard error.
   The SDK gains `workspaces.download_diff_bytes` (the diff as it is, for a binary patch), and a
-  stream that Core refuses carries Core's text. Why not a package of its own: the SDK holds every
-  call already, and a console script adds nothing to install.
+  stream that Core refuses carries Core's text. The directory's archive and each diff's export
+  are deleted once used, so a session leaves no file in the owner's Files (E54). Why not a
+  package of its own: the SDK holds every call already, and a console script adds nothing to
+  install.
 - **D78 The ACP mode as built (T046), with two changes to D35.** `projectdavid-code --acp` serves ACP
   version 1 through `agent-client-protocol` 1.x, an optional dependency (`projectdavid[acp]`). A
   session is a new thread whose workspace is the session's directory packed; its id is the

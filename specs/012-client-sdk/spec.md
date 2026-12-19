@@ -124,4 +124,7 @@ Full model: [data-model.md](data-model.md).
   joins the `dev` extra so that CI tests it). With them come `workspaces.download_diff_bytes` (a
   diff as it is, for binary patches) and a change to `stream_inference_response`: a stream that
   Core refuses now raises with Core's text in its response, where the response had no body before.
-  No status and no route is added, and PI-11 is unchanged.
+  `workspaces.upload_directory` and `workspaces.download_diff` now delete the file that each made
+  for its own use (the uploaded archive, the exported diff) once Core has answered; before, every
+  call left one in the owner's Files (016 research E54). No status and no route is added, and PI-11
+  is unchanged.

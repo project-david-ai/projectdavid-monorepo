@@ -32,10 +32,10 @@ rest of what a coding client needs exists.
 |---|---|---|
 | `client.workspaces.create(thread_id)` | `PUT /v1/threads/{thread_id}/workspace` with `{}` | the status |
 | `client.workspaces.import_archive(thread_id, file_id)` | `PUT` with `{"source_file_id": ...}` | the status |
-| `client.workspaces.upload_directory(thread_id, path, include_ignored=False, include_git=False)` | packs a local directory into a `.tar.gz` (in a git repository, the files git lists as tracked or as untracked and not ignored; otherwise every file; never `.git` unless asked), uploads it through the Files service and imports it; refuses before uploading when the archive is over the workspace limit | the status |
+| `client.workspaces.upload_directory(thread_id, path, include_ignored=False, include_git=False)` | packs a local directory into a `.tar.gz` (in a git repository, the files git lists as tracked or as untracked and not ignored; otherwise every file; never `.git` unless asked), uploads it through the Files service and imports it, then deletes the uploaded archive, whatever the import's answer (research E54); refuses before uploading when the archive is over the workspace limit | the status |
 | `client.workspaces.retrieve(thread_id)` | `GET .../workspace` | the status, or `None` |
 | `client.workspaces.export(thread_id, format="diff")` | `POST .../workspace/export` (`diff` or `archive`) | the file's id |
-| `client.workspaces.download_diff(thread_id)` | an export as a diff, then the file's content | the diff's text |
+| `client.workspaces.download_diff(thread_id)` | an export as a diff, then the file's content; the exported file is deleted once read (E54) | the diff's text |
 | `client.workspaces.download_diff_bytes(thread_id)` | the same (added with the CLI, T044) | the diff's bytes, as they are, for a binary patch |
 | `client.workspaces.delete(thread_id)` | `DELETE .../workspace` | `None` |
 
@@ -406,6 +406,9 @@ As built (research D77):
   files changed since refuses the new diff and stays as it is.
 - `--push` takes the current branch's upstream remote (else `origin`), on GitHub, and the upstream
   branch as the base; it needs build mode and a new thread.
+- A session leaves no file in the owner's Files: the packed checkout and each turn's exported diff
+  are deleted once Core has used them (research E54). The thread stays, and so does its workspace
+  until the workspace expires, for `--continue`.
 - Exit codes: 0 when the Run completed, 1 when it did not or a diff did not apply, 2 for a usage
   error, 130 when interrupted.
 
