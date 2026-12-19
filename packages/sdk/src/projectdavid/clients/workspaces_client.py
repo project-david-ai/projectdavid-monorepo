@@ -179,7 +179,8 @@ class WorkspacesClient(BaseAPIClient):
         not ignored (``include_ignored=True`` takes every file); elsewhere every file. ``.git``
         is left out unless ``include_git=True``. ``max_bytes`` is the deployment's
         ``CODING_WORKSPACE_BYTES``: a directory that holds more is refused before anything is
-        uploaded (Core refuses it too).
+        uploaded (Core refuses it too). The uploaded archive is deleted from the Files service
+        once Core has answered the import, whatever the answer: the workspace holds its own copy.
         """
         directory = os.path.abspath(path)
         if not os.path.isdir(directory):
@@ -212,7 +213,10 @@ class WorkspacesClient(BaseAPIClient):
             uploaded.raise_for_status()
         file_id = uploaded.json()["id"]
         logging_utility.info("Workspace archive uploaded as file %s", file_id)
-        return self.import_archive(thread_id, file_id)
+        try:
+            return self.import_archive(thread_id, file_id)
+        finally:
+            self._discard(file_id)
 
     def retrieve(self, thread_id: str) -> Optional[Dict[str, Any]]:
         """The workspace's status (sizes and times), or ``None`` when the thread has none."""
@@ -243,13 +247,19 @@ class WorkspacesClient(BaseAPIClient):
         return self.download_diff_bytes(thread_id).decode("utf-8", "replace")
 
     def download_diff_bytes(self, thread_id: str) -> bytes:
-        """The workspace's changes as a diff, byte for byte: what ``git apply`` should get."""
+        """The workspace's changes as a diff, byte for byte: what ``git apply`` should get.
+
+        The exported file is deleted from the Files service once read (``export`` keeps it).
+        """
         file_id = self.export(thread_id, format="diff")
-        response = self.client.get(
-            f"/v1/files/{file_id}/base64", timeout=TRANSFER_TIMEOUT
-        )
-        response.raise_for_status()
-        return base64.b64decode(response.json()["base64"])
+        try:
+            response = self.client.get(
+                f"/v1/files/{file_id}/base64", timeout=TRANSFER_TIMEOUT
+            )
+            response.raise_for_status()
+            return base64.b64decode(response.json()["base64"])
+        finally:
+            self._discard(file_id)
 
     def delete(self, thread_id: str) -> None:
         """Remove the workspace; refused (409) while a coding session works on it."""
@@ -258,6 +268,24 @@ class WorkspacesClient(BaseAPIClient):
             return None
         response.raise_for_status()
         return None
+
+    def _discard(self, file_id: str) -> None:
+        """Delete a file that this client made for its own use; a failure is logged, not raised.
+
+        Its caller never learns the file's id, so nobody else would delete it: every import from
+        a directory and every diff would otherwise stay in the owner's Files.
+        """
+        try:
+            response = self.client.delete(f"/v1/files/{file_id}")
+        except httpx.HTTPError as exc:
+            logging_utility.warning(
+                "File %s was not deleted: %s", file_id, type(exc).__name__
+            )
+            return
+        if response.is_error and response.status_code != 404:
+            logging_utility.warning(
+                "File %s was not deleted (HTTP %s)", file_id, response.status_code
+            )
 
 
 def _detail(response: httpx.Response) -> Optional[str]:

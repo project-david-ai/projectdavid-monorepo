@@ -122,6 +122,8 @@ def test_a_run_packs_the_repository_streams_its_events_and_applies_after_a_yes(
     assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
     assert git(repo, "rev-list", "--count", "HEAD").strip() == "1"
     assert git(repo, "status", "--porcelain") == " M calc.py\n"
+    # Neither the packed checkout nor the diff stays in the owner's Files.
+    assert deployment.left_files() == []
 
 
 def test_the_diff_is_applied_only_after_the_user_says_yes(repo, deployment, cli):
@@ -158,6 +160,7 @@ def test_continue_keeps_the_thread_and_applies_only_what_is_new(repo, deployment
     # The same diff again: nothing new to apply.
     assert cli("anything else?", "--continue", "--yes", cwd=repo) == 0
     assert "No changes since the diff that was applied" in cli.err
+    assert len(deployment.deleted_files) == 4 and deployment.left_files() == []
 
 
 def test_continue_never_applies_over_local_changes(repo, deployment, cli):

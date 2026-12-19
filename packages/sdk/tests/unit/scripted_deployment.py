@@ -131,6 +131,8 @@ class ScriptedDeployment:
         self.messages: Dict[str, Dict[str, Any]] = {}
         self.runs: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, bytes] = {}
+        #: The ids of the uploads and exports that were deleted, in turn.
+        self.deleted_files: List[str] = []
         #: The frames of every Run's stream: dicts, or {"stall": seconds}.
         self.frames: List[Dict[str, Any]] = []
         #: The diffs that the exports answer, in turn; the last one repeats.
@@ -177,6 +179,11 @@ class ScriptedDeployment:
 
     def new_id(self, prefix: str) -> str:
         return f"{prefix}_{next(self._ids)}"
+
+    def left_files(self) -> List[str]:
+        """The uploads and exports that are still stored: what the owner's Files would list."""
+        stored = list(self.uploads) + list(self.files)
+        return [file_id for file_id in stored if file_id not in self.deleted_files]
 
     # -- the routes -------------------------------------------------------------------------
 
@@ -243,9 +250,20 @@ class ScriptedDeployment:
             self.files[file_id] = diff
             return 201, {"file_id": file_id}
         found = re.fullmatch(r"/v1/files/([^/]+)/base64", path)
-        if method == "GET" and found and found.group(1) in self.files:
+        if (
+            method == "GET"
+            and found
+            and found.group(1) in self.files
+            and found.group(1) not in self.deleted_files
+        ):
             content = base64.b64encode(self.files[found.group(1)]).decode("ascii")
             return 200, {"file_id": found.group(1), "base64": content}
+        found = re.fullmatch(r"/v1/files/([^/]+)", path)
+        if method == "DELETE" and found:
+            if found.group(1) not in self.left_files():
+                return 404, {"detail": "File not found"}
+            self.deleted_files.append(found.group(1))
+            return 200, {"id": found.group(1), "object": "file", "deleted": True}
 
         if method == "POST" and path == "/v1/messages":
             message = {
@@ -326,6 +344,8 @@ class ScriptedDeployment:
         }
         files: Dict[str, bytes] = {}
         if "source_file_id" in body:
+            if body["source_file_id"] not in self.left_files():
+                return 404, {"detail": "File not found"}
             archive = self.uploads[body["source_file_id"]]
             with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
                 for member in bundle.getmembers():

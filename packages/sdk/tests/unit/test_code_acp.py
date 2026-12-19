@@ -269,6 +269,8 @@ def test_a_prompt_streams_the_run_and_its_changes_apply_once_allowed(
     assert (repo / "calc.py").read_text() == AFTER
     assert git(repo, "status", "--porcelain") == " M calc.py\n"
     assert git(repo, "rev-list", "--count", "HEAD").strip() == "1"
+    # Neither the packed checkout nor the diff stays in the owner's Files.
+    assert deployment.left_files() == []
 
 
 def test_changes_not_allowed_stay_in_the_workspace_and_are_offered_again(
@@ -310,6 +312,7 @@ def test_changes_not_allowed_stay_in_the_workspace_and_are_offered_again(
     )
     assert (repo / "calc.py").read_text() == AFTER
     assert (repo / "NOTES.md").read_text() == "add() adds.\n"
+    assert deployment.left_files() == []
 
 
 def test_plan_mode_changes_nothing_and_asks_nothing(repo, deployment, agent):
