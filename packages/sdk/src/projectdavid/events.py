@@ -38,6 +38,11 @@ class StreamEvent:
             "CodeStatusEvent": "code_status",
             # Shell/computer tool lifecycle — mirrors CodeStatusEvent
             "ShellStatusEvent": "shell_status",
+            # The coding tool's calls (spec 016, INV-COD-18)
+            "CodingCallEvent": "coding_call",
+            "CodingOutputEvent": "coding_output",
+            "CodingEditEvent": "coding_edit",
+            "CodingResultEvent": "coding_result",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -320,6 +325,64 @@ class ComputerGeneratedFileEvent(StreamEvent):
     url: Optional[str] = None
     base64_data: Optional[str] = None
     context: Optional[str] = None
+
+
+# ── Coding tool events (spec 016, phase 2a) ────────────────────────────────────
+#
+# One coding call of a Run that declares the coding tool arrives as a CodingCallEvent, then
+# CodingOutputEvents (terminal) or a CodingEditEvent (file_editor), then a CodingResultEvent.
+# They reach only the stream of the request that drives the Run and are never stored: a client
+# that needs them later reads the thread's tool messages instead.
+
+
+@dataclass
+class CodingCallEvent(StreamEvent):
+    """A coding call starts: the command (terminal) or the path (file_editor)."""
+
+    action_id: Optional[str] = None
+    tool: str = ""
+    operation: str = ""
+    mode: str = ""
+    command: Optional[str] = None
+    path: Optional[str] = None
+
+    def __str__(self):
+        return self.command if self.command is not None else (self.path or "")
+
+
+@dataclass
+class CodingOutputEvent(StreamEvent):
+    """A piece of a terminal command's output, terminal control sequences removed."""
+
+    action_id: Optional[str] = None
+    content: str = ""
+
+    def __str__(self):
+        return self.content
+
+
+@dataclass
+class CodingEditEvent(StreamEvent):
+    """A file_editor change, as a unified diff of the file."""
+
+    action_id: Optional[str] = None
+    path: str = ""
+    operation: str = ""
+    diff: str = ""
+
+    def __str__(self):
+        return self.diff
+
+
+@dataclass
+class CodingResultEvent(StreamEvent):
+    """A coding call ends: ok, running (still running), refused or failed."""
+
+    action_id: Optional[str] = None
+    outcome: str = ""
+    exit_code: Optional[int] = None
+    duration_ms: Optional[int] = None
+    truncated: bool = False
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────
