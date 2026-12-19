@@ -79,6 +79,9 @@ lifecycle_revision = load(
 erasure_revision = load(
     "erasure_revision", "migrations/versions/e2b9a7d40c15_vector_erasure_cutoffs.py"
 )
+billing_revision = load(
+    "billing_revision", "migrations/versions/c5e3a9138b72_vector_billing_transport.py"
+)
 URL = "/vector-stores/store/"
 FILE = dict(file_id="raw-file", file_name="raw.txt", file_path="files/raw.txt")
 RAW = dict(texts=["café"], vectors=[[1.0, 0.0]], metadata=[{}])
@@ -247,6 +250,13 @@ def migrate(c):
         assert not sa.inspect(c).has_table(cutoffs.name)
         erasure_revision.upgrade()
         assert not compare_metadata(ctx, latest)
+        assert billing_revision.down_revision == erasure_revision.revision
+        billing_revision.upgrade()
+        vector_inventory.billing_transport_tables(latest)
+        assert not compare_metadata(ctx, latest)
+        billing_revision.downgrade()
+        billing_revision.upgrade()
+        assert not compare_metadata(ctx, latest)
 
 
 @pytest.fixture(scope="session")
@@ -368,6 +378,8 @@ def api(schema, monkeypatch):
             manager.client.close()
             with schema.begin() as db:
                 for table in (
+                    "pd_storage_billing_intents",
+                    "pd_storage_billing_owners",
                     "pd_vector_erasure_cutoffs",
                     "pd_inventory_pauses",
                     "pd_raw_receipts",

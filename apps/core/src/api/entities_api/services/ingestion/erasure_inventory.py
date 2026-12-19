@@ -118,6 +118,16 @@ def prepare_erasure_accounting(db, payer, *, newly_quarantined):
 
 def assert_erasure_accounted(db, payer):
     """Never remove storage locators while logical accounting is unresolved."""
+    from .storage_entitlement import owner
+
+    meter = owner(db, payer)
+    if meter is not None:
+        require(
+            meter.phase == "terminated"
+            and meter.binding_digest
+            and meter.indexed_bytes == 0,
+            "enrolled storage wallet close evidence unresolved",
+        )
     if not schema_available(db):
         require(not cutoff_available(db), "incomplete vector erasure schema")
         return
@@ -127,6 +137,13 @@ def assert_erasure_accounted(db, payer):
         not snapshot.live and not any(snapshot.totals.values()),
         "vector erasure inventory remains",
     )
+    if meter is not None:
+        require(
+            receipt is not None
+            and meter.cursor_us == receipt.at_us
+            and meter.ack_seq == snapshot.event_count,
+            "storage closure mismatch",
+        )
     if receipt is not None:
         require(
             receipt.accounted and snapshot.last_us <= receipt.at_us,
