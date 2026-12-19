@@ -2,12 +2,14 @@
 
 Sections 2 and 3 (the SDK's workspace client and the coding frames) were built for phase 2a on
 2026-12-19 (tasks T027, T028), and what section 4 marks phase 2a or 2b in those phases (tasks T029,
-T054 and T037); the rest is as proposed. Added on 2026-12-17 in the review of this design (research D29 to
-D37, M15 and M16 decided the same day): a client app (a terminal CLI, a UI or an IDE) must be able
-to drive the coding agent, on the hosted platform and on a self-hosted Core alike. Rules:
-INV-COD-18, INV-INF-13 and INV-TRN-03 ([proposed-invariants.md](proposed-invariants.md)). The
-routes it relies on: [workspace-session.md](workspace-session.md), [coding-tools.md](coding-tools.md)
-and [chat-completions.md](chat-completions.md).
+T054 and T037); what is marked phase 2c was designed on 2026-12-19 (research D49 to D59,
+[git-push.md](git-push.md)) and is not built; the rest is as proposed. Added on 2026-12-17 in the
+review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
+terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
+a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
+([proposed-invariants.md](proposed-invariants.md)). The routes it relies on:
+[workspace-session.md](workspace-session.md), [coding-tools.md](coding-tools.md) and
+[chat-completions.md](chat-completions.md).
 
 ## 1. Two kinds of client
 
@@ -34,6 +36,21 @@ rest of what a coding client needs exists.
 | `client.workspaces.download_diff(thread_id)` | an export as a diff, then the file's content | the diff's text |
 | `client.workspaces.delete(thread_id)` | `DELETE .../workspace` | `None` |
 
+Phase 2c (proposed) adds the owner's link to a GitHub account and a workspace cloned from a
+repository (git-push.md, section 2):
+
+| Method | What it does | Returns |
+|---|---|---|
+| `client.git.start_github_link()` | `POST /v1/git/links/github` | the sign-in address and its expiry, for the client to open in a browser |
+| `client.git.complete_github_link(code, state)` | `POST /v1/git/links/github/complete`, with the code and the state that the client's callback page received | the link |
+| `client.git.retrieve_github_link()` | `GET /v1/git/links/github` | the link, or `None` |
+| `client.git.delete_github_link()` | `DELETE /v1/git/links/github` | `None` |
+| `client.workspaces.create_from_repository(thread_id, repository, branch=None, base=None)` | `PUT .../workspace` with `{"repository": ..., "branch": ..., "base": ...}` | the status, with the repository, the branch and the base commit |
+
+The callback page that receives the code belongs to the client (a page of a UI, or a listener of a
+CLI on the user's own machine) and is the address that the operator registered for the app; the
+client completes the link with the owner's own key, never with another's.
+
 Used as they are: `client.assistants.create_assistant(..., tools=[{"type": "coding", "mode":
 "build"}], agent_mode=True)`, the thread, message, file and Run methods, and the event stream
 (`stream_events`). The `coding` type joins the shared list of platform tools in
@@ -50,7 +67,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | `coding_call` | `action_id`, `tool`, `operation`, `mode`, and `command` (for `terminal`) or `path` (for `file_editor`) | `CodingCallEvent` |
 | `coding_output` | `action_id`, `content`: a piece of the command's output, terminal control sequences removed | `CodingOutputEvent` |
 | `coding_edit` | `action_id`, `path`, `operation`, `diff`: the change as a unified diff | `CodingEditEvent` |
-| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call | `CodingResultEvent` |
+| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call; in phase 2c `pushes`: one entry per push of the call, with the branch, the outcome (`pushed`, `refused`, `rejected` or `failed`) and the old and new commit ids | `CodingResultEvent` |
 
 - The frames go only to the stream of the request that drives the Run, whose key is the Run's
   owner's, as every frame does today. They are never stored or logged; the record keeps only the
@@ -73,6 +90,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | Coding Runs (Core's agent, phases 2a and 3) | any model of the Run path that has a tool loop: a managed model, billed from the owner's credit, or a provider's model with the owner's own key (research D36, E32) | the same, plus the deployment's own open models: its vLLM deployments of Hugging Face models, its fine-tuned models (each for its owner only, INV-TRN-03) and its Ollama models (research E28, E33) |
 | Sessions | gVisor (spec 013) | the same; a host that cannot run gVisor refuses every coding call, and the sandbox's doctor command says why (research E29) |
 | Network for sessions (phase 2b) | the egress proxy | the same service, in every compose file that the platform ships (below); off until the operator turns it on |
+| Pushes from sessions (phase 2c, proposed) | the git proxy, with the platform's GitHub App | the same service, in every compose file that the platform ships; off until the operator turns it on, with a GitHub App that the operator registers for the deployment (below) |
 | The OpenAI-compatible route (phase 1) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below) |
 | Condensation (phase 3) | windows from the managed registry | windows from the deployments' records or the operator's map of model limits (below) |
 
@@ -134,6 +152,14 @@ anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
 - A stack without the proxy, or whose sandbox lacks the mount, gives its sessions no network: they
   fail closed, each `terminal` result of a session that asked for network says
   `[network: not available]`, and the sandbox service says at start-up that no egress proxy answers.
+- Phase 2c (proposed): every compose file that the platform ships gains the service `coding-git`,
+  which runs the git proxy from Core's API image on a network of its own (`coding_git_network`),
+  with the volume `coding_git` for the sessions' git sockets (the sandbox mounts it read-only) and
+  the volume `coding_git_control` for its control socket, which the API mounts and no other service
+  does; the API also mounts the files of the operator's app (its private key and client secret).
+  The env examples document the switches, the app's settings and the bounds, with git off. As for
+  the egress proxy, the launcher needs no change, and an upgraded stack's local compose copy needs
+  the API's and the sandbox's new mounts by hand (research E45).
 - An upgraded stack keeps its local copy of the compose file: the launcher's reconciliation adds the
   new service, volumes, network and environment names in its overlay, but never an item of a list
   of an existing service, on purpose (research E45). The operator adds the sandbox's two volume lines
@@ -219,6 +245,82 @@ without network. To give them the allow-list:
    `docker compose rm -sf coding-egress`. The two volumes may stay; removing `coding_egress_ca`
    removes the CA.
 
+### Pushes for a deployment with a compose file of its own (phase 2c, proposed)
+
+Git stays off until the operator turns it on, so a deployment that does nothing keeps sessions that
+cannot push. The build of phase 2c will carry the final steps, as the constitution's development
+workflow asks of a control that lives in deployment configuration; as designed:
+
+1. **Images and the app.** The API and sandbox images of the release that carries phase 2c (the git
+   proxy is Core's code in the API image; the sandbox image's coding root has the `/run/git` mount
+   point). Register a GitHub App for the deployment: repository permissions Contents (read and
+   write) and nothing else (Metadata read comes with it), no webhook, no device flow, the callback
+   address of the client's link page, and installation on the accounts that should use it. Generate
+   its private key and a client secret, and store both as files that only the API mounts.
+2. **The exact change** to the compose file (or its override), the same as the shipped files:
+
+   ```yaml
+   services:
+     api:
+       volumes:
+         - coding_git_control:/run/coding-git-control                       # added
+         - ./secrets/github-app.pem:/run/secrets/github-app.pem:ro           # added, the app's key
+         - ./secrets/github-app-client-secret:/run/secrets/github-app-client-secret:ro  # added
+     sandbox:
+       volumes:
+         - coding_git:/run/coding-git:ro                                      # added
+       environment:
+         - CODING_GIT_RUN_DIR                                                 # added
+     coding-git:                                                             # added
+       image: <the API image of the release>
+       restart: always
+       user: "0:0"
+       entrypoint: ["python", "-m", "src.api.entities_api.gitproxy"]
+       command: []
+       working_dir: /app
+       cap_drop: [ALL]
+       cap_add: [NET_ADMIN, CHOWN, SETUID, SETGID]
+       security_opt: ["no-new-privileges:true"]
+       read_only: true
+       tmpfs: [/tmp]
+       volumes:
+         - coding_git:/run/coding-git
+         - coding_git_control:/run/coding-git-control
+       environment: [CODING_GIT_ENABLED, CODING_GIT_RUN_DIR, CODING_GIT_CONTROL_DIR,
+         CODING_GIT_REQUESTS_PER_MINUTE, CODING_GIT_MAX_CONNECTIONS, CODING_GIT_BYTES_IN,
+         CODING_GIT_PUSH_BYTES, CODING_GIT_PUSHES_PER_SESSION, CODING_GIT_REQUEST_SECONDS]
+       dns: [1.1.1.1, 8.8.8.8]
+       networks: [coding_git_network]
+   volumes:
+     coding_git:
+     coding_git_control:
+   networks:
+     coding_git_network:
+       driver: bridge
+   ```
+
+   No other service joins `coding_git_network` or mounts the two volumes, and the proxy gets no
+   `env_file` and no file of the app. The API reads the switches, the app's settings and the prefix
+   (`CODING_GIT_ENABLED`, `CODING_GIT_OWNERS`, `CODING_GIT_DENIED_OWNERS`,
+   `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_GITHUB_*`, `CODING_GIT_AUTHOR_*`) from its own
+   configuration.
+3. `docker compose up -d --no-deps api sandbox coding-git`; then, to turn git on,
+   `CODING_GIT_ENABLED=true` for the API and the proxy, `CODING_GIT_OWNERS` with the first owners,
+   and `up -d --no-deps api coding-git`.
+4. **Read-only checks**, which print names, never values: the merged configuration's `coding-git`
+   service (user, capabilities, read-only root, networks, environment names, no `env_file`), the
+   targets of the API's and the sandbox's volumes, the proxy's last log lines (`ready` or `off`),
+   the members of `coding_git_network` (the proxy alone) and the control socket seen from the API's
+   container.
+5. **Credentials to rotate**: the app's private key (generate a new one in the app's settings, put
+   it in place, restart the API, then delete the old key) and its client secret, the same way. A
+   token that the proxy held is valid for at most an hour and is revoked when its session closes;
+   restarting the proxy drops every token it holds.
+6. **Rollback.** `CODING_GIT_ENABLED=false` for the API and the proxy (Core closes every git socket
+   and revokes every token; an Assistant that declares git can be updated only with `git` removed),
+   or the compose file from its copy and `docker compose up -d --no-deps api sandbox`, then
+   `docker compose rm -sf coding-git`. Links and bindings stay in the database, unused.
+
 Measured: the CI job `image` runs the shipped compose file's proxy service with the real internet
 (egress-and-abuse.md, section 8). Not run: a deployment's own compose file, Docker Engine before
 28.0, rootless Docker and Docker Desktop.
@@ -245,6 +347,11 @@ the SDK's settings). `--continue` sends the next message on the same thread, so 
 the conversation carry over (research D14). An interrupted CLI (Ctrl-C, a lost connection) cancels
 the Run (research E31); it says so, applies nothing, and `--continue` picks the work up from the
 workspace.
+
+With phase 2c the CLI may offer `--push` for a repository whose remote is on GitHub: it creates the
+workspace from that repository instead of uploading it, declares `git` `push`, and at the end prints
+the session's branch for the user to fetch and review instead of applying a diff. The CLI itself
+still never commits or pushes.
 
 ## 6. Editors
 

@@ -7,20 +7,21 @@
 **Tests**: requested for every phase that builds code (every proposed invariant needs a test and a
 required mutant when it is catalogued).
 
-**Organization**: Phase 0 is this change: the design, done. Phases 1 to 4 are the five pull requests
-of [plan.md](plan.md) (phase 2 is two: 2a and 2b), each into `dev`, each green, none merged by its
-author; phase 2b joined phase 2a's pull request, which was still open, under the rule of one open
-pull request into `dev`. The reference CLI is a later phase. The context `coding` entered the catalogue with phase
+**Organization**: Phase 0 is the design, done (T001 to T005, and T060 for phase 2c on 2026-12-19).
+Phases 1 to 4 are the pull requests of [plan.md](plan.md) (phase 2 is three: 2a, 2b and 2c), each
+into `dev`, each green, none merged by its author; phase 2b joined phase 2a's pull request, which
+was still open, under the rule of one open pull request into `dev`. The reference CLI is a later
+phase. The context `coding` entered the catalogue with phase
 2a (T017, 2026-12-19); phase 2b (T031) and phase 3 (T041) add their rules to it, and the phase 1
 rules entered the contexts `identity`, `accounting` and `training` (T015). The
 cross-context order in [001 tasks](../001-platform-baseline/tasks.md) is updated by the phase that
-catalogues each rule. The follow-ups at the end are the maintainer's decisions M1 to M16 of
+catalogues each rule. The follow-ups at the end are the maintainer's decisions M1 to M19 of
 [research.md](research.md); none blocks phase 1.
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US11)
+- **[Story]**: the user story in spec.md (US1 to US12)
 
 ## Phase 0: Design (this change, done)
 
@@ -29,6 +30,8 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 - [X] T003 Write spec.md (11 user stories, 38 requirements, 12 success criteria), plan.md (constitution check, the proposed amendment of IX and VI in two steps, the five pull requests and the later CLI), data-model.md, quickstart.md and the contracts of each phase, egress-and-abuse.md and clients-and-self-hosting.md included
 - [X] T004 Write the proposed rules (INV-IAM-10, INV-INF-08 to 13, INV-TRN-03, INV-COD-01 to 18, PI-16) and the proposed gaps PG-01 and PG-02, each with its planned proof and required mutants (contracts/proposed-invariants.md)
 - [X] T005 Record the decisions D1 to D37, the maintainer items M1 to M16 and the risks R1 to R15 (research.md); revise the design for the allow-listed network (D17, M4), for client apps and self-hosted deployments (D29 to D34), for the route's sources on self-hosted deployments (D31, M15) and for the step after the CLI for editors (D35, M16), all decided on 2026-12-17; record the review of the design on 2026-12-17 (M2, M3, M4, M7, M8, M10 and M14)
+
+- [X] T060 [US12] Design phase 2c, pushes from coding sessions through a git proxy of the platform (decided on 2026-12-19, superseding D18): contracts/git-push.md; the revisions of spec.md (User Story 12, FR-039 to FR-047, SC-013), plan.md (the 2c pull request and step 3 of the amendment, proposed as 4.0.0), data-model.md (GitAccountLink, the binding, two proposed tables, GitPolicy, GitGrant, `coding_push_finished`), quickstart.md and the contracts of phases 2a and 2b; research E48, O24 to O28, D49 to D59, M18, M19 and R17 to R21; INV-COD-19 to 24 proposed (contracts/proposed-invariants.md)
 
 ## Phase 1: the OpenAI-compatible route (US1, US2, US3, US10; one pull request)
 
@@ -91,6 +94,20 @@ by measurement) is not yet measured for the route.
 - [ ] T058 [US8] Offer the proxy the operator's private origins that principle VI allows (an exact origin with its networks, as for MCP servers), so that a session can download from a registry or a git host inside the operator's own network; until then the proxy refuses every private address (found while building phase 2b, INV-COD-15)
 - [ ] T059 [US8] Bind each session's host list to the Run that declared it: Core signs the session's EgressPolicy (a grant with the session, the owner's hash, the list and an expiry) with a key that only Core and the proxy hold, and the proxy opens a socket only for a valid grant, so that a process that escaped into the sandbox's container cannot choose the hosts (found while building phase 2b, research R16)
 
+## Phase 2c: pushes from coding sessions through a git proxy (US12, US10; one pull request; designed on 2026-12-19)
+
+- [ ] T061 Apply step 3 of the amendment (principles IX and VI, and the invariants lines of I and V) from plan.md, with the Sync Impact Report; catalogue INV-COD-19 to 24 in `coding`; restate INV-COD-01, 02, 04, 14 and 16; update specs 002 (erasure deletes the link), 003 (the binding goes with its thread), 006 (the new event and keys), 009 (the git proxy as a caller of the outbound policy), 011 (the self-host stack's new service), 012 (the SDK's methods and event) and 013 (the session's git socket, the clone in a one-off sandbox)
+- [ ] T062 [US12] The tables `coding_git_links` and `coding_workspace_repositories` in the ORM package, with their migration; deletion with the owner, the thread and the workspace (INV-COD-22, INV-COD-04)
+- [ ] T063 [US12] Core's client of the operator's GitHub App: the app's JSON Web Token from the key file, a repository's installation, an account's permission, installation tokens narrowed to one repository and to `contents` read or write, revocation, the sign-in's code exchange and the user token's deletion; no token stored or logged; the app's settings read by the API only (INV-COD-23)
+- [ ] T064 [US12] The link routes: start (the state in Redis, hashed, used once, 10 minutes), complete with the owner's own key, read, delete; deleting the link closes the owner's git sockets (INV-COD-22)
+- [ ] T065 [US12] A workspace from a repository: the `PUT` body and its checks with one text for every unavailable repository, the clone in a one-off sandbox through a git socket with a read token, the session's branch checked out or made from `base`, the baseline without `.git`, the binding, the status fields, the clone's bounds (INV-COD-22, INV-COD-03)
+- [ ] T066 [US12] The git proxy (`src/api/entities_api/gitproxy`, service `coding-git`): the control socket for Core only and the per-session sockets, the egress proxy's wall and resolvers, the repository and service checks, guest credentials refused, the advertisement rewritten, the push read whole and checked with a bounded pack reader (one command, the session's branch, no deletion, no `shallow` lines, options or certificate, a creation or a fast-forward proved from the pack and, where the chain of parents leaves it, the host's compare answer), the token added, principle VI and the pin, verified TLS, no redirect, the `ng` report and the fixed texts (INV-COD-20, INV-COD-21)
+- [ ] T067 [US12] Session side: the `git` field and its refusals, the GitPolicy in the admission answer (the socket's name, never the token), `git_changed`, the git socket mounted alone at `/run/git` with `--host-uds=open`, the relay on the guest's loopback port 3129, the `insteadOf` and author variables, the instruction block's git sentences, `[git: not available]` (INV-COD-01, INV-COD-19)
+- [ ] T068 [US12] Tokens over a session's life: minted after the admission's transaction, checked before each mint, replaced at `CODING_GIT_TOKEN_REFRESH_SECONDS`, revoked when the session closes, the link is deleted, the owner enters erasure or the switch is turned off (INV-COD-23)
+- [ ] T069 [US12] Bounds and record: the proxy's bounds and log; `coding_push_finished` written by Core at the end of each call; `pushes` in `coding_result`; the session events' git fields and their keys in the ledger's allow-list (INV-COD-24, INV-COD-18)
+- [ ] T070 [P] [US10] [US12] Self-host stack and SDK, phase 2c part: the `coding-git` service, its network and its two volumes in every compose file that the platform ships and in the generated one, the API's mounts, the env examples with git off, the steps for a deployment with its own compose file and its own GitHub App; `client.git`, `workspaces.create_from_repository` and `CodingResultEvent.pushes` with their tests (FR-047; specs 011 and 012)
+- [ ] T071 Tests: `tests/invariants/test_coding_git.py` (the decision table with packs that real git makes, a stand-in host, a canary token, a scripted GitHub API), the probes in a real gVisor session, the CI job `image`'s clone and pushes through the stack's git proxy to a stand-in host, required mutants; before git is offered, one push to a test repository through a test app, which checks the token's narrowing and the refusal of a workflow file (SC-013), and a measurement of a clone and a push against the bounds
+
 ## Phase 3: condensation for coding Runs (US6, US10; one pull request)
 
 - [ ] T039 [US6] The budget from the managed registry's window, or `MODEL_LIMITS`, or `CODING_DEFAULT_CONTEXT_WINDOW`; the measured size from the provider's reported prompt size and an estimate; the trigger and the target (contracts/context-condensation.md, section 1)
@@ -104,11 +121,12 @@ by measurement) is not yet measured for the route.
 
 ## Later phases (not planned in detail)
 
-- [ ] T044 [US11] The reference CLI `projectdavid-code` in the SDK package: pack the repository, run, stream the events, confirm, `git apply`; `--plan`, `--network`, `--model`, `--continue`; never commits or pushes; tests against a scripted deployment (FR-038, research D34)
+- [ ] T044 [US11] The reference CLI `projectdavid-code` in the SDK package: pack the repository, run, stream the events, confirm, `git apply`; `--plan`, `--network`, `--model`, `--continue`, and, after phase 2c, `--push` (the session pushes its own branch and the CLI prints it); never commits or pushes itself; tests against a scripted deployment (FR-038, research D34)
 - [ ] T045 Approve mode, explorer sub-runs, steering, and coding Runs that go on when their stream closes (M13)
 - [ ] T046 [US11] The CLI's ACP mode (`projectdavid-code --acp`, ACP v1 through the protocol's Python SDK): sessions, the coding events as tool-call updates with diffs and output, plan and build as session modes, cancellation, and the diff applied through the editor's permission request and file writes; tests against a scripted ACP client (FR-038, research D35, M16)
-- [ ] T047 Credentials for private registries and repositories, added by the egress proxy to requests for their own hosts (like Claude Code's network secrets), and a caching mirror in front of the default registries (research R10)
+- [ ] T047 Credentials for private registries, and for repositories other than a workspace's own (which phase 2c serves through the git proxy), added by the egress proxy to requests for their own hosts (like Claude Code's network secrets), and a caching mirror in front of the default registries (research R10)
 - [ ] T048 Responses API and Anthropic Messages adapters; provider keys on the route, hosted or self-hosted (M1, M15)
+- [ ] T072 Pushes to other git hosts: GitHub Enterprise Server (through the operator's private origins of principle VI, as T058), GitLab and Bitbucket, with tokens of their own; and opening a pull request from the session's branch (research D58)
 - [ ] T049 If VS Code, Cursor and Windsurf users need more than the ACP client extensions give: a VS Code extension over the CLI's event stream, published to the Marketplace and to Open VSX; tools that run on the user's own machine would need their own design (M16)
 
 ## Dependencies
@@ -116,12 +134,15 @@ by measurement) is not yet measured for the route.
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
   015's registry if it has landed. Phase 2b needs phase 2a. Phase 3 needs phase 2a. Phase 4 needs
   phases 1, 2a and 3 (phase 1 for arm A, phases 2a and 3 for arm B; both arms run without network).
-  The CLI (T044) needs phase 2a, and phase 2b for `--network`; its ACP mode (T046) needs the CLI.
+  Phase 2c needs phase 2b (merged), whose socket mounting and wall it reuses. The CLI (T044) needs
+  phase 2a, and phase 2b for `--network`; its ACP mode (T046) needs the CLI.
 - Inside phase 1: T006 and T007 first; T008 to T012 and T014 then; T015 closes the pull request.
 - Inside phase 2a: T017 first; T018, then T020 and T022, then T023 and T024; T028 after T024;
   T019, T021, T025 to T027 and T029 in parallel; T030 closes the pull request.
 - Inside phase 2b: T031 first; T032, then T033 and T034; T035 to T037 in parallel; T038 closes the
   pull request.
+- Inside phase 2c: T061 first; T062 and T063, then T064 and T065; T066; T067 and T068 after T063 and
+  T066; T069; T070 in parallel; T071 closes the pull request.
 
 ## Follow-ups for the maintainer (research.md, section 7)
 
@@ -141,4 +162,5 @@ by measurement) is not yet measured for the route.
 - Open: M1 tenant provider keys on the hosted platform's route; M5 retention and size; M6 session
   limits (measured in phase 2a, research section 10); M9 reasoning text on the route (built as proposed, behind one constant); M11 condensation
   for ordinary Runs; M12 the allow-listed environments; M13 the later phases; M17 metering calls to
-  the deployment's own models (found while building phase 1).
+  the deployment's own models (found while building phase 1); M18 the credential for pushes and
+  M19 forced updates of a session's own branch (both with the design of phase 2c, 2026-12-19).

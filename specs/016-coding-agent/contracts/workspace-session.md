@@ -5,18 +5,22 @@ on the same day (tasks T031 to T038). A workspace holds a thread's coding files;
 gVisor sandbox with a persistent shell that works on them for one attempt of one Run. Rules:
 INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
 run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
-A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md). The SDK's methods for
-the workspace routes: [clients-and-self-hosting.md](clients-and-self-hosting.md), section 2.
+A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md). A workspace created from
+a repository and a session's git socket (phase 2c, designed on 2026-12-19, not built):
+[git-push.md](git-push.md). The SDK's methods for the workspace routes:
+[clients-and-self-hosting.md](clients-and-self-hosting.md), section 2.
 
 ## 1. Where things run
 
 | Step | Runs in | Never runs in |
 |---|---|---|
 | archive extraction (import) | a one-off sandbox execution: archive read-only, tree and baseline writable | the host |
+| clone of a repository (phase 2c) | a one-off sandbox execution whose only way out is a git socket that Core opened for it: tree and baseline writable | the host |
 | `terminal`, `file_editor`, search | the session sandbox: environment root read-only, tree writable (build) or read-only (plan), private `/tmp` | the host |
 | diff or archive (export) | a one-off sandbox execution: tree and baseline read-only, output writable | the host |
 | undo history, metadata, retention, deletion | the sandbox service on the host, on paths it made itself | the guest |
 | network requests (phase 2b, network on) | the egress proxy container, reached only through the session's own socket | the guest's own network, the sandbox service, the host's network |
+| git fetches and pushes of the workspace's repository (phase 2c, git on) | the git proxy container, reached only through the session's own git socket; the credential is added there | the guest, the sandbox service, the host's network, the egress proxy |
 
 The host never opens, lists or follows a path inside the tree (INV-COD-03): the bytes it stores for
 undo come back from the guest helper as data, and the files it deletes are whole directories that
@@ -43,13 +47,14 @@ is 503 `Coding workspaces are not available.`
 
 | Route | Body | Answer |
 |---|---|---|
-| `PUT /v1/threads/{thread_id}/workspace` | `{"source_file_id": "<id>"}` to import an archive, or `{}` for an empty workspace | the status below; replaces an existing workspace |
+| `PUT /v1/threads/{thread_id}/workspace` | `{"source_file_id": "<id>"}` to import an archive, `{}` for an empty workspace, or (phase 2c) `{"repository": "github.com/<owner>/<name>", "branch": "<name>", "base": "<branch>"}` to clone a repository (git-push.md, section 2) | the status below; replaces an existing workspace |
 | `GET /v1/threads/{thread_id}/workspace` | none | the status below, or 404 when there is none |
 | `POST /v1/threads/{thread_id}/workspace/export` | `{"format": "diff"}` or `{"format": "archive"}` | 201 `{"file_id": "<id>"}`: a file of the owner in the Files service |
 | `DELETE /v1/threads/{thread_id}/workspace` | none | 204 |
 
 Status: `{"thread_id", "state", "bytes", "files", "created_at", "last_used_at", "expires_at",
-"session_live", "source_sha256"}`. No path or content.
+"session_live", "source_sha256"}`, and in phase 2c `"repository"`, `"branch"` and `"base_commit"`
+(`null` unless the workspace was cloned from a repository). No path or content.
 
 Import rules: the source must be a file of the caller (checked by the Files service), a `.tar`,
 `.tar.gz`, `.tgz` or `.zip` of at most `CODING_WORKSPACE_BYTES` unpacked; an archive with an
@@ -66,7 +71,9 @@ paths relative to the workspace root and every `.git` directory left out; an arc
 of the tree. Both are stored through the Files service as files of the owner, by Core, which
 receives the bytes from the export execution, as `workspace-<thread id>.diff.txt` (the Files
 service knows no `.diff`, research E40) and `workspace-<thread id>.tar.gz`; an export larger than
-the Files service accepts is refused with 413.
+the Files service accepts is refused with 413. For a workspace cloned from a repository (phase 2c)
+the baseline is the checkout without `.git`, so the diff holds every change since the clone,
+committed or not; the archive holds the tree with its `.git`, which carries no credential.
 
 ## 3. Sessions
 
@@ -90,6 +97,14 @@ A session is opened by the first coding call of an attempt, after that call is a
   socket, the session opens without network, and the fact line of each `terminal` result says
   `[network: not available]`; nothing is sent another way. The session's opening event says which
   (`network`: `none`, `allowlist` or `unavailable`).
+- with git (phase 2c), Core opens the session's git socket on the git proxy's control socket after
+  the admission's transaction has ended, with the session's grant and token, and gives the sandbox
+  service the socket's name in the admission answer; the sandbox service mounts that session's git
+  directory alone at `/run/git` (read-only) and starts the session with `--host-uds=open`. If the
+  workspace has no repository, the owner no link, the access check fails, a token cannot be minted
+  or the deployment has no git proxy, the session opens without git and the fact line of each
+  `terminal` result says `[git: not available]`. The opening event says which (`git`: `none`,
+  `fetch`, `push` or `unavailable`).
 
 ### Living
 
@@ -111,6 +126,7 @@ The session closes, and every process in it is killed, at the first of:
 | `lifetime` | open for `CODING_SESSION_LIFETIME_SECONDS` (14,400) |
 | `limit` | memory, processes, disk or CPU time over the session's limits |
 | `network_changed` | (phase 2b) the EgressPolicy of a call's admission differs from the one the session opened with (a switch, a permission or a list changed); it closes before the call runs, and the call opens a new session with the new policy (research D48) |
+| `git_changed` | (phase 2c) the GitPolicy of a call's admission differs from the one the session opened with (a switch, a permission, the link or the workspace's repository changed); as for `network_changed` (research D59) |
 | `sandbox_error` | the sandbox failed |
 
 Core asks the sandbox service to close a session when the attempt ends, once the ending has
@@ -118,7 +134,9 @@ committed (as built, the Run's status change asks after its commit, and the engi
 older attempt's session once a takeover has committed);
 that request is best effort, so the sandbox service also refuses and closes on the next admission
 that fails, and sweeps idle and over-age sessions on its own. The erasure drain closes the owner's
-sessions first (`erasure`, research D41).
+sessions first (`erasure`, research D41). In phase 2c Core also closes a session's git socket, which
+revokes its token, when the attempt ends and when the sandbox service reports the session's closing,
+whatever its reason; the token's hour bounds a socket whose closing was never reported.
 
 ## 4. Admission of every call
 
@@ -135,7 +153,11 @@ The answer carries the owner, the workspace, the mode and the environment taken 
 snapshot, and, in phase 2b, the session's EgressPolicy: `{"network": "none"}`, or `allowlist`
 with the session's hosts (the operator's default list less the deny list, plus the owner's
 additions less the deny list), after the operator's switch and owner gates as they are at that
-admission (egress-and-abuse.md, section 4). None of it comes from the token or the request. A refused admission executes nothing, and closes the session
+admission (egress-and-abuse.md, section 4), and, in phase 2c, the session's GitPolicy:
+`{"git": "none"}`, or `fetch` or `push` with the repository's full name, the session's branch and
+the git socket's name, never the token. Core mints, checks and hands the token to the git proxy
+after the admission's transaction has ended, never under the Run's row lock (git-push.md, section
+6). None of it comes from the token or the request. A refused admission executes nothing, and closes the session
 of that attempt if one is live (INV-COD-05, PI-16).
 
 ## 5. Environments
@@ -158,9 +180,10 @@ An environment is a prepared, read-only root filesystem that the operator lists 
   writable by the service is refused when the service starts.
 - An environment adds no network (a session's network is its declaration's, phase 2b), no
   credential and no host path. The guest sees its root read-only, the workspace, a private `/tmp`
-  (which holds `HOME`), its own `/proc` and, with network on, its egress socket and the CA
-  certificate at `/run/egress`. A root that holds a socket file is refused when the service starts,
-  so the only host socket a session can reach is its own.
+  (which holds `HOME`), its own `/proc`, with network on, its egress socket and the CA
+  certificate at `/run/egress`, and, with git (phase 2c), its git socket at `/run/git`. A root that
+  holds a socket file is refused when the service starts, so the only host sockets a session can
+  reach are its own.
 
 ## 6. Limits (the defaults as built; measured in phase 2a, research section 10)
 
@@ -192,7 +215,11 @@ sandbox directories from fixed roots and refuses while the sandbox is busy, gain
 workspace root, so the deletion stays a later, retryable step as principle II requires. From the
 erasure's quarantine on, no session is admitted. A session's network ends with it (phase 2b):
 closing a session closes its socket of the egress proxy and its tunnels at once, so no request of
-the proxy outlives the erasure's wait.
+the proxy outlives the erasure's wait. In phase 2c a workspace's repository binding is deleted with
+the workspace, in each of these ways; the owner's erasure also deletes the owner's link, and closing
+a session closes its git socket and revokes its token, so no request of the git proxy outlives the
+erasure's wait either (a push cut in the middle may or may not have reached the host, whose branch
+tells which).
 
 ## 8. Record
 
@@ -200,4 +227,6 @@ Every call is an Action of the Run, recorded by the harness; the coding events o
 (`coding_session_opened`, `coding_session_closed`, `coding_call_finished`) add the session's facts,
 its CPU seconds included. No event or log line holds a command, a path, file content, output or an
 error text (INV-COD-10). With network on, the proxy logs one line per request and the closing event
-holds the session's totals (egress-and-abuse.md, section 4).
+holds the session's totals (egress-and-abuse.md, section 4). With git (phase 2c), the git proxy logs
+one line per request, Core records each push as a `coding_push_finished` event of the call's
+attempt, and the closing event holds the session's git totals (git-push.md, section 6).
