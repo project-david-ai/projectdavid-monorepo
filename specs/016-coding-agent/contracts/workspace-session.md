@@ -92,14 +92,17 @@ A session is opened by the first coding call of an attempt, after that call is a
   `Too many coding sessions are open for this account.`;
 - if the sandbox cannot start under gVisor, the call is refused with
   `The coding session is not available.` and no other runtime is tried (INV-COD-02);
-- with network on (phase 2b), the sandbox service asks the egress proxy, on its control socket, to
-  open the session's socket before the sandbox starts, mounts that session's directory alone at
-  `/run/egress` (read-only) and starts the session with gVisor's `--host-uds=open`; it asks the
-  proxy to close the socket when the session closes, which ends its tunnels at once. If the
-  deployment has no proxy, the environment has no `/run/egress`, or the proxy cannot open the
-  socket, the session opens without network, and the fact line of each `terminal` result says
-  `[network: not available]`; nothing is sent another way. The session's opening event says which
-  (`network`: `none`, `allowlist` or `unavailable`).
+- with network on (phase 2b), Core opens the attempt's socket on the egress proxy's control socket
+  for Core after the admission's transaction has ended, for the hosts of the session's
+  EgressPolicy, and gives the sandbox service the socket's name in the admission answer (tasks
+  T059); the sandbox service mounts that socket's directory alone at `/run/egress` (read-only) and
+  starts the session with gVisor's `--host-uds=open`; it asks the proxy, on its own control socket,
+  to close the socket when the session closes, which ends its tunnels at once, and can never ask it
+  to open one. If the deployment has no proxy, Core cannot reach its control socket, the
+  environment has no `/run/egress`, or the named socket is gone, the session opens without
+  network, and the fact line of each `terminal` result says `[network: not available]`; nothing is
+  sent another way. The session's opening event says which (`network`: `none`, `allowlist` or
+  `unavailable`).
 - with git (phase 2c), Core opens the session's git socket on the git proxy's control socket after
   the admission's transaction has ended, with the session's grant and token, and gives the sandbox
   service the socket's name in the admission answer; the sandbox service mounts that session's git
@@ -157,8 +160,10 @@ presents it to Core's admission endpoint, which answers yes only if, under the R
 The answer carries the owner, the workspace, the mode and the environment taken from the Run's
 snapshot, and, in phase 2b, the session's EgressPolicy: `{"network": "none"}`, or `allowlist`
 with the session's hosts (the operator's default list less the deny list, plus the owner's
-additions less the deny list), after the operator's switch and owner gates as they are at that
-admission (egress-and-abuse.md, section 4), and, in phase 2c, the session's GitPolicy:
+additions less the deny list) and the name of the socket that Core opened for them, or
+`{"network": "unavailable"}` when Core could not open one, after the operator's switch and owner
+gates as they are at that admission (egress-and-abuse.md, sections 2 and 4), and, in phase 2c, the
+session's GitPolicy:
 `{"git": "none"}`, or `fetch` or `push` with the repository's full name, the session's branch and
 the git socket's name, never the token. Core mints, checks and hands the token to the git proxy
 after the admission's transaction has ended, never under the Run's row lock (git-push.md, section

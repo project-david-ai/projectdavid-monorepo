@@ -313,12 +313,13 @@ apps/core/src/api/entities_api/egress/      # phase 2b, as built (no image of it
 ├── hosts.py                                 # exact names, the default list, the operator's `*.` entries
 ├── policy.py                                # Core's side: switches, owner gates, the declaration's refusals, the session's EgressPolicy
 ├── rules.py                                 # the pure decision for a tunnel and for each request in it, the fixed texts, the fact line
-├── settings.py                              # the proxy's bounds, run directory and CA paths
+├── settings.py                              # the proxy's bounds, run and control directories (never one in the other) and CA paths
 ├── ca.py                                    # the deployment's egress CA: created once in the proxy's volume, leaf certificates per name
 ├── wall.py                                  # the rules in the proxy's own network namespace, their check, giving up root
-├── proxy.py                                 # control and per-session sockets, TLS, principle VI's policy and pinning, bounds, forwarding, the log
+├── proxy.py                                 # Core's control socket (opens, T059), the sandbox's (reads, closes), per-session sockets, TLS, principle VI's policy and pinning, bounds, forwarding, the log
 └── __main__.py                              # `python -m src.api.entities_api.egress`: settings, CA, wall, then serve
-apps/core/src/api/sandbox/services/coding/egress.py  # 2b: the sandbox service's client of the proxy, the guest's variables, the fact line
+apps/core/src/api/sandbox/services/coding/egress.py  # 2b: the sandbox service's client of the proxy (refusals and closing only, T059), the guest's variables, the fact line
+apps/core/src/api/entities_api/services/coding_egress.py  # T059: Core opens, keeps and closes an attempt's egress socket on the proxy's control socket for Core
 apps/core/src/api/entities_api/gitproxy/     # phase 2c, as built: the git proxy (`python -m src.api.entities_api.gitproxy`, no image of its own)
 ├── rules.py                                 # the repository, the service, the advertisement rewrite, the push's commands, the fixed texts and `ng` reasons
 ├── pack.py                                  # the bounded pack reader and the fast-forward proof (standard library only)

@@ -116,8 +116,9 @@ Every compose file that the platform ships runs the egress proxy (`coding-egress
 with network off. The operator sets `CODING_EGRESS_ENABLED=true` for the API and the proxy and names
 the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone), then restarts both; the proxy
 creates the deployment's egress CA in its own volume on that first start. A deployment with its own
-compose file adds the service first ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md),
-section 4). The owner then declares:
+compose file adds the service, and the API's mount of the proxy's control socket for Core, first
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4); an
+upgraded stack whose API lacks that mount gives its sessions no network. The owner then declares:
 
 ```json
 {"type": "coding", "mode": "build", "network": "allowlist"}

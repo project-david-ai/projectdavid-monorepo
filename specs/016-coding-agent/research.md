@@ -922,10 +922,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **D53 Core, not the sandbox service, opens a session's git socket.** The git proxy's control
   socket is in a volume that only the API and the proxy mount; the sandbox service mounts the
   per-session sockets read-only and learns a socket's name from the admission answer, never its
-  token (contracts/git-push.md, section 4). Why: for the egress proxy the sandbox service opens each
-  socket with the list that Core gave it, so an escape into its container could choose hosts (R16,
-  T059); a credential that writes must go from Core to the proxy without passing a component that
-  runs beside untrusted code. Alternative considered: T059's design, a grant that Core signs and the
+  token (contracts/git-push.md, section 4). Why: for the egress proxy the sandbox service opened
+  each socket with the list that Core gave it, so an escape into its container could choose hosts
+  (R16; T059 has since moved that opening to Core too, D76); a credential that writes must go from
+  Core to the proxy without passing a component that runs beside untrusted code. Alternative
+  considered: T059's first design, a grant that Core signs and the
   sandbox service carries, which would still have to carry the token encrypted to the proxy; a
   socket between Core and the proxy is simpler and leaves nothing to carry.
 - **D54 One branch per workspace, created or fast-forwarded only, proved from the pushed pack
@@ -1095,6 +1096,26 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   registry, so a new reader in that package would reach Core only with its next release. Why not a
   lower limit: it would refuse archives that the workspace's own limit admits, for a reason of
   Core's memory that the caller cannot see.
+- **D76 Core, not the sandbox service, opens a session's egress socket (decided while T059 was
+  built).** The egress proxy gains a second control socket, in a volume that only the API and the
+  proxy mount (`coding_egress_control`, `CODING_EGRESS_CONTROL_DIR`), and opens a session's socket
+  only there. Core asks for it after the admission's transaction, never under the Run's row lock,
+  with the host list of the admission's EgressPolicy and the owner's hash, keyed by the attempt (a
+  digest of the Run and one of the attempt): the proxy keeps the attempt's socket while the owner
+  and the list are the same and replaces it when they change, so a live session whose list
+  changed is closed with `network_changed` (D48) and the next one gets the new socket. The
+  admission's answer names the socket; the sandbox service mounts that socket's directory by its
+  name and never by a path, and on its own control socket only reads refusals and closes sockets.
+  Core closes an attempt's socket when the policy becomes none and when the attempt or the Run
+  ends, beside the sandbox's own close with the session. The proxy refuses to start when one of
+  the two directories is in the other. Why not the grant that T059 first described: a key that
+  Core and the proxy share would have to reach the API without reaching the sandbox, which in some
+  deployments receives the whole configuration file; the volume needs no secret, and it is how
+  Core already opens a git socket (D53). What is left: an escape into the sandbox's container can
+  still use the sockets of the sessions that are live there, with the lists that their owners and
+  the operator chose (R16). A rare race, a session that closes as idle while Core keeps its socket
+  for the next call, opens that call's session without network; the call after it gets a new
+  socket.
 
 ## 5. Relation to each bounded context
 
@@ -1290,13 +1311,15 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
 - **R15 ACP is young.** v2 is in preview (O15) and VS Code's support comes from community extensions
   (O16). Mitigations: the ACP mode pins v1 through the protocol's own SDK and is a thin layer over
   the CLI, so a protocol change touches that layer only; the CLI and the SDK do not depend on it.
-- **R16 A sandbox escape chooses the proxy's hosts.** The sandbox service opens each session's
-  socket, with the host list that Core's admission gave it, on the proxy's control socket; a process
-  that escaped into the sandbox's container could open one for hosts of its choosing. It still gets
-  only HTTPS downloads from public addresses, within bounds, each logged, and reaches nothing of the
-  platform through the proxy, but it could carry data out in download URLs (R8). Mitigation now: the
-  first wall (gVisor) and the container's own limits; later, a grant that Core signs for each
-  session's list and the proxy checks (tasks T059).
+- **R16 A sandbox escape chooses the proxy's hosts.** Until T059, the sandbox service opened each
+  session's socket, with the host list that Core's admission gave it, on the proxy's control socket;
+  a process that escaped into the sandbox's container could open one for hosts of its choosing. It
+  still got only HTTPS downloads from public addresses, within bounds, each logged, and reached
+  nothing of the platform through the proxy, but it could carry data out in download URLs (R8).
+  Mitigated on 2026-12-19 (tasks T059, D76): only Core opens a socket, for a Run's admitted list,
+  on a control socket that the sandbox's container does not mount. What remains: such a process
+  can use the sockets of the sessions that are live in that container, with their owners' lists,
+  within their bounds; the first wall (gVisor) and the container's own limits stand before it.
 - **R17 Pushed code runs in the repository's automation (phase 2c).** A workflow that runs on a push
   to any branch runs the agent's commits, so a change that injected text made to a test or a build
   script runs with the secrets that the workflow is given. Mitigations: no `workflows` permission

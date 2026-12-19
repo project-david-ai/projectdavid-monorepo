@@ -475,3 +475,15 @@ on the way, is registered and closed. The counts are 157 invariants, 944 invaria
 without the mutants, 2443 collected, 940 mutants and 55 gaps (1 open, 54 closed). Left for later
 (016 tasks): a worker that parses calls from a reply's text still drops a call that the cut-off
 left incomplete, as it drops any text that does not parse (research E52).
+
+## Phase 26: Egress sockets opened by Core (a follow-up of phase 2b of the coding agent, from a request)
+
+- [X] T106 MEDIUM [US4] Let only Core open a coding session's egress socket (016: T059). Restate INV-COD-14: Core opens an attempt's socket after the admission's transaction, for exactly the host list of the call's admission, on a control socket of the egress proxy in a volume that only Core's API and the proxy mount; the proxy keeps an attempt's socket while its list is the same and replaces it when the list changes, and Core closes it when the policy becomes none and when the attempt or the Run ends; the sandbox service reads a socket's refusals and closes it, never opens one, and mounts a socket only by the name that the admission gives; the proxy refuses to start with one of its two socket directories in the other, and every compose file that the platform ships mounts the new volume in the API and the proxy only. Prove it in `tests/invariants/test_coding_egress.py` (one new test function; the tests of the control sockets, the session's socket, a change of network, the compose files and the proxy's start and stop adapted) and add the required mutants M-COD14-15 to M-COD14-26 (12) [done in `apps/core` and the compose files, 2026-12-19, with no amendment of the constitution: a process that escaped into the sandbox's container can no longer choose the hosts (016 research R16, D76)] (INV-COD-14) [context tasks: 016: T059; 011: T010; 013: T036]
+- [X] T107 LOW Bring the documents in line: the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the coding row in `data-model.md`, the specs of 011, 013 and 016, and the rendered contracts [done 2026-12-19]
+
+**Checkpoint (2026-12-19, egress sockets opened by Core)**: one invariant is restated and proved,
+none encoded as an expected failure; 952 of 952 mutants are killed (the 12 new ones). No gap is
+registered: the sandbox service's opening of sockets was a known limitation of phase 2b, recorded as
+016 risk R16 and task T059, and INV-COD-14 did not claim otherwise. The counts are 157 invariants,
+945 invariant test cases, 1508 without the mutants, 2460 collected, 952 mutants and 55 gaps (1
+open, 54 closed). Left for later (016 tasks): the operator's private origins for the proxy (T058).

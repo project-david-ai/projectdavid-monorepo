@@ -107,3 +107,7 @@ make the check part of the upgrade and of the doctor.
 ## Phase 2a follow-ups of the coding agent (spec 016)
 
 - [X] T035 Let the Code Interpreter's sweepers run beside live coding sessions: the sweeps of run workspaces and of leftover executions count the processes of live coding sessions as idle (`sweep_beside_coding_sessions` in `services/run_workspaces.py`), whose sandboxes mount only coding workspaces, and still wait for any other process, a Computer shell's included; INV-SBX-07 restated and proved by `test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only` with the mutants M-SBX07-09 to M-SBX07-11 (016: T053, research D73) [done 2026-12-19]
+
+## Egress sockets opened by Core (spec 016 T059)
+
+- [X] T036 Record that the sandbox service no longer opens a coding session's egress socket: Core opens it on the proxy's control socket for Core, in a volume that the sandbox container never mounts, and the admission's answer names it; the service mounts that socket's directory by its name only (`services/core_artifacts.py`, `services/coding/service.py`) and on its own control socket only reads refusals and closes sockets (`services/coding/egress.py`) (016: T059; INV-COD-14) [done 2026-12-19: plan.md and migration-plan.md section 10; no invariant of this context changes]

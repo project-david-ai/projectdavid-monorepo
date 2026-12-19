@@ -143,8 +143,10 @@ server must hold the model's window itself, because Core sends it none (research
   generated one and the development example) gains the service `coding-egress`, which runs the
   proxy from Core's API image on a network of its own (`coding_egress_network`), not the one network
   that every service shares (research E29), with the volume `coding_egress` for the sessions'
-  sockets (the sandbox mounts it read-only) and the volume `coding_egress_ca` for its CA, and only
-  its own settings; the sandbox service gains that mount and the name `CODING_EGRESS_RUN_DIR`
+  sockets (the sandbox mounts it read-only), the volume `coding_egress_control` for the control
+  socket on which Core opens each session's socket (the API mounts it and no other service does,
+  tasks T059) and the volume `coding_egress_ca` for its CA, and only its own settings; the sandbox
+  service gains the first mount and the name `CODING_EGRESS_RUN_DIR`, the API the second
   (INV-COD-14 checks every such file, and finds any other compose file that starts the sandbox). The
   proxy creates the CA in its own volume on its first start with network on and never overwrites it,
   so the launcher (`pdavid`) needs no change (research D45). The env examples document the switches,
@@ -153,9 +155,10 @@ server must hold the model's window itself, because Core sends it none (research
   services deploy are found in its registry (research E33); a model of the stack's own vLLM or
   Ollama server (the overlays, research E28) is listed in `MODEL_LIMITS`; the operator turns on
   `local` in `OPENAI_COMPAT_SOURCES`.
-- A stack without the proxy, or whose sandbox lacks the mount, gives its sessions no network: they
-  fail closed, each `terminal` result of a session that asked for network says
-  `[network: not available]`, and the sandbox service says at start-up that no egress proxy answers.
+- A stack without the proxy, or whose sandbox or API lacks its mount, gives its sessions no network:
+  they fail closed, each `terminal` result of a session that asked for network says
+  `[network: not available]`, the sandbox service says at start-up that no egress proxy answers,
+  and the API logs the same at each admission that asks for network.
 - Phase 2c: every compose file that the platform ships, and the generated one, has the service
   `coding-git`, which runs the git proxy from Core's API image on a network of its own
   (`coding_git_network`), with the volume `coding_git` for the sessions' git sockets (the sandbox
@@ -173,8 +176,11 @@ server must hold the model's window itself, because Core sends it none (research
   new service, volumes, network and environment names in its overlay, but never an item of a list
   of an existing service, on purpose (research E45). The operator adds the sandbox's two volume lines
   by hand (`coding_workspaces:/app/coding_workspaces` of phase 2a and
-  `coding_egress:/run/coding-egress:ro` of phase 2b), or starts from the packaged file; until then
-  workspaces stay in the sandbox container and sessions have no network.
+  `coding_egress:/run/coding-egress:ro` of phase 2b) and the API's line
+  `coding_egress_control:/run/coding-egress-control` (tasks T059), or starts from the packaged file;
+  until then workspaces stay in the sandbox container and sessions have no network. A stack that
+  ran phase 2b before T059 keeps running, but its sessions have no network until the API and the
+  proxy mount `coding_egress_control`.
 
 ### A deployment with a compose file of its own (phase 2b)
 
@@ -187,6 +193,9 @@ without network. To give them the allow-list:
 
    ```yaml
    services:
+     api:
+       volumes:
+         - coding_egress_control:/run/coding-egress-control   # added: where Core opens sockets
      sandbox:
        volumes:
          - coding_egress:/run/coding-egress:ro      # added
@@ -206,25 +215,30 @@ without network. To give them the allow-list:
        tmpfs: [/tmp]
        volumes:
          - coding_egress:/run/coding-egress
+         - coding_egress_control:/run/coding-egress-control
          - coding_egress_ca:/var/lib/coding-egress-ca
-       environment: [CODING_EGRESS_ENABLED, CODING_EGRESS_RUN_DIR, CODING_EGRESS_CA_CERT_FILE,
-         CODING_EGRESS_CA_KEY_FILE, CODING_EGRESS_REQUESTS_PER_MINUTE, CODING_EGRESS_MAX_CONNECTIONS,
-         CODING_EGRESS_BYTES_IN, CODING_EGRESS_BYTES_OUT, CODING_EGRESS_REQUEST_SECONDS]
+       environment: [CODING_EGRESS_ENABLED, CODING_EGRESS_RUN_DIR, CODING_EGRESS_CONTROL_DIR,
+         CODING_EGRESS_CA_CERT_FILE, CODING_EGRESS_CA_KEY_FILE, CODING_EGRESS_REQUESTS_PER_MINUTE,
+         CODING_EGRESS_MAX_CONNECTIONS, CODING_EGRESS_BYTES_IN, CODING_EGRESS_BYTES_OUT,
+         CODING_EGRESS_REQUEST_SECONDS]
        dns: [1.1.1.1, 8.8.8.8]
        networks: [coding_egress_network]
    volumes:
      coding_egress:
+     coding_egress_control:
      coding_egress_ca:
    networks:
      coding_egress_network:
        driver: bridge
    ```
 
-   No other service joins `coding_egress_network` or mounts the two volumes, and the proxy gets no
-   `env_file`. The API reads the switches and the lists (`CODING_EGRESS_ENABLED`,
-   `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS`, `CODING_EGRESS_DEFAULT_HOSTS`,
-   `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS`) from its own configuration.
-3. `docker compose up -d --no-deps sandbox coding-egress`, then, to turn network on,
+   No other service joins `coding_egress_network`; beside the proxy, only the sandbox mounts
+   `coding_egress`, only the API mounts `coding_egress_control`, and nothing mounts
+   `coding_egress_ca`; the proxy gets no `env_file`. The API reads the switches and the lists
+   (`CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS`,
+   `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS`)
+   and `CODING_EGRESS_CONTROL_DIR` from its own configuration.
+3. `docker compose up -d --no-deps api sandbox coding-egress`, then, to turn network on,
    `CODING_EGRESS_ENABLED=true` for the API and the proxy and `CODING_EGRESS_OWNERS` with the first
    owners (the rollout of section 4 of egress-and-abuse.md), and `up -d --no-deps api coding-egress`.
 4. **Read-only checks**, which print names, never values:
@@ -235,13 +249,15 @@ without network. To give them the allow-list:
    s = json.load(sys.stdin)["services"]; e = s["coding-egress"]
    print(e.get("user"), e.get("cap_drop"), sorted(e.get("cap_add") or []), e.get("read_only"), sorted(e["networks"]))
    print(sorted(e.get("environment") or {}), "env_file" in e)
-   print(sorted(v["target"] for v in s["sandbox"].get("volumes") or []))'
+   print(sorted(v["target"] for v in s["sandbox"].get("volumes") or []))
+   print(sorted(v["target"] for v in s["api"].get("volumes") or []))'
    # Its log: "ready" with network on, "off" without; never a value.
    docker logs --tail 5 <the proxy's container>
    # Its network has no other member.
    docker network inspect <project>_coding_egress_network --format '{{range .Containers}}{{println .Name}}{{end}}'
-   # The sandbox sees the proxy's control socket.
+   # The sandbox sees the sessions' sockets and its own control socket; the API sees Core's.
    docker exec <the sandbox's container> ls /run/coding-egress
+   docker exec <the API's container> ls /run/coding-egress-control
    ```
 
 5. **Credentials.** None to rotate: the proxy gets no credential of the platform, the sandbox gains
@@ -251,7 +267,7 @@ without network. To give them the allow-list:
 6. **Rollback.** `CODING_EGRESS_ENABLED=false` for the API and the proxy (no session gets network,
    and an Assistant that declares it can be updated only with `network` removed), or the compose file
    from its copy and `docker compose up -d --no-deps sandbox` (sessions fail closed), then
-   `docker compose rm -sf coding-egress`. The two volumes may stay; removing `coding_egress_ca`
+   `docker compose rm -sf coding-egress`. The three volumes may stay; removing `coding_egress_ca`
    removes the CA.
 
 ### Pushes for a deployment with a compose file of its own (phase 2c)

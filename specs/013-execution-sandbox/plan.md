@@ -115,7 +115,10 @@ proxy's sockets volume, read-only, and one listed name (`CODING_EGRESS_RUN_DIR`)
 internal network: its one way out is those sockets, through which only HTTPS downloads from public
 addresses pass (INV-COD-14 in the context `coding`; the search of INV-SBX-11 for compose files is
 shared with it). The Code Interpreter's one-off execution and the computer shell keep no network
-(T028), and this context's invariants and mutants are unchanged.
+(T028), and this context's invariants and mutants are unchanged. Since T036 (016 T059) the sandbox
+service no longer opens a session's socket: Core opens it on a control socket in a volume that the
+sandbox container never mounts, and the service mounts the socket that the admission names, by its
+name only, and on its own control socket only reads refusals and closes sockets.
 
 Version 4.0.0 changes IX for that session's pushes ([016](../016-coding-agent/contracts/git-push.md)):
 a session whose Run asks for git, and whose workspace is the clone of a repository that its owner

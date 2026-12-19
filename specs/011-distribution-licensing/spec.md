@@ -129,10 +129,12 @@ Full model: [data-model.md](data-model.md).
   ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 4): the workspaces'
   volume of the sandbox (phase 2a) and, since phase 2b (2026-12-19), the egress proxy of coding
   sessions, a service `coding-egress` that runs Core's API image on a network of its own with the
-  volumes `coding_egress` (its sockets, read-only for the sandbox) and `coding_egress_ca` (the CA
-  that it creates). Network for sessions is off until the operator turns it on in `.env`; the
-  launcher writes no CA and no setting for it. On an upgraded stack the launcher's reconciliation
-  adds the new service, volumes and network, but not the sandbox's new mount (016 research E45).
+  volumes `coding_egress` (its sockets, read-only for the sandbox), `coding_egress_control` (its
+  control socket for Core, mounted by the API alone beside it, since 016 T059) and
+  `coding_egress_ca` (the CA that it creates). Network for sessions is off until the operator
+  turns it on in `.env`; the launcher writes no CA and no setting for it. On an upgraded stack the
+  launcher's reconciliation adds the new service, volumes and network, but not the sandbox's and the
+  API's new mounts (016 research E45).
   Since phase 2c (the same day) the stack also has the git proxy of coding sessions, a service
   `coding-git` that runs Core's API image on a network of its own (`coding_git_network`) with the
   volumes `coding_git` (the sessions' git sockets, read-only for the sandbox) and

@@ -491,7 +491,10 @@ The exact change for a deployment with a compose file of its own, its read-only 
 credentials (none to rotate) and the rollback are in
 [016 clients-and-self-hosting.md](../016-coding-agent/contracts/clients-and-self-hosting.md),
 section 4. An upgraded stack of the platform package needs the sandbox's mount by hand, because the
-launcher's reconciliation adds no item to a list of an existing service (016 research E45).
+launcher's reconciliation adds no item to a list of an existing service (016 research E45). Since
+016 T059 the API also mounts the proxy's control socket for Core
+(`coding_egress_control:/run/coding-egress-control`), which the sandbox never does: Core opens each
+session's socket there, and a stack whose API lacks that mount gives its sessions no network.
 
 ## 11. The coding sessions' git proxy (2026-12-19)
 

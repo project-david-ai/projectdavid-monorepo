@@ -42,6 +42,7 @@ Phases 2 and 3 (an Agent Mode Run whose snapshot declares {"type": "coding", "mo
                                           phase 2c, git on: its own git socket ──> git proxy
                                             (one repository, its own branch, the token added) ──> github.com
   Core ──control socket (grant and token; never through the sandbox service)──> git proxy
+  Core ──control socket (the admission's host list; never through the sandbox service)──> egress proxy
 ```
 
 A Run without the coding declaration never reaches the lower half: no tool is offered, no session
@@ -176,9 +177,12 @@ Run with `context_exhausted`).
   with the session's host list: the operator's default list less the operator's deny list, plus at
   most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact names of the owner less the deny list. Core builds
   it at each admission from the Run's snapshot and the operator's settings as they are then
-  (`egress/policy.py`, `session_policy`), never from a request or the model; the bounds (requests per
-  minute, open connections, bytes each way, time per request) are the proxy's settings, the same for
-  every session ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
+  (`egress/policy.py`, `session_policy`), never from a request or the model, and then opens the
+  attempt's socket of the egress proxy for exactly that list (`services/coding_egress.py`, tasks
+  T059): the answer to the sandbox service adds the socket's name, or says `unavailable` when no
+  socket could be opened. The bounds (requests per minute, open connections, bytes each way, time
+  per request) are the proxy's settings, the same for every session
+  ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
 - **GitPolicy** (phase 2c): `{"git": "none"}`, or `{"git": "fetch"}` or `{"git": "push"}` with the
   repository's full name, the session's branch and the git socket's name. Core computes it at each
   admission from the Run's snapshot, the operator's settings, the workspace's binding and the
@@ -280,6 +284,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_EGRESS_BYTES_IN`, `CODING_EGRESS_BYTES_OUT`, `CODING_EGRESS_REQUEST_SECONDS` | 2 GiB, 64 MiB, 300 | egress-and-abuse |
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, which it creates in its volume `coding_egress_ca` (an operator's own: both or neither) | egress-and-abuse |
 | `CODING_EGRESS_RUN_DIR` | `/run/coding-egress` (the volume `coding_egress`) | egress-and-abuse |
+| `CODING_EGRESS_CONTROL_DIR` | `/run/coding-egress-control` (the volume `coding_egress_control`, the API and the proxy only) | egress-and-abuse |
 | `CODING_GIT_ENABLED`, `CODING_GIT_OWNERS`, `CODING_GIT_DENIED_OWNERS` (phase 2c) | `false`, nobody, nobody | git-push |
 | `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_AUTHOR_NAME`, `CODING_GIT_AUTHOR_EMAIL` (phase 2c) | `projectdavid/`, none, none (both needed when git is on) | git-push |
 | `CODING_GIT_GITHUB_APP_ID`, `CODING_GIT_GITHUB_APP_SLUG`, `CODING_GIT_GITHUB_CLIENT_ID`, `CODING_GIT_GITHUB_PRIVATE_KEY_FILE`, `CODING_GIT_GITHUB_CLIENT_SECRET_FILE` (phase 2c) | none (the operator's app; read by the API only) | git-push |

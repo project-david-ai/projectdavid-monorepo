@@ -31,7 +31,7 @@ registered and closed with INV-COD-11 restated, INV-COD-04 and INV-SBX-07 restat
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 940 of 940 required mutants of those guards are killed by the suite. The
+enforced in code, and 952 of 952 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1925,11 +1925,11 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 944 invariant test cases against the real production code (157 invariants,
-  16 contexts), 940 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 945 invariant test cases against the real production code (157 invariants,
+  16 contexts), 952 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 7 minutes on 4 cores
-  (398 seconds as an unprivileged user for the 1503 after the phase 2a follow-ups on
-  2026-12-19, 434
+  (402 seconds as an unprivileged user for the 1508 after the egress sockets that Core opens on
+  2026-12-19, 398 seconds for the 1503 after the phase 2a follow-ups the same day, 434
   seconds for the 1487 after phase 3's condensation the same day, 364
   seconds for the 1452 after phase 2c's git the same day, 231
   seconds for the 1338 after the fix of 016 E47 the same day, 240
@@ -1945,7 +1945,9 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1604 seconds for
+  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1623 seconds for
+  the 952 mutants after the egress sockets that Core opens, all killed, as an unprivileged user
+  with three jobs while Core's unit tests shared the machine for part of the run; 1604 seconds for
   the 940 mutants after the phase 2a follow-ups, all killed, as an unprivileged user with three
   jobs; 1680 seconds for the 927
   mutants after phase 3's condensation, all killed, as an unprivileged user with three jobs, its

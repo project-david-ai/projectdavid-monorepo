@@ -84,12 +84,20 @@ egress proxy (Core's code in a container of its own, on a network that reaches t
   capability and no way back (`no-new-privileges`), on a read-only root file system. It gets only
   its own settings, never the deployment's configuration file, and holds no credential of the
   platform except its CA key.
-- The proxy listens only on Unix sockets, in a volume (`coding_egress`) that only it and the sandbox
-  service mount, the sandbox read-only: a control socket on which the sandbox service opens a
-  session's socket before the session starts, reads the refusals of each call and closes the
-  socket when the session closes, and one socket per session. Nothing outside the platform can use
-  it as a proxy. A socket exists while its session lives; closing it ends its tunnels at once.
-  When the proxy stops, every session's network stops with it; nothing is ever sent directly.
+- The proxy listens only on Unix sockets, in two volumes. In `coding_egress`, which only it and the
+  sandbox service mount, the sandbox read-only: one socket per session, and a control socket on
+  which the sandbox service reads the refusals of each call and closes a session's socket when the
+  session closes. In `coding_egress_control`, which only it and Core's API mount: Core's control
+  socket, the only place where a session's socket is opened (tasks T059, research D76). Core asks
+  for it after the admission's transaction, never under the Run's row lock, for exactly the host
+  list of the admission's EgressPolicy and keyed by the attempt: the proxy keeps the attempt's
+  socket while the list is the same and replaces it when the list changes, and Core closes it when
+  the policy becomes none and when the attempt or the Run ends. The admission's answer names the
+  socket, and the sandbox service mounts that socket's directory alone into the session, by its
+  name and never by a path. It never opens a socket, so a process that escaped into its container
+  cannot choose the hosts. Nothing outside the platform can use the proxy as a proxy. A socket
+  exists while its session lives; closing it ends its tunnels at once. When the proxy stops, every
+  session's network stops with it; nothing is ever sent directly.
 - With network off (`CODING_EGRESS_ENABLED=false`, the default) the proxy serves nothing and waits.
   A setting, the CA or a rule that is not right stops it with a fixed message, and then no session
   has network (it fails closed).
@@ -182,10 +190,12 @@ whose CPU time is high while its Run makes few calls is visible there.
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS` | section 5, empty | the operator's lists |
 | `CODING_EGRESS_MAX_OWNER_HOSTS` | 20 | the owner's additions per declaration (0 to 1,000; 0 lets owners add none) |
 | `CODING_EGRESS_RUN_DIR` | `/run/coding-egress` | where the proxy's sockets are, as the proxy and the sandbox service mount it |
+| `CODING_EGRESS_CONTROL_DIR` | `/run/coding-egress-control` | where Core's control socket is, as the proxy and Core's API mount it; never in or under the run directory (the proxy refuses to start) |
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, created in its volume | an operator's own CA instead; both or neither |
 
-Core reads the switches and the lists (the API service), the proxy reads the switch, its run
-directory, its CA and the bounds, and the sandbox service reads only the run directory. A setting
+Core reads the switches, the lists and the control directory (the API service), the proxy reads
+the switch, its run and control directories, its CA and the bounds, and the sandbox service reads
+only the run directory. A setting
 of Core that is not valid turns network off for every session and the log names the setting, never
 its value. An owner's permission and the lists are read when a session opens and answered in the
 admission (workspace-session.md, section 4): a permission withdrawn or a host denied later reaches
@@ -221,7 +231,7 @@ for any name under it, so only domains the operator trusts belong there.
 | **Crypto mining** | Pools are out of reach: no raw TCP or UDP, port 443 to listed names only, no protocol upgrade, downloads only, each request cut at 300 s. Compute is bounded for every session, network or not: 2 CPUs, 7,200 CPU seconds, 4 hours of life, 10 minutes idle, 2 sessions per owner, no GPU. A session exists only inside an Agent Mode Run whose every model call is admitted through Core (and billed, for a managed model). CPU seconds are recorded per session (and billable, M14). | An owner can spend a session's CPU budget on anything, with or without network, and could hand results to a host they added through download requests. The budgets bound it; charging for compute (M14) makes it a loss. |
 | **Attacks on other hosts** (floods, scans, brute force, spam, exploits) | No raw sockets, UDP or ICMP (no floods or amplification), no port but 443 (no mail, no SSH), names from the list only (no scanning of address ranges), downloads only (no form posts, so no credential stuffing), 600 requests a minute and 16 connections per session, 2 sessions per owner, byte and time bounds. Every request is logged with its owner, so an abuse report can be traced, and the operator can deny the owner or stop the proxy. | An owner who adds a host can send it download requests within those bounds; they are attributable to that owner. |
 | **Reaching the platform** (metadata service, databases, Core, other sessions) | The guest has no interface; the proxy applies principle VI to every address, refuses IP literals and pins what it checked; its own namespace refuses private, link-local and metadata ranges again; the proxy's own network has no route to the platform's services; a session's socket is its own, and its mounts hold no other socket. | A sandbox escape, which spec 013 already names; network adds no path into the platform. |
-| **A sandbox escape into the sandbox service's container** | The container's network still reaches only the API; its one way out is the proxy's sockets, through which only HTTPS downloads from public addresses pass, within each session's bounds, each logged. | The control socket opens a session for the host names that the sandbox service gives, so an attacker there could choose them and carry data out in download URLs (R8). Binding each list to the Run that declared it, with a grant that Core signs and the proxy checks, is task T059. |
+| **A sandbox escape into the sandbox service's container** | The container's network still reaches only the API; its one way out is the proxy's sockets, through which only HTTPS downloads from public addresses pass, within each session's bounds, each logged. It cannot open a socket: only Core opens one, for the list of a Run's admission, on a control socket in a volume that the container does not mount, and the sandbox service's own control socket refuses to (T059, research D76). | The sockets of the sessions that are live in that container, with the lists that their owners and the operator chose: data placed in download URLs to those hosts (R8), within the sessions' bounds. |
 | **Theft of the platform's or another tenant's data** | No credential of the platform in the guest; only the owner's workspace is mounted; nothing internal is reachable (row above). | Nothing of the platform's is reachable to take. |
 | **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials refused, so an attacker's token cannot authorise an upload; git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
 | **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review, or, with git (phase 2c), as commits on the session's own branch, which the owner reviews before merging. | The owner's review of the diff or the branch (research R5). |
@@ -266,18 +276,23 @@ declaration are listed in coding-tools.md, section 1.
   query, header value or body (a canary test); the proxy's entry point puts its rules in place and
   gives up root before it serves, and fails closed on a bad setting, CA or rule; the rules of its
   namespace refuse every range that principle VI refuses; every compose file that starts the
-  sandbox runs the proxy as above, and no other runs it; the declaration's refusals and the
-  session's policy from the switches.
+  sandbox runs the proxy as above, mounts Core's control socket in the API and the proxy only, and
+  no other runs it; the declaration's refusals and the session's policy from the switches; only
+  Core opens a session's socket, for the list of its admission, kept or replaced per attempt and
+  closed with the attempt or the Run, while the sandbox service's control socket, on the socket
+  itself, opens nothing, and the sandbox service takes a socket by its name only (T059).
 - In a real gVisor session (`apps/core/tests/sandbox_isolation/test_coding_sessions.py`, with a
   stand-in proxy): a session with network sees only its socket and the CA's certificate, read-only,
   and its tools reach the socket through the relay; it still has no interface but loopback and no
-  resolver, and the proxy's control socket is out of its reach; a session without network has no
-  socket and no proxy variable; a session whose proxy is missing has no network and says
-  `[network: not available]`.
+  resolver, and the proxy's control socket is out of its reach; the sandbox service never asks for
+  a socket (Core opened it); a session without network has no socket and no proxy variable; a
+  session whose proxy is missing has no network and says `[network: not available]`.
 - On a real engine with the real internet (CI job `image`, step "Coding sessions download through
   the egress proxy, and nothing else leaves", `apps/core/tests/sandbox_isolation/coding_network.py`):
   the compose file's proxy service and a session started by the sandbox service in its own
-  container; pip downloads a package from PyPI and git clones a public repository, through the
+  container; Core's code opens the sessions' sockets on Core's control socket, which the sandbox's
+  container does not see, and the sandbox's own control socket refuses to open one; pip downloads a
+  package from PyPI and git clones a public repository, through the
   proxy and nothing else; the proxy refuses a host off the list, an IP literal, the metadata
   address, a name of the stack, an upload, a credential and a git push, and the `terminal` result
   names the refused hosts; the guest has no interface but loopback and no resolver, and a session

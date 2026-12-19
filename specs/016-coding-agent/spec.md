@@ -672,7 +672,9 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
 - **FR-024** (path): A session's only path out MUST be the platform's egress proxy, through a socket
   made for that session; the guest MUST have no network interface but loopback and no resolver of
   its own; when the proxy is stopped, the session MUST have no network at all. Proposed invariant:
-  INV-COD-14.
+  INV-COD-14. As built since T059, only Core opens that socket, for exactly the host list of the
+  call's admission, on a control socket that the sandbox's container cannot reach; the sandbox
+  service mounts the socket that the admission names and never opens one (research D76).
 - **FR-025** (destinations): The proxy MUST forward a request only to a host name on the session's
   list (the operator's default list less its deny list, plus at most 20 exact names of the owner),
   checked before the name is resolved; never to an IP literal; over HTTPS on port 443 only; and only
