@@ -12,7 +12,8 @@ longer matches the code) is an *error*. The list is required: the run succeeds o
 selected mutant is killed.
 
 Before any mutant runs, the mapped tests must pass against an unmutated copy (the pre-flight),
-so a kill can only come from the mutation.
+so a kill can only come from the mutation. The pre-flight runs them once, in parts of whole test
+modules spread over the jobs' copies, each part with a limit of its own.
 
 Examples
   python mutation/run_kill_list.py                    # every mutant, one job per CPU (max 4)
@@ -66,6 +67,9 @@ PREFLIGHT_TESTS = (
     "test_harness.py::test_production_code_is_imported_from_the_code_root",
 )
 TIMEOUT_SECONDS = 300
+# One part of the pre-flight holds the tests of many mutants (all of them with one job), so it
+# gets a longer limit than one mutant's run; it is still a limit, so a hang fails the run.
+PREFLIGHT_TIMEOUT_SECONDS = 1800
 
 
 class KillListError(ValueError):
@@ -176,7 +180,9 @@ def _copy_code(destination: Path) -> None:
         )
 
 
-def _pytest(root: Path, nodes: list[str]) -> subprocess.CompletedProcess:
+def _pytest(
+    root: Path, nodes: list[str], timeout: int = TIMEOUT_SECONDS
+) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env["INVARIANTS_CODE_ROOT"] = str(root)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -195,8 +201,47 @@ def _pytest(root: Path, nodes: list[str]) -> subprocess.CompletedProcess:
         env=env,
         capture_output=True,
         text=True,
-        timeout=TIMEOUT_SECONDS,
+        timeout=timeout,
     )
+
+
+def preflight_parts(nodes: list[str], parts: int) -> list[list[str]]:
+    """The mapped tests in at most ``parts`` parts of whole modules, each module in one part
+    (the largest first, into the part with the fewest tests), each part with the pre-flight
+    tests."""
+    by_module: dict[str, list[str]] = {}
+    for node in nodes:
+        by_module.setdefault(node.split("::", 1)[0], []).append(node)
+    groups: list[list[str]] = [[] for _ in range(max(1, min(parts, len(by_module))))]
+    for module in sorted(by_module, key=lambda name: (-len(by_module[name]), name)):
+        min(groups, key=len).extend(by_module[module])
+    return [sorted(set(group) | set(PREFLIGHT_TESTS)) for group in groups]
+
+
+def _preflight(roots: list[Path], nodes: list[str]) -> None:
+    """Run the mapped tests on the unmutated copies, one part per copy, at the same time."""
+    parts = preflight_parts(nodes, len(roots))
+
+    def run_part(index: int) -> subprocess.CompletedProcess:
+        return _pytest(roots[index], parts[index], timeout=PREFLIGHT_TIMEOUT_SECONDS)
+
+    with ThreadPoolExecutor(max_workers=len(parts)) as pool:
+        futures = [pool.submit(run_part, index) for index in range(len(parts))]
+    for future in futures:
+        try:
+            completed = future.result()
+        except subprocess.TimeoutExpired as exc:
+            raise KillListError(
+                f"pre-flight timed out after {PREFLIGHT_TIMEOUT_SECONDS}s"
+            ) from exc
+        if completed.returncode != 0:
+            tail = "\n".join(
+                (completed.stdout + completed.stderr).strip().splitlines()[-25:]
+            )
+            raise KillListError(
+                "pre-flight failed: the mapped tests must pass on unmutated code\n"
+                + tail
+            )
 
 
 def _failing(output: str) -> list[str]:
@@ -291,23 +336,14 @@ def run(
 
     with tempfile.TemporaryDirectory(prefix="invariant-mutants-") as scratch:
         roots: queue.Queue[Path] = queue.Queue()
+        copies = []
         for index in range(jobs):
             root = Path(scratch) / f"root{index}"
             _copy_code(root)
             roots.put(root)
+            copies.append(root)
 
-        nodes = sorted(
-            {node for m in mutants for node in m["tests"]} | set(PREFLIGHT_TESTS)
-        )
-        preflight = _pytest(Path(scratch) / "root0", nodes)
-        if preflight.returncode != 0:
-            tail = "\n".join(
-                (preflight.stdout + preflight.stderr).strip().splitlines()[-25:]
-            )
-            raise KillListError(
-                "pre-flight failed: the mapped tests must pass on unmutated code\n"
-                + tail
-            )
+        _preflight(copies, sorted({node for m in mutants for node in m["tests"]}))
 
         def work(mutant: dict) -> Result:
             root = roots.get()
