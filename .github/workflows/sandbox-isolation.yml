@@ -271,6 +271,43 @@ jobs:
           assert service.ready and service.status()["environments"] == ["standard"], service.status()
           '
 
+      # Coding workspaces outlive the sandbox container (spec 016, T054): the compose file keeps
+      # them on a named volume, which the image's own directory gives to the service user. A
+      # session in one container writes a file to its workspace; a session of a later Run, in a
+      # new container, reads it back.
+      - name: Coding workspaces outlive the sandbox container
+        working-directory: apps/core
+        run: |
+          probe='
+          import asyncio, os, sys
+          from sandbox.services.coding.service import CallAdmission, CodingService
+          from sandbox.services.isolation.selection import create_runtime
+          run, command, expected = sys.argv[1:4]
+          service = CodingService.from_env(os.environ, create_runtime(os.environ))
+          assert service.ready, service.status()
+          admission = CallAdmission(
+              owner_id="owner_volume_probe", thread_id="thread_volume_probe",
+              run_id="run_" + run, attempt_id="ep_" + run, action_id="act_volume_probe",
+              mode="build", environment="standard",
+          )
+          async def main():
+              try:
+                  return await service.call(admission, "terminal", {"command": command})
+              finally:
+                  await service.close_all()
+          result = asyncio.run(main())
+          print(result["text"])
+          lines = [
+              line.strip() for line in result["text"].splitlines()
+              if line.strip() and not line.startswith("[exit code:")
+          ]
+          assert lines and lines[-1] == expected, result
+          '
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python sandbox \
+            -c "$probe" first 'echo kept-by-the-volume > kept.txt && cat kept.txt' kept-by-the-volume
+          docker compose run --rm --no-deps -T --user sandboxuser --entrypoint python sandbox \
+            -c "$probe" second 'cat kept.txt' kept-by-the-volume
+
       # The retired switch chooses nothing, and an unsafe runtime is refused without the
       # acknowledgement, in the real image and with the generated configuration.
       - name: DISABLE_FIREJAIL chooses nothing and an unsafe runtime needs the acknowledgement

@@ -123,8 +123,13 @@ RUN chmod 0755 /opt/coding-environments /opt/coding-environments/standard && \
 RUN useradd -ms /bin/bash sandboxuser
 
 # --- Prepare app directory ---
-RUN mkdir -p /app /var/log/supervisor && \
-    chown -R sandboxuser:sandboxuser /app /var/log/supervisor
+# The compose files mount a named volume at the coding workspaces' directory (spec 016). A new
+# volume takes the owner and mode of the image's directory, so this one makes it the service
+# user's and no one else's; without the directory, a new volume is root's and the service cannot
+# write to it (measured on Docker Engine 29.9.3).
+RUN mkdir -p /app /app/coding_workspaces /var/log/supervisor && \
+    chown -R sandboxuser:sandboxuser /app /var/log/supervisor && \
+    chmod 0700 /app/coding_workspaces
 
 # Install into one Python environment, using the hashed lock as the authority
 # for overlapping dependencies. Never merge independently resolved package trees.

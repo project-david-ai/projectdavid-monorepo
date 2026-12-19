@@ -188,6 +188,9 @@ services:
     # No published port: only the API reaches the sandbox (INV-SBX-11).
     volumes:
       - /tmp/sandbox_logs:/app/logs
+      # The coding workspaces (spec 016) live on a volume of their own, so that they outlive the
+      # container until their retention ends; only the sandbox mounts it.
+      - coding_workspaces:/app/coding_workspaces
     # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
     # with no value takes it from .env or the shell, and stays unset when neither has it.
     # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
@@ -262,6 +265,8 @@ volumes:
   redis_data:
     driver: local
   ollama_data:
+    driver: local
+  coding_workspaces:
     driver: local
 
 networks:
