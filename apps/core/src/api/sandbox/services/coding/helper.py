@@ -593,7 +593,7 @@ def write_private(path, data):
         handle.write(data)
 
 
-# -- the network relay (phase 2b) ------------------------------------------------------------
+# -- the relays: network (phase 2b) and git (phase 2c) ----------------------------------------
 
 
 def pump(source, target):
@@ -632,9 +632,9 @@ def bridge(client, path):
 
 
 def relay_main(port, path):
-    """Listen on the guest's loopback only, where HTTPS_PROXY points, and pass every
-    connection to the socket that the sandbox service mounted for this session. It adds
-    nothing and decides nothing: the egress proxy behind that socket does."""
+    """Listen on the guest's loopback only, where HTTPS_PROXY (or git's ``insteadOf``)
+    points, and pass every connection to the socket that the sandbox service mounted for this
+    session. It adds nothing and decides nothing: the proxy behind that socket does."""
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", port))
@@ -647,8 +647,9 @@ def relay_main(port, path):
 
 
 class Relay:
-    """The relay process of a session with network. Killing it only loses the network until
-    the next call, which starts it again (and so does ``reset``)."""
+    """A relay process of a session with network or git, to the session's own socket.
+    Killing it only loses that way out until the next call, which starts it again (and so
+    does ``reset``)."""
 
     def __init__(self, config):
         self.port = config["port"]
@@ -1078,10 +1079,18 @@ def main(config):
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     shell = Shell(config)
     editor = Editor(config)
-    relay = Relay(config["relay"]) if config.get("relay") else None
-    if relay is not None:
-        # A reset kills every process but this one: the relay comes back with the new shell.
-        shell.on_start = relay.ensure
+    # The egress relay (phase 2b) and the git relay (phase 2c), each to its own socket.
+    relays = [
+        Relay(config[name]) for name in ("relay", "git_relay") if config.get(name)
+    ]
+
+    def ensure_relays():
+        for relay in relays:
+            relay.ensure()
+
+    if relays:
+        # A reset kills every process but this one: the relays come back with the new shell.
+        shell.on_start = ensure_relays
     shell.start()
     send({"type": "ready"})
     buffer = b""
@@ -1102,8 +1111,7 @@ def main(config):
 
             op = request.get("op")
             if op == "terminal":
-                if relay is not None:
-                    relay.ensure()
+                ensure_relays()
                 result = shell.run(request, emit)
             elif op == "file_editor":
                 result = editor.run(request)

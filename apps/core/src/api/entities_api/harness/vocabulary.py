@@ -80,6 +80,12 @@ CODING_MODES = frozenset({"plan", "build"})
 # A session's network (phase 2b): none, its own socket of the egress proxy, or asked for and
 # not available (the proxy could not open the socket).
 CODING_NETWORK_STATES = frozenset({"none", "allowlist", "unavailable"})
+# A session's git (phase 2c): none, fetch or push through its own socket of the git proxy, or
+# asked for and not given (no binding, no link, no access, no proxy, no token).
+CODING_GIT_STATES = frozenset({"none", "fetch", "push", "unavailable"})
+# A push that the session made during a call (phase 2c), written by Core at the call's end.
+CODING_PUSH_FINISHED = "coding_push_finished"
+CODING_PUSH_OUTCOMES = frozenset({"pushed", "refused", "rejected", "failed"})
 CODING_CLOSE_REASONS = frozenset(
     {
         "run_ended",
@@ -93,5 +99,8 @@ CODING_CLOSE_REASONS = frozenset(
         # Phase 2b: the admission now gives the session another network (the operator's
         # switch, owner gates or deny list changed); the next call opens a new session.
         "network_changed",
+        # Phase 2c: the admission now gives the session another git (its level, binding,
+        # link or socket changed); the next call opens a new session.
+        "git_changed",
     }
 )

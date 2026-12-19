@@ -49,6 +49,10 @@ class SessionLaunchRequest:
     certificate, mounted alone and read-only at ``EGRESS_GUEST_PATH``. The guest may connect
     to that socket and to no other host socket; without it, a session has no host socket at
     all and no network (INV-COD-14).
+
+    ``git_dir`` is set only for a session with git (spec 016 phase 2c): the host directory that
+    holds the session's own socket of the git proxy, mounted alone and read-only at
+    ``GIT_GUEST_PATH``, beside the egress socket or without it (INV-COD-19).
     """
 
     root: str
@@ -60,10 +64,13 @@ class SessionLaunchRequest:
     limits: ResourceLimits
     cpus: int | None = None
     egress_dir: str | None = None
+    git_dir: str | None = None
 
 
 #: Where a session with network finds its egress socket and the CA's certificate.
 EGRESS_GUEST_PATH = "/run/egress"
+#: Where a session with git finds its own socket of the git proxy (phase 2c).
+GIT_GUEST_PATH = "/run/git"
 
 
 @dataclass

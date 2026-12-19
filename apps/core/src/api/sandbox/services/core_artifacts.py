@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import dataclass, field
 
 import httpx
+from sandbox.services.coding.git import admission_git
 
 
 def _connection():
@@ -200,6 +201,8 @@ async def admit_coding_call(token: str) -> dict | CodingRefusal:
             raise RuntimeError("Invalid coding admission.")
     answer = {name: result[name] for name in CODING_ADMISSION_FIELDS}
     answer.update(_egress_policy(result.get("egress")))
+    # The session's GitPolicy (phase 2c): names and a socket, never a token.
+    answer.update(admission_git(result.get("git")))
     return answer
 
 

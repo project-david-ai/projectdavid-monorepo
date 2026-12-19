@@ -16,6 +16,14 @@ no interface but loopback and no resolver, its socket is the only one it can rea
 without network has none (the proxy's decisions are proven offline in
 ``tests/invariants/test_coding_egress.py``, and against the internet in the image job).
 
+Phase 2c gives a session whose workspace is a repository's clone one more socket: its own socket of
+the git proxy, mounted alone at ``/run/git``, which a second relay in the guest serves on loopback
+and git's own configuration points at for that one repository. The probes here put ``git
+http-backend`` behind that socket in place of the proxy and the host (the proxy's decisions, the
+credential and the host's answers are proven offline in ``tests/invariants/test_coding_git.py``):
+the workspace is cloned through the socket in a sandbox of its own, a session pushes its branch
+with git's own push, and nothing else reaches the socket or leaves the session.
+
 Coding sessions run only under gVisor, so every test here carries ``gvisor`` in its name (the
 image job of the ``sandbox-isolation`` workflow selects them with ``-k gvisor``). The environment
 root comes from ``CODING_ENVIRONMENTS``, or the image's own ``standard`` root when it is unset;
@@ -25,15 +33,18 @@ without a usable root the tests skip, and fail under ``SANDBOX_ISOLATION_REQUIRE
 from __future__ import annotations
 
 import asyncio
+import http.server
 import io
 import json
 import os
 import shutil
 import socket
+import socketserver
 import subprocess
 import tarfile
 import tempfile
 import threading
+import uuid
 from pathlib import Path
 
 import pytest
@@ -42,6 +53,12 @@ from .conftest import CANARY_ENV, CANARY_VALUE, REQUIRED, _scratch_base
 
 OWNER = "owner_probe_a"
 OTHER = "owner_probe_b"
+# The repository of the phase 2c probes, as Core's admission names it.
+REPOSITORY = "acme/app"
+REPOSITORY_ID = 4242
+BRANCH = "projectdavid/probe"
+AUTHOR_NAME = "Probe Agent"
+AUTHOR_EMAIL = "agent@probe.invalid"
 
 
 def _admission(
@@ -51,9 +68,23 @@ def _admission(
     mode: str = "build",
     run: str = "1",
     hosts: tuple[str, ...] = (),
+    git_socket: str | None = None,
 ):
     from sandbox.services.coding.service import CallAdmission
 
+    git = (
+        {
+            "git": "push",
+            "git_repository": REPOSITORY,
+            "git_repository_id": REPOSITORY_ID,
+            "git_branch": BRANCH,
+            "git_socket": git_socket,
+            "git_author_name": AUTHOR_NAME,
+            "git_author_email": AUTHOR_EMAIL,
+        }
+        if git_socket is not None
+        else {}
+    )
     return CallAdmission(
         owner_id=owner,
         thread_id=thread_id,
@@ -64,6 +95,7 @@ def _admission(
         environment="standard",
         network="allowlist" if hosts else "none",
         hosts=hosts,
+        **git,
     )
 
 
@@ -71,7 +103,11 @@ class Coding:
     """One ``CodingService`` over a scratch workspace root, driven synchronously."""
 
     def __init__(
-        self, workspace_root: Path, state_dir: Path, egress_run_dir: Path | None = None
+        self,
+        workspace_root: Path,
+        state_dir: Path,
+        egress_run_dir: Path | None = None,
+        git_run_dir: Path | None = None,
     ):
         from sandbox.services.coding.service import CodingService
         from sandbox.services.isolation import create_runtime
@@ -82,6 +118,9 @@ class Coding:
             # No proxy unless a test gives one: a deployment's own run directory is not used.
             "CODING_EGRESS_RUN_DIR": str(
                 egress_run_dir or workspace_root.parent / "no-egress-proxy"
+            ),
+            "CODING_GIT_RUN_DIR": str(
+                git_run_dir or workspace_root.parent / "no-git-proxy"
             ),
         }
         if os.getenv("CODING_ENVIRONMENTS"):
@@ -197,6 +236,188 @@ def egress_proxy():
         shutil.rmtree(run_dir, ignore_errors=True)
 
 
+def _git_http_backend() -> str | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    exec_path = subprocess.run(  # nosec B603 - git's own exec path
+        [git, "--exec-path"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    backend = Path(exec_path) / "git-http-backend"
+    return str(backend) if backend.exists() else None
+
+
+class StandInGitHost:
+    """The git proxy's run directory as the sandbox service sees it (phase 2c): one socket per
+    session at ``sessions/<name>/git.sock``. Behind each socket, ``git http-backend`` serves one
+    bare repository at the path that the guest's git asks for (``/github.com/<full name>``),
+    and every request's path is kept. Core opens the sockets on the real proxy; here the test
+    does, because the question is the path, not the proxy's decisions."""
+
+    def __init__(self, run_dir: Path, backend: str):
+        self.run_dir = run_dir
+        self.backend = backend
+        self.repositories = run_dir.parent / f"{run_dir.name}-repositories"
+        self.sessions = run_dir / "sessions"
+        self.sessions.mkdir(mode=0o711)
+        self.paths: list[str] = []
+        self.servers: list[socketserver.BaseServer] = []
+        self.bare = self.repositories / "github.com" / REPOSITORY
+        self.bare.parent.mkdir(parents=True)
+        self.git("init", "--quiet", "--bare", "--initial-branch=main", str(self.bare))
+        self.git("-C", str(self.bare), "config", "http.receivepack", "true")
+        seed = run_dir.parent / f"{run_dir.name}-seed"
+        self.git("init", "--quiet", "--initial-branch=main", str(seed))
+        (seed / "README.md").write_text("probe repository\n")
+        self.git("-C", str(seed), "add", "README.md")
+        self.git(
+            "-C",
+            str(seed),
+            "-c",
+            "user.name=seed",
+            "-c",
+            "user.email=seed@probe.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "seed",
+        )
+        self.git("-C", str(seed), "push", "--quiet", str(self.bare), "main")
+        shutil.rmtree(seed, ignore_errors=True)
+
+    @staticmethod
+    def git(*args: str) -> str:
+        return subprocess.run(  # nosec B603 B607 - the host's git, fixed arguments
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"},
+        ).stdout.strip()
+
+    def head(self, branch: str) -> str:
+        return self.git(
+            "-C",
+            str(self.bare),
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            f"refs/heads/{branch}",
+        )
+
+    def open(self) -> str:
+        """A session's socket, as Core would have the proxy open it: its name for the admission."""
+        name = uuid.uuid4().hex
+        directory = self.sessions / name
+        directory.mkdir(mode=0o755)
+        path = directory / "git.sock"
+        host = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_args):
+                return None
+
+            def _body(self) -> bytes:
+                if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                    body = b""
+                    while True:
+                        size = int(
+                            self.rfile.readline().split(b";")[0].strip() or b"0", 16
+                        )
+                        if size == 0:
+                            while self.rfile.readline() not in (b"\r\n", b"\n", b""):
+                                pass
+                            return body
+                        body += self.rfile.read(size)
+                        self.rfile.readline()
+                length = int(self.headers.get("Content-Length") or 0)
+                return self.rfile.read(length) if length else b""
+
+            def _serve(self) -> None:
+                body = self._body()
+                path, _, query = self.path.partition("?")
+                host.paths.append(path)
+                environ = {
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "GIT_PROJECT_ROOT": str(host.repositories),
+                    "GIT_HTTP_EXPORT_ALL": "1",
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "HOME": str(host.repositories),
+                    "REMOTE_USER": "probe",
+                    "REMOTE_ADDR": "127.0.0.1",
+                    "REQUEST_METHOD": self.command,
+                    "PATH_INFO": path,
+                    "QUERY_STRING": query,
+                    "CONTENT_TYPE": self.headers.get("Content-Type") or "",
+                    "CONTENT_LENGTH": str(len(body)),
+                }
+                for header, variable in (
+                    ("Git-Protocol", "HTTP_GIT_PROTOCOL"),
+                    ("Content-Encoding", "HTTP_CONTENT_ENCODING"),
+                ):
+                    if self.headers.get(header):
+                        environ[variable] = self.headers[header]
+                result = subprocess.run(  # nosec B603 - git's own CGI program
+                    [host.backend],
+                    input=body,
+                    env=environ,
+                    capture_output=True,
+                    timeout=120,
+                    check=False,
+                )
+                head, separator, payload = result.stdout.partition(b"\r\n\r\n")
+                if not separator:
+                    head, _, payload = result.stdout.partition(b"\n\n")
+                status, content_type = 200, "application/octet-stream"
+                for line in head.splitlines():
+                    name, _, value = line.decode("latin-1").partition(":")
+                    if name.lower() == "status":
+                        status = int(value.strip().split()[0])
+                    elif name.lower() == "content-type":
+                        content_type = value.strip()
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = _serve
+
+        server = socketserver.ThreadingUnixStreamServer(str(path), Handler)
+        server.daemon_threads = True
+        path.chmod(0o666)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.servers.append(server)
+        return name
+
+    def stop(self) -> None:
+        for server in self.servers:
+            server.shutdown()
+            server.server_close()
+
+
+@pytest.fixture
+def git_host():
+    backend = _git_http_backend()
+    if backend is None:
+        message = "the git probes need the host's git and git http-backend"
+        if REQUIRED:
+            pytest.fail(message)
+        pytest.skip(message)
+    base = Path(tempfile.mkdtemp(prefix="coding-git-", dir=_scratch_base()))
+    base.chmod(0o755)
+    run_dir = base / "run"
+    run_dir.mkdir(mode=0o755)
+    host = StandInGitHost(run_dir, backend)
+    try:
+        yield host
+    finally:
+        host.stop()
+        shutil.rmtree(base, ignore_errors=True)
+
+
 @pytest.fixture
 def coding(available, gvisor_state, monkeypatch, request):
     available("gvisor")
@@ -208,8 +429,16 @@ def coding(available, gvisor_state, monkeypatch, request):
         if "egress_proxy" in request.fixturenames
         else None
     )
+    git_host = (
+        request.getfixturevalue("git_host")
+        if "git_host" in request.fixturenames
+        else None
+    )
     instance = Coding(
-        workspace_root, gvisor_state, proxy.run_dir if proxy is not None else None
+        workspace_root,
+        gvisor_state,
+        proxy.run_dir if proxy is not None else None,
+        git_host.run_dir if git_host is not None else None,
     )
     if not instance.service.ready:
         instance.close()
@@ -226,11 +455,11 @@ def coding(available, gvisor_state, monkeypatch, request):
 
 
 def _lines(result: dict) -> list[str]:
-    """The command's output, without the footer that the tool adds (exit code, network)."""
+    """The command's output, without the footer that the tool adds (exit code, network, git)."""
     return [
         line.strip()
         for line in result["text"].splitlines()
-        if line.strip() and not line.startswith(("[exit code:", "[network:"))
+        if line.strip() and not line.startswith(("[exit code:", "[network:", "[git:"))
     ]
 
 
@@ -499,3 +728,111 @@ def test_a_session_whose_proxy_is_missing_has_no_network_and_says_so_gvisor(codi
     assert result["text"].rstrip().endswith("[network: not available]"), result["text"]
     assert _last_line(coding.terminal(admission, PROXY_LINE)) == "0"
     assert _last_line(coding.terminal(admission, FETCH)) == "failed"
+
+
+# --- Phase 2c: a session's git is its own socket of the git proxy, for one repository only -----
+
+GIT_FOOTER = "[git: not available]"
+
+
+def _clone(coding, thread_id: str, socket_name: str) -> dict:
+    return coding.run(
+        coding.service.clone_workspace(
+            OWNER,
+            thread_id,
+            socket=socket_name,
+            repository=REPOSITORY,
+            repository_id=REPOSITORY_ID,
+            branch=BRANCH,
+            base="main",
+            seconds=120,
+        )
+    )
+
+
+def test_a_workspace_is_cloned_and_pushed_only_through_its_own_git_socket_gvisor(
+    coding, git_host
+):
+    socket_name = git_host.open()
+    # The clone runs in a sandbox of its own whose only way out is the socket.
+    cloned = _clone(coding, "thread_git", socket_name)
+    assert cloned["base_commit"] == git_host.head("main"), cloned
+    assert cloned["files"] == 1, cloned
+    assert git_host.paths and all(
+        path.startswith(f"/github.com/{REPOSITORY}/") for path in git_host.paths
+    ), git_host.paths
+    admission = _admission("thread_git", git_socket=socket_name)
+    # The socket is all that the guest sees of the proxy, read-only.
+    listed = coding.terminal(admission, "ls -A /run/git | tr '\\n' ' '")
+    assert _last_line(listed) == "git.sock", listed["text"]
+    wrote = coding.terminal(
+        admission, "touch /run/git/x 2>/dev/null && echo wrote || echo refused"
+    )
+    assert _last_line(wrote) == "refused", wrote["text"]
+    # The session's branch, made from main, with its upstream; git's own push sends it.
+    branch = coding.terminal(
+        admission, "cd /workspace && git rev-parse --abbrev-ref HEAD"
+    )
+    assert _last_line(branch) == BRANCH, branch["text"]
+    before = len(git_host.paths)
+    pushed = coding.terminal(
+        admission,
+        "cd /workspace && echo change > change.txt && git add change.txt "
+        "&& git commit --quiet -m change && git push --quiet origin HEAD 2>/dev/null "
+        "&& git rev-parse HEAD || echo push-failed",
+    )
+    head = _last_line(pushed)
+    assert head != "push-failed" and git_host.head(BRANCH) == head, pushed["text"]
+    assert any(
+        path.endswith("/git-receive-pack") for path in git_host.paths[before:]
+    ), git_host.paths
+    # The commit carries the operator's agent identity, and git never asked for a credential.
+    author = coding.terminal(
+        admission, "cd /workspace && git log -1 --format='%an <%ae>'"
+    )
+    assert _last_line(author) == f"{AUTHOR_NAME} <{AUTHOR_EMAIL}>", author["text"]
+    # Another repository's address is not rewritten: it has no way out at all.
+    seen = len(git_host.paths)
+    other = coding.terminal(
+        admission,
+        "git ls-remote https://github.com/acme/other >/dev/null 2>&1 "
+        "&& echo reached || echo refused",
+    )
+    assert _last_line(other) == "refused", other["text"]
+    assert len(git_host.paths) == seen, git_host.paths
+    # Everything else is as without network: no interface but loopback, no resolver.
+    assert _last_line(coding.terminal(admission, RAW)) == "refused"
+    assert _last_line(coding.terminal(admission, RESOLVE)) == "unresolved"
+    interfaces = coding.terminal(
+        admission, "ls /sys/class/net 2>/dev/null | grep -v '^lo$' | wc -l"
+    )
+    assert _last_line(interfaces) == "0", interfaces["text"]
+
+
+def test_a_session_without_git_has_no_git_socket_gvisor(coding, git_host):
+    admission = _admission("thread_no_git")
+    listed = coding.terminal(admission, "ls -A /run/git | wc -l")
+    assert _last_line(listed) == "0", listed["text"]
+    configured = coding.terminal(
+        admission, "env | grep -c '^GIT_CONFIG_COUNT=' || true"
+    )
+    assert _last_line(configured) == "0", configured["text"]
+    assert not listed["text"].rstrip().endswith(GIT_FOOTER)
+    assert git_host.paths == []
+
+
+def test_a_session_whose_workspace_is_not_the_repositorys_clone_has_no_git_gvisor(
+    coding, git_host
+):
+    # The socket is there, but the thread's workspace was never cloned from the repository.
+    admission = _admission("thread_not_cloned", git_socket=git_host.open())
+    result = coding.terminal(admission, "ls -A /run/git | wc -l")
+    assert result["text"].rstrip().endswith(GIT_FOOTER), result["text"]
+    assert _last_line(result) == "0", result["text"]
+    fetched = coding.terminal(
+        admission,
+        "git ls-remote https://github.com/acme/app >/dev/null 2>&1 "
+        "&& echo reached || echo refused",
+    )
+    assert _last_line(fetched) == "refused", fetched["text"]
+    assert git_host.paths == []

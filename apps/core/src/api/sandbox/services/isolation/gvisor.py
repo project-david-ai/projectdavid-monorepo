@@ -41,6 +41,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from .base import (
     EGRESS_GUEST_PATH,
+    GIT_GUEST_PATH,
     SHELL_COMMAND,
     Launched,
     LaunchRequest,
@@ -461,6 +462,17 @@ def build_session_spec(
                 "options": ["rbind", "ro", "nosuid", "nodev", "noexec"],
             }
         )
+    if request.git_dir is not None:
+        # A session with git (phase 2c): its own socket of the git proxy, alone and
+        # read-only; runsc gets --host-uds=open for this session only (runsc_command).
+        mounts.append(
+            {
+                "destination": GIT_GUEST_PATH,
+                "type": "bind",
+                "source": request.git_dir,
+                "options": ["rbind", "ro", "nosuid", "nodev", "noexec"],
+            }
+        )
     linux: dict[str, Any] = {
         "namespaces": [{"type": kind} for kind in GUEST_NAMESPACES]
     }
@@ -509,9 +521,9 @@ def runsc_command(
         "--host-settings=ignore",
     ]
     if host_uds:
-        # Only a coding session with network: the guest may connect to a host socket that
-        # is mounted into it, and its mounts hold one, its own (INV-COD-14). It keeps
-        # --network=none: no interface but loopback, no resolver.
+        # Only a coding session with network or git: the guest may connect to a host socket
+        # that is mounted into it, and its mounts hold only its own (INV-COD-14, INV-COD-19).
+        # It keeps --network=none: no interface but loopback, no resolver.
         command.append("--host-uds=open")
     if settings.debug_log:
         command += ["--debug", f"--debug-log={settings.debug_log.rstrip('/')}/"]
@@ -816,10 +828,15 @@ class GVisorRuntime(SandboxRuntime):
                         if request.egress_dir is not None
                         else None
                     ),
+                    git_dir=(
+                        os.path.realpath(request.git_dir)
+                        if request.git_dir is not None
+                        else None
+                    ),
                 ),
                 use_cgroups=settings.use_cgroups,
             ),
-            host_uds=request.egress_dir is not None,
+            host_uds=request.egress_dir is not None or request.git_dir is not None,
         )
 
     async def launch_session(self, request: SessionLaunchRequest) -> Launched:

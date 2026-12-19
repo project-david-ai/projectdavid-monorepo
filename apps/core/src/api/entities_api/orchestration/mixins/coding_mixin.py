@@ -20,13 +20,14 @@ A call that the sandbox cannot answer gets a fixed text and is not tried again (
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
 
 import httpx
 from projectdavid_common.validation import StatusEnum
 
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_git, coding_tool
 from src.api.entities_api.services.logging_service import LoggingUtility
 
 LOG = LoggingUtility()
@@ -298,6 +299,27 @@ class CodingMixin:
             )
 
         facts = self._coding_facts(result, operation)
+        frame_fields: Dict[str, Any] = {}
+        if coding.get("git") in (coding_git.FETCH, coding_git.PUSH):
+            # The pushes that the session made during the call (phase 2c), read from the git
+            # proxy once the call has ended: their facts join the Action, and the ledger
+            # records one event each in the transaction that ends it (INV-COD-24); the client
+            # also sees the branch, which nothing stores.
+            pushes = await self._coding_pushes(run_id, harness)
+            if pushes:
+                facts["pushes"] = [
+                    {key: value for key, value in push.items() if key != "branch"}
+                    for push in pushes
+                ]
+            frame_fields["pushes"] = [
+                {
+                    "branch": push.get("branch"),
+                    "outcome": push["outcome"],
+                    "old_commit": push.get("old_commit"),
+                    "new_commit": push.get("new_commit"),
+                }
+                for push in pushes
+            ]
         yield self._coding_frame(
             "coding_result",
             run_id,
@@ -309,6 +331,7 @@ class CodingMixin:
             # The hosts that the egress proxy refused during the call (phase 2b): for the
             # client's view only, never the Action or the ledger (INV-COD-10).
             refused_hosts=_refused_hosts(result.get("refused_hosts")),
+            **frame_fields,
         )
 
         text = result.get("text")
@@ -329,6 +352,20 @@ class CodingMixin:
                 StatusEnum.failed.value if failed else StatusEnum.completed.value,
                 result=facts,
             )
+
+    @staticmethod
+    async def _coding_pushes(run_id: str, harness: Any) -> List[Dict[str, Any]]:
+        """The attempt's pushes since the last read; none when the proxy cannot say."""
+        attempt_id = getattr(harness, "epoch_id", None)
+        if not attempt_id:
+            return []
+        try:
+            return await asyncio.to_thread(coding_git.take_pushes, run_id, attempt_id)
+        except Exception as exc:  # the record is best effort; the call's result stands
+            LOG.warning(
+                "CODING ▸ pushes of run %s not read: %s", run_id, type(exc).__name__
+            )
+            return []
 
     @staticmethod
     def _coding_arguments(arguments_dict: Any) -> Dict[str, Any]:

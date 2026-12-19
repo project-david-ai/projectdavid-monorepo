@@ -170,6 +170,18 @@ class ExecutionLedgerService:
             "egress_refused",
             "egress_bytes_in",
             "egress_bytes_out",
+            # The session's git (phase 2c, INV-COD-24): its level, the git proxy's totals and
+            # each push's facts, never a repository's or a branch's name, a path or a token.
+            "git",
+            "git_requests",
+            "git_refused",
+            "git_pushes",
+            "git_bytes_in",
+            "git_bytes_out",
+            "refusal_code",
+            "old_commit",
+            "new_commit",
+            "pack_bytes",
         }
     )
 

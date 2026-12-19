@@ -8,7 +8,8 @@
 # root of its own, never the service's, so a session sees neither the service's code nor another
 # thread's workspace. The sandbox service checks it when it starts (CODING_ENVIRONMENTS); the
 # doctor command reports the result. /run/egress is the empty mount point of a session's egress
-# socket and CA certificate (phase 2b): the root is read-only, so the point must exist in it.
+# socket and CA certificate (phase 2b), and /run/git of its git socket (phase 2c): the root is
+# read-only, so the points must exist in it.
 FROM python:3.11-slim AS coding-standard
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
@@ -21,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         file \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
-    && mkdir -p /workspace /run/egress \
+    && mkdir -p /workspace /run/egress /run/git \
     && for tool in bash python3 git rg gcc make diff patch; do \
         command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 1; }; \
     done
