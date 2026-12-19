@@ -256,6 +256,21 @@ class DeltaNormalizer:
                 pos = end
         return events, buffer[pos:], state, quote, tool
 
+    @classmethod
+    def _cut_off_arguments(cls, name: str, arguments: str) -> str:
+        """The arguments of a call in a reply that its completion budget cut off.
+
+        Kept when they are a complete JSON object, else ``{}``: such a call is never executed,
+        it is recorded only so that the cut-off rule's text has a call to answer (spec 016,
+        INV-COD-11), and a history must hold arguments that a provider can read back.
+        """
+        try:
+            return cls._ergo_tool_payload(
+                '{"name":' + json.dumps(name) + ',"arguments":' + arguments + "}"
+            )["arguments"]
+        except ValueError:
+            return "{}"
+
     @staticmethod
     def _ergo_tool_payload(text):
         """Validate the complete envelope, not a JSON substring within it."""
@@ -343,7 +358,16 @@ class DeltaNormalizer:
         *,
         strict_native_tool_calls: bool = False,
         native_only: bool = False,
+        cut_off_calls: bool = False,
     ) -> AsyncGenerator[dict[str, Any], None]:
+        """Normalise a provider's stream into Core's events, ending with ``provider_finish``.
+
+        ``cut_off_calls`` is a coding Run's (spec 016, INV-COD-11): a reply that its completion
+        budget cut off (finish ``length``) with native tool calls under way hands the engine
+        those calls, each with its arguments only when they are complete (else ``{}``), and
+        the engine answers them with the cut-off rule's text instead of executing them. A
+        stream with strict native tool calls refuses such a reply for every other Run.
+        """
         # Structured transports have already parsed model control tokens.
         strict_native_tool_calls = strict_native_tool_calls or native_only
         buffer = ""
@@ -561,6 +585,7 @@ class DeltaNormalizer:
                 and pending_tool_calls
                 and finish_reason
                 and finish_reason != "tool_calls"
+                and not (cut_off_calls and finish_reason == "length")
             ):
                 raise ValueError(
                     "Native tool call stream ended without tool_calls finish"
@@ -1076,15 +1101,25 @@ class DeltaNormalizer:
                 if complete:
                     effective_finish_reason = "tool_calls"
 
+        # A coding Run's reply that its completion budget cut off with native calls under
+        # way: the calls go to the engine, which answers each with the cut-off rule's text
+        # and executes none (INV-COD-11). Any other Run's strict stream refuses the reply.
+        cut_off = bool(
+            cut_off_calls and effective_finish_reason == "length" and pending_tool_calls
+        )
+
         if native_only:
             # The managed transport emits DONE only after accounting finalization.
             # A complete batch must be validated before publishing any call.
             if not sse_done or malformed_frame:
                 raise ValueError("Incomplete native inference stream")
-            if effective_finish_reason not in {"stop", "tool_calls"}:
-                raise ValueError("Native inference ended without a complete turn")
-            if bool(pending_tool_calls) != (effective_finish_reason == "tool_calls"):
-                raise ValueError("Native tool calls disagree with finish reason")
+            if not cut_off:
+                if effective_finish_reason not in {"stop", "tool_calls"}:
+                    raise ValueError("Native inference ended without a complete turn")
+                if bool(pending_tool_calls) != (
+                    effective_finish_reason == "tool_calls"
+                ):
+                    raise ValueError("Native tool calls disagree with finish reason")
 
             validated = []
             seen_ids = set()
@@ -1094,11 +1129,17 @@ class DeltaNormalizer:
                 call_id = data.get("id")
                 if not name.strip() or not call_id or call_id in seen_ids:
                     raise ValueError("Invalid native tool identity")
-                # Reuse the complete-envelope JSON validator, including rejection
-                # of duplicate keys, non-object arguments and nonfinite numbers.
-                validated_call = cls._ergo_tool_payload(
-                    '{"name":' + json.dumps(name) + ',"arguments":' + args + "}"
-                )
+                if cut_off:
+                    validated_call = {
+                        "name": name,
+                        "arguments": cls._cut_off_arguments(name, args),
+                    }
+                else:
+                    # Reuse the complete-envelope JSON validator, including rejection
+                    # of duplicate keys, non-object arguments and nonfinite numbers.
+                    validated_call = cls._ergo_tool_payload(
+                        '{"name":' + json.dumps(name) + ',"arguments":' + args + "}"
+                    )
                 validated_call["id"] = call_id
                 seen_ids.add(call_id)
                 validated.append(validated_call)
@@ -1108,7 +1149,7 @@ class DeltaNormalizer:
 
         # ── Flush pending tool calls ──────────────────────────────────────────
         if pending_tool_calls:
-            if strict_native_tool_calls:
+            if strict_native_tool_calls and not cut_off:
                 raise ValueError(
                     "Native tool call stream ended without tool_calls finish"
                 )
@@ -1116,11 +1157,12 @@ class DeltaNormalizer:
                 name = data["function"]["name"]
                 args = data["function"]["arguments"]
                 if name:
-                    yield {
-                        "type": "tool_call",
-                        "content": {"name": name, "arguments": args},
-                        "run_id": run_id,
-                    }
+                    content = {"name": name, "arguments": args}
+                    if cut_off:
+                        content["arguments"] = cls._cut_off_arguments(name, args)
+                        if strict_native_tool_calls:
+                            content["id"] = data.get("id")
+                    yield {"type": "tool_call", "content": content, "run_id": run_id}
 
         # ── Flush residual buffer ─────────────────────────────────────────────
         if buffer:

@@ -23,7 +23,9 @@ Coding tool (specs/016-coding-agent, phase 2a):
 - An Agent Mode Run whose own snapshot declares the coding tool (``self._coding``, read once per
   call from the Run) is offered ``terminal`` and ``file_editor`` and may call them; any other
   Run is offered nothing new and is refused both names by the gate that exists.
-- A reply that its completion budget cut off executes none of its tool calls (INV-COD-11).
+- A reply that its completion budget cut off executes none of its tool calls (INV-COD-11), on
+  every worker: the turn's finish reason comes from ``_provider_deltas`` or from the frame that
+  a worker passes on (``_note_provider_finish``).
 """
 
 from __future__ import annotations
@@ -613,6 +615,22 @@ class OrchestratorCore(
 
             state.current_block = "decision"
 
+    def _note_provider_finish(self, chunk: Any) -> None:
+        """Keep the finish reason of a turn whose worker passes the normaliser's last frame on.
+
+        ``_provider_deltas`` keeps it for the workers that read the stream through it; the
+        workers that read the normaliser themselves pass the frame on instead, so the engine
+        reads it here, and the cut-off rule holds whatever the worker (INV-COD-11).
+        """
+        if not isinstance(chunk, str) or '"provider_finish"' not in chunk:
+            return
+        try:
+            frame = json.loads(chunk)
+        except ValueError:
+            return
+        if isinstance(frame, dict) and frame.get("type") == "provider_finish":
+            self._provider_finish_reason = frame.get("reason")
+
     def _flag_empty_turn(self, run_id: str, reply: str, tool_calls_batch: Any) -> bool:
         """
         Report a model turn that ended with no reply and no tool call.
@@ -980,6 +998,7 @@ class OrchestratorCore(
                         ) as provider_stream,
                     ):
                         async for chunk in provider_stream:
+                            self._note_provider_finish(chunk)
                             # Research text from a tool-bearing turn is not a final
                             # answer. The opted-in adapters leave final persistence
                             # and completion to this loop.

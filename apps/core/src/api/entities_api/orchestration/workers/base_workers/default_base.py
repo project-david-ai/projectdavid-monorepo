@@ -395,7 +395,11 @@ class DefaultBaseWorker(
             )
 
             async for chunk in DeltaNormalizer.async_iter_deltas(
-                raw_stream, run_id, strict_native_tool_calls=g97_native_mode
+                raw_stream,
+                run_id,
+                strict_native_tool_calls=g97_native_mode,
+                # a coding Run's cut-off reply is answered, not refused (INV-COD-11)
+                cut_off_calls=bool(getattr(self, "_coding", None)),
             ):
                 if stop_event.is_set():
                     break
