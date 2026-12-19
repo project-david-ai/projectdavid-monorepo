@@ -24,13 +24,16 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
+import stat
 import subprocess  # nosec B404 - git runs with fixed argument lists, never through a shell
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import (
     Any,
     AsyncGenerator,
@@ -86,6 +89,9 @@ INSTRUCTIONS = (
     "summary for the user."
 )
 
+#: The workspace's directory in Core's coding sessions (the default coding environment's).
+WORKSPACE = "/workspace"
+
 _RUNNING = frozenset({"queued", "pending", "in_progress", "processing", "retrying"})
 _BUSY = "The workspace is in use."
 _THREAD_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -140,6 +146,8 @@ class State:
         self.file = home / "state.json"
         digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
         self.deployment = f"{base_url.rstrip('/')} {digest}"
+        # The ACP mode reads and changes the state from more than one thread.
+        self._lock = threading.RLock()
         self._data = self._load()
 
     def _load(self) -> Dict[str, Any]:
@@ -167,21 +175,26 @@ class State:
 
     @property
     def model(self) -> Optional[str]:
-        value = self._entry().get("model")
+        with self._lock:
+            value = self._entry().get("model")
         return value if isinstance(value, str) and value else None
 
     def remember_model(self, model: str) -> None:
-        self._entry()["model"] = model
+        with self._lock:
+            self._entry()["model"] = model
 
     def assistant(self, kind: str) -> Optional[str]:
-        value = self._entry()["assistants"].get(kind)
+        with self._lock:
+            value = self._entry()["assistants"].get(kind)
         return value if isinstance(value, str) and value else None
 
     def remember_assistant(self, kind: str, assistant_id: str) -> None:
-        self._entry()["assistants"][kind] = assistant_id
+        with self._lock:
+            self._entry()["assistants"][kind] = assistant_id
 
     def thread(self, directory: Path) -> Optional[str]:
-        value = self._entry()["threads"].get(str(directory))
+        with self._lock:
+            value = self._entry()["threads"].get(str(directory))
         return value if isinstance(value, str) and _THREAD_ID.fullmatch(value) else None
 
     def remember_thread(self, directory: Path, thread_id: str) -> None:
@@ -189,7 +202,8 @@ class State:
             raise CodeError(
                 f"The deployment answered an unexpected thread id: {thread_id!r}"
             )
-        self._entry()["threads"][str(directory)] = thread_id
+        with self._lock:
+            self._entry()["threads"][str(directory)] = thread_id
 
     def diff_file(self, thread_id: str, *, applied: bool = False) -> Path:
         """Where the thread's last exported (or last applied) diff is kept."""
@@ -199,19 +213,20 @@ class State:
         return self.home / "diffs" / f"{thread_id}{suffix}"
 
     def save(self) -> None:
-        self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
-        handle, scratch = tempfile.mkstemp(
-            dir=self.home, prefix=".state-", suffix=".json"
-        )
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8") as out:
-                json.dump(self._data, out, indent=2, sort_keys=True)
-                out.write("\n")
-            os.replace(scratch, self.file)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(scratch)
-            raise
+        with self._lock:
+            self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+            handle, scratch = tempfile.mkstemp(
+                dir=self.home, prefix=".state-", suffix=".json"
+            )
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8") as out:
+                    json.dump(self._data, out, indent=2, sort_keys=True)
+                    out.write("\n")
+                os.replace(scratch, self.file)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(scratch)
+                raise
 
 
 def write_private(path: Path, content: bytes) -> None:
@@ -231,9 +246,17 @@ def write_private(path: Path, content: bytes) -> None:
 # -- git on the local checkout -------------------------------------------------------------------
 
 
-def _git(arguments: List[str], directory: Path) -> subprocess.CompletedProcess:
+def _git(
+    arguments: List[str],
+    directory: Path,
+    environ: Optional[Mapping[str, str]] = None,
+) -> subprocess.CompletedProcess:
     return subprocess.run(  # nosec B603 B607 - git with a fixed argument list, no shell
-        ["git", *arguments], cwd=directory, capture_output=True, check=False
+        ["git", *arguments],
+        cwd=directory,
+        capture_output=True,
+        check=False,
+        env=None if environ is None else dict(environ),
     )
 
 
@@ -306,7 +329,13 @@ def _uninterrupted() -> Iterator[None]:
         signal.signal(signal.SIGINT, previous)
 
 
-def apply_diff(root: Path, diff: Path, previous: Optional[Path]) -> Optional[str]:
+def apply_diff(
+    root: Path,
+    diff: Path,
+    previous: Optional[Path],
+    *,
+    environ: Optional[Mapping[str, str]] = None,
+) -> Optional[str]:
     """Apply ``diff`` to the checkout: ``None`` once applied, otherwise why not.
 
     A workspace's diff holds every change since its import (contracts/workspace-session.md,
@@ -317,21 +346,21 @@ def apply_diff(root: Path, diff: Path, previous: Optional[Path]) -> Optional[str
     with _uninterrupted():
         try:
             if previous is not None:
-                check = _git(["apply", "--check", "-R", str(previous)], root)
+                check = _git(["apply", "--check", "-R", str(previous)], root, environ)
                 if check.returncode != 0:
                     return (
                         "the files that the last applied diff changed have changed since: "
                         + _err(check)
                     )
-                taken = _git(["apply", "-R", str(previous)], root)
+                taken = _git(["apply", "-R", str(previous)], root, environ)
                 if taken.returncode != 0:
                     return _err(taken)
             for step in (["apply", "--check", str(diff)], ["apply", str(diff)]):
-                done = _git(step, root)
+                done = _git(step, root, environ)
                 if done.returncode != 0:
                     reason = _err(done)
                     if previous is not None:
-                        back = _git(["apply", str(previous)], root)
+                        back = _git(["apply", str(previous)], root, environ)
                         if back.returncode != 0:
                             reason += (
                                 f"; and the diff applied before could not be put back "
@@ -341,6 +370,113 @@ def apply_diff(root: Path, diff: Path, previous: Optional[Path]) -> Optional[str
         except OSError as exc:
             return f"git could not be run: {exc}"
     return None
+
+
+@dataclass(frozen=True)
+class FileChange:
+    """One file that a diff changes, as :func:`preview_diff` works it out."""
+
+    #: The file's path in the checkout, with ``/`` between its parts.
+    path: str
+    #: Its bytes before and after (a link's target for a symbolic link); ``None``: no file.
+    before: Optional[bytes]
+    after: Optional[bytes]
+    #: Whether it is a regular file on both sides, its executable bit unchanged.
+    plain: bool
+
+
+def _named(directory: Path, patch: Path, environ: Mapping[str, str]) -> List[str]:
+    """The paths that ``patch`` names, both sides of a rename included."""
+    listed = _git(["apply", "--numstat", "-z", str(patch)], directory, environ)
+    if listed.returncode != 0:
+        raise ValueError(_err(listed))
+    fields = os.fsdecode(listed.stdout).split("\0")
+    names: List[str] = []
+    index = 0
+    while index < len(fields):
+        entry = fields[index]
+        index += 1
+        if not entry:
+            continue
+        counts = entry.split("\t", 2)
+        if len(counts) != 3:
+            raise ValueError(f"git listed {entry!r}")
+        if counts[2]:
+            names.append(counts[2])
+        else:  # a rename: its two paths follow
+            names.extend(fields[index : index + 2])
+            index += 2
+    return names
+
+
+def _inside(name: str) -> bool:
+    parts = PurePosixPath(name).parts
+    return bool(parts) and not PurePosixPath(name).is_absolute() and ".." not in parts
+
+
+def _file(path: Path) -> Tuple[Optional[bytes], Optional[int]]:
+    try:
+        status = path.lstat()
+    except FileNotFoundError:
+        return None, None
+    if stat.S_ISLNK(status.st_mode):
+        return os.fsencode(os.readlink(path)), status.st_mode
+    if not stat.S_ISREG(status.st_mode):
+        return None, None
+    return path.read_bytes(), status.st_mode
+
+
+def preview_diff(
+    root: Path, diff: Path, previous: Optional[Path]
+) -> Tuple[List[FileChange], Optional[str]]:
+    """What :func:`apply_diff` would make of each file it touches, worked out on copies.
+
+    Returns the changes and ``None``, or no changes and why the diff would not apply. The
+    checkout is only read: the files that the diffs name are copied to a scratch directory, and
+    the same ``git apply`` steps run there.
+    """
+    scratch = Path(tempfile.mkdtemp(prefix=f"{PROG}-"))
+    try:
+        # git must not take the scratch directory for part of a repository around it.
+        environ = dict(
+            os.environ, GIT_CEILING_DIRECTORIES=os.path.realpath(scratch.parent)
+        )
+        names: List[str] = []
+        for patch in (diff, previous):
+            if patch is not None:
+                for name in _named(scratch, patch, environ):
+                    if not _inside(name):
+                        return [], f"the diff names a path outside the checkout: {name}"
+                    if name not in names:
+                        names.append(name)
+        for name in names:
+            source, copy = root / name, scratch / name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_symlink():
+                os.symlink(os.readlink(source), copy)
+            elif source.is_file():
+                shutil.copy2(source, copy)
+        refused = apply_diff(scratch, diff, previous, environ=environ)
+        if refused is not None:
+            return [], refused
+        changes: List[FileChange] = []
+        for name in names:
+            before, before_mode = _file(root / name)
+            after, after_mode = _file(scratch / name)
+            if before == after and before_mode == after_mode:
+                continue
+            modes = [mode for mode in (before_mode, after_mode) if mode is not None]
+            plain = all(stat.S_ISREG(mode) for mode in modes) and (
+                len({bool(mode & stat.S_IXUSR) for mode in modes}) == 1
+                if len(modes) == 2
+                else not any(mode & stat.S_IXUSR for mode in modes)
+            )
+            changes.append(FileChange(name, before, after, plain))
+        return changes, None
+    except (OSError, ValueError) as exc:
+        return [], f"the diff could not be tried on copies of the files: {exc}"
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 # -- the coding agent on Core ---------------------------------------------------------------------
@@ -537,6 +673,11 @@ class CodingAgent:
         finally:
             await chunks.aclose()
 
+    def cancel(self, run_id: str) -> None:
+        """Cancel a Run whose stream was never opened (best effort)."""
+        with contextlib.suppress(httpx.HTTPError):
+            self.client.runs.cancel_run(run_id)
+
     def outcome(self, run_id: str) -> Tuple[str, Optional[str]]:
         """The Run's final status and its error, once Core has recorded them."""
         waited = 0.0
@@ -698,7 +839,9 @@ def parser() -> argparse.ArgumentParser:
             f"{MODEL_ENV} (the default model) and {HOME_ENV} (where the CLI keeps its state)."
         ),
     )
-    parse.add_argument("prompt", help="what the agent should do")
+    parse.add_argument(
+        "prompt", nargs="?", help="what the agent should do (left out with --acp)"
+    )
     parse.add_argument(
         "--plan",
         action="store_true",
@@ -732,6 +875,14 @@ def parser() -> argparse.ArgumentParser:
         "--yes",
         action="store_true",
         help="apply the diff without asking",
+    )
+    parse.add_argument(
+        "--acp",
+        action="store_true",
+        help=(
+            "serve an editor over the Agent Client Protocol on standard input and output; "
+            "the editor starts this command (needs: pip install 'projectdavid[acp]')"
+        ),
     )
     parse.add_argument(
         "--verbose", action="store_true", help="show the SDK's log on standard error"
@@ -1040,6 +1191,14 @@ def run(
         interactive=bool(getattr(source, "isatty", lambda: False)()),
     )
     environ = os.environ if environ is None else environ
+    if options.acp:
+        try:
+            return _serve_acp(options, environ, client_factory, out, err)
+        except CodeError as exc:
+            terminal.note(f"{PROG}: {exc}")
+            return exc.code
+        except KeyboardInterrupt:
+            return EXIT_INTERRUPTED
     command = CodeCommand(
         options,
         environ=environ,
@@ -1058,6 +1217,44 @@ def run(
         except KeyboardInterrupt:
             terminal.note("Interrupted; nothing was applied.")
             return EXIT_INTERRUPTED
+
+
+def _serve_acp(
+    options: argparse.Namespace,
+    environ: Mapping[str, str],
+    client_factory: Callable[..., Entity],
+    stdout: TextIO,
+    stderr: TextIO,
+) -> int:
+    """``--acp``: the editor starts the command and sends the prompts (tasks T046)."""
+    if options.prompt is not None:
+        raise CodeError(
+            "With --acp the editor sends the prompts: leave out the prompt.", EXIT_USAGE
+        )
+    for flag, given in (
+        ("--push", options.push),
+        ("--continue", options.resume),
+        ("--yes", options.yes),
+    ):
+        if given:
+            raise CodeError(f"{flag} does not go with --acp.", EXIT_USAGE)
+    try:
+        from projectdavid.cli.acp_agent import serve
+    except ImportError as exc:
+        if (exc.name or "").split(".")[0] != "acp":
+            raise
+        raise CodeError(
+            "--acp needs the Agent Client Protocol package: "
+            "pip install 'projectdavid[acp]'",
+            EXIT_USAGE,
+        ) from None
+    return serve(
+        options,
+        environ=environ,
+        client_factory=client_factory,
+        stdout=stdout,
+        stderr=stderr,
+    )
 
 
 def main() -> None:

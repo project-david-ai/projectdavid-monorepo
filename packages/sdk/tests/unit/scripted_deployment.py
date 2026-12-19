@@ -299,6 +299,11 @@ class ScriptedDeployment:
             }
             self.runs[run["id"]] = run
             return 200, run
+        found = re.fullmatch(r"/v1/runs/([^/]+)/cancel", path)
+        if method == "POST" and found and found.group(1) in self.runs:
+            run = self.runs[found.group(1)]
+            run["status"] = "cancelled"
+            return 200, dict(run)
         found = re.fullmatch(r"/v1/runs/([^/]+)", path)
         if method == "GET" and found and found.group(1) in self.runs:
             run = dict(self.runs[found.group(1)])

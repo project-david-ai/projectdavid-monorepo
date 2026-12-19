@@ -530,6 +530,16 @@ projectdavid-code "make the failing test pass" --model <model>
 
 The model is remembered after its first use (or set `PROJECTDAVID_CODE_MODEL`). Ctrl-C closes the Run's stream, which cancels the Run, and nothing is applied.
 
+### In an editor
+
+`projectdavid-code --acp` is the same agent for editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and others through ACP client extensions):
+
+```bash
+pip install "projectdavid[acp]"
+```
+
+Give the editor the command `projectdavid-code` with the arguments `--acp --model <model>`, and `ENTITIES_API_KEY` and `ENTITIES_BASE_URL` in its environment. Each session works on a new workspace of the session's repository, with build and plan as its modes; the editor shows the workspace's changes file by file, and they reach your files only after you allow them.
+
 ---
 
 ## Files

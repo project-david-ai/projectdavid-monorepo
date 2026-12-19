@@ -391,6 +391,55 @@ def test_a_missing_key_is_a_usage_error(repo, deployment, cli):
     assert "ENTITIES_API_KEY" in cli.err
 
 
+def test_the_preview_works_on_copies_and_takes_back_the_diff_applied_before(
+    repo, tmp_path
+):
+    diffs = tmp_path / "diffs"
+    diffs.mkdir()
+    (diffs / "fix.diff").write_bytes(FIX)
+    (diffs / "both.diff").write_bytes(FIX + NOTES)
+    gone = (
+        b"diff --git a/test_calc.py b/test_calc.py\n"
+        b"deleted file mode 100644\n"
+        b"--- a/test_calc.py\n"
+        b"+++ /dev/null\n"
+        b"@@ -1,3 +0,0 @@\n"
+        b"-from calc import add\n"
+        b"-\n"
+        b"-assert add(1, 2) == 3\n"
+    )
+    (diffs / "gone.diff").write_bytes(gone)
+
+    changes, refused = code.preview_diff(repo, diffs / "both.diff", None)
+    assert refused is None
+    assert [(c.path, c.before, c.after, c.plain) for c in changes] == [
+        (
+            "calc.py",
+            b"def add(a, b):\n    return a - b\n",
+            b"def add(a, b):\n    return a + b\n",
+            True,
+        ),
+        ("NOTES.md", None, b"add() adds.\n", True),
+    ]
+    changes, refused = code.preview_diff(repo, diffs / "gone.diff", None)
+    assert [(c.path, c.after) for c in changes] == [("test_calc.py", None)]
+    # Nothing here changed: the checkout is only read.
+    assert git(repo, "status", "--porcelain") == ""
+
+    # With the fix applied before, only what is new is a change.
+    assert code.apply_diff(repo, diffs / "fix.diff", None) is None
+    changes, refused = code.preview_diff(repo, diffs / "both.diff", diffs / "fix.diff")
+    assert refused is None
+    assert [c.path for c in changes] == ["NOTES.md"]
+    # A file that the applied diff changed and that changed since: nothing to preview.
+    (repo / "calc.py").write_text("def add(a, b):\n    return b + a\n")
+    changes, refused = code.preview_diff(repo, diffs / "both.diff", diffs / "fix.diff")
+    assert changes == []
+    assert refused.startswith(
+        "the files that the last applied diff changed have changed"
+    )
+
+
 def test_the_package_installs_the_command():
     pyproject = (SDK / "pyproject.toml").read_text()
     assert 'projectdavid-code = "projectdavid.cli.code:main"' in pyproject

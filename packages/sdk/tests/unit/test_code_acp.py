@@ -1,0 +1,626 @@
+"""``projectdavid-code --acp`` driven by a scripted editor (spec 016 T046; contracts section 6).
+
+The agent runs as an editor starts it, in its own process speaking ACP on its standard input and
+output, against a scripted deployment.
+"""
+
+import asyncio
+import contextlib
+import io
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pytest
+from acp import PROTOCOL_VERSION, RequestError, spawn_agent_process
+from acp.schema import (
+    AgentMessageChunk,
+    AllowedOutcome,
+    ClientCapabilities,
+    DeniedOutcome,
+    FileEditToolCallContent,
+    FileSystemCapabilities,
+    ImageContentBlock,
+    ReadTextFileResponse,
+    RequestPermissionResponse,
+    ResourceContentBlock,
+    TextContentBlock,
+    ToolCallProgress,
+    ToolCallStart,
+)
+from scripted_deployment import (
+    EDIT,
+    FIX,
+    FRAMES,
+    NOTES,
+    ScriptedDeployment,
+    git,
+    make_repo,
+)
+
+from projectdavid.cli import code
+from projectdavid.cli.acp_agent import CodingAcpAgent, _ProtocolStdout
+
+BEFORE = "def add(a, b):\n    return a - b\n"
+AFTER = "def add(a, b):\n    return a + b\n"
+
+
+class Editor:
+    """A scripted ACP client: it records what the agent sends and answers what it asks."""
+
+    def __init__(
+        self,
+        answers: Optional[List[Optional[str]]] = None,
+        buffers: Optional[Dict[str, str]] = None,
+    ) -> None:
+        self.answers = list(answers or [])
+        self.buffers = buffers or {}
+        self.updates: List[Any] = []
+        self.permissions: List[Any] = []
+        self.reads: List[str] = []
+
+    async def session_update(self, session_id: str, update: Any, **kwargs: Any) -> None:
+        self.updates.append(update)
+
+    async def request_permission(
+        self, session_id: str, tool_call: Any, options: Any, **kwargs: Any
+    ) -> RequestPermissionResponse:
+        self.permissions.append((tool_call, options))
+        answer = self.answers.pop(0) if self.answers else None
+        if answer is None:
+            return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
+        return RequestPermissionResponse(
+            outcome=AllowedOutcome(option_id=answer, outcome="selected")
+        )
+
+    async def read_text_file(
+        self, session_id: str, path: str, **kwargs: Any
+    ) -> ReadTextFileResponse:
+        self.reads.append(path)
+        if path in self.buffers:
+            return ReadTextFileResponse(content=self.buffers[path])
+        return ReadTextFileResponse(content=Path(path).read_text())
+
+    # -- the test's view ------------------------------------------------------------------
+
+    def text(self) -> str:
+        return "".join(
+            update.content.text
+            for update in self.updates
+            if isinstance(update, AgentMessageChunk)
+        )
+
+    def start(self, call_id: str) -> ToolCallStart:
+        (found,) = [
+            update
+            for update in self.updates
+            if isinstance(update, ToolCallStart) and update.tool_call_id == call_id
+        ]
+        return found
+
+    def progress(self, call_id: str) -> List[ToolCallProgress]:
+        return [
+            update
+            for update in self.updates
+            if isinstance(update, ToolCallProgress) and update.tool_call_id == call_id
+        ]
+
+    def starts(self) -> List[ToolCallStart]:
+        return [update for update in self.updates if isinstance(update, ToolCallStart)]
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    return make_repo(tmp_path / "repo")
+
+
+@pytest.fixture
+def deployment():
+    with ScriptedDeployment() as scripted:
+        scripted.frames = list(FRAMES)
+        scripted.diffs = [FIX]
+        yield scripted
+
+
+class Agent:
+    """``projectdavid-code --acp`` as an editor starts it."""
+
+    def __init__(self, deployment: ScriptedDeployment, tmp_path: Path) -> None:
+        self.environ = {
+            **os.environ,
+            "ENTITIES_API_KEY": "pd-key",
+            "ENTITIES_BASE_URL": deployment.base_url,
+            code.HOME_ENV: str(tmp_path / "home"),
+        }
+        self.errors = tmp_path / "agent-stderr.txt"
+        self.returncode: Optional[int] = None
+
+    @contextlib.asynccontextmanager
+    async def connected(self, editor: Editor, *extra: str, can_read: bool = False):
+        with self.errors.open("ab") as errors:
+            async with spawn_agent_process(
+                editor,
+                sys.executable,
+                "-m",
+                "projectdavid.cli.code",
+                "--acp",
+                "--model",
+                "bedrock/coder",
+                *extra,
+                env=self.environ,
+                transport_kwargs={"stderr": errors.fileno()},
+            ) as (conn, process):
+                answer = await conn.initialize(
+                    protocol_version=PROTOCOL_VERSION,
+                    client_capabilities=ClientCapabilities(
+                        fs=FileSystemCapabilities(read_text_file=can_read)
+                    ),
+                )
+                assert answer.protocol_version == PROTOCOL_VERSION
+                assert answer.agent_info.name == "projectdavid-code"
+                assert not answer.agent_capabilities.load_session
+                yield conn
+            self.returncode = await process.wait()
+
+    def stderr(self) -> str:
+        return self.errors.read_text() if self.errors.exists() else ""
+
+
+@pytest.fixture
+def agent(deployment, tmp_path) -> Agent:
+    return Agent(deployment, tmp_path)
+
+
+def run(scenario):
+    return asyncio.run(asyncio.wait_for(scenario(), timeout=60))
+
+
+def test_a_prompt_streams_the_run_and_its_changes_apply_once_allowed(
+    repo, deployment, agent
+):
+    editor = Editor(answers=["apply"])
+
+    async def scenario():
+        async with agent.connected(editor, can_read=True) as conn:
+            started = await conn.new_session(cwd=str(repo / "build"), mcp_servers=[])
+            reply = await conn.prompt(
+                session_id=started.session_id,
+                prompt=[
+                    TextContentBlock(text="make "),
+                    ResourceContentBlock(
+                        uri=(repo / "test_calc.py").as_uri(), name="test_calc.py"
+                    ),
+                    TextContentBlock(text=" pass"),
+                ],
+            )
+        return started, reply
+
+    started, reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn", agent.stderr()
+    assert agent.returncode == 0, agent.stderr()
+    # The session is a thread whose workspace is the whole repository, packed from its top.
+    (thread_id,) = deployment.workspaces
+    assert started.session_id == thread_id
+    assert sorted(deployment.workspaces[thread_id]["files"]) == [
+        ".gitignore",
+        "calc.py",
+        "test_calc.py",
+    ]
+    assert started.modes.current_mode_id == "build"
+    assert [mode.id for mode in started.modes.available_modes] == ["build", "plan"]
+    # The prompt is the message, its file link a path in the workspace; one Assistant in build
+    # mode; the Run and its stream on the model of the command line.
+    (message,) = deployment.messages.values()
+    assert message["content"] == "make `/workspace/test_calc.py` pass"
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "build"}]
+    (run_row,) = deployment.runs.values()
+    assert run_row["model"] == "bedrock/coder"
+    assert deployment.stream_requests[0]["model"] == "bedrock/coder"
+    # The model's text as message chunks.
+    assert "Let me run the tests." in editor.text()
+    assert "Fixed the sign in add()." in editor.text()
+    # The command as an execute tool call with its output; exit 1 marks it failed.
+    command = editor.start("act_1")
+    assert (command.kind, command.title, command.status) == (
+        "execute",
+        "`python -m pytest -q`",
+        "in_progress",
+    )
+    ended = editor.progress("act_1")[-1]
+    assert ended.status == "failed"
+    assert ended.content[0].content.text == "```\n1 failed\n```\n[exit 1]"
+    # The edit as an edit tool call on the file here, with its diff; the file's view is the
+    # model's and is not shown.
+    edit = editor.start("act_2")
+    assert (edit.kind, edit.title) == ("edit", "Edit calc.py")
+    assert [location.path for location in edit.locations] == [str(repo / "calc.py")]
+    shown = [
+        item.content.text
+        for update in editor.progress("act_2")
+        for item in (update.content or [])
+    ]
+    assert shown == ["```diff\n" + EDIT.rstrip("\n") + "\n```"]
+    assert editor.progress("act_2")[-1].status == "completed"
+    assert "FILE VIEW TEXT" not in repr(editor.updates)
+    # The workspace's changes, file by file, for the editor's permission.
+    apply = editor.start(f"apply-{run_row['id']}")
+    assert (apply.kind, apply.status) == ("edit", "pending")
+    (change,) = apply.content
+    assert isinstance(change, FileEditToolCallContent)
+    assert (change.path, change.old_text, change.new_text) == (
+        str(repo / "calc.py"),
+        BEFORE,
+        AFTER,
+    )
+    ((tool_call, options),) = editor.permissions
+    assert tool_call.tool_call_id == apply.tool_call_id
+    assert [(option.option_id, option.kind) for option in options] == [
+        ("apply", "allow_once"),
+        ("skip", "reject_once"),
+    ]
+    # The editor's buffer was read (it had nothing unsaved), then git applied the diff.
+    assert editor.reads == [str(repo / "calc.py")]
+    assert editor.progress(apply.tool_call_id)[-1].status == "completed"
+    assert "Applied. Nothing was committed" in editor.text()
+    assert (repo / "calc.py").read_text() == AFTER
+    assert git(repo, "status", "--porcelain") == " M calc.py\n"
+    assert git(repo, "rev-list", "--count", "HEAD").strip() == "1"
+
+
+def test_changes_not_allowed_stay_in_the_workspace_and_are_offered_again(
+    repo, deployment, agent
+):
+    editor = Editor(answers=["skip", "apply"])
+    deployment.diffs = [FIX, FIX + NOTES]
+
+    async def scenario():
+        async with agent.connected(editor) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            session_id = started.session_id
+            first = await conn.prompt(
+                session_id=session_id, prompt=[TextContentBlock(text="fix it")]
+            )
+            files_after_first = (repo / "calc.py").read_text()
+            second = await conn.prompt(
+                session_id=session_id, prompt=[TextContentBlock(text="and add notes")]
+            )
+        return first, files_after_first, second
+
+    first, files_after_first, second = run(scenario)
+
+    assert (first.stop_reason, second.stop_reason) == ("end_turn", "end_turn")
+    assert files_after_first == BEFORE
+    assert "Not applied." in editor.text()
+    # One thread for the session; the second offer holds every change of the thread.
+    assert len(deployment.workspaces) == 1
+    assert len(editor.permissions) == 2
+    offers = [
+        start for start in editor.starts() if start.tool_call_id.startswith("apply-")
+    ]
+    assert [len(offer.content) for offer in offers] == [1, 2]
+    (created,) = [item for item in offers[1].content if item.path.endswith("NOTES.md")]
+    assert (created.path, created.old_text, created.new_text) == (
+        str(repo / "NOTES.md"),
+        None,
+        "add() adds.\n",
+    )
+    assert (repo / "calc.py").read_text() == AFTER
+    assert (repo / "NOTES.md").read_text() == "add() adds.\n"
+
+
+def test_plan_mode_changes_nothing_and_asks_nothing(repo, deployment, agent):
+    editor = Editor(answers=["apply"])
+
+    async def scenario():
+        async with agent.connected(editor) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            await conn.set_session_mode(session_id=started.session_id, mode_id="plan")
+            return await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="plan it")]
+            )
+
+    reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn", agent.stderr()
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "plan"}]
+    assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
+    assert editor.permissions == []
+    assert (repo / "calc.py").read_text() == BEFORE
+
+
+def test_plan_on_the_command_line_is_the_first_mode(repo, deployment, agent):
+    editor = Editor()
+
+    async def scenario():
+        async with agent.connected(editor, "--plan", "--network") as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            reply = await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="look")]
+            )
+        return started, reply
+
+    started, reply = run(scenario)
+
+    assert started.modes.current_mode_id == "plan"
+    assert reply.stop_reason == "end_turn"
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [
+        {"type": "coding", "mode": "plan", "network": "allowlist"}
+    ]
+
+
+def test_cancel_closes_the_stream_which_cancels_the_run(repo, deployment, agent):
+    deployment.frames = [
+        {"type": "content", "content": "Working on it."},
+        {"stall": 30},
+        {"type": "content", "content": "never sent"},
+    ]
+    editor = Editor(answers=["apply"])
+
+    async def scenario():
+        async with agent.connected(editor) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            prompt = asyncio.ensure_future(
+                conn.prompt(
+                    session_id=started.session_id,
+                    prompt=[TextContentBlock(text="fix it")],
+                )
+            )
+            assert await asyncio.to_thread(deployment.stream_started.wait, 20)
+            await conn.cancel(session_id=started.session_id)
+            return await asyncio.wait_for(prompt, timeout=20)
+
+    reply = run(scenario)
+
+    assert reply.stop_reason == "cancelled", agent.stderr()
+    assert deployment.stream_closed.wait(10)
+    (run_row,) = deployment.runs.values()
+    assert run_row["status"] == "cancelled"
+    assert "never sent" not in editor.text()
+    assert editor.permissions == []
+    assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
+    assert (repo / "calc.py").read_text() == BEFORE
+
+
+def test_an_unsaved_buffer_keeps_its_file_unchanged(repo, deployment, agent):
+    unsaved = {str(repo / "calc.py"): "def add(a, b):\n    return a * b\n"}
+    editor = Editor(answers=["apply"], buffers=unsaved)
+
+    async def scenario():
+        async with agent.connected(editor, can_read=True) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            return await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="fix it")]
+            )
+
+    reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn"
+    assert "calc.py has changes in the editor that are not saved" in editor.text()
+    assert (repo / "calc.py").read_text() == BEFORE
+    (offer,) = [s for s in editor.starts() if s.tool_call_id.startswith("apply-")]
+    assert editor.progress(offer.tool_call_id)[-1].status == "failed"
+
+
+def test_cores_refusal_reaches_the_editor_and_only_the_protocol_is_on_stdout(
+    repo, deployment, agent
+):
+    deployment.refuse(
+        "POST", "/v1/completions", 422, "This model cannot run the coding tool."
+    )
+
+    async def scenario():
+        # By hand, to see every byte of standard output: the SDK prints its error logs, which
+        # --verbose sends to standard error and which must never reach the protocol.
+        with agent.errors.open("ab") as errors:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "projectdavid.cli.code",
+                "--acp",
+                "--model",
+                "bedrock/coder",
+                "--verbose",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=errors.fileno(),
+                env=agent.environ,
+            )
+            lines = []
+
+            async def ask(number, method, params):
+                request = {"jsonrpc": "2.0", "id": number, "method": method}
+                process.stdin.write(json.dumps(dict(request, params=params)).encode())
+                process.stdin.write(b"\n")
+                await process.stdin.drain()
+                while True:
+                    line = await process.stdout.readline()
+                    assert line, agent.stderr()
+                    lines.append(line)
+                    message = json.loads(line)
+                    if message.get("id") == number:
+                        return message
+
+            await ask(1, "initialize", {"protocolVersion": PROTOCOL_VERSION})
+            started = await ask(2, "session/new", {"cwd": str(repo), "mcpServers": []})
+            session_id = started["result"]["sessionId"]
+            refused = await ask(
+                3,
+                "session/prompt",
+                {"sessionId": session_id, "prompt": [{"type": "text", "text": "fix"}]},
+            )
+            moved = await ask(
+                4, "session/set_mode", {"sessionId": session_id, "modeId": "plan"}
+            )
+            process.stdin.close()
+            returncode = await process.wait()
+        return lines, refused, moved, returncode
+
+    lines, refused, moved, returncode = run(scenario)
+
+    assert refused["error"]["message"] == (
+        "The platform refused the request: This model cannot run the coding tool. "
+        "(HTTP 422)"
+    )
+    assert "error" not in moved
+    assert returncode == 0
+    # Every line of standard output is a protocol message; the SDK's log went to stderr.
+    assert all(isinstance(json.loads(line), dict) for line in lines)
+    assert "Intercepted Error Log:" in agent.stderr()
+
+
+def test_what_the_agent_does_not_offer_is_refused(repo, deployment, agent):
+    editor = Editor()
+
+    async def scenario():
+        refusals = {}
+        async with agent.connected(editor) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            session_id = started.session_id
+            attempts = {
+                "mode": conn.set_session_mode(session_id=session_id, mode_id="yolo"),
+                "session": conn.prompt(
+                    session_id="no-such-thread", prompt=[TextContentBlock(text="hi")]
+                ),
+                "image": conn.prompt(
+                    session_id=session_id,
+                    prompt=[ImageContentBlock(data="AAAA", mime_type="image/png")],
+                ),
+                "empty": conn.prompt(
+                    session_id=session_id, prompt=[TextContentBlock(text="  ")]
+                ),
+                "load": conn.load_session(cwd=str(repo), session_id=session_id),
+                "directory": conn.new_session(
+                    cwd=str(repo / "missing"), mcp_servers=[]
+                ),
+            }
+            for name, attempt in attempts.items():
+                try:
+                    await attempt
+                except RequestError as exc:
+                    refusals[name] = (exc.code, str(exc))
+        return refusals
+
+    refusals = run(scenario)
+
+    assert refusals["mode"] == (
+        -32602,
+        "No mode 'yolo': the modes are build and plan.",
+    )
+    assert refusals["session"][0] == -32602
+    assert refusals["image"][0] == -32602
+    assert refusals["empty"] == (-32602, "The prompt is empty.")
+    # Not a subclass of acp.Agent: what it leaves out is "method not found", not a success.
+    assert refusals["load"][0] == -32601
+    assert refusals["directory"][0] == -32602
+    assert deployment.runs == {}
+
+
+@pytest.mark.parametrize(
+    "environ, said",
+    [
+        ({}, "Set ENTITIES_API_KEY"),
+        ({"ENTITIES_API_KEY": "pd-key"}, "Name a model with --model"),
+    ],
+)
+def test_acp_needs_a_key_and_a_model_before_it_starts(repo, tmp_path, environ, said):
+    err = io.StringIO()
+
+    status = code.run(
+        ["--acp"],
+        environ={**environ, code.HOME_ENV: str(tmp_path)},
+        cwd=repo,
+        stdout=io.StringIO(),
+        stderr=err,
+    )
+
+    assert status == code.EXIT_USAGE
+    assert said in err.getvalue()
+
+
+def test_acp_needs_its_package(repo, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "acp", None)
+    monkeypatch.delitem(sys.modules, "projectdavid.cli.acp_agent", raising=False)
+    err = io.StringIO()
+
+    status = code.run(
+        ["--acp", "--model", "m"],
+        environ={"ENTITIES_API_KEY": "pd-key", code.HOME_ENV: str(tmp_path)},
+        cwd=repo,
+        stdout=io.StringIO(),
+        stderr=err,
+    )
+
+    assert status == code.EXIT_USAGE
+    assert "pip install 'projectdavid[acp]'" in err.getvalue()
+
+
+@pytest.mark.parametrize(
+    "argv, said",
+    [
+        (["--acp", "fix it"], "the editor sends the prompts"),
+        (["--acp", "--push"], "--push does not go with --acp"),
+        (["--acp", "--continue"], "--continue does not go with --acp"),
+        (["--acp", "--yes"], "--yes does not go with --acp"),
+    ],
+)
+def test_options_that_do_not_go_with_acp(repo, tmp_path, argv, said):
+    err = io.StringIO()
+
+    status = code.run(
+        argv,
+        environ={"ENTITIES_API_KEY": "pd-key", code.HOME_ENV: str(tmp_path)},
+        cwd=repo,
+        stdout=io.StringIO(),
+        stderr=err,
+    )
+
+    assert status == code.EXIT_USAGE
+    assert said in err.getvalue()
+
+
+def test_standard_output_carries_only_the_protocol(tmp_path):
+    protocol = tmp_path / "protocol"
+    text = io.StringIO()
+    with protocol.open("w") as real:
+        stdout = _ProtocolStdout(real, text)
+        print("Intercepted Error Log:", file=stdout)
+        stdout.buffer.write(b'{"jsonrpc": "2.0"}\n')
+        stdout.buffer.flush()
+        assert stdout.fileno() == real.fileno()
+        stdout.close()
+        assert not real.closed
+
+    assert protocol.read_text() == '{"jsonrpc": "2.0"}\n'
+    assert text.getvalue() == "Intercepted Error Log:\n"
+
+
+def test_a_binary_file_or_a_mode_is_named_not_shown(tmp_path):
+    binary = code.FileChange("logo.png", b"\x89PNG\0", b"\x89PNG\1", plain=True)
+    moded = code.FileChange("run.sh", b"echo\n", b"echo\n", plain=False)
+    text = code.FileChange("a.txt", None, b"new\n", plain=True)
+
+    shown = [
+        CodingAcpAgent._change(tmp_path, change) for change in (binary, moded, text)
+    ]
+
+    assert shown[0].content.text == "logo.png: a binary file changes."
+    assert shown[1].content.text == "run.sh: its type or its mode changes."
+    assert (shown[2].path, shown[2].old_text, shown[2].new_text) == (
+        str(tmp_path / "a.txt"),
+        None,
+        "new\n",
+    )
+
+
+def test_the_agent_answers_only_the_methods_it_has():
+    # The connection takes a method that the object lacks for one it does not offer.
+    assert not hasattr(CodingAcpAgent, "load_session")
+    assert not hasattr(CodingAcpAgent, "authenticate")
+    for method in ("initialize", "new_session", "set_session_mode", "prompt", "cancel"):
+        assert callable(getattr(CodingAcpAgent, method))
