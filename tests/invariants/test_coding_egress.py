@@ -267,13 +267,20 @@ class Resolver:
 # --- the proxy in its own loop, and a guest that speaks to a session's socket ----------------------
 
 
+def attempt_key() -> str:
+    """A key of Core's for an attempt's socket: a digest of the Run, then of the attempt."""
+    return secrets.token_hex(16) + ":" + secrets.token_hex(16)
+
+
 class Proxy:
     def __init__(self, pki, upstream: Upstream, bounds: EgressBounds, resolve):
         self.run_dir = Path(tempfile.mkdtemp(prefix="egress-run-"))
+        self.control_dir = Path(tempfile.mkdtemp(prefix="egress-control-"))
         self.loop = asyncio.new_event_loop()
         context = ssl.create_default_context(cafile=str(pki.public_root))
         self.proxy = EgressProxy(
             run_dir=str(self.run_dir),
+            control_dir=str(self.control_dir),
             bounds=bounds,
             ca=EgressCA(*pki.egress),
             resolve=resolve,
@@ -288,15 +295,25 @@ class Proxy:
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout)
 
     def command(self, request: dict) -> dict:
+        """A request of the sandbox service, on its control socket."""
         return self.run(self.proxy.command(request))
 
-    def open(self, hosts=LISTED, owner=OWNER_HASH) -> str:
-        session = secrets.token_hex(16)
-        answer = self.command(
-            {"op": "open", "session": session, "owner": owner, "hosts": list(hosts)}
+    def core(self, request: dict) -> dict:
+        """A request of Core, on its own control socket."""
+        return self.run(self.proxy.core_command(request))
+
+    def open(self, hosts=LISTED, owner=OWNER_HASH, key=None) -> str:
+        """A session's socket, as Core opens it for an attempt."""
+        answer = self.core(
+            {
+                "op": "open",
+                "key": key or attempt_key(),
+                "owner": owner,
+                "hosts": list(hosts),
+            }
         )
-        assert answer == {"ok": True}, answer
-        return session
+        assert answer.get("ok") is True and answer.get("session"), answer
+        return answer["session"]
 
     def directory(self, session: str) -> Path:
         return self.run_dir / "sessions" / session
@@ -308,6 +325,7 @@ class Proxy:
             self.loop.call_soon_threadsafe(self.loop.stop)
             self.thread.join(5)
             shutil.rmtree(self.run_dir, ignore_errors=True)
+            shutil.rmtree(self.control_dir, ignore_errors=True)
 
 
 @pytest.fixture
@@ -606,6 +624,7 @@ def test_a_host_is_reached_only_over_tls_verified_for_its_name(
     # on port 443, and resolves with principle VI's function.
     deployed = EgressProxy(
         run_dir=str(pki.directory / "unused"),
+        control_dir=str(pki.directory / "unused-control"),
         bounds=EgressBounds(),
         ca=EgressCA(*pki.egress),
     )
@@ -1096,7 +1115,7 @@ def _coding_service(tmp_path: Path, run_dir: Path):
     return service, runtime
 
 
-def _admission(hosts=()):
+def _admission(hosts=(), socket="", network=None):
     from sandbox.services.coding.service import CallAdmission
 
     return CallAdmission(
@@ -1107,8 +1126,9 @@ def _admission(hosts=()):
         action_id="act_egress",
         mode="build",
         environment="standard",
-        network="allowlist" if hosts else "none",
+        network=network or ("allowlist" if hosts else "none"),
         hosts=tuple(hosts),
+        egress_socket=socket or ("a" * 32 if hosts else ""),
     )
 
 
@@ -1125,15 +1145,24 @@ def test_a_session_gets_its_own_socket_only_when_its_admission_gives_it_network(
         return await service.call(admission, "terminal", {"command": "true"})
 
     asyncio.run(call(_admission()))
-    asyncio.run(call(_admission(("pypi.org",))))
-    without, with_network = runtime.requests
+    # The socket that Core opened for the attempt, which the admission names (T059); a name
+    # whose socket is gone, a name that is a path, or an admission that Core could not give a
+    # socket, gets none.
+    opened = proxy.open(hosts=("pypi.org",))
+    asyncio.run(call(_admission(("pypi.org",), socket="0" * 32)))
+    asyncio.run(call(_admission(("pypi.org",), socket="..")))
+    asyncio.run(call(_admission(network="unavailable")))
+    asyncio.run(call(_admission(("pypi.org",), socket=opened)))
+    without, gone, path, unavailable, with_network = runtime.requests
+    assert gone.egress_dir is None and unavailable.egress_dir is None
+    assert path.egress_dir is None and "HTTPS_PROXY" not in path.env
     # Without network: no socket, no proxy settings, nothing asked of the proxy.
     assert without.egress_dir is None
     assert not {name for name in without.env if "proxy" in name.lower()}
     # With network: the session's own directory alone, never the run directory or the control
     # socket; the proxy session was closed again when the launch failed.
     egress_dir = Path(with_network.egress_dir)
-    assert egress_dir.parent == proxy.run_dir / "sessions"
+    assert egress_dir == proxy.run_dir / "sessions" / opened
     assert with_network.env["HTTPS_PROXY"] == "http://127.0.0.1:3128"
     assert with_network.env["SSL_CERT_FILE"] == "/run/egress/ca.pem"
     assert not egress_dir.exists() and proxy.proxy.sessions == {}
@@ -1228,24 +1257,28 @@ def test_a_session_whose_network_changes_is_closed_before_its_call_runs(
             _admission(("pypi.org",)),
             _admission(("pypi.org",)),
             _admission(("pypi.org", "github.com")),
+            # Core replaced the attempt's socket (the proxy started again): a new socket
+            _admission(("pypi.org", "github.com"), socket="b" * 32),
+            _admission(network="unavailable"),
             _admission(),
         ):
             await service.call(admission, "terminal", {"command": "true"})
 
     asyncio.run(calls())
-    none, one, two = (
+    none, one, two, replaced, unavailable = (
         ("none", ()),
-        ("allowlist", ("pypi.org",)),
-        (
-            "allowlist",
-            ("pypi.org", "github.com"),
-        ),
+        ("allowlist", ("pypi.org",), "a" * 32),
+        ("allowlist", ("pypi.org", "github.com"), "a" * 32),
+        ("allowlist", ("pypi.org", "github.com"), "b" * 32),
+        ("unavailable", ()),
     )
-    assert opened == [none, one, two, none]
+    assert opened == [none, one, two, replaced, unavailable, none]
     assert closed == [
         (none, "network_changed"),
         (one, "network_changed"),
         (two, "network_changed"),
+        (replaced, "network_changed"),
+        (unavailable, "network_changed"),
     ]
 
 
@@ -1267,6 +1300,7 @@ def test_a_session_has_no_network_once_it_or_the_proxy_ends(proxy, upstream):
     proxy.run(proxy.proxy.stop())
     assert not proxy.directory(other).exists()
     assert not (proxy.run_dir / "control.sock").exists()
+    assert not (proxy.control_dir / "control.sock").exists()
 
 
 @pytest.mark.invariant("INV-COD-14")
@@ -1307,7 +1341,16 @@ def test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
     monkeypatch.setattr(entry, "serve", serve)
     monkeypatch.setattr(entry, "_wait_for_stop", stopped)
     assert entry.main() == 0
-    assert done == ["install", "verify", "prepare_run_dir", "drop_privileges", "serve"]
+    # Both of its sockets' volumes, the sessions' and Core's control socket's, are given to
+    # its unprivileged user before it gives root up.
+    assert done == [
+        "install",
+        "verify",
+        "prepare_run_dir",
+        "prepare_run_dir",
+        "drop_privileges",
+        "serve",
+    ]
 
     # Rules that are not in place: it never gives its sockets to anyone and never serves.
     def not_in_place(*_args):
@@ -1326,18 +1369,143 @@ def test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
 
 
 @pytest.mark.invariant("INV-COD-14")
-def test_the_proxy_answers_its_control_socket_only_with_valid_requests(proxy):
-    bad = (
-        {"op": "open", "session": "../x", "owner": OWNER_HASH, "hosts": ["pypi.org"]},
-        {"op": "open", "session": "0" * 32, "owner": OWNER, "hosts": ["pypi.org"]},
-        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": []},
-        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["1.1.1.1"]},
-        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["*"]},
+def test_the_proxy_answers_its_control_sockets_only_with_valid_requests(proxy):
+    # The sandbox service's socket never opens a session's socket, however it is asked (T059).
+    for request in (
+        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+        },
+        {"op": "close_key", "key": attempt_key()},
         {"op": "forward", "session": "0" * 32},
+    ):
+        assert proxy.command(request) == {"ok": False, "error": "op"}, request
+    for op in ("take", "close"):
+        assert proxy.command({"op": op, "session": "../x"}) == {
+            "ok": False,
+            "error": "session",
+        }
+    # The same on the socket itself, in the volume that the sandbox mounts, with its own client:
+    # it answers, and opens nothing for hosts that the sandbox's container names.
+    from sandbox.services.coding.egress import EgressClient
+
+    client = EgressClient(str(proxy.run_dir))
+    assert asyncio.run(client.ask({"op": "status"})) == {"ok": True, "sessions": 0}
+    for request in (
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+        },
+        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+    ):
+        assert asyncio.run(client.ask(request)) is None, request
+    assert proxy.proxy.sessions == {}
+    assert sorted(path.name for path in proxy.run_dir.iterdir()) == [
+        "control.sock",
+        "sessions",
+    ]
+    # Core's socket opens one only for a valid key, owner and list.
+    bad = (
+        {"op": "open", "key": "../x", "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+        {"op": "open", "key": "0" * 32, "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+        {"op": "open", "key": attempt_key(), "owner": OWNER, "hosts": ["pypi.org"]},
+        {"op": "open", "key": attempt_key(), "owner": OWNER_HASH, "hosts": []},
+        {"op": "open", "key": attempt_key(), "owner": OWNER_HASH, "hosts": ["1.1.1.1"]},
+        {"op": "open", "key": attempt_key(), "owner": OWNER_HASH, "hosts": ["*"]},
+        {"op": "close_key", "key": "x"},
+        {"op": "close_prefix", "prefix": "0" * 33},
+        {"op": "take", "session": "0" * 32},
     )
     for request in bad:
-        assert proxy.command(request)["ok"] is False, request
+        assert proxy.core(request)["ok"] is False, request
     assert proxy.proxy.sessions == {}
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission(
+    proxy, tmp_path, monkeypatch
+):
+    # Core opens an attempt's socket after the admission's transaction, for exactly the hosts
+    # of the admission's EgressPolicy; the sandbox service only mounts the socket that the
+    # answer names (T059).
+    from src.api.entities_api.services import coding_egress
+
+    environ = {"CODING_EGRESS_CONTROL_DIR": str(proxy.control_dir)}
+
+    def admit(policy, attempt="ep_1", **overrides):
+        return coding_egress.session_egress(
+            policy,
+            owner_id=OWNER,
+            run_id="run_1",
+            attempt_id=attempt,
+            environ=overrides.get("environ", environ),
+        )
+
+    listed = {"network": "allowlist", "hosts": ["pypi.org"]}
+    first = admit(listed)
+    assert first["network"] == "allowlist" and first["hosts"] == ["pypi.org"]
+    session = proxy.proxy.sessions[first["socket"]]
+    assert session.listed == ("pypi.org",) and session.owner == OWNER_HASH
+    assert proxy.directory(first["socket"]).is_dir()
+    # The same list at the next call keeps the attempt's socket.
+    assert admit(listed) == first
+    # Another list replaces it: the older socket and its directory are gone.
+    wider = admit({"network": "allowlist", "hosts": ["pypi.org", "github.com"]})
+    assert wider["socket"] != first["socket"]
+    assert not proxy.directory(first["socket"]).exists()
+    assert list(proxy.proxy.sessions) == [wider["socket"]]
+    assert proxy.proxy.sessions[wider["socket"]].listed == ("pypi.org", "github.com")
+    # Another attempt of the Run has a socket of its own.
+    other = admit(listed, attempt="ep_2")
+    assert other["socket"] not in (first["socket"], wider["socket"])
+    # Network off at the next admission: the attempt's socket closes.
+    assert admit({"network": "none"}) == {"network": "none"}
+    assert list(proxy.proxy.sessions) == [other["socket"]]
+    # Without a proxy, or with a setting that is not a path, a session gets no network.
+    for missing in ({"CODING_EGRESS_CONTROL_DIR": str(tmp_path)},
+                    {"CODING_EGRESS_CONTROL_DIR": "relative/dir"}):  # fmt: skip
+        assert admit(listed, environ=missing) == {"network": "unavailable"}
+    # The sandbox service takes the socket by the name that Core's answer gives, never a path,
+    # and has no network when the answer names none.
+    from sandbox.services.core_artifacts import _egress_policy
+
+    assert _egress_policy({**first, "hosts": ["pypi.org"]}) == {
+        "network": "allowlist",
+        "hosts": ("pypi.org",),
+        "egress_socket": first["socket"],
+    }
+    for name in (None, "", "..", "../" + "0" * 29, "0" * 31, first["socket"] + "/"):
+        assert _egress_policy({**listed, "socket": name}) == {
+            "network": "unavailable",
+            "hosts": (),
+        }, name
+    assert _egress_policy({"network": "unavailable"})["network"] == "unavailable"
+    assert _egress_policy({"network": "none"})["network"] == "none"
+    # The end of an attempt, and the end of the whole Run, close their sockets.
+    monkeypatch.setenv("CODING_EGRESS_CONTROL_DIR", str(proxy.control_dir))
+    again = admit(listed, attempt="ep_3")
+    coding_egress.close_attempt("run_1", "ep_3")
+    assert again["socket"] not in proxy.proxy.sessions
+    assert list(proxy.proxy.sessions) == [other["socket"]]
+    coding_egress.close_attempt("run_1")
+    assert proxy.proxy.sessions == {}
+    # The proxy never puts Core's control socket in the volume that the sandbox mounts.
+    assert proxy_settings_from_env({}).control_dir == "/run/coding-egress-control"
+    for settings in (
+        {"CODING_EGRESS_CONTROL_DIR": "/run/coding-egress"},
+        {"CODING_EGRESS_RUN_DIR": "/run/x", "CODING_EGRESS_CONTROL_DIR": "/run/x/"},
+        {"CODING_EGRESS_CONTROL_DIR": "/run/coding-egress/control"},
+        {"CODING_EGRESS_RUN_DIR": "/run/coding-egress-control/run"},
+        {"CODING_EGRESS_CONTROL_DIR": "run/control"},
+    ):
+        with pytest.raises(egress_policy.EgressConfigError) as raised:
+            proxy_settings_from_env(settings)
+        assert "CODING_EGRESS_CONTROL_DIR" in str(raised.value)
 
 
 # =================================================================================================
@@ -1535,9 +1703,24 @@ def test_every_compose_file_runs_the_proxy_alone_on_its_own_network(code_root):
             if any(v.split(":")[0] == "coding_egress_ca" for v in volumes)
         }  # fmt: skip
         assert ca_mounts == {EGRESS_SERVICE}, relative
+        # The volume of Core's control socket: the proxy and Core's API mount it, never the
+        # sandbox, so only Core opens a session's socket (T059).
+        control = {
+            name: [v for v in volumes if v.split(":")[0] == "coding_egress_control"]
+            for name, volumes in mounts.items()
+        }
+        assert {name for name, found in control.items() if found} == {
+            EGRESS_SERVICE,
+            "api",
+        }, relative
+        for name in (EGRESS_SERVICE, "api"):
+            assert control[name] == [
+                "coding_egress_control:/run/coding-egress-control"
+            ], f"{relative}: {name}"
         assert (
             "coding_egress" in document["volumes"]
             and "coding_egress_ca" in document["volumes"]
+            and "coding_egress_control" in document["volumes"]
         )
         # The sandbox's network stays its own: the proxy is not on it.
         assert "sandbox_network" not in (proxy.get("networks") or [])

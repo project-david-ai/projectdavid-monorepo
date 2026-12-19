@@ -7328,7 +7328,7 @@ mutants:
     edits:
       - find: "        if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):\n"
         replace: "        if not isinstance(session_id, str):\n"
-    tests: [test_coding_egress.py::test_the_proxy_answers_its_control_socket_only_with_valid_requests]
+    tests: [test_coding_egress.py::test_the_proxy_answers_its_control_sockets_only_with_valid_requests]
     rationale: A session id from the control socket names a path outside the sessions' directory.
 
   - id: M-COD14-10
@@ -7375,6 +7375,114 @@ mutants:
         replace: "    container_name: coding_egress\n    env_file:\n      - .env\n"
     tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
     rationale: The proxy gets the whole .env, with every credential of the stack.
+
+  - id: M-COD14-15
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        await self._serve_control(reader, writer, self.command)\n"
+        replace: "        await self._serve_control(reader, writer, self.core_command)\n"
+    tests: [test_coding_egress.py::test_the_proxy_answers_its_control_sockets_only_with_valid_requests]
+    rationale: "The sandbox's control socket opens sockets: a process that escaped into the sandbox's container chooses its own hosts."
+
+  - id: M-COD14-16
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        core_path = os.path.join(self.control_dir, CONTROL_SOCKET)\n"
+        replace: "        core_path = os.path.join(self.run_dir, \"core.sock\")\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: Core's control socket sits in the volume that the sandbox mounts, where anything in the sandbox's container can open sockets.
+
+  - id: M-COD14-17
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                if session.owner == owner and session.listed == tuple(hosts):\n"
+        replace: "                if session.owner == owner:\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: An attempt keeps its socket for the list it first had after its admission's list changed, so a host that the operator denied since stays reachable.
+
+  - id: M-COD14-18
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            for session in self._of_key(key):\n                await self.close_session(session.session_id)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: An attempt's older socket stays open beside the one for its new list, with the hosts that were withdrawn.
+
+  - id: M-COD14-19
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "            control.ask({\"op\": \"close_key\", \"key\": key})\n"
+        replace: "            pass\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: An attempt whose network was withdrawn keeps its socket on the proxy until the attempt ends.
+
+  - id: M-COD14-20
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "        control.ask({\"op\": \"close_prefix\", \"prefix\": run_prefix(run_id)})\n"
+        replace: "        pass\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: The end of a Run leaves its attempts' sockets open on the proxy.
+
+  - id: M-COD14-21
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if _within(control_dir, run_dir) or _within(run_dir, control_dir):\n"
+        replace: "    if False:\n"
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: Core's control socket can be set in, or under, the directory of the volume that the sandbox mounts.
+
+  - id: M-COD14-22
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if not SOCKET_NAME.fullmatch(egress_id) or not os.path.isdir(\n"
+        replace: "        if not os.path.isdir(\n"
+    tests: [test_coding_egress.py::test_a_session_gets_its_own_socket_only_when_its_admission_gives_it_network]
+    rationale: "An admission's socket name that is a path mounts a directory above the session's socket: the proxy's run directory, with every session's socket."
+
+  - id: M-COD14-23
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    if not isinstance(socket, str) or not EGRESS_SOCKET.fullmatch(socket):\n        return {\"network\": \"unavailable\", \"hosts\": ()}\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission]
+    rationale: The sandbox service takes any socket name from Core's answer, a path or none at all.
+
+  - id: M-COD14-24
+    invariant: INV-COD-14
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "    return \"allowlist\", tuple(admission.hosts), admission.egress_socket\n"
+        replace: "    return \"allowlist\", tuple(admission.hosts)\n"
+    tests: [test_coding_egress.py::test_a_session_whose_network_changes_is_closed_before_its_call_runs]
+    rationale: A live session keeps the socket it opened with after Core replaced the attempt's socket, and so has none that works until it ends.
+
+  - id: M-COD14-25
+    invariant: INV-COD-14
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - coding_egress:/run/coding-egress:ro\n"
+        replace: "      - coding_egress:/run/coding-egress:ro\n      - coding_egress_control:/run/coding-egress-control\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The sandbox mounts Core's control socket, so a process that escaped into its container opens sockets for hosts of its choosing.
+
+  - id: M-COD14-26
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - coding_egress:/run/coding-egress:ro\n"
+        replace: "      - coding_egress:/run/coding-egress:ro\n      - coding_egress_control:/run/coding-egress-control:ro\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: The generated stack's sandbox mounts Core's control socket, read-only or not, where connecting needs no write.
 
   - id: M-COD15-01
     invariant: INV-COD-15

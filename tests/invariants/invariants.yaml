@@ -2184,25 +2184,37 @@ invariants:
       operator's switch is on and the owner is permitted, all read when the session opens; a
       session whose network policy has changed by its next call is closed before that call runs.
       Its only path out is then the platform's egress proxy, through a Unix socket made for that
-      session and mounted alone beside the certificate of the deployment's egress CA: the
-      runtime's network stays off, so the guest has loopback only and no resolver of its own. A
-      session without network gets no egress socket; its only other socket is its git socket
-      (INV-COD-19). When the session closes, or the proxy stops, the
+      session's attempt and mounted alone beside the certificate of the deployment's egress CA:
+      the runtime's network stays off, so the guest has loopback only and no resolver of its
+      own. Only Core opens such a socket, for exactly the host list of the call's admission and
+      after the admission's transaction, on a control socket in a volume that only Core's API and
+      the proxy mount; the proxy keeps an attempt's socket while its list is the same and
+      replaces it when the list changes. The sandbox service reads a socket's refusals and closes
+      it, never opens one, and mounts a socket only by the name that the admission gives, never
+      by a path. A session without network gets no egress socket; its only other socket is its
+      git socket (INV-COD-19). When the session or its attempt ends, or the proxy stops, the
       socket is gone and the session has no network at all. The proxy listens on nothing but its
-      sockets, on a volume that only it and the sandbox mount and only it writes, and every compose
-      file that the platform ships runs it from the API's image on a network of its own, with its
-      own settings only (no credential) and none of the sandbox's capabilities, as an
-      unprivileged user once its rules are in place.
+      sockets, on volumes that only it and one other service mount (the sandbox, read-only, for
+      the sessions' sockets; Core's API for its control socket), and every compose file that the
+      platform ships runs it from the API's image on a network of its own, with its own settings
+      only (no credential) and none of the sandbox's capabilities, as an unprivileged user once
+      its rules are in place.
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/policy.py::session_policy
       - apps/core/src/api/entities_api/egress/policy.py::declaration_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::egress
+      - apps/core/src/api/entities_api/services/coding_egress.py::session_egress
+      - apps/core/src/api/entities_api/services/coding_egress.py::close_attempt
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/sandbox/services/core_artifacts.py::_egress_policy
       - apps/core/src/api/sandbox/services/coding/service.py::egress_policy
       - apps/core/src/api/sandbox/services/coding/service.py::call
+      - apps/core/src/api/sandbox/services/coding/service.py::_open_network
       - apps/core/src/api/sandbox/services/coding/egress.py::EgressClient
       - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
       - apps/core/src/api/entities_api/egress/proxy.py::EgressProxy
+      - apps/core/src/api/entities_api/egress/settings.py::proxy_settings_from_env
       - apps/core/src/api/entities_api/egress/__main__.py::main
       - packages/platform/docker-compose.yml
       - packages/platform/projectdavid_platform/docker-compose.yml
