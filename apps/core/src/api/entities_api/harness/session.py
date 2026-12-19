@@ -88,6 +88,8 @@ class HarnessSession:
         generation: int,
         turn: int,
         budget: int,
+        actor_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
     ) -> None:
         self.run_id = run_id
         self.thread_id = thread_id
@@ -96,6 +98,10 @@ class HarnessSession:
         self.generation = generation
         self.turn = turn
         self.budget = budget
+        # The harness's actor of the attempt and the Run's owner: the engine binds them to the
+        # Run's accounting scope, so that the attempt's model calls are claimed under them.
+        self.actor_id = actor_id
+        self.owner_id = owner_id
         self.fenced = False
         self._stop: Optional[asyncio.Event] = None
         self._beat: Optional["asyncio.Future[None]"] = None
@@ -181,6 +187,40 @@ class HarnessSession:
             )
 
         await self._transaction(work)
+
+    async def record_context(
+        self,
+        event_type: str,
+        details: dict,
+        *,
+        summary: Optional[dict] = None,
+        evidence_sha256: Optional[str] = None,
+    ) -> Optional[int]:
+        """Record one change to what a coding Run's calls see (spec 016 phase 3).
+
+        A mask or truncation boundary, or a summary: the summary's message and the event that
+        makes it trusted (INV-COD-13) become durable together or not at all. Returns the event's
+        id, or None when the attempt is over and nothing was written; a superseded worker gets
+        ``HarnessFenced`` and writes nothing.
+        """
+
+        def work(db: Session) -> Optional[int]:
+            epoch = self._mine(db)
+            if epoch is None:
+                return None
+            if summary is not None:
+                db.add(Message(**summary))
+                db.flush()
+            event = recorder.record(
+                db,
+                epoch.id,
+                event_type,
+                details=details,
+                evidence_sha256=evidence_sha256,
+            )
+            return int(event.id)
+
+        return await self._transaction(work)
 
     # --- the heartbeat --------------------------------------------------------------------
 
@@ -411,6 +451,7 @@ def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
             assistant_id=run.assistant_id,
             model=run.model or None,
         )
+        actor_id = actor.id
 
     details = {
         "status": recorder.clean_text(status),
@@ -438,6 +479,8 @@ def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
         generation=epoch.epoch_number,
         turn=int(run.current_turn or 0),
         budget=int(budget),
+        actor_id=actor_id,
+        owner_id=run.user_id,
     )
     return Opened(
         session=session,

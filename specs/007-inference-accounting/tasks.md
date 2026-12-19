@@ -56,3 +56,8 @@ identity.
 
 **Checkpoint (2026-12-19, OpenHands)**: 17 invariants proved by 40 test functions and 44 of 44
 accounting mutants killed; GAP-52 is closed.
+
+- [X] T012 [US1] GAP-54 (high): the usage ledger verifies a call of a run that executes under an attempt of its own under the root actor that the run's accounting is bound to, and only a supervisor that a role activates was ever bound, so the durable claim of every managed call of an Agent Mode Run failed (`Root execution requires its bound actor`) and the run failed at its first model call, a coding run on a managed model among them (016 research E49, found while phase 3's summary call was proved accounted). The engine binds the harness's actor (`bind_accounting_harness`) when it opens the attempt, before any call; each turn's scope inherits the binding; a supervisor that a role activates in the same attempt replaces it for its turn; and `resolve_execution_lineage` accepts the live harness actor of the run's current attempt (slot `agent`, role `agent_harness`) as it accepts a live supervisor (016 research D67). INV-INF-02 is restated, proved by one new test function in `tests/invariants/test_inference_accounting.py` and two in `tests/invariants/test_coding_condensation.py` (the real engine, managed transport, usage ledger and billing client), Core unit tests in `apps/core/tests/unit/test_inference_usage_lineage.py`, and the required mutants M-INF02-01 to M-INF02-03 [done 2026-12-19] (016: T040; 001: T102)
+
+**Checkpoint (2026-12-19, an Agent Mode Run's calls)**: 17 invariants proved by 43 test functions
+and 47 of 47 accounting mutants killed; GAP-54 is closed and the context has no open gap.

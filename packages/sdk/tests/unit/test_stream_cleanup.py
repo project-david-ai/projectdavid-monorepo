@@ -42,6 +42,8 @@ class TrackingLineIterator:
 class StreamState:
     lines: List[str] = field(default_factory=list)
     status_code: int = 200
+    body: bytes = b""
+    body_read: bool = False
     line_iterator: Optional[TrackingLineIterator] = None
     response_entered: bool = False
     response_exited: bool = False
@@ -55,9 +57,21 @@ class FakeResponse:
         self.status_code = state.status_code
         self.request = httpx.Request("POST", "http://test/v1/completions")
 
+    @property
+    def is_error(self) -> bool:
+        return self.status_code >= 400
+
+    async def aread(self) -> bytes:
+        self._state.body_read = True
+        return self._state.body
+
     def raise_for_status(self) -> None:
         if self.status_code >= 400:
-            response = httpx.Response(self.status_code, request=self.request)
+            response = httpx.Response(
+                self.status_code,
+                request=self.request,
+                content=self._state.body if self._state.body_read else b"",
+            )
             raise httpx.HTTPStatusError(
                 "stream request failed",
                 request=self.request,
@@ -190,6 +204,24 @@ def test_http_error_propagates_after_resources_close(
 
     assert exc_info.value.response.status_code == 503
     assert state.line_iterator is None
+    assert state.response_exited and state.client_exited
+
+
+def test_http_error_carries_the_refusal_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = StreamState(status_code=422, body=b'{"detail": "Refused for a reason."}')
+    client = make_inference_client()
+    install_fake_async_client(monkeypatch, state)
+
+    try:
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            consume_stream(client)
+    finally:
+        client.close()
+
+    assert state.body_read
+    assert exc_info.value.response.json() == {"detail": "Refused for a reason."}
     assert state.response_exited and state.client_exited
 
 

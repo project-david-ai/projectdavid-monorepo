@@ -1,13 +1,13 @@
 # Data model: Coding agent
 
-A design, and since phases 1, 2a and 2b a description of code for what they built: the route (phase
+A design, and since phases 1 to 3 a description of code for what they built: the route (phase
 1, merged 2026-12-18), the workspace, the session, the coding calls, their frames and their ledger
-events (phase 2a, 2026-12-19) and the session's network (phase 2b, 2026-12-19); pushes through the
-git proxy (phase 2c, designed on 2026-12-19) and condensation (phase 3) are still proposed. The ids
-of phases 1, 2a and 2b are catalogued (`tests/invariants/invariants.yaml`, rendered in
+events (phase 2a, 2026-12-19), the session's network (phase 2b, 2026-12-19), pushes through the
+git proxy (phase 2c, 2026-12-19) and the condensation of a coding Run's context (phase 3,
+2026-12-19). The ids of phases 1 to 3 are catalogued (`tests/invariants/invariants.yaml`, rendered in
 [contracts/invariants.md](contracts/invariants.md)); the others are the proposals of
 [contracts/proposed-invariants.md](contracts/proposed-invariants.md). **Phases 1 to 2b declare no
-table and no column; phase 2c proposes two** (section "Tables of phase 2c"). A workspace is a
+table and no column; phase 2c adds two** (section "Tables of phase 2c"). A workspace is a
 directory tree of the sandbox service, a session is sandbox state whose lease is the Run's attempt
 ([014](../014-agent-harness/data-model.md)), every coding call is an Action of the Run
 ([005](../005-run-execution/data-model.md)), the record is execution ledger events
@@ -28,7 +28,7 @@ Phases 2 and 3 (an Agent Mode Run whose snapshot declares {"type": "coding", "mo
   client (SDK, CLI, UI) ──workspace routes, Run, its stream──> Core
      the stream carries coding_call, coding_output, coding_edit, coding_result (never stored)
   OrchestratorCore.process_conversation (the one loop, inside the harness of spec 014)
-     │ context building: legacy truncation replaced by condensation for coding Runs (phase 3)
+     │ context building: condensation for coding Runs (phase 3); legacy truncation for the others
      │ tool call terminal / file_editor ──> Action (harness records it)
      ▼
   coding mixin ──token: run, attempt, action──> sandbox service ──admission──> Core (Run row lock:
@@ -42,6 +42,7 @@ Phases 2 and 3 (an Agent Mode Run whose snapshot declares {"type": "coding", "mo
                                           phase 2c, git on: its own git socket ──> git proxy
                                             (one repository, its own branch, the token added) ──> github.com
   Core ──control socket (grant and token; never through the sandbox service)──> git proxy
+  Core ──control socket (the admission's host list; never through the sandbox service)──> egress proxy
 ```
 
 A Run without the coding declaration never reaches the lower half: no tool is offered, no session
@@ -127,7 +128,7 @@ calls), PI-16; in phase 2b, INV-COD-14 to INV-COD-17 (the only path out, its des
 only with no credential, bounds and record); in phase 2c, INV-COD-19 to 21, 23 and 24 (the git path,
 what it forwards, the session's branch, the token, bounds and record).
 
-### GitAccountLink (phase 2c, proposed)
+### GitAccountLink (phase 2c)
 
 An owner's link to one account on the git host, proved by the host's own sign-in.
 
@@ -142,13 +143,20 @@ One link per owner and host; a new link replaces the old one. It holds no token:
 the sign-in is revoked as soon as the account is read. Deleting it, or the owner's erasure, makes
 Core close the git sockets of the owner's sessions, which revokes their tokens. Rules: INV-COD-22.
 
+A pull request that Core opens from a workspace's branch at the owner's request (tasks T074) needs
+the link, the binding and the account's write access, and leaves no row: GitHub keeps it, and its
+token lives for the request alone (INV-COD-25; contracts/git-push.md, section 10).
+
 ### ContextCondensation
 
-One recorded change to what a coding Run's model calls see. The thread itself never changes.
+One recorded change to what a coding Run's model calls see (built in phase 3). The thread itself
+never changes; a summary is added to it as a message, and every change is an event of the Run's
+attempt, so it needs no table of its own
+([contracts/context-condensation.md](contracts/context-condensation.md)).
 
 | Field | Meaning |
 |---|---|
-| kind | `mask` (old tool outputs replaced by placeholders up to a boundary), `summary` (the middle of the history replaced by one summary message) or `truncation` (old whole exchanges left out after a summary failed) |
+| kind | `mask` (old tool outputs replaced by placeholders up to a boundary), `summary` (the middle of the history replaced by one summary message) or `truncation` (old whole exchanges left out when no summary was made, or the context is still over its budget after it) |
 | run, attempt, turn | where it was made |
 | boundary | the id of the last message that it covers |
 | summary message | for `summary`: the id of the thread message that holds the summary |
@@ -170,12 +178,17 @@ Run with `context_exhausted`).
   workspace is mounted (default `/workspace`) and what the toolset contains. Only the operator's
   allow-list (`CODING_ENVIRONMENTS`) names them; nothing is pulled at run time.
 - **EgressPolicy** (phase 2b): `{"network": "none"}`, or `{"network": "allowlist", "hosts": [...]}`
-  with the session's host list: the operator's default list less the operator's deny list, plus at
-  most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact names of the owner less the deny list. Core builds
-  it at each admission from the Run's snapshot and the operator's settings as they are then
-  (`egress/policy.py`, `session_policy`), never from a request or the model; the bounds (requests per
-  minute, open connections, bytes each way, time per request) are the proxy's settings, the same for
-  every session ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
+  with the session's host list: the operator's default list less the operator's deny list, plus the
+  hosts of the operator's private origins less the deny list (tasks T058), plus at most
+  `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact names of the owner less the deny list; when the list
+  holds private origins, `"private": [...]` names them, and only them. Core builds it at each
+  admission from the Run's snapshot and the operator's settings as they are then
+  (`egress/policy.py`, `session_policy`), never from a request or the model, and then opens the
+  attempt's socket of the egress proxy for exactly that list and those marks
+  (`services/coding_egress.py`, tasks T059): the answer to the sandbox service adds the socket's
+  name, never the marks, or says `unavailable` when no socket could be opened. The bounds (requests per minute, open connections, bytes each way, time
+  per request) are the proxy's settings, the same for every session
+  ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
 - **GitPolicy** (phase 2c): `{"git": "none"}`, or `{"git": "fetch"}` or `{"git": "push"}` with the
   repository's full name, the session's branch and the git socket's name. Core computes it at each
   admission from the Run's snapshot, the operator's settings, the workspace's binding and the
@@ -206,14 +219,14 @@ Run with `context_exhausted`).
 ## Ledger vocabulary
 
 The coding events are built (phase 2a, `harness/vocabulary.py`; `coding_call_finished` also keeps
-the call's `turn`), with their network details since phase 2b; the context events (phase 3) are
-proposed.
+the call's `turn`), with their network details since phase 2b and their git details and
+`coding_push_finished` since phase 2c, and the context events since phase 3.
 Every event is an ordinary event of the Run's attempt (INV-LED-01 to INV-LED-08 and INV-HRN-10
 apply), written in the transaction that makes the step, with details from the ledger's allow-list
 only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`,
 `duration_ms`, `mode`, `environment`, `calls`, `cpu_seconds`, `boundary_message_id`,
 `summary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`; since phase 2b,
-`network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`; proposed for
+`network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`; since
 phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `git_bytes_out`,
 `refusal_code`, `old_commit`, `new_commit` and `pack_bytes`.
 
@@ -224,8 +237,8 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 | `coding_call_finished` | a coding Action reaches a terminal status | `tool_name`, `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`, `duration_ms` |
 | `coding_push_finished` (phase 2c) | Core reads, at the end of a coding call, a push that the session made during it; one event per push, with the call's Action | `outcome` (`pushed`, `refused`, `rejected`, `failed`), `refusal_code` when refused, `old_commit`, `new_commit` (40 hexadecimal digits each), `pack_bytes`, `duration_ms` |
 | `context_masked` | a mask boundary moves | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
-| `context_truncated` | a failed summary leaves whole old exchanges out | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
-| `context_summarised` | a summary is stored | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`, `turn`; the digest is the event's evidence digest |
+| `context_truncated` | whole old exchanges are left out (no summary was made, or the context is still over its budget after it) | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
+| `context_summarised` | a summary is stored, in the same transaction | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `turn`, and `usage_attempt_id` where the Run's calls are accounted; the digest is the event's evidence digest |
 
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
 `idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` (an
@@ -277,6 +290,8 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_EGRESS_BYTES_IN`, `CODING_EGRESS_BYTES_OUT`, `CODING_EGRESS_REQUEST_SECONDS` | 2 GiB, 64 MiB, 300 | egress-and-abuse |
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, which it creates in its volume `coding_egress_ca` (an operator's own: both or neither) | egress-and-abuse |
 | `CODING_EGRESS_RUN_DIR` | `/run/coding-egress` (the volume `coding_egress`) | egress-and-abuse |
+| `CODING_EGRESS_CONTROL_DIR` | `/run/coding-egress-control` (the volume `coding_egress_control`, the API and the proxy only) | egress-and-abuse |
+| `CODING_EGRESS_PRIVATE_ORIGINS`, `CODING_EGRESS_PRIVATE_CA_FILE` (T058) | none (a JSON map of exact HTTPS origins to networks inside the private and shared ranges, read by the API and the proxy), none (the operator's CA for those origins only, a PEM file in the proxy's container) | egress-and-abuse |
 | `CODING_GIT_ENABLED`, `CODING_GIT_OWNERS`, `CODING_GIT_DENIED_OWNERS` (phase 2c) | `false`, nobody, nobody | git-push |
 | `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_AUTHOR_NAME`, `CODING_GIT_AUTHOR_EMAIL` (phase 2c) | `projectdavid/`, none, none (both needed when git is on) | git-push |
 | `CODING_GIT_GITHUB_APP_ID`, `CODING_GIT_GITHUB_APP_SLUG`, `CODING_GIT_GITHUB_CLIENT_ID`, `CODING_GIT_GITHUB_PRIVATE_KEY_FILE`, `CODING_GIT_GITHUB_CLIENT_SECRET_FILE` (phase 2c) | none (the operator's app; read by the API only) | git-push |
@@ -289,11 +304,15 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
 
-## Tables of phase 2c (proposed)
+## Tables of phase 2c
 
-The first tables of the context `coding`, in the ORM package with a migration, because a link and a
-binding must be facts that Core holds and that neither the sandbox service nor a client can change
-(research D52):
+The first tables of the context `coding`, in the ORM package
+(`packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py`, the models `CodingGitLink` and
+`CodingWorkspaceRepository`) with the migration `b823c6d0a89a`, because a link and a binding must be
+facts that Core holds and that neither the sandbox service nor a client can change (research D52).
+Each foreign key deletes its rows with the owner or the thread, and Core deletes them itself as
+well, in the erasure's transaction and with the thread, so that a database that does not enforce
+foreign keys keeps no row either:
 
 | Table | Columns | Keys and deletion |
 |---|---|---|
@@ -316,12 +335,12 @@ No column holds a token or a secret. A read of either answers another owner like
 | identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens |
 | conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c) |
 | agent (004) | the Assistant declares `coding` with its mode and must be in Agent Mode |
-| runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here |
+| runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here as the open GAP-53 (PI-19) |
 | ledger (006) | the events above, `coding_push_finished` in phase 2c; their detail keys join the allow-list |
-| accounting (007) | the route's attempts; the summary calls of phase 3; the context window of each model; the route's sources and the model limits map (INV-INF-13) |
+| accounting (007) | the route's attempts; the summary calls of phase 3, under the Run's attempt and the harness's actor that the engine binds to an Agent Mode Run's accounting (INV-INF-02, GAP-54); the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
 | distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b); the git proxy's service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode later |
+| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode, with `download_diff_bytes` (T044, T046) |
 | sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
-| harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay |
+| harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay; a summary message and its event are written in one transaction of the harness, and `context_exhausted` is one of its reason codes (phase 3) |

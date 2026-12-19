@@ -14,6 +14,7 @@ commits.
 
 from __future__ import annotations
 
+import re
 from typing import Any, List, Optional
 
 from sqlalchemy import or_, select
@@ -128,6 +129,50 @@ def action_status_changed(
             tool_call_id=action.tool_call_id,
             details=coding_call_facts(action),
         )
+        # The pushes that the session made during the call (phase 2c, INV-COD-24): one event
+        # each, in the same transaction, with no repository's or branch's name.
+        for push in coding_push_facts(action):
+            recorder.record(
+                db,
+                epoch.id,
+                v.CODING_PUSH_FINISHED,
+                action_id=action.id,
+                tool_call_id=action.tool_call_id,
+                details=push,
+            )
+
+
+#: At most this many pushes of one call reach the ledger (the git proxy bounds a session's).
+MAX_PUSH_EVENTS = 64
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+_REFUSAL_CODE = re.compile(r"[a-z_]{1,32}")
+
+
+def coding_push_facts(action: Action) -> List[dict]:
+    """The pushes of a coding call that the ledger keeps, each checked field by field."""
+    facts = action.result if isinstance(action.result, dict) else {}
+    pushes = facts.get("pushes")
+    found: List[dict] = []
+    for push in pushes if isinstance(pushes, list) else []:
+        if (
+            not isinstance(push, dict)
+            or push.get("outcome") not in v.CODING_PUSH_OUTCOMES
+        ):
+            continue
+        details: dict = {"outcome": push["outcome"]}
+        code = push.get("refusal_code")
+        if isinstance(code, str) and _REFUSAL_CODE.fullmatch(code):
+            details["refusal_code"] = code
+        for key in ("old_commit", "new_commit"):
+            value = push.get(key)
+            if isinstance(value, str) and _COMMIT_ID.fullmatch(value):
+                details[key] = value
+        for key in ("pack_bytes", "duration_ms"):
+            value = push.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                details[key] = value
+        found.append(details)
+    return found[:MAX_PUSH_EVENTS]
 
 
 def coding_call_facts(action: Action) -> dict:

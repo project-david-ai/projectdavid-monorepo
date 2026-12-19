@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
 from .hosts import DEFAULT_HOSTS, HostList, HostListError, exact_name, parse_entries
+from .private import PrivateOrigins, PrivateOriginsError, parse_private_origins
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,9 @@ class EgressConfig:
     default_hosts: HostList = HostList.of(DEFAULT_HOSTS)
     denied_hosts: HostList = HostList()
     max_owner_hosts: int = DEFAULT_MAX_OWNER_HOSTS
+    #: The operator's private origins (tasks T058): their hosts join every session's list as
+    #: the operator's own entries, marked, and only Core marks them.
+    private_origins: PrivateOrigins = PrivateOrigins()
 
 
 OFF = EgressConfig()
@@ -116,6 +120,12 @@ def egress_config_from_env(environ: Mapping[str, str]) -> EgressConfig:
         raise EgressConfigError(
             "CODING_EGRESS_MAX_OWNER_HOSTS must be an integer from 0 to 1000."
         )
+    try:
+        private_origins = parse_private_origins(
+            environ.get("CODING_EGRESS_PRIVATE_ORIGINS")
+        )
+    except PrivateOriginsError as error:
+        raise EgressConfigError(str(error)) from None
     return EgressConfig(
         enabled=enabled,
         owners=owners,
@@ -124,6 +134,7 @@ def egress_config_from_env(environ: Mapping[str, str]) -> EgressConfig:
         default_hosts=default_hosts,
         denied_hosts=denied_hosts,
         max_owner_hosts=max_owner_hosts,
+        private_origins=private_origins,
     )
 
 
@@ -196,8 +207,11 @@ def session_policy(
     Computed when a session opens from the Run's snapshot and the operator's settings as they
     are then: a switch or a permission withdrawn later gives the next session no network, and a
     deny list changed later drops those hosts (section 4). The list is the operator's default
-    list less the deny list, plus the owner's additions less the deny list, at most
-    ``max_owner_hosts`` of them.
+    list less the deny list, plus the hosts of the operator's private origins less the deny
+    list, plus the owner's additions less the deny list, at most ``max_owner_hosts`` of them.
+    The private origins' hosts are also named under ``private``, so that the egress proxy
+    resolves them with their networks: a host is named there only because the operator lists
+    it, never because an owner adds it (T058).
     """
     if not declaration or declaration.get("network") != ALLOWLIST:
         return {"network": NONE}
@@ -209,8 +223,14 @@ def session_policy(
         if host not in config.denied_hosts
     ][: config.max_owner_hosts]
     listed = config.default_hosts.without(config.denied_hosts)
-    names = set(listed.names) | set(added)
+    private = sorted(
+        host for host in config.private_origins.hosts if host not in config.denied_hosts
+    )
+    names = set(listed.names) | set(added) | set(private)
     hosts = HostList(frozenset(names), listed.suffixes)
     if not hosts:
         return {"network": NONE}
-    return {"network": ALLOWLIST, "hosts": hosts.entries()}
+    policy: dict[str, Any] = {"network": ALLOWLIST, "hosts": hosts.entries()}
+    if private:
+        policy["private"] = private
+    return policy

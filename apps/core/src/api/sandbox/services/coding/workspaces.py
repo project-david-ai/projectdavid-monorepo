@@ -80,6 +80,13 @@ class WorkspacePaths:
         return os.path.join(self.directory, "meta.json")
 
 
+def _repository_id(meta: dict[str, Any]) -> int | None:
+    value = meta.get("repository_id")
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
 def _real_directory(path: str) -> bool:
     """A directory that is not a link, at a path with no link in it."""
     try:
@@ -151,6 +158,9 @@ class WorkspaceStore:
             "expires_at": int(last_used + self.settings.retention_seconds),
             "session_live": bool(session_live),
             "source_sha256": meta.get("source_sha256"),
+            # Phase 2c: the repository the tree was cloned from, for Core to check its
+            # binding against (null for an empty or imported workspace).
+            "repository_id": _repository_id(meta),
         }
 
     def _prepare(self, paths: WorkspacePaths) -> None:
@@ -216,10 +226,12 @@ class WorkspaceStore:
         thread_id: str,
         staging: str,
         *,
-        source_sha256: str,
+        source_sha256: str | None,
         files: int,
+        repository_id: int | None = None,
     ) -> dict[str, Any]:
-        """Move an import's tree and baseline into place, replacing the workspace."""
+        """Move an import's (or a clone's) tree and baseline into place, replacing the
+        workspace."""
         paths = self.paths(owner_id, thread_id)
         tree = os.path.join(staging, "tree")
         baseline = os.path.join(staging, "baseline")
@@ -245,6 +257,7 @@ class WorkspaceStore:
                 "created_at": int(now),
                 "last_used_at": int(now),
                 "source_sha256": source_sha256,
+                "repository_id": repository_id,
                 "undo": {},
             },
         )

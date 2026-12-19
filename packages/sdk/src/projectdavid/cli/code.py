@@ -1,0 +1,1326 @@
+"""``projectdavid-code``: the reference command-line client of the coding agent.
+
+A thin layer over the SDK (spec 016, contracts/clients-and-self-hosting.md, sections 2, 3 and 5;
+research D34). It packs the repository that it starts in, imports it as the workspace of a thread,
+starts a coding Run on Core and shows the Run's coding events as they arrive: each command and its
+output, each edit as a diff, and the model's text. At the end it exports the workspace's diff,
+shows its summary and applies it to the local checkout with ``git apply`` only after the user
+confirms. It never commits or pushes. With ``--push`` the session itself pushes its own branch on
+GitHub (phase 2c), and the CLI prints that branch instead of applying a diff; with
+``--pull-request`` as well, it then asks the platform to open a pull request from that branch
+(tasks T074).
+
+The work runs in Core's session sandbox, never on this machine. The same command works against
+the hosted platform and a self-hosted Core: the base URL and the key are the SDK's settings
+(``ENTITIES_BASE_URL``, ``ENTITIES_API_KEY``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess  # nosec B404 - git runs with fixed argument lists, never through a shell
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import (
+    Any,
+    AsyncGenerator,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    TextIO,
+    Tuple,
+    TypeVar,
+)
+
+import httpx
+
+from projectdavid.clients.synchronous_inference_wrapper import (
+    SynchronousInferenceStream,
+)
+from projectdavid.clients.workspaces_client import WorkspaceTooLarge
+from projectdavid.entity import Entity, MissingAPIKeyError
+from projectdavid.events import (
+    CodingCallEvent,
+    CodingEditEvent,
+    CodingOutputEvent,
+    CodingResultEvent,
+    ContentEvent,
+    StreamEvent,
+    WebStatusEvent,
+)
+
+PROG = "projectdavid-code"
+#: The model when ``--model`` is left out (else the one last used with the deployment).
+MODEL_ENV = "PROJECTDAVID_CODE_MODEL"
+#: Where the CLI keeps what it remembers; default ``$XDG_STATE_HOME/projectdavid-code``.
+HOME_ENV = "PROJECTDAVID_CODE_HOME"
+
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
+#: A pull request's title and text as the platform takes them (contracts/git-push.md, section 10).
+PULL_TITLE_CHARS = 256
+PULL_BODY_CHARS = 65536
+
+#: Core sends a keepalive on a Run's stream every 15 seconds: a longer silence is a lost
+#: connection, which the SDK's transport reports after this many seconds.
+STREAM_TIMEOUT = 600.0
+#: A Run's status and its workspace may still be settling for a moment after the stream ends.
+SETTLE_SECONDS = 15.0
+SETTLE_STEP = 0.5
+
+INSTRUCTIONS = (
+    "You work on the user's repository, which is your coding workspace. Do what the user asks "
+    "and check your work with the project's own tests where it has them. End with a short "
+    "summary for the user."
+)
+
+#: The workspace's directory in Core's coding sessions (the default coding environment's).
+WORKSPACE = "/workspace"
+
+_RUNNING = frozenset({"queued", "pending", "in_progress", "processing", "retrying"})
+_BUSY = "The workspace is in use."
+_THREAD_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_GITHUB_REMOTE = re.compile(
+    r"""
+    (?: https:// (?: [^@/\s]+ @ )? github\.com/    # with or without a credential, never kept
+      | ssh://git@github\.com (?: :22 )? /
+      | git@github\.com:
+    )
+    (?P<owner> [A-Za-z0-9][A-Za-z0-9-]{0,38} ) / (?P<name> [A-Za-z0-9._-]{1,100}? )
+    (?: \.git )? /?
+    """,
+    re.VERBOSE,
+)
+
+T = TypeVar("T")
+
+
+class CodeError(Exception):
+    """A failure the CLI reports in one sentence, with the exit code it ends with."""
+
+    def __init__(self, message: str, code: int = EXIT_FAILED) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+# -- what the CLI remembers ----------------------------------------------------------------------
+
+
+def state_home(environ: Mapping[str, str]) -> Path:
+    """The directory of the CLI's state: ``PROJECTDAVID_CODE_HOME``, else the XDG state home."""
+    chosen = environ.get(HOME_ENV)
+    if chosen:
+        return Path(chosen)
+    base = environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / PROG
+
+
+class State:
+    """What the CLI remembers between runs, in a file of the user's own (mode 0600).
+
+    Per deployment (its base URL with a hash of the key, so that two accounts never share an
+    entry): the model last used, the Assistant of each kind of coding declaration, and for each
+    local directory the thread that ``--continue`` carries on. Per thread, the last diff that was
+    exported and the last one that was applied, under ``diffs/``.
+    """
+
+    VERSION = 1
+
+    def __init__(self, home: Path, base_url: str, api_key: str) -> None:
+        self.home = home
+        self.file = home / "state.json"
+        digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
+        self.deployment = f"{base_url.rstrip('/')} {digest}"
+        # The ACP mode reads and changes the state from more than one thread.
+        self._lock = threading.RLock()
+        self._data = self._load()
+
+    def _load(self) -> Dict[str, Any]:
+        try:
+            data = json.loads(self.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        if (
+            not isinstance(data, dict)
+            or data.get("version") != self.VERSION
+            or not isinstance(data.get("deployments"), dict)
+        ):
+            return {"version": self.VERSION, "deployments": {}}
+        return data
+
+    def _entry(self) -> Dict[str, Any]:
+        deployments = self._data["deployments"]
+        entry = deployments.get(self.deployment)
+        if not isinstance(entry, dict):
+            entry = deployments[self.deployment] = {}
+        for key in ("assistants", "threads"):
+            if not isinstance(entry.get(key), dict):
+                entry[key] = {}
+        return entry
+
+    @property
+    def model(self) -> Optional[str]:
+        with self._lock:
+            value = self._entry().get("model")
+        return value if isinstance(value, str) and value else None
+
+    def remember_model(self, model: str) -> None:
+        with self._lock:
+            self._entry()["model"] = model
+
+    def assistant(self, kind: str) -> Optional[str]:
+        with self._lock:
+            value = self._entry()["assistants"].get(kind)
+        return value if isinstance(value, str) and value else None
+
+    def remember_assistant(self, kind: str, assistant_id: str) -> None:
+        with self._lock:
+            self._entry()["assistants"][kind] = assistant_id
+
+    def thread(self, directory: Path) -> Optional[str]:
+        with self._lock:
+            value = self._entry()["threads"].get(str(directory))
+        return value if isinstance(value, str) and _THREAD_ID.fullmatch(value) else None
+
+    def remember_thread(self, directory: Path, thread_id: str) -> None:
+        if not _THREAD_ID.fullmatch(thread_id):
+            raise CodeError(
+                f"The deployment answered an unexpected thread id: {thread_id!r}"
+            )
+        with self._lock:
+            self._entry()["threads"][str(directory)] = thread_id
+
+    def diff_file(self, thread_id: str, *, applied: bool = False) -> Path:
+        """Where the thread's last exported (or last applied) diff is kept."""
+        if not _THREAD_ID.fullmatch(thread_id):
+            raise CodeError(f"Not a thread id: {thread_id!r}")
+        suffix = ".applied.diff" if applied else ".diff"
+        return self.home / "diffs" / f"{thread_id}{suffix}"
+
+    def save(self) -> None:
+        with self._lock:
+            self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+            handle, scratch = tempfile.mkstemp(
+                dir=self.home, prefix=".state-", suffix=".json"
+            )
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8") as out:
+                    json.dump(self._data, out, indent=2, sort_keys=True)
+                    out.write("\n")
+                os.replace(scratch, self.file)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(scratch)
+                raise
+
+
+def write_private(path: Path, content: bytes) -> None:
+    """Write ``content`` to ``path``, readable by the user alone, replacing it in one step."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle, scratch = tempfile.mkstemp(dir=path.parent, prefix=".diff-")
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(content)
+        os.replace(scratch, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(scratch)
+        raise
+
+
+# -- git on the local checkout -------------------------------------------------------------------
+
+
+def _git(
+    arguments: List[str],
+    directory: Path,
+    environ: Optional[Mapping[str, str]] = None,
+) -> subprocess.CompletedProcess:
+    return subprocess.run(  # nosec B603 B607 - git with a fixed argument list, no shell
+        ["git", *arguments],
+        cwd=directory,
+        capture_output=True,
+        check=False,
+        env=None if environ is None else dict(environ),
+    )
+
+
+def _out(result: subprocess.CompletedProcess) -> str:
+    return os.fsdecode(result.stdout).strip() if result.returncode == 0 else ""
+
+
+def _err(result: subprocess.CompletedProcess) -> str:
+    return os.fsdecode(result.stderr).strip() or f"git exited with {result.returncode}"
+
+
+def find_root(directory: Path) -> Tuple[Path, bool]:
+    """The repository's top directory and True; the directory itself and False outside git."""
+    try:
+        found = _git(["rev-parse", "--show-toplevel"], directory)
+    except OSError:
+        return directory, False
+    top = _out(found)
+    return (Path(top), True) if top else (directory, False)
+
+
+def github_origin(root: Path) -> Optional[Tuple[str, Optional[str]]]:
+    """``github.com/<owner>/<name>`` of the checkout's remote, and the base of the session's branch.
+
+    The remote is the current branch's upstream remote, else ``origin``. The base is the upstream
+    branch when there is one; otherwise ``None``, and Core starts from the repository's default
+    branch.
+    """
+    try:
+        branch = _out(_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root))
+        remote, base = "origin", None
+        if branch:
+            configured = _out(
+                _git(["config", "--get", f"branch.{branch}.remote"], root)
+            )
+            merge = _out(_git(["config", "--get", f"branch.{branch}.merge"], root))
+            if configured and configured != ".":
+                remote = configured
+                if merge.startswith("refs/heads/"):
+                    base = merge[len("refs/heads/") :]
+        url = _out(_git(["remote", "get-url", remote], root))
+    except OSError:
+        return None
+    match = _GITHUB_REMOTE.fullmatch(url)
+    if not match:
+        return None
+    return f"github.com/{match['owner']}/{match['name']}", base
+
+
+def diff_summary(root: Path, diff: Path) -> str:
+    """``git apply --stat --summary`` of the diff: the files, their lines, created and deleted."""
+    try:
+        shown = _git(["apply", "--stat", "--summary", str(diff)], root)
+    except OSError:
+        return ""
+    return os.fsdecode(shown.stdout).rstrip() if shown.returncode == 0 else ""
+
+
+@contextlib.contextmanager
+def _uninterrupted() -> Iterator[None]:
+    """Ctrl-C waits until the block is over: a diff is never left half taken back."""
+    try:
+        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except ValueError:  # not the main thread: nothing to hold back
+        yield
+        return
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def apply_diff(
+    root: Path,
+    diff: Path,
+    previous: Optional[Path],
+    *,
+    environ: Optional[Mapping[str, str]] = None,
+) -> Optional[str]:
+    """Apply ``diff`` to the checkout: ``None`` once applied, otherwise why not.
+
+    A workspace's diff holds every change since its import (contracts/workspace-session.md,
+    section 2), so a diff of the same thread that was applied before (``previous``) is taken back
+    first and put back when the new one does not apply. Each ``git apply`` applies all of its
+    patch or none of it, so a refusal leaves the checkout as it was.
+    """
+    with _uninterrupted():
+        try:
+            if previous is not None:
+                check = _git(["apply", "--check", "-R", str(previous)], root, environ)
+                if check.returncode != 0:
+                    return (
+                        "the files that the last applied diff changed have changed since: "
+                        + _err(check)
+                    )
+                taken = _git(["apply", "-R", str(previous)], root, environ)
+                if taken.returncode != 0:
+                    return _err(taken)
+            for step in (["apply", "--check", str(diff)], ["apply", str(diff)]):
+                done = _git(step, root, environ)
+                if done.returncode != 0:
+                    reason = _err(done)
+                    if previous is not None:
+                        back = _git(["apply", str(previous)], root, environ)
+                        if back.returncode != 0:
+                            reason += (
+                                f"; and the diff applied before could not be put back "
+                                f"({_err(back)}): it is at {previous}"
+                            )
+                    return reason
+        except OSError as exc:
+            return f"git could not be run: {exc}"
+    return None
+
+
+@dataclass(frozen=True)
+class FileChange:
+    """One file that a diff changes, as :func:`preview_diff` works it out."""
+
+    #: The file's path in the checkout, with ``/`` between its parts.
+    path: str
+    #: Its bytes before and after (a link's target for a symbolic link); ``None``: no file.
+    before: Optional[bytes]
+    after: Optional[bytes]
+    #: Whether it is a regular file on both sides, its executable bit unchanged.
+    plain: bool
+
+
+def _named(directory: Path, patch: Path, environ: Mapping[str, str]) -> List[str]:
+    """The paths that ``patch`` names, both sides of a rename included."""
+    listed = _git(["apply", "--numstat", "-z", str(patch)], directory, environ)
+    if listed.returncode != 0:
+        raise ValueError(_err(listed))
+    fields = os.fsdecode(listed.stdout).split("\0")
+    names: List[str] = []
+    index = 0
+    while index < len(fields):
+        entry = fields[index]
+        index += 1
+        if not entry:
+            continue
+        counts = entry.split("\t", 2)
+        if len(counts) != 3:
+            raise ValueError(f"git listed {entry!r}")
+        if counts[2]:
+            names.append(counts[2])
+        else:  # a rename: its two paths follow
+            names.extend(fields[index : index + 2])
+            index += 2
+    return names
+
+
+def _inside(name: str) -> bool:
+    parts = PurePosixPath(name).parts
+    return bool(parts) and not PurePosixPath(name).is_absolute() and ".." not in parts
+
+
+def _file(path: Path) -> Tuple[Optional[bytes], Optional[int]]:
+    try:
+        status = path.lstat()
+    except FileNotFoundError:
+        return None, None
+    if stat.S_ISLNK(status.st_mode):
+        return os.fsencode(os.readlink(path)), status.st_mode
+    if not stat.S_ISREG(status.st_mode):
+        return None, None
+    return path.read_bytes(), status.st_mode
+
+
+def preview_diff(
+    root: Path, diff: Path, previous: Optional[Path]
+) -> Tuple[List[FileChange], Optional[str]]:
+    """What :func:`apply_diff` would make of each file it touches, worked out on copies.
+
+    Returns the changes and ``None``, or no changes and why the diff would not apply. The
+    checkout is only read: the files that the diffs name are copied to a scratch directory, and
+    the same ``git apply`` steps run there.
+    """
+    scratch = Path(tempfile.mkdtemp(prefix=f"{PROG}-"))
+    try:
+        # git must not take the scratch directory for part of a repository around it.
+        environ = dict(
+            os.environ, GIT_CEILING_DIRECTORIES=os.path.realpath(scratch.parent)
+        )
+        names: List[str] = []
+        for patch in (diff, previous):
+            if patch is not None:
+                for name in _named(scratch, patch, environ):
+                    if not _inside(name):
+                        return [], f"the diff names a path outside the checkout: {name}"
+                    if name not in names:
+                        names.append(name)
+        for name in names:
+            source, copy = root / name, scratch / name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_symlink():
+                os.symlink(os.readlink(source), copy)
+            elif source.is_file():
+                shutil.copy2(source, copy)
+        refused = apply_diff(scratch, diff, previous, environ=environ)
+        if refused is not None:
+            return [], refused
+        changes: List[FileChange] = []
+        for name in names:
+            before, before_mode = _file(root / name)
+            after, after_mode = _file(scratch / name)
+            if before == after and before_mode == after_mode:
+                continue
+            modes = [mode for mode in (before_mode, after_mode) if mode is not None]
+            plain = all(stat.S_ISREG(mode) for mode in modes) and (
+                len({bool(mode & stat.S_IXUSR) for mode in modes}) == 1
+                if len(modes) == 2
+                else not any(mode & stat.S_IXUSR for mode in modes)
+            )
+            changes.append(FileChange(name, before, after, plain))
+        return changes, None
+    except (OSError, ValueError) as exc:
+        return [], f"the diff could not be tried on copies of the files: {exc}"
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+# -- the coding agent on Core ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Declaration:
+    """The coding tool that the Run's Assistant declares (contracts/coding-tools.md, section 1)."""
+
+    mode: str = "build"
+    network: bool = False
+    push: bool = False
+
+    @property
+    def kind(self) -> str:
+        """The name of this declaration among the CLI's Assistants, such as ``build+network``."""
+        parts = [self.mode]
+        if self.network:
+            parts.append("network")
+        if self.push:
+            parts.append("push")
+        return "+".join(parts)
+
+    def tool(self) -> Dict[str, Any]:
+        tool: Dict[str, Any] = {"type": "coding", "mode": self.mode}
+        if self.network:
+            tool["network"] = "allowlist"
+        if self.push:
+            tool["git"] = "push"
+        return tool
+
+    def declared_by(self, tools: Any) -> bool:
+        """Whether ``tools`` (an Assistant's) declare exactly this coding tool."""
+        coding = [
+            tool
+            for tool in (tools if isinstance(tools, list) else [])
+            if isinstance(tool, dict) and tool.get("type") == "coding"
+        ]
+        if len(coding) != 1:
+            return False
+        tool = coding[0]
+        return (
+            tool.get("mode") == self.mode
+            and (tool.get("network", "none") == "allowlist") == self.network
+            and (tool.get("git", "none") == "push") == self.push
+            and not tool.get("allowed_hosts")
+            and tool.get("environment") in (None, "default")
+        )
+
+
+def _status_of(response: Optional[httpx.Response]) -> Tuple[Optional[int], str]:
+    if response is None:
+        return None, ""
+    detail = ""
+    with contextlib.suppress(Exception):
+        body = response.json()
+        if isinstance(body, dict):
+            found = body.get("detail") or body.get("error") or body.get("message")
+            if isinstance(found, str):
+                detail = found
+            elif isinstance(found, dict) and isinstance(found.get("message"), str):
+                detail = found["message"]
+    return response.status_code, detail
+
+
+def _busy(exc: httpx.HTTPStatusError) -> bool:
+    code, detail = _status_of(exc.response)
+    return code == 409 and detail == _BUSY
+
+
+class CodingAgent:
+    """The CLI's work apart from its terminal: the Assistant, the thread and its workspace, the
+    Run and its events, and the diff. The CLI's ACP mode (tasks T046) drives the same steps.
+    """
+
+    def __init__(
+        self,
+        client: Entity,
+        state: State,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.client = client
+        self.state = state
+        self._sleep = sleep
+
+    def assistant(self, declaration: Declaration, model: str) -> str:
+        """The CLI's Assistant for ``declaration``, created on first use and reused after.
+
+        A Run takes its model from the request (``model``), so one Assistant serves every model.
+        """
+        known = self.state.assistant(declaration.kind)
+        if known:
+            try:
+                found = self.client.assistants.retrieve_assistant(known)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 404:
+                    raise
+            else:
+                if found.agent_mode and declaration.declared_by(found.tools):
+                    return found.id
+        created = self.client.assistants.create_assistant(
+            model=model,
+            name=f"{PROG} ({declaration.kind})",
+            instructions=INSTRUCTIONS,
+            tools=[declaration.tool()],
+            agent_mode=True,
+        )
+        self.state.remember_assistant(declaration.kind, created.id)
+        return created.id
+
+    def new_thread(
+        self,
+        directory: Path,
+        *,
+        repository: Optional[Tuple[str, Optional[str]]] = None,
+    ) -> Tuple[str, Dict[str, Any]]:
+        """A thread whose workspace is ``directory`` packed (or, with ``repository``, a clone).
+
+        ``repository`` is ``(github.com/<owner>/<name>, base)`` for a workspace cloned from
+        GitHub (phase 2c), whose session pushes its own branch. The thread is remembered for
+        ``--continue`` once its workspace exists.
+        """
+        thread = self.client.threads.create_thread()
+        try:
+            if repository is not None:
+                name, base = repository
+                status = self.client.workspaces.create_from_repository(
+                    thread.id, name, base=base
+                )
+            else:
+                status = self.client.workspaces.upload_directory(
+                    thread.id, str(directory)
+                )
+        except Exception:
+            # A thread without its workspace is of no use: it goes (best effort) with the error.
+            with contextlib.suppress(Exception):
+                self.client.threads.delete_thread(thread.id)
+            raise
+        self.state.remember_thread(directory, thread.id)
+        return thread.id, status
+
+    def start_run(
+        self, thread_id: str, assistant_id: str, prompt: str, model: str
+    ) -> Tuple[str, str]:
+        """The user's message on the thread and a Run for it: their ids."""
+        message = self.client.messages.create_message(
+            thread_id=thread_id, content=prompt, assistant_id=assistant_id, role="user"
+        )
+        run = self.client.runs.create_run(
+            assistant_id=assistant_id, thread_id=thread_id, model=model
+        )
+        return message.id, run.id
+
+    async def events(
+        self,
+        *,
+        thread_id: str,
+        assistant_id: str,
+        message_id: str,
+        run_id: str,
+        model: str,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        """The Run's stream as the SDK's typed events (those of ``stream_events``).
+
+        Closing this generator, or cancelling the task that reads it, closes the stream, which
+        cancels the Run (research E31).
+        """
+        mapper = SynchronousInferenceStream(self.client.inference)
+        mapper.setup(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            message_id=message_id,
+            run_id=run_id,
+        )
+        chunks = self.client.inference.stream_inference_response(
+            model=model,
+            thread_id=thread_id,
+            message_id=message_id,
+            run_id=run_id,
+            assistant_id=assistant_id,
+            timeout=STREAM_TIMEOUT,
+        )
+        try:
+            async for chunk in chunks:
+                if not isinstance(chunk, dict) or chunk.get("type") == "call_arguments":
+                    continue
+                if chunk.get("type") != "web_media":
+                    chunk["run_id"] = run_id
+                # The same mapping as stream_events: one source of truth for the event types.
+                event = mapper._map_chunk_to_event(chunk)
+                if event is not None:
+                    yield event
+        finally:
+            await chunks.aclose()
+
+    def cancel(self, run_id: str) -> None:
+        """Cancel a Run whose stream was never opened (best effort)."""
+        with contextlib.suppress(httpx.HTTPError):
+            self.client.runs.cancel_run(run_id)
+
+    def outcome(self, run_id: str) -> Tuple[str, Optional[str]]:
+        """The Run's final status and its error, once Core has recorded them."""
+        waited = 0.0
+        while True:
+            run = self.client.runs.retrieve_run(run_id)
+            status = str(getattr(run.status, "value", run.status))
+            if status not in _RUNNING or waited >= SETTLE_SECONDS:
+                return status, run.last_error
+            self._sleep(SETTLE_STEP)
+            waited += SETTLE_STEP
+
+    def settled(self, call: Callable[[], T]) -> T:
+        """``call`` retried while the workspace's session is still closing (409, in use)."""
+        waited = 0.0
+        while True:
+            try:
+                return call()
+            except httpx.HTTPStatusError as exc:
+                if not _busy(exc) or waited >= SETTLE_SECONDS:
+                    raise
+            self._sleep(SETTLE_STEP)
+            waited += SETTLE_STEP
+
+    def diff(self, thread_id: str) -> bytes:
+        """The workspace's changes since its import, byte for byte."""
+        return self.settled(
+            lambda: self.client.workspaces.download_diff_bytes(thread_id)
+        )
+
+    def workspace(self, thread_id: str) -> Optional[Dict[str, Any]]:
+        return self.settled(lambda: self.client.workspaces.retrieve(thread_id))
+
+    def open_pull_request(self, thread_id: str, prompt: str) -> Dict[str, Any]:
+        """A pull request from the workspace's own branch into the repository's default branch,
+        opened by the platform (or the one already open): its title is the request's first line
+        and its text the request.
+        """
+        title, body = pull_request_text(prompt)
+        return self.client.workspaces.open_pull_request(thread_id, title, body=body)
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
+
+
+def pull_request_text(prompt: str) -> Tuple[str, str]:
+    """The title and the text of the pull request that ``--pull-request`` opens for ``prompt``."""
+    text = prompt.strip()
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    return _cut(first, PULL_TITLE_CHARS), _cut(text, PULL_BODY_CHARS)
+
+
+# -- the terminal ---------------------------------------------------------------------------------
+
+
+def _short(commit: Optional[str]) -> str:
+    return commit[:12] if isinstance(commit, str) and commit else "-"
+
+
+def result_facts(event: CodingResultEvent) -> List[str]:
+    """What is worth showing of a coding call's end: an exit code other than 0, a refusal or a
+    failure, output that was cut, the hosts that the egress proxy refused, the session's pushes.
+    """
+    facts: List[str] = []
+    if event.outcome == "ok":
+        if event.exit_code not in (None, 0):
+            facts.append(f"exit {event.exit_code}")
+    elif event.outcome == "running":
+        facts.append("still running")
+    elif event.outcome:
+        facts.append(event.outcome)
+    if event.truncated:
+        facts.append("output cut")
+    if event.refused_hosts:
+        facts.append("network refused: " + ", ".join(event.refused_hosts))
+    for push in event.pushes:
+        facts.append(
+            f"push {push.get('outcome')}: {push.get('branch') or '?'} "
+            f"{_short(push.get('old_commit'))}..{_short(push.get('new_commit'))}"
+        )
+    return facts
+
+
+class Terminal:
+    """The CLI's output: the Run's transcript on ``out``; notices and questions on ``err``."""
+
+    def __init__(
+        self, out: TextIO, err: TextIO, stdin: TextIO, *, interactive: bool
+    ) -> None:
+        self.out = out
+        self.err = err
+        self.stdin = stdin
+        self.interactive = interactive
+        self.pushes: List[Dict[str, Optional[str]]] = []
+        self._fresh = True
+        self._tools: Dict[str, str] = {}
+
+    def write(self, text: str) -> None:
+        if text:
+            self.out.write(text)
+            self.out.flush()
+            self._fresh = text.endswith("\n")
+
+    def line(self, text: str) -> None:
+        if not self._fresh:
+            self.write("\n")
+        self.write(text + "\n")
+
+    def note(self, text: str) -> None:
+        if not self._fresh:
+            self.write("\n")
+        self.err.write(text + "\n")
+        self.err.flush()
+
+    def show(self, event: StreamEvent) -> None:
+        """One event of the Run: model text, a command and its output, an edit, a result."""
+        if isinstance(event, ContentEvent):
+            self.write(event.content)
+        elif isinstance(event, CodingCallEvent):
+            if event.action_id:
+                self._tools[event.action_id] = event.tool
+            if event.tool == "terminal":
+                if event.operation == "reset":
+                    self.line("[terminal reset]")
+                elif event.operation == "input":
+                    self.line(f"> {event.command or ''}".rstrip())
+                else:
+                    self.line(f"$ {event.command or ''}".rstrip())
+            else:
+                self.line(
+                    f"[{event.operation or event.tool}] {event.path or ''}".rstrip()
+                )
+        elif isinstance(event, CodingOutputEvent):
+            # A file's view is the model's to read; the terminal shows commands' output.
+            if self._tools.get(event.action_id or "", "terminal") == "terminal":
+                self.write(event.content)
+        elif isinstance(event, CodingEditEvent):
+            if event.diff:
+                self.line(event.diff.rstrip("\n"))
+        elif isinstance(event, CodingResultEvent):
+            self._result(event)
+        elif isinstance(event, WebStatusEvent) and event.status == "failed":
+            self.note(f"error: {event.message}")
+
+    def _result(self, event: CodingResultEvent) -> None:
+        self.pushes.extend(event.pushes)
+        facts = result_facts(event)
+        if facts:
+            self.line("[" + "] [".join(facts) + "]")
+
+    def confirm(self, question: str, *, assume_yes: bool) -> Optional[bool]:
+        """The user's answer; ``None`` when nobody can be asked (no terminal and no ``--yes``)."""
+        if assume_yes:
+            return True
+        if not self.interactive:
+            return None
+        if not self._fresh:
+            self.write("\n")
+        self.err.write(f"{question} [y/N] ")
+        self.err.flush()
+        answer = self.stdin.readline()
+        return answer.strip().lower() in ("y", "yes")
+
+
+# -- the command ----------------------------------------------------------------------------------
+
+
+def parser() -> argparse.ArgumentParser:
+    parse = argparse.ArgumentParser(
+        prog=PROG,
+        description=(
+            "Ask the platform's coding agent to change the repository you are in. The work runs "
+            "in a sandbox on the platform; at the end you review its diff and apply it here. "
+            "Nothing is committed or pushed from this machine."
+        ),
+        epilog=(
+            "Settings: ENTITIES_API_KEY (your key), ENTITIES_BASE_URL (the platform's address), "
+            f"{MODEL_ENV} (the default model) and {HOME_ENV} (where the CLI keeps its state)."
+        ),
+    )
+    parse.add_argument(
+        "prompt", nargs="?", help="what the agent should do (left out with --acp)"
+    )
+    parse.add_argument(
+        "--plan",
+        action="store_true",
+        help="plan mode: the agent reads and runs commands but changes no file",
+    )
+    parse.add_argument(
+        "--network",
+        action="store_true",
+        help="let the session download from the deployment's allow-listed hosts",
+    )
+    parse.add_argument(
+        "--model",
+        help=f"the model of the Run (default: {MODEL_ENV}, else the last used)",
+    )
+    parse.add_argument(
+        "--continue",
+        dest="resume",
+        action="store_true",
+        help="carry on the last thread of this directory: its workspace and conversation",
+    )
+    parse.add_argument(
+        "--push",
+        action="store_true",
+        help=(
+            "work on a clone of this repository's GitHub remote and let the session push its "
+            "own branch (needs the deployment's git and your linked GitHub account)"
+        ),
+    )
+    parse.add_argument(
+        "--pull-request",
+        action="store_true",
+        help=(
+            "with --push: once the Run completes, open a pull request from the session's branch "
+            "into the repository's default branch"
+        ),
+    )
+    parse.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="apply the diff without asking",
+    )
+    parse.add_argument(
+        "--acp",
+        action="store_true",
+        help=(
+            "serve an editor over the Agent Client Protocol on standard input and output; "
+            "the editor starts this command (needs: pip install 'projectdavid[acp]')"
+        ),
+    )
+    parse.add_argument(
+        "--verbose", action="store_true", help="show the SDK's log on standard error"
+    )
+    return parse
+
+
+def _quiet_sdk(verbose: bool) -> None:
+    """The SDK logs every request at INFO on standard error; the CLI keeps only its warnings."""
+    level = logging.DEBUG if verbose else logging.WARNING
+    for name in ("projectdavid_common.utilities.logging_service", "httpx"):
+        logger = logging.getLogger(name)
+        logger.setLevel(level)
+        for handler in logger.handlers:
+            handler.setLevel(level)
+
+
+def _http_failure(exc: httpx.HTTPError, base_url: str) -> CodeError:
+    if isinstance(exc, httpx.HTTPStatusError):
+        code, detail = _status_of(exc.response)
+        reason = detail or exc.response.reason_phrase or "request refused"
+        return CodeError(f"The platform refused the request: {reason} (HTTP {code})")
+    return CodeError(
+        f"The connection to the platform at {base_url} failed: "
+        f"{str(exc) or type(exc).__name__}"
+    )
+
+
+def open_deployment(
+    options: argparse.Namespace,
+    environ: Mapping[str, str],
+    client_factory: Callable[..., Entity],
+) -> Tuple[Entity, State, str]:
+    """The SDK's client, what the CLI remembers of that deployment, and the model of the Runs."""
+    api_key = environ.get("ENTITIES_API_KEY") or environ.get("API_KEY")
+    base_url = environ.get("ENTITIES_BASE_URL") or None
+    try:
+        client = client_factory(base_url=base_url, api_key=api_key)
+    except MissingAPIKeyError:
+        raise CodeError(
+            "Set ENTITIES_API_KEY to your key (and ENTITIES_BASE_URL to the platform's "
+            "address).",
+            EXIT_USAGE,
+        ) from None
+    state = State(state_home(environ), client.base_url, client.api_key or "")
+    model = options.model or environ.get(MODEL_ENV) or state.model
+    if not model:
+        raise CodeError(
+            f"Name a model with --model, or set {MODEL_ENV}; it is remembered after.",
+            EXIT_USAGE,
+        )
+    return client, state, model
+
+
+class CodeCommand:
+    """One invocation of ``projectdavid-code``."""
+
+    def __init__(
+        self,
+        options: argparse.Namespace,
+        *,
+        environ: Mapping[str, str],
+        cwd: Path,
+        terminal: Terminal,
+        client_factory: Callable[..., Entity] = Entity,
+    ) -> None:
+        self.options = options
+        self.environ = environ
+        self.cwd = cwd
+        self.ui = terminal
+        self.client_factory = client_factory
+
+    def run(self) -> int:
+        options = self.options
+        if not (options.prompt or "").strip():
+            raise CodeError(
+                f'Say what the agent should do, as in: {PROG} "make the failing test pass"',
+                EXIT_USAGE,
+            )
+        if options.push and options.plan:
+            raise CodeError("--push needs build mode: leave out --plan.", EXIT_USAGE)
+        if options.pull_request and not options.push:
+            raise CodeError(
+                "--pull-request opens one from the session's branch: add --push.",
+                EXIT_USAGE,
+            )
+        client, state, model = open_deployment(
+            options, self.environ, self.client_factory
+        )
+        root, is_git = find_root(self.cwd)
+        try:
+            return self._run(CodingAgent(client, state), state, root, is_git, model)
+        except httpx.HTTPError as exc:
+            raise _http_failure(exc, client.base_url) from None
+        finally:
+            state.save()
+
+    def _run(
+        self, agent: CodingAgent, state: State, root: Path, is_git: bool, model: str
+    ) -> int:
+        options, ui = self.options, self.ui
+        declaration = Declaration(
+            mode="plan" if options.plan else "build",
+            network=options.network,
+            push=options.push,
+        )
+        repository = None
+        thread_id: Optional[str] = None
+        if options.resume:
+            thread_id = state.thread(root)
+            if thread_id is None:
+                raise CodeError(
+                    f"Nothing to continue in {root}: run {PROG} there without --continue first.",
+                    EXIT_USAGE,
+                )
+            status = agent.workspace(thread_id)
+            if status is None:
+                raise CodeError(
+                    f"The workspace of thread {thread_id} is gone (it expired or was deleted): "
+                    "run again without --continue.",
+                )
+            if options.push and not status.get("repository"):
+                raise CodeError(
+                    "This thread's workspace was uploaded, not cloned from GitHub: start a "
+                    "new one with --push (without --continue).",
+                    EXIT_USAGE,
+                )
+        elif options.push:
+            repository = github_origin(root) if is_git else None
+            if repository is None:
+                raise CodeError(
+                    "--push needs a git checkout whose remote is on GitHub "
+                    "(github.com/<owner>/<name>).",
+                    EXIT_USAGE,
+                )
+        assistant_id = agent.assistant(declaration, model)
+        state.remember_model(model)
+
+        if thread_id is not None:
+            ui.note(f"Continuing thread {thread_id} ({declaration.kind}, {model}).")
+        else:
+            if repository is not None:
+                ui.note(f"Cloning {repository[0]} into a new workspace...")
+            else:
+                ui.note(f"Packing {root} into a new workspace...")
+            try:
+                thread_id, status = agent.new_thread(root, repository=repository)
+            except WorkspaceTooLarge as exc:
+                raise CodeError(str(exc)) from None
+            described = (
+                f"{status.get('files', '?')} files, {status.get('bytes', '?')} bytes"
+            )
+            if status.get("branch"):
+                described += f", branch {status['branch']}"
+            ui.note(f"Thread {thread_id}: workspace ready ({described}); {model}.")
+
+        message_id, run_id = agent.start_run(
+            thread_id, assistant_id, options.prompt, model
+        )
+        carry_on = (
+            "The workspace keeps what the Run changed so far; "
+            f"`{PROG} --continue` carries on from there."
+        )
+        try:
+            asyncio.run(
+                self._stream(agent, thread_id, assistant_id, message_id, run_id, model)
+            )
+        except KeyboardInterrupt:
+            ui.note(
+                "Interrupted: closing the stream cancelled the Run, and nothing was applied. "
+                + carry_on
+            )
+            return EXIT_INTERRUPTED
+        except httpx.TransportError as exc:
+            ui.note(
+                f"The Run's stream was lost ({str(exc) or type(exc).__name__}): that ends the "
+                "Run, and nothing was applied. " + carry_on
+            )
+            return EXIT_FAILED
+        status_text, error = agent.outcome(run_id)
+        if status_text == "completed":
+            ui.note("The Run completed.")
+        else:
+            ui.note(
+                f"The Run ended as {status_text}" + (f": {error}" if error else ".")
+            )
+        code = EXIT_OK if status_text == "completed" else EXIT_FAILED
+
+        if declaration.push:
+            code = self._report_branch(agent, thread_id, code)
+            if options.pull_request:
+                return self._open_pull_request(agent, thread_id, code)
+            return code
+        if declaration.mode == "plan":
+            ui.note(
+                "Plan mode changes no file. To make the change, run again without --plan; "
+                "--continue keeps this conversation."
+            )
+            return code
+        return self._offer_diff(agent, state, root, thread_id, code)
+
+    async def _stream(
+        self,
+        agent: CodingAgent,
+        thread_id: str,
+        assistant_id: str,
+        message_id: str,
+        run_id: str,
+        model: str,
+    ) -> None:
+        events = agent.events(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            message_id=message_id,
+            run_id=run_id,
+            model=model,
+        )
+        try:
+            async for event in events:
+                self.ui.show(event)
+        finally:
+            await events.aclose()
+        self.ui.line("")
+
+    def _report_branch(self, agent: CodingAgent, thread_id: str, code: int) -> int:
+        ui = self.ui
+        pushed = [p for p in ui.pushes if p.get("outcome") == "pushed"]
+        status = agent.workspace(thread_id) or {}
+        branch = status.get("branch") or (pushed[-1].get("branch") if pushed else None)
+        if pushed:
+            last = pushed[-1]
+            ui.note(
+                f"The session pushed {last.get('branch') or branch} "
+                f"(now at {_short(last.get('new_commit'))}) to {status.get('repository')}."
+            )
+        else:
+            ui.note("The session pushed nothing during this Run.")
+        if branch:
+            ui.note(
+                f"Review its branch with: git fetch origin {branch} && git log -p "
+                "FETCH_HEAD"
+            )
+        return code
+
+    def _open_pull_request(self, agent: CodingAgent, thread_id: str, code: int) -> int:
+        ui = self.ui
+        if code != EXIT_OK:
+            ui.note("No pull request was opened: the Run did not complete.")
+            return code
+        try:
+            opened = agent.open_pull_request(thread_id, self.options.prompt)
+        except httpx.HTTPStatusError as exc:
+            status, detail = _status_of(exc.response)
+            reason = detail or exc.response.reason_phrase or "request refused"
+            ui.note(f"No pull request was opened: {reason} (HTTP {status})")
+            return EXIT_FAILED
+        what = "Opened" if opened.get("created") else "Already open:"
+        ui.note(
+            f"{what} pull request #{opened.get('number')} from {opened.get('head')} into "
+            f"{opened.get('base')}: {opened.get('url')}"
+        )
+        return code
+
+    def _offer_diff(
+        self, agent: CodingAgent, state: State, root: Path, thread_id: str, code: int
+    ) -> int:
+        ui = self.ui
+        diff = agent.diff(thread_id)
+        exported = state.diff_file(thread_id)
+        applied = state.diff_file(thread_id, applied=True)
+        previous = applied if applied.is_file() else None
+        if not diff.strip():
+            ui.note("The workspace has no changes.")
+            return code
+        write_private(exported, diff)
+        if previous is not None and previous.read_bytes() == diff:
+            ui.note(f"No changes since the diff that was applied ({exported}).")
+            return code
+        summary = diff_summary(root, exported)
+        since = " since its import" if previous else ""
+        ui.note(f"Changes in the workspace{since} (the whole diff: {exported}):")
+        ui.note(summary or "(git could not summarise them)")
+        if previous is not None:
+            ui.note(
+                "This diff holds every change of the thread; the part already applied is taken "
+                "back first."
+            )
+        try:
+            answer = ui.confirm(f"Apply them to {root}?", assume_yes=self.options.yes)
+        except KeyboardInterrupt:
+            answer = False
+        if not answer:
+            reason = (
+                "nobody to confirm (no terminal); --yes applies without asking"
+                if answer is None
+                else "not confirmed"
+            )
+            ui.note(f"Not applied ({reason}). The diff is at {exported}.")
+            return code
+        refused = apply_diff(root, exported, previous)
+        if refused is not None:
+            ui.note(f"Not applied: {refused}")
+            ui.note(f"The checkout is unchanged; the diff is at {exported}.")
+            return EXIT_FAILED
+        write_private(applied, diff)
+        ui.note("Applied. Nothing was committed: review the change with `git diff`.")
+        return code
+
+
+def run(
+    argv: Optional[List[str]] = None,
+    *,
+    environ: Optional[Mapping[str, str]] = None,
+    cwd: Optional[Path] = None,
+    stdin: Optional[TextIO] = None,
+    stdout: Optional[TextIO] = None,
+    stderr: Optional[TextIO] = None,
+    client_factory: Callable[..., Entity] = Entity,
+) -> int:
+    """Run the command; its exit code. Every argument defaults to the process's own."""
+    out = stdout or sys.stdout
+    err = stderr or sys.stderr
+    source = stdin or sys.stdin
+    try:
+        options = parser().parse_args(argv)
+    except SystemExit as exc:  # argparse has printed the usage
+        return int(exc.code or 0)
+    _quiet_sdk(options.verbose)
+    terminal = Terminal(
+        out,
+        err,
+        source,
+        interactive=bool(getattr(source, "isatty", lambda: False)()),
+    )
+    environ = os.environ if environ is None else environ
+    if options.acp:
+        try:
+            return _serve_acp(options, environ, client_factory, out, err)
+        except CodeError as exc:
+            terminal.note(f"{PROG}: {exc}")
+            return exc.code
+        except KeyboardInterrupt:
+            return EXIT_INTERRUPTED
+    command = CodeCommand(
+        options,
+        environ=environ,
+        cwd=Path.cwd() if cwd is None else cwd,
+        terminal=terminal,
+        client_factory=client_factory,
+    )
+    # The SDK prints its error logs to standard output: they must not mix with the transcript.
+    sink: TextIO = err if options.verbose else io.StringIO()
+    with contextlib.redirect_stdout(sink):
+        try:
+            return command.run()
+        except CodeError as exc:
+            terminal.note(f"{PROG}: {exc}")
+            return exc.code
+        except KeyboardInterrupt:
+            terminal.note("Interrupted; nothing was applied.")
+            return EXIT_INTERRUPTED
+
+
+def _serve_acp(
+    options: argparse.Namespace,
+    environ: Mapping[str, str],
+    client_factory: Callable[..., Entity],
+    stdout: TextIO,
+    stderr: TextIO,
+) -> int:
+    """``--acp``: the editor starts the command and sends the prompts (tasks T046)."""
+    if options.prompt is not None:
+        raise CodeError(
+            "With --acp the editor sends the prompts: leave out the prompt.", EXIT_USAGE
+        )
+    for flag, given in (
+        ("--push", options.push),
+        ("--pull-request", options.pull_request),
+        ("--continue", options.resume),
+        ("--yes", options.yes),
+    ):
+        if given:
+            raise CodeError(f"{flag} does not go with --acp.", EXIT_USAGE)
+    try:
+        from projectdavid.cli.acp_agent import serve
+    except ImportError as exc:
+        if (exc.name or "").split(".")[0] != "acp":
+            raise
+        raise CodeError(
+            "--acp needs the Agent Client Protocol package: "
+            "pip install 'projectdavid[acp]'",
+            EXIT_USAGE,
+        ) from None
+    return serve(
+        options,
+        environ=environ,
+        client_factory=client_factory,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+
+def main() -> None:
+    """The ``projectdavid-code`` console script."""
+    sys.exit(run())
+
+
+if __name__ == "__main__":
+    main()

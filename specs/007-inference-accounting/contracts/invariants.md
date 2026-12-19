@@ -15,13 +15,13 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 17 | 0 | 0 | 17 |
 
-40 test functions prove them, 0 open gaps touch them (1 closed) and 44 mutants are required to be killed.
+43 test functions prove them, 0 open gaps touch them (2 closed) and 47 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_credentials.py test_inference_accounting.py test_openai_compat.py
+python -m pytest test_coding_condensation.py test_credentials.py test_inference_accounting.py test_openai_compat.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -40,11 +40,12 @@ Usage evidence is never self-contradictory (total = input + output, components w
 
 ### INV-INF-02: aggregate InferenceUsageAttempt, enforced
 
-An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns.
+An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns. A call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified under the live root actor of that attempt that its accounting is bound to: the harness's actor, which the engine binds when it opens the attempt and before any call, or a supervisor that a role activates, which replaces it for its turn.
 
-- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`
-- Tests: `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`
-- Mutants: M-INF-04, M-INF-05
+- Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`, `apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`
+- Closed gaps: GAP-54 (high)
+- Mutants: M-INF-04, M-INF-05, M-INF02-01, M-INF02-02, M-INF02-03
 
 ### INV-INF-03: aggregate InferenceUsageAttempt, enforced
 
@@ -188,6 +189,7 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-52 | high | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request | Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier` are in `IGNORED`, so the route answers such a request and names them in `X-ProjectDavid-Ignored-Params`; none reaches the provider. | `test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted` |
+| GAP-54 | high | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger | Closed 2026-12-19 (spec 016 phase 3, found while the summary call was proved accounted): the engine binds the harness's actor (`bind_accounting_harness`) when it opens an Agent Mode Run's attempt; each turn's scope inherits the binding, and a supervisor that a role activates in the same attempt replaces it for its turn. The ledger accepts the live harness actor of the Run's current attempt as a root actor, as it accepts a live supervisor; an unbound call, another actor, another Run's attempt and a retired actor are still refused. | `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to` |
 
 ## Required mutants
 
@@ -239,3 +241,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF09-07 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The route hands every completion over as a local one, so a client who leaves a managed completion cancels its task and gives its slot back while the call still runs. | `test_a_caller_who_leaves_never_cuts_a_managed_call_short` |
 | M-INF14-01 | INV-INF-14 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A managed call is read in its reader's task again, so a Run stopped while the model answers, a page left or a turn that ends cuts the call short and its hold is never settled. | `test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles` |
 | M-INF14-02 | INV-INF-14 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call its reader left keeps every frame that follows, so the rest of a reply nobody reads stays in memory and reaches a reader that resumes the stream after its turn closed it. | `test_a_managed_call_whose_reader_leaves_runs_to_its_end_and_settles` |
+| M-INF02-01 | INV-INF-02 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | An Agent Mode Run's calls are claimed without the harness's actor, so the ledger refuses every managed call of the Run (GAP-54). | `test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools` |
+| M-INF02-02 | INV-INF-02 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | The ledger accepts only a supervisor as a root actor, so every call of an Agent Mode Run is refused (GAP-54). | `test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to` |
+| M-INF02-03 | INV-INF-02 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | Any live actor of the attempt is accepted as its root actor, so a call bound to another actor is accounted as the Run's. | `test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to` |

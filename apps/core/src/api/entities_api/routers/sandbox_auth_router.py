@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from typing import Literal
 
@@ -16,7 +17,7 @@ from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.models.models import Action
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run, Thread, User
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_egress, coding_git, coding_tool
 from src.api.entities_api.services.erasure_state import PENDING, erasure_state
 from src.api.entities_api.services.generated_artifact_registration import (
     ArtifactExecution,
@@ -363,7 +364,37 @@ def _admit_coding_call(claims: dict):
             # switch, owner gates and deny list, as they are now (INV-COD-14).
             "egress": coding_tool.egress(coding, run.user_id),
         }
+        # The session's git (phase 2c): what the snapshot asks for, and the binding and the
+        # link it rests on, read under the same lock (INV-COD-19).
+        git_config = coding_git.git_config()
+        git_want = coding_git.admission_want(
+            db,
+            coding,
+            owner_id=run.user_id,
+            thread_id=run.thread_id,
+            config=git_config,
+        )
         db.rollback()
+    # The socket and its token are dealt with after the transaction has ended, never under
+    # the Run's row lock (INV-COD-23); the answer names the socket, never the token.
+    git = coding_git.session_git(
+        git_want,
+        owner_id=answer["owner_id"],
+        run_id=answer["run_id"],
+        attempt_id=answer["attempt_id"],
+        config=git_config,
+    )
+    if git["level"] != coding_git.NONE:
+        answer["git"] = git
+    # The session's egress socket (phase 2b), opened by Core alone, for the host list of this
+    # admission and after its transaction: the sandbox service mounts the socket that the
+    # answer names and can never open one for hosts of its own choosing (T059, INV-COD-14).
+    answer["egress"] = coding_egress.session_egress(
+        answer["egress"],
+        owner_id=answer["owner_id"],
+        run_id=answer["run_id"],
+        attempt_id=answer["attempt_id"],
+    )
     track_authenticated_request(answer["owner_id"])
     return answer
 
@@ -380,6 +411,10 @@ def _session_details(event_type: str, details: dict) -> dict | None:
     network = details.get("network", "none")
     if network not in harness_vocabulary.CODING_NETWORK_STATES:
         return None
+    # The session's git (phase 2c), named only for a session whose Run asked for it.
+    git = details.get("git", "none")
+    if git not in harness_vocabulary.CODING_GIT_STATES:
+        return None
     if event_type == harness_vocabulary.CODING_SESSION_OPENED:
         mode, environment = details.get("mode"), details.get("environment")
         if (
@@ -389,11 +424,16 @@ def _session_details(event_type: str, details: dict) -> dict | None:
             return None
         if environment not in coding_tool.environment_names():
             return None
-        return {"mode": mode, "environment": environment, "network": network}
+        opened = {"mode": mode, "environment": environment, "network": network}
+        if git != "none":
+            opened["git"] = git
+        return opened
     reason = details.get("reason_code")
     if reason not in harness_vocabulary.CODING_CLOSE_REASONS:
         return None
     clean = {"reason_code": reason, "network": network}
+    if git != "none":
+        clean["git"] = git
     for key in (
         "calls",
         "duration_ms",
@@ -430,6 +470,18 @@ def record_coding_session_event(
     details = _session_details(report.event_type, report.details)
     if details is None:
         raise HTTPException(status_code=422, detail="Invalid coding event.")
+    socket_name = report.details.get("git_socket")
+    if (
+        report.event_type == harness_vocabulary.CODING_SESSION_CLOSED
+        and details.get("git") in ("fetch", "push")
+        and isinstance(socket_name, str)
+        and re.fullmatch(r"[0-9a-f]{32}", socket_name)
+    ):
+        # The session's git socket closes with it and its token is revoked; its counts
+        # come from the git proxy, never from the report (phase 2c, INV-COD-23).
+        details.update(
+            coding_git.close_socket(report.run_id, report.attempt_id, socket_name)
+        )
     with SessionLocal.begin() as ledger_db:
         run = ledger_db.get(Run, report.run_id)
         if run is None or coding_tool.run_declaration(run) is None:

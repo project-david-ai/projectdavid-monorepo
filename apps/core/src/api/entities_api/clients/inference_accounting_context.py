@@ -80,6 +80,9 @@ class _AccountingScope:
         self.closed = False
         self._streams: set[Any] = set()
         self._dispatch_started = False
+        # The lineage is the harness's actor of an Agent Mode Run's attempt, which a supervisor
+        # that a role activates in the same attempt may replace.
+        self._harness_bound = False
 
     def track(self, stream):
         if self.closed:
@@ -90,9 +93,7 @@ class _AccountingScope:
     def discard(self, stream):
         self._streams.discard(stream)
 
-    def bind_supervisor(
-        self, *, run_id, owner_user_id, epoch_id, actor_id, assistant_id
-    ):
+    def _bound(self, what, *, run_id, owner_user_id, epoch_id, actor_id, assistant_id):
         if (
             self.closed
             or self._dispatch_started
@@ -102,19 +103,57 @@ class _AccountingScope:
         ):
             if self.durability is not None:
                 self.durability.fail("lineage")
-            raise InferenceAccountingError("Invalid supervisor accounting binding")
-        bound = replace(
+            raise InferenceAccountingError(f"Invalid {what} accounting binding")
+        return replace(
             self.identity,
             root_run_id=run_id,
             effective_assistant_id=assistant_id,
             execution_epoch_id=epoch_id,
             execution_actor_id=actor_id,
         )
-        if self.identity.execution_epoch_id is not None and self.identity != bound:
+
+    def bind_supervisor(
+        self, *, run_id, owner_user_id, epoch_id, actor_id, assistant_id
+    ):
+        bound = self._bound(
+            "supervisor",
+            run_id=run_id,
+            owner_user_id=owner_user_id,
+            epoch_id=epoch_id,
+            actor_id=actor_id,
+            assistant_id=assistant_id,
+        )
+        replaces_harness = (
+            self._harness_bound and self.identity.execution_epoch_id == epoch_id
+        )
+        if (
+            self.identity.execution_epoch_id is not None
+            and self.identity != bound
+            and not replaces_harness
+        ):
             if self.durability is not None:
                 self.durability.fail("lineage")
             raise InferenceAccountingError("Conflicting supervisor accounting binding")
         self.identity = bound
+        self._harness_bound = False
+
+    def bind_harness(self, *, run_id, owner_user_id, epoch_id, actor_id, assistant_id):
+        """Bind the harness's attempt and actor of an Agent Mode Run (spec 014): the root actor
+        that the usage ledger verifies a call of the Run under (INV-INF-02)."""
+        bound = self._bound(
+            "harness",
+            run_id=run_id,
+            owner_user_id=owner_user_id,
+            epoch_id=epoch_id,
+            actor_id=actor_id,
+            assistant_id=assistant_id,
+        )
+        if self.identity.execution_epoch_id is not None and self.identity != bound:
+            if self.durability is not None:
+                self.durability.fail("lineage")
+            raise InferenceAccountingError("Conflicting harness accounting binding")
+        self.identity = bound
+        self._harness_bound = True
 
     async def claim(self, meter):
         if self.durability is None:
@@ -231,6 +270,21 @@ def bind_accounting_supervisor(
         )
 
 
+def bind_accounting_harness(*, run_id, owner_user_id, epoch_id, actor_id, assistant_id):
+    """Bind an Agent Mode Run's harness attempt and actor before any upstream I/O, so that
+    its model calls are claimed under them; a supervisor that a role activates later in the
+    same attempt replaces the binding."""
+    scope = current_accounting_scope()
+    if scope is not None:
+        scope.bind_harness(
+            run_id=run_id,
+            owner_user_id=owner_user_id,
+            epoch_id=epoch_id,
+            actor_id=actor_id,
+            assistant_id=assistant_id,
+        )
+
+
 @asynccontextmanager
 async def inference_accounting_scope(
     identity: InferenceIdentity, *, sink=None, writer=None
@@ -283,5 +337,6 @@ async def inference_accounting_turn():
     child = _AccountingScope(
         parent.identity, parent.sink, parent.durability, parent.logical_request_id
     )
+    child._harness_bound = parent._harness_bound
     async with _install_scope(child):
         yield

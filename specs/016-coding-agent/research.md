@@ -206,7 +206,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   session is such a process for as long as it lives. The drain now closes the owner's sessions
   first and then runs beside the other owners' sessions only, whose sandboxes mount nothing of
   the owner's; the Code Interpreter's sweeps still wait while any session lives, as they already
-  wait for a Computer shell (tasks T053).
+  wait for a Computer shell (tasks T053). Resolved by D73: the sweeps now run beside the
+  processes of live coding sessions too, and still wait for any other process.
   `git grep -n 'def namespace_idle' -- apps/core/src/api/sandbox/services/account_drain.py`;
   `git grep -n 'namespace_idle()' -- apps/core/src/api/sandbox/services/run_workspaces.py`.
 - **E39** (phase 2a, on `dev` at `4e4250b`) The shipped compose files give the sandbox service one
@@ -231,12 +232,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   transport's native-only workers and the Bonsai mode of the default worker raise before the engine
   sees the calls, and the Run fails, as any Run does on that path. No call of such a reply runs, so
   INV-COD-11's first clause holds there; its fixed text for the model, which asks for smaller steps,
-  reaches the model only on the other paths (tasks T055).
+  reaches the model only on the other paths (tasks T055). Resolved by D74, which found E52.
   `git grep -n 'ended without tool_calls finish' -- $C/clients/delta_normalizer.py`.
 - **E43** (phase 2a) The Files service hands Core a stored file as one in-memory buffer
   (`get_file_as_object` returns a `BytesIO`), so Core holds an archive that it imports into a
   workspace in memory while it streams it to the sandbox: at most `CODING_WORKSPACE_BYTES` (1 GiB
   by default), which Core checks against the file's recorded size before it reads it (tasks T056).
+  Resolved by D75: the archive goes to a file on Core's disk and from there to the sandbox.
   `git grep -n 'def get_file_as_object' -- packages/services/src/projectdavid_services/services/file_service.py`.
 - **E44** (phase 2a, found by the kill list's pre-flight when it ran under `nohup`) An ignored
   signal stays ignored across exec. The Python that runs the guest helper ignores a broken pipe
@@ -280,6 +282,54 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n -i -e 'api.github.com' -e 'x-access-token' -e 'access_tokens' -- apps/core/src packages/orm/src` (prints nothing);
   `git grep -n 'GIT_PUSH = ' -- apps/core/src/api/entities_api/egress/rules.py`;
   `git grep -n -i 'coding' -- packages/orm/src/projectdavid_orm/projectdavid_orm/models.py` (prints nothing).
+- **E49** (phase 3, found on `dev` at `c094082` while the summary call was proved accounted) Every
+  managed call of an Agent Mode Run was refused by the usage ledger. The ledger verifies a call of
+  a Run that executes under an attempt of its own (the harness opens one for every Agent Mode Run)
+  under the root actor that the Run's accounting scope is bound to, and only a supervisor that a
+  role activates was ever bound; the durable claim of a managed call therefore failed with
+  `Root execution requires its bound actor`, before the provider was called, and the Run failed at
+  its first model call. A coding Run on a managed model is an Agent Mode Run, so none could run.
+  Catalogued as GAP-54 of `accounting` and closed in phase 3 (D67).
+  `git grep -n 'Root execution requires its bound actor' -- $C/services/inference_usage_service.py`;
+  `git grep -n 'bind_accounting_supervisor(' -- $C/orchestration/engine/orchestrator_core.py` (one call, in the supervisor's identity swap, before phase 3).
+- **E50** (phase 3) The vLLM worker admits a deployment's context once more after the context
+  builder: it keeps the system message and the newest user message with what follows it, and
+  leaves out the oldest earlier turns until its estimate fits, an estimate that counts the
+  characters of an image's data. A task with a screenshot would lose the task.
+  `git grep -n 'def _admit_local_context' -- $C/orchestration/workers/base_workers/vllm_raw_worker.py`.
+- **E51** (phase 3; seen while OpenHands was run against phase 1) Core sends Ollama no context
+  length (`num_ctx`), so an Ollama server cuts a longer prompt to its own setting, silently.
+  `git grep -n 'num_ctx' -- $C` (prints nothing).
+- **E52** (found while T055 was built, on the phase 3 branch) The engine learned a turn's finish
+  reason only where `_provider_deltas` kept it, which is the path of the managed transport's
+  native-only workers. The workers of vLLM and Ollama deployments, Together's default worker and
+  the Hermes, Llama, NVIDIA and ServiceNow workers read the stream normaliser themselves and pass
+  its last frame (`provider_finish`) on to the client, so on them a coding Run's cut-off reply ran
+  every call that the worker could read, and the model was never told to work in smaller steps.
+  INV-COD-11's proof set the reason itself, as `_provider_deltas` does, and never saw it.
+  Catalogued as GAP-55 of `coding` and closed with D74. Left as it is: a worker that parses calls
+  from the reply's text drops a call that the cut-off left incomplete, as it drops any text that
+  does not parse; nothing of it runs.
+  `git grep -n '"provider_finish"' -- $C/clients/delta_normalizer.py`;
+  `git grep -n '_provider_finish_reason = ' -- $C/orchestration`.
+- **E53** (found while T044 was built) Two facts of the SDK that a terminal client meets. Its error
+  logs are printed to standard output (`LoggingUtility.intercept_error_log` prints
+  `Intercepted Error Log:` and the message), where a CLI's transcript goes, and where an ACP
+  agent's protocol goes. And a Run's stream that Core refused raised its error without Core's
+  text: the streaming request never read the refusal's body, so the error's response had none
+  (`stream_inference_response`). The second is fixed with T044, which reads a refusal's body
+  before it raises; the first is left as it is, and both clients keep the printed logs off
+  standard output (D77, D78).
+  `git grep -n 'print(' -- packages/common/src/projectdavid_common/utilities/logging_service.py`.
+- **E54** (found while checking what a CLI session leaves on the deployment, after T044) The
+  workspaces client left its own files in the owner's Files: `upload_directory` uploaded the
+  packed directory and `download_diff` exported the diff to a file on each call, and neither
+  deleted its file, whose id the caller never learns. Core's import copies the archive into the
+  workspace before it answers, and an export is an ordinary file of the owner with no expiry
+  (`workspaces_router.py`), so a CLI session left one archive, and one diff for each turn, in the
+  owner's list of files, for good. Both methods now delete their file once Core has answered the
+  import, whatever the answer, or once the diff is read; a delete that fails is logged and never
+  hides the answer. `export` still keeps its file, which is the caller's.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -514,6 +564,78 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   on for the app.
 - **O28** (read 2026-12-19 on PyPI) `dulwich` 1.2.22, a Python implementation of git that reads and
   writes pack files, is licensed `Apache-2.0 OR GPL-2.0-or-later`.
+- **O29** (read 2026-12-19, while phase 2c was built) GitHub's installation tokens are no longer 40
+  characters: from 2026-04-27 GitHub mints stateless ones (`ghs_`, the app's id and a JSON Web
+  Token), about 520 characters long and of a length that varies with what they carry, and the
+  rollout was complete on 2026-10-02. Their permissions, their narrowing to repositories and their
+  one-hour expiry are unchanged, and GitHub asks clients to treat them as opaque strings: no
+  fixed-length check, no short column, no proxy that cuts a long `Authorization` header and no
+  redaction rule that knows only the old pattern. So the git proxy takes a token of 1 to 8,192
+  printable characters, reads nothing in it, and no column, file or log line of the platform holds
+  one in any form (INV-COD-23).
+  Sources: https://github.blog/changelog/2026-04-24-notice-about-upcoming-new-format-for-github-app-installation-tokens/,
+  https://github.blog/changelog/2026-10-02-stateless-github-app-installation-tokens-rolled-out/.
+- **O30** (read 2026-12-19, while phase 4 was built) OpenHands' evaluations moved to their own
+  repository (`OpenHands/benchmarks`, on the OpenHands agent SDK). SWE-bench runs with
+  `uv run swebench-infer <llm config> --dataset ... --split test --workspace docker
+  --max-iterations N --select <ids file> --output-dir ...`; its defaults are not one attempt: an
+  iterative mode with 3 critic runs (`--n-critic-runs 3`, critic `finish_with_patch`) and 3 retries
+  of a task that raises (`--max-retries 3`, attempts = retries + 1). `--n-critic-runs 1 --critic pass
+  --max-retries 0` gives one attempt. The task's patch is `git add -A`, a commit and `git diff
+  <base> HEAD` in a copy of `/testbed`; the output line holds `test_result.git_patch`, the history
+  with timestamps and the metrics (`accumulated_token_usage` with prompt, completion and cache-read
+  tokens, one `token_usages` entry a call). A task's own time limit is a field of the evaluation
+  (4 hours by default), not an option, and a task that passes it is written as an error with no
+  patch. Sources: https://raw.githubusercontent.com/OpenHands/benchmarks/main/benchmarks/swebench/README.md,
+  `benchmarks/utils/args_parser.py`, `critics.py` and `evaluation.py` there.
+- **O31** (read 2026-12-19) The harness's dataset names moved with the project to the `SWE-bench`
+  organisation (`SWE-bench/SWE-bench_Verified`; `princeton-nlp/...` is the old name, which
+  OpenHands' documentation still uses). Its run report (`results.json`, schema 2) lists
+  `resolved_ids`, `unresolved_ids`, `empty_patch_ids`, `error_ids` and `incomplete_ids`, and sorts
+  failures of its own environment into `infra_failure_ids`. The instance images are named
+  `sweb.eval.x86_64.<id>` with `__` written `_1776_` (on Docker Hub under `swebench`). Sources:
+  https://raw.githubusercontent.com/SWE-bench/SWE-bench/main/swebench/harness/run_evaluation.py
+  and `reporting.py` there.
+- **O32** (read 2026-12-19) The 500 ids of SWE-bench Verified, from the SWE-bench project's own
+  leaderboard data (`SWE-bench/experiments`, `evaluation/verified`, commit `40f164d`): the ids that a
+  2023 submission (`20231010_rag_claude2`, generated plus not generated) and a 2026 one
+  (`20260901_mini-v2.4.2_gemini-3-5-flash`, its per-task details plus not generated) list are the
+  same 500, in 12 repositories (django 231, sympy 75, sphinx 44, matplotlib 34, scikit-learn 32,
+  astropy 22, xarray 22, pytest 19, pylint 10, requests 8, seaborn 2, flask 1). The dataset's own
+  host is not reachable from where the tooling was built, so its terms were not read: only ids,
+  the names of public pull requests, are stored.
+- **O33** (read 2026-12-19 in the `agent-client-protocol` 1.1.0 package from PyPI, while T046 was
+  built; Python 3.10 to 3.15, pydantic 2.7 or later) The protocol's Python SDK serves an agent
+  object on standard input and output (`run_agent`), with protocol version 1, and handles each
+  request and notification in a task of its own, so a `session/cancel` arrives while a prompt
+  runs. It looks each method up on the object by name and answers "method not found" for one that
+  the object lacks; `acp.Agent` is a protocol class whose methods have empty bodies, so a subclass
+  answers every method that it leaves out as a success (`session/load` included, with an empty
+  result). Its stdio transport writes the protocol to the process's standard output (on POSIX
+  through a pipe transport on the descriptor of `sys.stdout`, on Windows to `sys.stdout.buffer`).
+  A client answers a line that is not JSON with a parse error and carries on.
+- **O34** (read 2026-12-19 while T074 was built, in GitHub's documentation as its content files
+  give it: the REST data of `pulls` and `apps` for the API version 2022-11-28, and the page on
+  approving an app's new permissions) "Create a pull request" (`POST /repos/{owner}/{repo}/pulls`)
+  accepts an installation's token with the repository permission "Pull requests" (write), and
+  "List pull requests" (`GET` on the same path) with "Pull requests" (read). The list filters by
+  `state` (`open`, `closed` or `all`), by `base` and by `head` "in the format of `user:ref-name` or
+  `organization:ref-name`". The create takes `title`, `head` (a branch of the repository, or
+  `username:branch` across forks), `base` ("an existing branch on the current repository"),
+  `body` and `draft`, and answers 201, 403 or 422 ("Validation failed, or the endpoint has been
+  spammed"); it notifies people, and creating content too quickly meets secondary rate limits.
+  Draft pull requests exist in public repositories on every plan and in private ones on Team and
+  Enterprise Cloud. An installation token "cannot be granted permissions that the app was not
+  granted", and an app that asks for a new permission keeps its current ones on an installation
+  until that installation's owner approves the new ones. The token's stateless format (O29) is the
+  same for a token that carries pull requests. The documentation data does not list the bodies of a
+  refused create; that a missing head or base is an error with `field` `head` or `base` and code
+  `invalid`, an empty range "No commits between ...", and a second pull request for the same
+  branches "A pull request already exists ..." is GitHub's behaviour as known, not checked against
+  GitHub from here, so any other answer gets one general text (contracts/git-push.md, section 10).
+  Sources: `src/rest/data/fpt-2022-11-28/pulls.json`, `src/rest/data/fpt-2022-11-28/apps.json` and
+  `content/apps/using-github-apps/approving-updated-permissions-for-a-github-app.md` of
+  https://github.com/github/docs.
 
 ## 4. Decisions
 
@@ -600,7 +722,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   deterministic, free and as good as summarisation on the evidence (O5); a summary is made only when
   masking is not enough, is billed to the Run's owner, is stored as a thread message and is trusted
   only when the engine's ledger event records it. Ordinary Runs keep the legacy truncation (PG-01,
-  M11).
+  catalogued in phase 3 as GAP-53; M11).
 - **D20 A cut-off tool call is never executed.** A reply that ended at its completion budget may hold
   an incomplete call; executing a truncated `create` writes half a file.
 - **D21 Coding Runs ask for the model's completion cap when the Assistant leaves it unset.** 2,048
@@ -850,10 +972,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **D53 Core, not the sandbox service, opens a session's git socket.** The git proxy's control
   socket is in a volume that only the API and the proxy mount; the sandbox service mounts the
   per-session sockets read-only and learns a socket's name from the admission answer, never its
-  token (contracts/git-push.md, section 4). Why: for the egress proxy the sandbox service opens each
-  socket with the list that Core gave it, so an escape into its container could choose hosts (R16,
-  T059); a credential that writes must go from Core to the proxy without passing a component that
-  runs beside untrusted code. Alternative considered: T059's design, a grant that Core signs and the
+  token (contracts/git-push.md, section 4). Why: for the egress proxy the sandbox service opened
+  each socket with the list that Core gave it, so an escape into its container could choose hosts
+  (R16; T059 has since moved that opening to Core too, D76); a credential that writes must go from
+  Core to the proxy without passing a component that runs beside untrusted code. Alternative
+  considered: T059's first design, a grant that Core signs and the
   sandbox service carries, which would still have to carry the token encrypted to the proxy; a
   socket between Core and the proxy is simpler and leaves nothing to carry.
 - **D54 One branch per workspace, created or fast-forwarded only, proved from the pushed pack
@@ -869,7 +992,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   bounded pack reader in the proxy (written for the purpose, or a library such as O28), the proxy's
   one question to the host's API, and a refusal when neither proves the update, after which the
   model fetches and merges. Alternative (M19): allow forced updates of the session's own branch, as
-  Claude Code allows any branch update (O24), which needs no pack reader.
+  Claude Code allows any branch update (O24), which needs no pack reader. As built (2026-12-19): the
+  reader is written for the purpose with the standard library's `zlib` (`gitproxy/pack.py`), so the
+  proxy adds no dependency and O28 is not used.
 - **D55 The token never carries `workflows`, or any permission but `contents`.** GitHub then refuses
   a push that adds or changes a workflow file (O25), so injected code can neither add a workflow
   that runs with the repository's secrets nor change one. What an existing workflow runs on a push
@@ -898,6 +1023,236 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   GitPolicy is computed at each admission, and a live session whose policy changed closes with
   `git_changed`, as D48 does for network. Build mode only, because a plan-mode session's workspace
   is read-only, so it could not even fetch.
+- **D60 The git proxy uses a token for at most an hour after it receives it (decided while phase 2c
+  was built).** Whatever expiry Core's grant names, the proxy drops the token an hour after it took
+  it (`MAX_GRANT_SECONDS`), as GitHub's own expiry does (O29). Why: the grant's expiry comes from
+  GitHub's answer to Core and from Core's clock; a wrong value there must not let the proxy use a
+  token for longer than the host allows, and a token that the proxy dropped makes the session's git
+  unavailable until Core replaces it, never a request with an expired credential. Proved under
+  INV-COD-23 (M-COD23-12).
+- **D61 The app's key and client secret are files that the operator mounts into the API alone
+  (decided while phase 2c was built).** No compose file that the platform ships mounts them: the
+  env examples name the two paths and the mount to add to the `api` service only, and a key that
+  cannot be read turns git off with a log line that names the setting. Why: a default mount would
+  make every stack carry a bind mount of files that most stacks never have, and Docker creates a
+  missing bind source as an empty directory owned by root; the git proxy and the sandbox service
+  never mount them (INV-COD-19, INV-COD-23).
+- **D62 The real-engine check uses GitHub itself, with a value that is not a credential (decided
+  while phase 2c was built; it replaces the stand-in host that the design planned for the CI job
+  `image`).** The proxy trusts only the public roots (`certifi`) and no setting adds another
+  authority, because such a setting would be a way around INV-COD-20; so a stand-in host over TLS
+  can only be put behind the proxy inside a test's own process, which the invariant suite does.
+  The CI job starts the compose file's proxy with git on, opens a fetch-only socket for GitHub's
+  public sample repository with a grant whose token is a fixed value that is not a credential, and
+  has the sandbox service clone through it and a session ask GitHub and try to push: what reaches
+  GitHub is the request of a stranger, and the push is refused before any byte of it leaves
+  (`apps/core/tests/sandbox_isolation/coding_git_network.py`). The pushes themselves are proved
+  offline with real git against the real proxy, and in real gVisor with `git http-backend` behind
+  the session's socket; a push to GitHub needs a registered app and stays the operator's step
+  before the switch is offered (T071).
+- **D63 The newest exchange is the newest tool exchange and everything after it (decided while
+  phase 3 was built).** It is always sent whole and as stored: never masked, summarised or left out,
+  and a summary's tail and a truncation start before it. Why: a Run's next step depends on the
+  result it has just read, and in a Run that follows another on the same thread the newest exchange
+  is followed by the new request, which must stay after it. The contract's "the head, the request
+  and the newest exchange alone do not fit" is checked before any step, so a context that cannot
+  fit costs no summary call (INV-COD-13).
+- **D64 The provider's reported size comes from the usage ledger (decided while phase 3 was
+  built).** The correction of section 1 of contracts/context-condensation.md reads the input tokens
+  of the Run's newest accounted call made since the previous context was built (an attempt of the
+  Run's owner), never a model's stream: the ledger holds the provider's final usage for every
+  accounted call, and a worker that takes the Run over reads the same rows. Where the calls are not
+  accounted (a deployment's own models), the estimate alone is used.
+- **D65 A condensed context is merged and admitted as before (decided while phase 3 was built).**
+  Back-to-back plain messages of one role are merged as the legacy path merges them (the task, a
+  summary and a request are three user messages in a row), never a tool exchange; a managed vision
+  model's context stays unmerged with its images read for the Run's own owner, as before. The vLLM
+  worker's local admission (E50) is skipped for a coding Run, because the condensation has fitted
+  the context to the same deployment's window and keeps what the admission would leave out
+  (INV-COD-12).
+- **D66 A summary is stored with its event in one transaction (decided while phase 3 was built).**
+  The harness writes the summary's message and its `context_summarised` event together or not at
+  all, under the attempt's fence, and the metadata names the boundary only (the message's own id
+  is its id). A summary call that fails, says nothing, or whose attempt is over leaves nothing
+  behind, and the fallback applies.
+- **D67 An Agent Mode Run's calls are claimed under the harness's actor (decided while phase 3 was
+  built, for E49).** The engine binds the harness's actor of the attempt to the Run's accounting
+  scope when it opens the attempt, before any call; each turn's scope inherits the binding; a
+  supervisor that a role activates in the same attempt replaces it for its turn, as before; and the
+  ledger accepts the live harness actor of the Run's current attempt (slot `agent`, role
+  `agent_harness`) as a root actor, as it accepts a live supervisor. Why: the actor is the one the
+  ledger already records for the attempt, so no new identity is made, and a call stays refused when
+  it is unbound, bound to another actor, to another Run's attempt or to a retired actor
+  (INV-INF-02 restated, GAP-54).
+
+- **D68 The instance lists are drawn without a random generator (decided while phase 4 was
+  built).** Each repository's ids are ordered by the SHA-256 of the seed and the id; each list
+  takes its share of every repository from the front of that order, the development list first;
+  shares are proportional to the population, rounded by the largest remainder with ties to the
+  repository whose name sorts first. Why: the draw is the same on any Python, and
+  `instance_lists.py check` (run by the tooling tests in CI) proves the committed lists are the
+  recorded draw. The shares leave seaborn and flask (3 tasks of 500) out of both lists.
+- **D69 Both arms get one attempt, 100 calls and 60 minutes, enforced where each arm allows it
+  (decided while phase 4 was built).** Arm A: `--max-iterations 100 --n-critic-runs 1 --critic pass
+  --max-retries 0` (O30), and its wall time read from its history. Arm B: the engine's own ceiling
+  is 200 turns (E18), so the driver reads the Run's turn from its harness progress every few seconds
+  and cancels it at 100 or at 60 minutes. A summary call of the condensation is not a turn, as
+  OpenHands' condenser calls are not iterations. In both arms a task over 60 minutes is `timeout`
+  and not graded as solved, because OpenHands discards a task that passes its own limit.
+- **D70 Arm B's prediction is read back with git, as arm A's (decided while phase 4 was built).**
+  The workspace is the task's `/testbed` with its build outputs (compiled extensions live in the
+  tree) and without `.git`; its exported diff is applied to the task's `/testbed` copy, `git add
+  -A` and `git diff --cached <base>` give the patch. Why: the repository's ignore rules then leave
+  out caches that the agent's commands made, as they do for OpenHands, so a difference between the
+  arms is not a difference in what each patch carries.
+- **D71 One outcome a task, by a fixed order (decided while phase 4 was built).** Over the time
+  limit: `timeout`; else a resolved patch: `resolved`; else a run that ended early keeps its
+  reason; else `empty_patch`, `patch_failed` (the harness's `error_ids`), `unresolved`; a failure of
+  the harness's own environment is `error`, to be graded again (outcomes.py).
+- **D72 The paired interval is Newcombe's hybrid score interval (decided while phase 4 was
+  built).** For the difference of resolve rates on the same tasks: method 10 of Newcombe (1998,
+  Statistics in Medicine 17:2635), from the two Wilson intervals and the correlation of the paired
+  outcomes; it stays within -1 and 1 and behaves at small counts, unlike the Wald interval.
+  McNemar's test is the exact binomial test on the discordant pairs.
+- **D73 The Code Interpreter's sweeps run beside live coding sessions (decided while the phase 2a
+  follow-ups were built, T053).** A sweep removes a run workspace that has outlived its time or an
+  execution that was left behind; it waits while any process but the sandbox's supervisor and its
+  worker runs (`namespace_idle`), because such a process may hold a file under the directories
+  that it removes. A coding session's processes are known to the coding service, and its sandbox
+  mounts only its own coding workspace, never a run workspace, so the sweeps now count them as
+  idle (`sweep_beside_coding_sessions`), as the erasure drain already does for the sessions of
+  other owners (E38); a Computer shell, or any process that the service does not know, still makes
+  them wait. Why not wait for the sessions: a session can live for the length of an attempt, and
+  the run workspaces of every owner would outlive their time while any owner's session lives.
+- **D74 A strict stream hands a coding Run's cut-off reply to the engine (decided while the phase
+  2a follow-ups were built, T055).** On a stream that requires native tool calls (the native-only
+  workers of the managed transport, the Bonsai mode of the default worker), a reply that the
+  completion budget cut off (`length`) with calls in it is passed on, for a coding Run only, with
+  each call's arguments kept when they are a complete JSON object and `{}` otherwise, and the
+  engine's cut-off rule then answers every call of the reply with its fixed text and runs none
+  (INV-COD-11). Every other reply that ends without a `tool_calls` finish is still refused, and so
+  is a cut-off reply of every other Run, as before. The engine also keeps the finish reason of the
+  `provider_finish` frame that a worker passes on (`_note_provider_finish`), which closes GAP-55
+  (E52); the frame still reaches the client. Why not refuse the reply as before: the model could
+  never learn why its Run failed, and a coding task is long enough for a large edit to meet the
+  budget.
+- **D75 An imported archive passes through a file on Core's disk (decided while the phase 2a
+  follow-ups were built, T056).** After the route's owner check (INV-COD-04) and the recorded
+  size check, Core reads the stored archive from the Files service's share by its stored path into
+  a temporary file (`fetch_archive`), checks its size once more and streams the file to the
+  sandbox in chunks, as before; the share's client writes the file as it reads it, and the
+  temporary directory is removed when the import ends. Why not stream from the share: its client
+  downloads only to a path or into memory, and Core's image installs the services package from its
+  registry, so a new reader in that package would reach Core only with its next release. Why not a
+  lower limit: it would refuse archives that the workspace's own limit admits, for a reason of
+  Core's memory that the caller cannot see.
+- **D76 Core, not the sandbox service, opens a session's egress socket (decided while T059 was
+  built).** The egress proxy gains a second control socket, in a volume that only the API and the
+  proxy mount (`coding_egress_control`, `CODING_EGRESS_CONTROL_DIR`), and opens a session's socket
+  only there. Core asks for it after the admission's transaction, never under the Run's row lock,
+  with the host list of the admission's EgressPolicy and the owner's hash, keyed by the attempt (a
+  digest of the Run and one of the attempt): the proxy keeps the attempt's socket while the owner
+  and the list are the same and replaces it when they change, so a live session whose list
+  changed is closed with `network_changed` (D48) and the next one gets the new socket. The
+  admission's answer names the socket; the sandbox service mounts that socket's directory by its
+  name and never by a path, and on its own control socket only reads refusals and closes sockets.
+  Core closes an attempt's socket when the policy becomes none and when the attempt or the Run
+  ends, beside the sandbox's own close with the session. The proxy refuses to start when one of
+  the two directories is in the other. Why not the grant that T059 first described: a key that
+  Core and the proxy share would have to reach the API without reaching the sandbox, which in some
+  deployments receives the whole configuration file; the volume needs no secret, and it is how
+  Core already opens a git socket (D53). What is left: an escape into the sandbox's container can
+  still use the sockets of the sessions that are live there, with the lists that their owners and
+  the operator chose (R16). A rare race, a session that closes as idle while Core keeps its socket
+  for the next call, opens that call's session without network; the call after it gets a new
+  socket.
+- **D77 The CLI as built (T044).** `projectdavid-code` is a console script of the SDK
+  (`projectdavid.cli.code`), a thin layer over its clients, with no dependency of its own. It keeps
+  one Assistant for each kind of coding declaration (build or plan, with or without the network,
+  with or without pushes), created on first use and reused, since a Run takes its model from its
+  request. What it remembers (the model, those Assistants, the thread of each directory for
+  `--continue`, and per thread the last exported and the last applied diff) is in a file of the
+  user's own (mode 0600, under `$XDG_STATE_HOME/projectdavid-code`), kept apart per deployment by
+  its base URL and a hash of the key; no key is stored. It reads the Run's stream through the SDK's
+  own transport and event mapping, so Ctrl-C or a lost connection closes the stream, which cancels
+  the Run (E31). A workspace's diff holds every change since its import, so the diff of a thread
+  whose earlier diff was applied takes that one back first, and puts it back when the new one does
+  not apply; each `git apply` applies all of its patch or none, and Ctrl-C waits for the steps to
+  end. Without a terminal it applies nothing unless told `--yes`. With `--push` the workspace is a
+  clone of the checkout's GitHub remote, from its upstream branch, and the CLI prints the session's
+  branch. The SDK's printed logs (E53) go nowhere unless `--verbose` sends them to standard error.
+  The SDK gains `workspaces.download_diff_bytes` (the diff as it is, for a binary patch), and a
+  stream that Core refuses carries Core's text. The directory's archive and each diff's export
+  are deleted once used, so a session leaves no file in the owner's Files (E54). Why not a
+  package of its own: the SDK holds every call already, and a console script adds nothing to
+  install.
+- **D78 The ACP mode as built (T046), with two changes to D35.** `projectdavid-code --acp` serves ACP
+  version 1 through `agent-client-protocol` 1.x, an optional dependency (`projectdavid[acp]`). A
+  session is a new thread whose workspace is the session's directory packed; its id is the
+  thread's; there is no `session/load`, and `--continue` does not go with `--acp`. `build` and
+  `plan` are its modes, `--plan` sets the first one, and `--network` declares the network for all
+  of its Runs. The agent object has the protocol's methods that it supports and no other (O33).
+  Standard output carries the protocol alone: what the SDK prints goes to standard error with
+  `--verbose` and nowhere otherwise (E53). The first change: the workspace's changes reach the
+  files through `git apply` once the user allows them, and not through `fs/write_text_file`,
+  because the diff holds every change since the import (binary files, created and deleted files,
+  modes) and an earlier applied diff must be taken back first, which writes file by file cannot do
+  all or nothing; the editor shows each file's text before and after, worked out with the same
+  steps on copies of the files (`preview_diff`), and reloads what changes on disk. The second: an
+  editor that can read files is asked for the buffers of the files that would change, and nothing
+  is applied while one has changes that are not saved. Neither the editor's MCP servers nor its
+  terminal are used: the agent's tools run in the session sandbox.
+- **D79 The operator's private origins for coding sessions (decided while T058 was built).**
+  `CODING_EGRESS_PRIVATE_ORIGINS` maps exact HTTPS origins to networks inside the private and shared
+  ranges: the allow-list per exact origin that principle VI already gives an operator for MCP
+  servers. Core's API and the egress proxy both read it, each by its name. Core puts each origin's
+  host on every list with network, less the deny list, as an entry of the operator's, and marks it
+  in its open request; the proxy resolves with that origin's networks only a host that Core marked
+  and that its own setting lists. A host that one side alone names gets the public check, so a skew
+  between the two settings refuses rather than opens, and neither a fault in Core's API nor a
+  request on its control socket can open a network that the operator did not give the proxy. A
+  name is marked only because the operator lists it, never because an owner adds it, so an owner
+  still cannot reach a private address. Every answer of a marked name must lie inside its origin's
+  networks
+  (`resolve_operator_destination`, with MCP's checks for link-local, the wire server, multicast,
+  unspecified, scoped and IPv4-in-IPv6 forms, which both now share as `operator_address`). The
+  proxy's rules gain one rule per network, `to <network> lookup main`, ahead of the refusing ones
+  (priorities 10 to 99, before 100), and their check probes each exception's neighbours, which must
+  still refuse, so a rule wider than the operator's network stops the proxy; it does not probe
+  inside an exception, which also needs a route that the rules do not give. The upstream's
+  certificate may also come from the operator's own CA (`CODING_EGRESS_PRIVATE_CA_FILE`, read once
+  as root), in a TLS context used for those hosts only, so that CA never vouches for a public host.
+  Names that only an internal resolver knows are the operator's to give the proxy in its own compose
+  override (`extra_hosts`); the shipped proxy keeps public resolvers (D46), since an internal
+  resolver could answer a public name with an internal address. Why not MCP's setting: its networks
+  belong to MCP servers, and these origins reach every session with network, so they are listed
+  apart. This relaxes IX's sentence on the sandbox's container: step 4 of the amendment
+  (constitution 5.0.0), MAJOR as M7 decided for every step.
+- **D80 Pull requests from the session's branch, opened by Core at the owner's request (decided
+  while T074 was built).** `POST /v1/threads/{thread_id}/workspace/pull-request`, the owner's own
+  route, opens a pull request on GitHub from the workspace's branch into `base` (the repository's
+  default branch when it is left out), with the owner's title and text, or answers the one that is
+  open from that branch into that base (200, `created` false) instead of a second one; its head is
+  always the binding's branch, and no field of the request can name another. Core runs the
+  binding's checks again (git on and the owner permitted, the binding, the link, the app's
+  installation) and asks for the linked account's `write` access, as for a push; only then does it
+  mint a token for this request alone, narrowed to the repository's id and to `pull_requests`
+  (write), and revokes it before the answer, whatever GitHub answered; the token never reaches the
+  git proxy, a session, the database or a log line. The search for an open pull request names
+  `<owner>:<branch>`, so a fork's branch of the same name never matches, and GitHub's answer is
+  used only when it is that repository's pull request from that branch into that base at GitHub's
+  own address, since the answer holds a link that clients open. The pull request is the app's on
+  GitHub, as the session's pushes are (D51, R19). Why not from the session: Claude Code's proxy
+  also serves GitHub's API for a session's repositories (O24), so text injected into a session
+  there could open, comment on or close pull requests; here a session still reaches no API (the
+  git proxy forwards git's smart HTTP protocol only), its token keeps the contents permission alone
+  (D55), and INV-COD-19 to 21 stay as they are. The app's Pull requests permission is optional: a
+  deployment whose app lacks it, or an installation that has not approved it (O34), refuses the
+  request with its own text and nothing else changes. Nothing is recorded in the ledger, since the
+  request is the owner's and no Run makes it. The SDK's `workspaces.open_pull_request` and the
+  CLI's `--pull-request` call the route. No principle changes: Core's calls to GitHub are those of
+  the link and the binding (GitHub's own hosts, no redirect, no proxy setting), so the constitution
+  stays at 5.0.0.
 
 ## 5. Relation to each bounded context
 
@@ -995,7 +1350,8 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
 - **M10** The evaluation's size, cost ceiling and acceptance margin. Accepted on 2026-12-17 as
   contracts/evaluation-protocol.md proposes: 50 development and 100 held-out instances and its
   starting margin; whether a result is good enough stays the maintainer's call.
-- **M11** Whether ordinary Runs adopt the condensation, which would close PG-01 for all Runs.
+- **M11** Whether ordinary Runs adopt the condensation, which would close PG-01 (GAP-53) for all
+  Runs.
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs
@@ -1023,12 +1379,14 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
   (O24) and as GitHub advises for an action taken for a user (O25): it carries the owner's own
   identity and the organisation's rules for people, but it cannot be narrowed to one repository,
   lives 8 hours, and needs a refresh token kept for 6 months, so Core would store a long-lived
-  secret for every linked owner.
+  secret for every linked owner. Built as proposed by the phase 2c pull
+  request on 2026-12-19; the maintainer may still choose the alternative.
 - **M19** Forced updates of a session's own branch (phase 2c). Proposed: refused; a push only
   creates or fast-forwards the branch, proved from its pack and the host's answer (D54).
   Alternative: allowed, as Claude Code allows any branch update (O24): simpler, with no pack reader
   in the proxy, and an agent may amend or rebase its own commits; but a forced push can discard
-  commits that a person added to the branch.
+  commits that a person added to the branch. Built as proposed by the phase 2c pull request on 2026-12-19;
+  the maintainer may still choose the alternative.
 
 ## 8. Risks
 
@@ -1090,13 +1448,16 @@ M17 was added while phase 1 was built, and M18 and M19 with the design of phase 
 - **R15 ACP is young.** v2 is in preview (O15) and VS Code's support comes from community extensions
   (O16). Mitigations: the ACP mode pins v1 through the protocol's own SDK and is a thin layer over
   the CLI, so a protocol change touches that layer only; the CLI and the SDK do not depend on it.
-- **R16 A sandbox escape chooses the proxy's hosts.** The sandbox service opens each session's
-  socket, with the host list that Core's admission gave it, on the proxy's control socket; a process
-  that escaped into the sandbox's container could open one for hosts of its choosing. It still gets
-  only HTTPS downloads from public addresses, within bounds, each logged, and reaches nothing of the
-  platform through the proxy, but it could carry data out in download URLs (R8). Mitigation now: the
-  first wall (gVisor) and the container's own limits; later, a grant that Core signs for each
-  session's list and the proxy checks (tasks T059).
+  As built (T046): `agent-client-protocol>=1.1.0,<2`, only in the `acp` extra (D78).
+- **R16 A sandbox escape chooses the proxy's hosts.** Until T059, the sandbox service opened each
+  session's socket, with the host list that Core's admission gave it, on the proxy's control socket;
+  a process that escaped into the sandbox's container could open one for hosts of its choosing. It
+  still got only HTTPS downloads from public addresses, within bounds, each logged, and reached
+  nothing of the platform through the proxy, but it could carry data out in download URLs (R8).
+  Mitigated on 2026-12-19 (tasks T059, D76): only Core opens a socket, for a Run's admitted list,
+  on a control socket that the sandbox's container does not mount. What remains: such a process
+  can use the sockets of the sessions that are live in that container, with their owners' lists,
+  within their bounds; the first wall (gVisor) and the container's own limits stand before it.
 - **R17 Pushed code runs in the repository's automation (phase 2c).** A workflow that runs on a push
   to any branch runs the agent's commits, so a change that injected text made to a test or a build
   script runs with the secrets that the workflow is given. Mitigations: no `workflows` permission

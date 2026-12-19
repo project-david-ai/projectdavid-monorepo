@@ -99,3 +99,19 @@ make the check part of the upgrade and of the doctor.
 ## Phase 2b of the coding agent (spec 016)
 
 - [X] T033 Record the coding session's egress socket in this context: the session's directory of the egress proxy mounted alone and read-only at `/run/egress`, `--host-uds=open` for sessions with network only (`isolation/gvisor.py`, `isolation/base.py`), the sandbox container's read-only mount of the proxy's sockets and its listed `CODING_EGRESS_RUN_DIR`, and the sandbox container's one way out in FR-013 (016: T032, T035, T037; INV-COD-14) [done 2026-12-19: plan.md, spec.md and migration-plan.md section 10; no invariant of this context changes]
+
+## Phase 2c of the coding agent (spec 016)
+
+- [X] T034 Record the coding session's git socket in this context: the session's directory of the git proxy mounted alone and read-only at `/run/git`, `--host-uds=open` for sessions with network or git only (`isolation/gvisor.py`, `isolation/base.py`), the clone of a workspace in a one-off execution through a fetch-only socket, the sandbox container's read-only mount of the git proxy's sockets volume and its one listed name (`CODING_GIT_RUN_DIR`), and the migration plan's section 11; this context's invariants and mutants are unchanged (016: T067, T070) [done 2026-12-19]
+
+## Phase 2a follow-ups of the coding agent (spec 016)
+
+- [X] T035 Let the Code Interpreter's sweepers run beside live coding sessions: the sweeps of run workspaces and of leftover executions count the processes of live coding sessions as idle (`sweep_beside_coding_sessions` in `services/run_workspaces.py`), whose sandboxes mount only coding workspaces, and still wait for any other process, a Computer shell's included; INV-SBX-07 restated and proved by `test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only` with the mutants M-SBX07-09 to M-SBX07-11 (016: T053, research D73) [done 2026-12-19]
+
+## Egress sockets opened by Core (spec 016 T059)
+
+- [X] T036 Record that the sandbox service no longer opens a coding session's egress socket: Core opens it on the proxy's control socket for Core, in a volume that the sandbox container never mounts, and the admission's answer names it; the service mounts that socket's directory by its name only (`services/core_artifacts.py`, `services/coding/service.py`) and on its own control socket only reads refusals and closes sockets (`services/coding/egress.py`) (016: T059; INV-COD-14) [done 2026-12-19: plan.md and migration-plan.md section 10; no invariant of this context changes]
+
+## The operator's private origins (spec 016 T058)
+
+- [X] T037 Record that the egress proxy's sockets may also reach the operator's private origins (constitution 5.0.0): the sandbox container, its mounts and its network are unchanged; the proxy's rules let through exactly the origins' networks ahead of the refusing rules, proven on a real kernel in a network namespace (`apps/core/tests/sandbox_isolation/test_egress_rules.py`, in the probes job) (016: T058; INV-COD-15) [done 2026-12-19: spec.md, plan.md and migration-plan.md section 10; no invariant of this context changes]

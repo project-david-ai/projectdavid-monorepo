@@ -73,24 +73,100 @@ def test_retrieve_answers_none_only_for_a_missing_workspace():
 
 def test_export_and_download_diff():
     diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-1\n+2\n"
+    seen = []
 
     def handler(request):
+        seen.append((request.method, request.url.path))
         if request.url.path == "/v1/threads/thread_1/workspace/export":
             assert json.loads(request.content) in (
                 {"format": "diff"},
                 {"format": "archive"},
             )
             return httpx.Response(201, json={"file_id": "file_diff"})
+        if request.method == "DELETE":
+            return httpx.Response(200, json={"id": "file_diff", "deleted": True})
         assert request.url.path == "/v1/files/file_diff/base64"
         return httpx.Response(
             200, json={"base64": base64.b64encode(diff.encode()).decode()}
         )
 
     with _client(handler) as client:
+        # An export is the caller's file: it stays.
         assert client.export("thread_1", format="archive") == "file_diff"
+        assert seen == [("POST", "/v1/threads/thread_1/workspace/export")]
+        # A diff downloaded is read, then its exported file is deleted.
         assert client.download_diff("thread_1") == diff
+        assert seen[1:] == [
+            ("POST", "/v1/threads/thread_1/workspace/export"),
+            ("GET", "/v1/files/file_diff/base64"),
+            ("DELETE", "/v1/files/file_diff"),
+        ]
         with pytest.raises(ValueError):
             client.export("thread_1", format="zip")
+
+
+def test_the_files_made_for_an_import_or_a_diff_go_whatever_the_answer(tmp_path):
+    (tmp_path / "a.txt").write_text("a")
+    seen = []
+    answers = {
+        "PUT": iter([httpx.Response(413, json={"detail": "Too large."})]),
+        "GET": iter([httpx.Response(500, json={"detail": "Storage failed."})]),
+        "DELETE": iter(
+            [
+                httpx.Response(200, json={"deleted": True}),
+                httpx.Response(200, json={"deleted": True}),
+            ]
+        ),
+    }
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        if request.url.path == "/v1/uploads":
+            return httpx.Response(201, json={"id": "file_up"})
+        if request.url.path.endswith("/export"):
+            return httpx.Response(201, json={"file_id": "file_diff"})
+        return next(answers[request.method])
+
+    with _client(handler) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            client.upload_directory("thread_1", str(tmp_path), include_ignored=True)
+        with pytest.raises(httpx.HTTPStatusError):
+            client.download_diff_bytes("thread_1")
+    assert seen == [
+        ("POST", "/v1/uploads"),
+        ("PUT", "/v1/threads/thread_1/workspace"),
+        ("DELETE", "/v1/files/file_up"),
+        ("POST", "/v1/threads/thread_1/workspace/export"),
+        ("GET", "/v1/files/file_diff/base64"),
+        ("DELETE", "/v1/files/file_diff"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(503, json={"detail": "Retry the request."}),
+        httpx.ConnectError("refused"),
+    ],
+)
+def test_a_delete_that_fails_never_hides_the_answer(tmp_path, answer, caplog):
+    (tmp_path / "a.txt").write_text("a")
+
+    def handler(request):
+        if request.url.path == "/v1/uploads":
+            return httpx.Response(201, json={"id": "file_up"})
+        if request.method == "DELETE":
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return httpx.Response(200, json=STATUS)
+
+    with _client(handler) as client:
+        assert (
+            client.upload_directory("thread_1", str(tmp_path), include_ignored=True)
+            == STATUS
+        )
+    assert "File file_up was not deleted" in caplog.text
 
 
 def test_delete_is_quiet_for_a_missing_workspace_and_raises_while_in_use():
@@ -140,6 +216,11 @@ def _uploads(handler_log):
             body = request.read()
             handler_log.append(body)
             return httpx.Response(201, json={"id": "file_up"})
+        if request.method == "DELETE":
+            # The archive goes once the workspace holds it.
+            assert request.url.path == "/v1/files/file_up"
+            handler_log.append("deleted")
+            return httpx.Response(200, json={"id": "file_up", "deleted": True})
         assert json.loads(request.content) == {"source_file_id": "file_up"}
         return httpx.Response(200, json=STATUS)
 
@@ -171,6 +252,7 @@ def test_upload_directory_packs_what_git_lists_without_dot_git(tmp_path):
     with _client(_uploads(log)) as client:
         assert client.upload_directory("thread_1", str(tmp_path)) == STATUS
 
+    assert log[1:] == ["deleted"]
     members = _members(log[0])
     assert set(members) == {".gitignore", "app.py", "new.txt"}
     assert all(m.uname == "" and m.uid == 0 for m in members.values())
@@ -202,3 +284,92 @@ def test_upload_directory_refuses_before_uploading_when_too_large(tmp_path):
             client.upload_directory(
                 "thread_1", str(tmp_path), include_ignored=True, max_bytes=1024
             )
+
+
+def test_create_from_repository_puts_the_repository_and_only_the_given_names():
+    seen = []
+    bound = dict(
+        STATUS,
+        repository="github.com/acme/app",
+        branch="projectdavid/fix-parser",
+        base_commit="b" * 40,
+    )
+
+    def handler(request):
+        seen.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json=bound)
+
+    with _client(handler) as client:
+        assert client.create_from_repository("thread_1", "github.com/acme/app") == bound
+        client.create_from_repository(
+            "thread_1", "github.com/acme/app", branch="fix-parser", base="main"
+        )
+        with pytest.raises(ValueError):
+            client.create_from_repository("thread_1", "")
+    assert seen == [
+        (
+            "PUT",
+            "/v1/threads/thread_1/workspace",
+            {"repository": "github.com/acme/app"},
+        ),
+        (
+            "PUT",
+            "/v1/threads/thread_1/workspace",
+            {
+                "repository": "github.com/acme/app",
+                "branch": "fix-parser",
+                "base": "main",
+            },
+        ),
+    ]
+
+
+def test_open_pull_request_posts_only_the_given_fields_and_answers_cores_record():
+    seen = []
+    opened = {
+        "number": 7,
+        "url": "https://github.com/acme/app/pull/7",
+        "head": "projectdavid/fix-parser",
+        "base": "main",
+        "draft": False,
+        "created": True,
+    }
+
+    def handler(request):
+        seen.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(201, json=opened)
+
+    with _client(handler) as client:
+        assert client.open_pull_request("thread_1", "Fix the parser") == opened
+        client.open_pull_request(
+            "thread_1", "Fix the parser", body="Why", base="develop", draft=True
+        )
+        for title in ("", "   ", None):
+            with pytest.raises(ValueError):
+                client.open_pull_request("thread_1", title)
+    path = "/v1/threads/thread_1/workspace/pull-request"
+    assert seen == [
+        ("POST", path, {"title": "Fix the parser", "draft": False}),
+        (
+            "POST",
+            path,
+            {
+                "title": "Fix the parser",
+                "draft": True,
+                "body": "Why",
+                "base": "develop",
+            },
+        ),
+    ]
+
+
+def test_open_pull_request_raises_cores_refusal():
+    def handler(request):
+        return httpx.Response(
+            409, json={"detail": "The session's branch is not on GitHub yet."}
+        )
+
+    with _client(handler) as client:
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            client.open_pull_request("thread_1", "Fix the parser")
+    assert raised.value.response.status_code == 409

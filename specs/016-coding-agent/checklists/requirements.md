@@ -10,7 +10,7 @@
 in it is built, and its rules are proposals ([contracts/proposed-invariants.md](../contracts/proposed-invariants.md)).
 The items of phase 2c (pushes from sessions, CHK024 to CHK026, and the revisions of CHK006, CHK010,
 CHK018 and CHK019) were reviewed against `dev` at `d06c25e` on 2026-12-19, when phases 1 to 2b were
-built.
+built; CHK027 (pull requests from a session's branch) was added when T074 was built, the same day.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -39,7 +39,7 @@ or for a later phase.
 - [x] CHK011 Every proposed invariant has a planned proof and example required mutants
 - [x] CHK012 The proposed ids are marked as proposals; the catalogue, the tests and the kill list are untouched, and the registry test passes unchanged
 - [x] CHK013 The amendment of principles IX and VI and its versions are accepted (research M7: accepted on 2026-12-17, two steps, each a MAJOR version)
-- [ ] CHK014 The proposed defaults (session limits, network bounds, retention, condensation thresholds, completions in flight) are confirmed by measurement in phases 1 to 3
+- [ ] CHK014 The proposed defaults (session limits, network bounds, retention, condensation thresholds, completions in flight) are confirmed by measurement in phases 1 to 3 (phase 3 built the condensation with the proposed thresholds, which the replayed transcripts prove safe but do not tune; phase 4's evaluation reports the condensations of each task)
 - [x] CHK015 Ordinary chat and every existing route are unchanged by design (FR-001, FR-010, FR-030), and each phase's success criteria require the existing suites to pass
 
 ## Safety of the text
@@ -61,3 +61,4 @@ or for a later phase.
 - [x] CHK024 Pushes from a session follow Claude Code's design where it is safe for a shared service (a proxy outside the session holds the credential; deletions and refs that are not branches are refused) and are narrower where it is not (one repository that its owner bound, one branch that the platform names, created or fast-forwarded only, a token per session for one repository's contents), with each difference and its reason recorded (research O24, D49 to D59)
 - [x] CHK025 The credential is the narrowest that GitHub issues (one repository, its contents, one hour, per session), reaches neither a session, the sandbox service, a table nor a log, and the maintainer's choices are recorded with their alternatives: the kind of credential (M18) and forced updates of the session's own branch (M19)
 - [x] CHK026 What a push can still do is named with what bounds it: code that the repository's own automation runs (R17), the git proxy as a holder of live tokens (R18), pushes attributed to the operator's app (R19), an escape into the sandbox's container reaching live sessions' branches (R20) and link confusion (R21)
+- [x] CHK027 A pull request from a session's branch is opened by Core at the owner's request and never by the session, which still reaches no API of the host's; its token is minted for that request alone, after the binding's checks and the account's write access, narrowed to the repository and to pull requests and revoked before the answer; the app's Pull requests permission stays optional (FR-048, INV-COD-25, research D80; added with T074 on 2026-12-19)

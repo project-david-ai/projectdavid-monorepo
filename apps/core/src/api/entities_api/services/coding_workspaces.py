@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from pathlib import Path
 from typing import Any, BinaryIO, Iterator, Mapping, Optional
 
 import httpx
@@ -29,6 +30,9 @@ STATUS_FIELDS = (
     "expires_at",
     "session_live",
     "source_sha256",
+    # Phase 2c: the id of the repository the workspace was cloned from (null otherwise), for
+    # Core to check its binding against; the route answers the binding's names instead.
+    "repository_id",
 )
 DEFAULT_WORKSPACE_BYTES = 1024**3
 CHUNK = 1 << 20
@@ -37,6 +41,8 @@ TEXT_UNAVAILABLE = "Coding workspaces are not available."
 TEXT_MISSING = "Workspace not found"
 TEXT_BUSY = "The workspace is in use."
 TEXT_TOO_LARGE = "The workspace would be larger than this deployment allows."
+#: The Files service's own words for a stored file it cannot read (as before phase 2a's T056).
+TEXT_FILE_UNREADABLE = "Failed to retrieve file."
 #: The import refusals: an archive is refused as a whole, in these words.
 TEXT_IMPORT = {
     "not_an_archive": "The file is not a tar or zip archive.",
@@ -145,6 +151,26 @@ def _chunks(source: BinaryIO) -> Iterator[bytes]:
         yield data
 
 
+def fetch_archive(db, samba, file_id: str, destination: Path, *, limit: int) -> None:
+    """Write the stored bytes of the file ``file_id`` to ``destination``, a file on Core's own
+    disk, from which an import streams them to the sandbox: Core never holds an archive in
+    memory (spec 016, E43, T056). The caller has checked that the file is the owner's and live
+    and its recorded size against ``limit``; bytes past ``limit`` are refused all the same.
+    """
+    from projectdavid_orm import FileStorage
+
+    storage = db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
+    if storage is None or not storage.storage_path:
+        raise WorkspaceFailure(404, "File storage record not found")
+    try:
+        samba.download_file(storage.storage_path, str(destination))
+    except Exception:
+        log.warning("A stored archive could not be read for an import.")
+        raise WorkspaceFailure(500, TEXT_FILE_UNREADABLE) from None
+    if destination.stat().st_size > limit:
+        raise WorkspaceFailure(413, TEXT_TOO_LARGE)
+
+
 def import_archive(owner_id: str, thread_id: str, archive: BinaryIO) -> dict[str, Any]:
     """The thread's workspace made from an archive; the extraction runs in a sandbox."""
     url, headers = _endpoint("import")
@@ -201,6 +227,72 @@ def delete(owner_id: str, thread_id: str) -> bool:
         return bool(response.json().get("deleted"))
     except (ValueError, AttributeError):
         raise WorkspaceFailure(503, TEXT_UNAVAILABLE) from None
+
+
+def clone(
+    owner_id: str,
+    thread_id: str,
+    *,
+    socket: str,
+    full_name: str,
+    repository_id: int,
+    branch: str,
+    base: str,
+    seconds: int,
+) -> tuple[dict[str, Any], str]:
+    """The thread's workspace cloned from its repository (phase 2c): the clone runs in a
+    one-off sandbox whose only way out is the clone's own git socket. The sandbox gets names
+    and the socket, never a token. Answers the status and the commit the work starts from.
+    """
+    from src.api.entities_api.services import coding_git
+
+    url, headers = _endpoint("clone")
+    try:
+        with _client(seconds + 120) as client:
+            response = client.post(
+                url,
+                headers=headers,
+                json={
+                    "owner_id": owner_id,
+                    "thread_id": thread_id,
+                    "socket": socket,
+                    "repository": full_name,
+                    "repository_id": repository_id,
+                    "branch": branch,
+                    "base": base,
+                    "seconds": seconds,
+                },
+            )
+    except httpx.HTTPError:
+        log.warning("The sandbox's workspace clone could not be reached.")
+        raise WorkspaceFailure(503, TEXT_UNAVAILABLE) from None
+    if response.status_code != 200:
+        try:
+            code = response.json().get("detail")
+        except (ValueError, AttributeError):
+            code = None
+        if response.status_code == 409:
+            raise WorkspaceFailure(409, TEXT_BUSY)
+        if response.status_code == 413:
+            raise WorkspaceFailure(413, TEXT_TOO_LARGE)
+        if response.status_code == 504:
+            raise WorkspaceFailure(504, coding_git.TEXT_CLONE_TIME)
+        if response.status_code == 422 and code == "base_missing":
+            raise WorkspaceFailure(422, coding_git.TEXT_INVALID)
+        if response.status_code == 502:
+            raise WorkspaceFailure(502, coding_git.TEXT_CLONE)
+        raise WorkspaceFailure(503, TEXT_UNAVAILABLE)
+    body = response.json()
+    status = _status(body)
+    base_commit = body.get("base_commit") if isinstance(body, dict) else None
+    if (
+        not isinstance(base_commit, str)
+        or len(base_commit) != 40
+        or any(c not in "0123456789abcdef" for c in base_commit)
+        or status.get("repository_id") != repository_id
+    ):
+        raise WorkspaceFailure(502, coding_git.TEXT_CLONE)
+    return status, base_commit
 
 
 def _delete_quietly(owner_id: str, thread_id: str) -> None:

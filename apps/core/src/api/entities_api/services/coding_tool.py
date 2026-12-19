@@ -26,6 +26,7 @@ import jwt
 
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
+from src.api.entities_api.services import coding_egress, coding_git
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ EDITOR_COMMANDS = {
     "plan": ["view"],
 }
 DECLARATION_FIELDS = frozenset(
-    {"type", "mode", "environment", "network", "allowed_hosts"}
+    {"type", "mode", "environment", "network", "allowed_hosts", "git"}
 )
 TOKEN_SECONDS = 60
 TOKEN_TYPE = "coding"  # nosec B105 - a token type, not a secret
@@ -58,6 +59,8 @@ TEXT_NETWORK = egress_policy.TEXT_NETWORK
 TEXT_HOST_INVALID = egress_policy.TEXT_HOST_INVALID
 TEXT_HOST_COUNT = egress_policy.TEXT_HOST_COUNT
 TEXT_HOST_DENIED = egress_policy.TEXT_HOST_DENIED
+TEXT_GIT = coding_git.TEXT_NOT_ENABLED
+TEXT_GIT_BUILD = coding_git.TEXT_BUILD
 TEXT_RUN_OVERRIDE = "A Run cannot switch on or change the coding tool."
 TEXT_CHAT_ONLY = "The coding tool needs a model that can call tools."
 TEXT_CUT_OFF = (
@@ -175,6 +178,13 @@ def declaration_refusal(
     )
     if refusal is not None:
         return refusal
+    # Git through the git proxy (phase 2c): the operator's switch, the owner's permission and
+    # build mode (contracts/git-push.md, section 3).
+    refusal = coding_git.declaration_refusal(
+        entry, owner_id=owner_id, config=coding_git.git_config(environ)
+    )
+    if refusal is not None:
+        return refusal
     if CODING_TOOL_NAMES & set(function_names(tools)):
         return TEXT_NAME_TAKEN
     if not is_agent_mode(agent_mode):
@@ -200,7 +210,8 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
 
     ``network`` is ``none`` or ``allowlist``; with ``allowlist``, ``allowed_hosts`` holds the
     owner's valid additions. Whether a session gets network is the EgressPolicy's decision,
-    taken when the session opens (``egress``).
+    taken when the session opens (``egress``). ``git`` is ``none``, ``fetch`` or ``push``
+    (phase 2c); whether a session gets it is the GitPolicy's decision, at each admission.
     """
     entries = coding_entries(tools)
     if len(entries) != 1:
@@ -219,6 +230,10 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
         )
     else:
         result["network"] = egress_policy.NONE
+    git = coding_git.declared_level(entry)
+    if git != coding_git.NONE:
+        # Only a Run that asks for git carries the field: nothing changes for the others.
+        result["git"] = git
     return result
 
 
@@ -253,7 +268,18 @@ def load_run_declaration(run_id: str) -> Optional[dict[str, Any]]:
         coding = run_declaration(run)
         if coding is None:
             return None
-        return {**coding, "egress": egress(coding, getattr(run, "user_id", None))}
+        owner_id = getattr(run, "user_id", None)
+        return {
+            **coding,
+            "egress": egress(coding, owner_id),
+            # What the instruction block says of git (phase 2c): never a token.
+            "git_access": coding_git.instruction_access(
+                db,
+                coding,
+                owner_id=owner_id or "",
+                thread_id=getattr(run, "thread_id", None) or "",
+            ),
+        }
 
 
 def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
@@ -352,13 +378,58 @@ def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]
 def network_line(coding: Mapping[str, Any]) -> str:
     """What the instruction block says of the network: none, or the hosts and the rules."""
     if not has_network(coding):
+        if git_level(coding) in ("fetch", "push"):
+            # The workspace's repository is the one way out (phase 2c), said on its own line.
+            return (
+                "There is no network apart from git for the workspace's repository: nothing "
+                "else can be downloaded or uploaded."
+            )
         return "There is no network: nothing can be downloaded or uploaded."
     hosts = [str(host) for host in coding["egress"]["hosts"]]
     return (
         "Downloads over HTTPS work through the configured proxy from these hosts only: "
         + ", ".join(hosts)
-        + ". Nothing can be uploaded or pushed, no credential can be sent, and every other "
-        "host, address or protocol is refused."
+        + ". Nothing can be uploaded or pushed through it, no credential can be sent, and "
+        "every other host, address or protocol is refused."
+    )
+
+
+def git_level(coding: Mapping[str, Any]) -> str:
+    """The session's git as the instruction block knows it: ``none`` for a Run without it."""
+    access = coding.get("git_access")
+    if not isinstance(access, Mapping) or coding.get("git") not in ("fetch", "push"):
+        return "none"
+    level = access.get("git")
+    return level if level in ("fetch", "push") else "unavailable"
+
+
+def git_line(coding: Mapping[str, Any]) -> Optional[str]:
+    """What the instruction block says of git (phase 2c), or None for a Run without it."""
+    access = coding.get("git_access")
+    if git_level(coding) == "none" or not isinstance(access, Mapping):
+        return None
+    level = access.get("git")
+    if level not in ("fetch", "push"):
+        if access.get("bound") is False:
+            return (
+                "Git: this workspace was not created from a repository, so there is no "
+                "repository to fetch from or push to."
+            )
+        return "Git: access to the workspace's repository is not available now."
+    repository, branch = access.get("repository"), access.get("branch")
+    line = (
+        f"Git: the workspace is a clone of {repository}, on the branch {branch}. "
+        "`git fetch` of that repository works through the platform's git proxy, with no "
+        "credential in the session"
+    )
+    if level == "fetch":
+        return line + "; nothing can be pushed."
+    return (
+        line
+        + f". `git push` may only create or fast-forward the branch {branch}: never "
+        "force-push, delete a branch, push a tag or push another branch. Commit your work "
+        "and push it when the tests pass; if a push is refused as not a fast-forward, "
+        "fetch and merge instead of rewriting the branch."
     )
 
 
@@ -373,10 +444,12 @@ def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") 
             "commands to understand the code, and describe the change; do not try to "
             "write files."
         )
+    git = git_line(coding)
     return "\n".join(
         [
             "### CODING WORKSPACE",
             f"The workspace is at {workspace_path}. {network_line(coding)}",
+            *([git] if git else []),
             mode_line,
             (
                 "The environment has bash, the core utilities, git, rg (ripgrep), diff, "
@@ -527,6 +600,28 @@ async def stream_call(
 
 
 def _post_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
+    try:
+        _post_sandbox_close(run_id, reason, attempt_id)
+    finally:
+        # The attempt's git sockets close with it, which revokes their tokens (phase 2c).
+        try:
+            coding_git.close_attempt(run_id, attempt_id)
+        except (
+            Exception
+        ):  # best effort, like the sandbox's notice; the hour bounds a token
+            log.warning(
+                "The git sockets of a coding attempt that ended were not closed."
+            )
+        # And its egress sockets, which the sandbox service also closes with the session (T059).
+        try:
+            coding_egress.close_attempt(run_id, attempt_id)
+        except Exception:  # best effort, like the sandbox's notice
+            log.warning(
+                "The egress sockets of a coding attempt that ended were not closed."
+            )
+
+
+def _post_sandbox_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
     base, key = sandbox_base_url(), os.getenv("ADMIN_API_KEY")
     if not base or not key:
         return

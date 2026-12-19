@@ -7,10 +7,11 @@ network without its bounds.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 from .policy import EgressConfigError, switch_from_env
+from .private import PrivateOrigins, PrivateOriginsError, parse_private_origins
 
 KIB = 1024
 MIB = 1024 * KIB
@@ -18,6 +19,9 @@ GIB = 1024 * MIB
 
 #: Where the proxy keeps its sockets: a volume that only the proxy and the sandbox mount.
 DEFAULT_RUN_DIR = "/run/coding-egress"
+#: Where the proxy keeps Core's control socket: a volume that only the proxy and Core's API
+#: mount, never the sandbox (tasks T059).
+DEFAULT_CONTROL_DIR = "/run/coding-egress-control"
 #: Where the proxy keeps the deployment's egress CA, which it creates on its first start with
 #: network on: a volume that only the proxy mounts. Guests get the certificate, never the key.
 DEFAULT_CA_DIR = "/var/lib/coding-egress-ca"
@@ -38,9 +42,14 @@ class EgressBounds:
 class ProxySettings:
     enabled: bool = False
     run_dir: str = DEFAULT_RUN_DIR
+    control_dir: str = DEFAULT_CONTROL_DIR
     ca_cert_file: str = DEFAULT_CA_CERT_FILE
     ca_key_file: str = DEFAULT_CA_KEY_FILE
     bounds: EgressBounds = EgressBounds()
+    #: The operator's private origins (tasks T058), and the file of the operator's own CA
+    #: certificates that their hosts' certificates may also come from, read once at start.
+    private: PrivateOrigins = PrivateOrigins()
+    private_ca_file: str = ""
 
     @property
     def creates_ca(self) -> bool:
@@ -81,12 +90,33 @@ def run_dir_from_env(environ: Mapping[str, str]) -> str:
     return value.rstrip("/") or "/"
 
 
+def control_dir_from_env(environ: Mapping[str, str]) -> str:
+    """The directory of Core's control socket, as the proxy and Core's API read it."""
+    value = (environ.get("CODING_EGRESS_CONTROL_DIR") or "").strip()
+    value = value or DEFAULT_CONTROL_DIR
+    if not value.startswith("/"):
+        raise EgressConfigError("CODING_EGRESS_CONTROL_DIR must be an absolute path.")
+    return value.rstrip("/") or "/"
+
+
+def _within(path: str, directory: str) -> bool:
+    return path == directory or path.startswith(directory.rstrip("/") + "/")
+
+
 def proxy_settings_from_env(environ: Mapping[str, str]) -> ProxySettings:
     """Raises ``EgressConfigError``; its text names the setting, never a value."""
     enabled = switch_from_env(environ)
+    run_dir, control_dir = run_dir_from_env(environ), control_dir_from_env(environ)
+    if _within(control_dir, run_dir) or _within(run_dir, control_dir):
+        # The sandbox mounts the run directory: Core's control socket may never be in it.
+        raise EgressConfigError(
+            "CODING_EGRESS_CONTROL_DIR and CODING_EGRESS_RUN_DIR must be two directories, "
+            "neither inside the other."
+        )
     settings = ProxySettings(
         enabled=enabled,
-        run_dir=run_dir_from_env(environ),
+        run_dir=run_dir,
+        control_dir=control_dir,
         ca_cert_file=_absolute(
             "CODING_EGRESS_CA_CERT_FILE",
             environ.get("CODING_EGRESS_CA_CERT_FILE"),
@@ -125,6 +155,16 @@ def proxy_settings_from_env(environ: Mapping[str, str]) -> ProxySettings:
             ),
         ),
     )
+    try:
+        private = parse_private_origins(environ.get("CODING_EGRESS_PRIVATE_ORIGINS"))
+    except PrivateOriginsError as error:
+        raise EgressConfigError(str(error)) from None
+    private_ca_file = _absolute(
+        "CODING_EGRESS_PRIVATE_CA_FILE",
+        environ.get("CODING_EGRESS_PRIVATE_CA_FILE"),
+        "",
+    )
+    settings = replace(settings, private=private, private_ca_file=private_ca_file)
     if (settings.ca_cert_file == DEFAULT_CA_CERT_FILE) != (
         settings.ca_key_file == DEFAULT_CA_KEY_FILE
     ):

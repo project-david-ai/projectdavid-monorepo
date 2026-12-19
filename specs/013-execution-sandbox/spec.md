@@ -294,7 +294,9 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   strictly parsed, and a limit a runtime cannot enforce MUST be reported. Invariants: INV-SBX-05
   (GAP-24 closed), INV-SBX-06.
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
-  by the handler, the sweepers and the erasure drain alike. Invariant: INV-SBX-07.
+  by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
+  may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only
+  coding workspaces, do not make them wait (spec 016, T053). Invariant: INV-SBX-07.
 - **FR-007** (Firejail): The Firejail runtime MUST start only with options the installed Firejail
   accepts and MUST be unavailable otherwise. Invariant: INV-SBX-08 (GAP-20 closed).
 - **FR-008** (generated configuration): The configuration the platform generates MUST select an
@@ -331,7 +333,12 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   checks, the rollback and the credentials to rotate by the migration plan (constitution v1.7.0).
   Since constitution v3.0.0 the container's one way out is the coding sessions' egress proxy: its
   sockets, mounted read-only from a volume that only the proxy and the sandbox mount, through which
-  only HTTPS downloads from public addresses pass (016, INV-COD-14).
+  only HTTPS downloads from public addresses pass (016, INV-COD-14), and since v5.0.0 downloads from
+  an origin that the operator listed with its own private networks, at addresses inside those
+  networks only (016, INV-COD-15). Since v4.0.0 its second way
+  out is the git proxy's sockets, mounted read-only from a volume that only the git proxy and the
+  sandbox mount, through which only each session's git traffic with its own repository passes
+  (016, INV-COD-19).
   Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
 
 ### Key Entities *(include if feature involves data)*

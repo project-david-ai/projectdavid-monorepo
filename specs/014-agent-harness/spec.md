@@ -267,6 +267,18 @@ only has to be shown, safely.
   engine with tools disabled; Agent Mode does not apply to it (research.md, M2).
 - **Delegated Runs.** The Run of a research worker is part of its parent's execution; it gets no
   session and the harness records nothing for it.
+- **The calls of an Agent Mode Run are accounted under the attempt's actor.** The engine binds the
+  actor of the attempt to the Run's accounting when it opens the attempt, before any model call,
+  and a supervisor that a role activates replaces it for its turn; the usage ledger verifies each
+  call against that live actor. Until 2026-12-19 only supervisors were bound, so the ledger refused
+  every managed call of an Agent Mode Run (GAP-54 of [007](../007-inference-accounting/spec.md),
+  INV-INF-02, closed by the coding agent's phase 3).
+- **A coding Run's context no longer fits** ([016](../016-coding-agent/spec.md), phase 3). The
+  condensation's records (`context_masked`, `context_truncated`, and `context_summarised`, which
+  the harness writes with the summary's message in one transaction) are events of the attempt like
+  any other; when the system message, the task, the request and the newest exchange alone do not
+  fit, no call is sent and the Run fails with its fixed text and the reason code
+  `context_exhausted` (016: INV-COD-12, INV-COD-13).
 
 ## Requirements *(mandatory)*
 

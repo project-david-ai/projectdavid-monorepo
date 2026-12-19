@@ -271,6 +271,8 @@ class OllamaDefaultBaseWorker(
             LOG.info("STREAM ▸ Scratchpad pinned to: %s", self._scratch_pad_thread)
 
             # ── Build context window ──────────────────────────────────────
+            # A coding Run's summary call (spec 016 phase 3) goes to the same model.
+            self._condensation_local_model = model
             ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
@@ -419,6 +421,27 @@ class OllamaDefaultBaseWorker(
     # ─────────────────────────────────────────────────────────────────────
     # Synchronous wrapper
     # ─────────────────────────────────────────────────────────────────────
+
+    async def _condensation_complete(
+        self, messages: List[Dict[str, Any]], max_tokens: int
+    ) -> str:
+        """A coding Run's summary call (spec 016 phase 3): the Run's own Ollama model, with no
+        tools."""
+        model = getattr(self, "_condensation_local_model", None)
+        if not model:
+            raise RuntimeError("The summary call has no model.")
+        return await self._condensation_text(
+            DeltaNormalizer.async_iter_deltas(
+                self._stream_ollama_raw(
+                    messages=messages,
+                    model=model,
+                    temperature=0.1,
+                    max_tokens=max_tokens,
+                    think=False,
+                ),
+                self._active_run_id,
+            )
+        )
 
     def stream_sync(
         self,

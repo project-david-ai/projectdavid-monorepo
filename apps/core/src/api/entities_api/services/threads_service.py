@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Message, Thread, User
-from src.api.entities_api.services import coding_workspaces
+from src.api.entities_api.services import coding_git, coding_workspaces
 from src.api.entities_api.utilities.cache_utils import get_sync_message_cache
 
 logging_utility = LoggingUtility()
@@ -145,6 +145,8 @@ class ThreadService:
                 # 1. DB Cleanup
                 owner_id = db_thread.owner_id
                 db.query(Message).filter(Message.thread_id == thread_id).delete()
+                # The workspace's repository binding goes with its thread (spec 016 2c).
+                coding_git.delete_binding(db, thread_id)
                 db_thread.participants = []
                 db.delete(db_thread)
                 db.commit()

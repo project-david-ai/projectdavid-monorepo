@@ -12,16 +12,16 @@ Aggregates: Run.
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
 | aggregate | 7 | 0 | 0 | 7 |
-| process | 4 | 0 | 0 | 4 |
-| **all** | 11 | 0 | 0 | 11 |
+| process | 4 | 1 | 0 | 5 |
+| **all** | 11 | 1 | 0 | 12 |
 
-33 test functions prove them, 0 open gaps touch them (5 closed) and 80 mutants are required to be killed.
+35 test functions prove them, 1 open gap touches them (5 closed) and 81 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_run_completion.py test_runs.py test_tool_history.py
+python -m pytest test_coding_condensation.py test_run_completion.py test_runs.py test_tool_history.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -121,6 +121,15 @@ A prompt that Core writes as text itself (the vLLM worker of the Run path and th
 - Closed gaps: GAP-46 (medium), GAP-47 (medium), GAP-51 (medium)
 - Mutants: M-PI17-01, M-PI17-02, M-PI17-03, M-PI17-04, M-PI17-05, M-PI17-06, M-PI17-07, M-PI17-08, M-PI17-09, M-PI17-10
 
+### PI-19: process across runs, conversation, coding, partial
+
+Every context that a Run sends its model keeps the thread's first user message (the task) and the Run's own request in full and holds only whole tool exchanges, the newest one among them, within the model's window. A coding Run's context is condensed (INV-COD-12); an ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages first and may cut through an exchange (GAP-53).
+
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator`
+- Tests: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`
+- Gaps: GAP-53 (medium)
+- Mutants: M-PI19-01
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -141,7 +150,9 @@ This context takes part in these cross-context rules; each is specified, proved 
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-No open gap: the code upholds every invariant of this context.
+| Gap | Severity | Invariants | Title | Encoded by |
+|---|---|---|---|---|
+| GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 
 ### Closed gaps
 
@@ -239,3 +250,4 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI17-08 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A call keeps its arguments as the string the client sent, which Ollama's chat API refuses (GAP-51). | `test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named`, `test_arguments_that_ollama_cannot_read_are_never_sent` |
 | M-PI17-09 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A result reaches Ollama without the name of the tool whose call it answers (GAP-51). | `test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named` |
 | M-PI17-10 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Arguments that encode no JSON object are sent as `{}`, so the model's history shows a call it did not write (GAP-51). | `test_arguments_that_ollama_cannot_read_are_never_sent` |
+| M-PI19-01 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A coding Run's context goes through the legacy truncation, which leaves out the task first. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |

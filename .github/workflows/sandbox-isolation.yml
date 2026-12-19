@@ -32,6 +32,7 @@ on:
     paths:
       - apps/core/src/api/sandbox/**
       - apps/core/src/api/entities_api/egress/**
+      - apps/core/src/api/entities_api/gitproxy/**
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**
@@ -46,6 +47,7 @@ on:
     paths:
       - apps/core/src/api/sandbox/**
       - apps/core/src/api/entities_api/egress/**
+      - apps/core/src/api/entities_api/gitproxy/**
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**
@@ -315,19 +317,38 @@ jobs:
             -c "$probe" second 'cat kept.txt' kept-by-the-volume
 
       # Network for coding sessions (spec 016, phase 2b), on the real internet: the compose file's
-      # egress proxy is started with network on, and a session in the sandbox container installs
-      # from PyPI with pip and clones from GitHub with git through it, while an off-list host, an
-      # address, the metadata address, a name of the stack, an upload, a credential and a push are
-      # refused, and nothing goes around the proxy. The proxy runs as an unprivileged user with
-      # no capability, on its own network, behind its own rules, and logs no path or header. The
-      # sandbox image stands in for the API image that the proxy runs from in a deployment (that
-      # image is not built here), with Core's source mounted read-only; every other setting of
-      # the service is the compose file's.
+      # egress proxy is started with network on, Core's own code opens the sessions' sockets on
+      # the proxy's control socket for Core, in a volume that the sandbox container does not
+      # mount (the sandbox service's own control socket refuses to open one), and a session in
+      # the sandbox container installs from PyPI with pip and clones from GitHub with git through
+      # it, while an off-list host, an address, the metadata address, a name of the stack, an
+      # upload, a credential and a push are refused, and nothing goes around the proxy. The proxy
+      # runs as an unprivileged user with no capability, on its own network, behind its own
+      # rules, and logs no path or header. The sandbox image stands in for the API image that
+      # the proxy runs from in a deployment (that image is not built here), with Core's source
+      # mounted read-only; every other setting of the service is the compose file's.
       - name: Coding sessions download through the egress proxy, and nothing else leaves
         working-directory: apps/core
         run: >-
           python tests/sandbox_isolation/coding_network.py
           --egress-image "${COMPOSE_PROJECT_NAME}-sandbox"
+
+      # Git for coding sessions (spec 016, phase 2c) where it runs: the compose file's git proxy
+      # is started with git on, opens a fetch-only socket for GitHub's public sample repository
+      # with a grant whose token is a value that is not a credential (no GitHub App and no secret
+      # here, so GitHub answers as it answers a stranger), and the sandbox service in its own
+      # container clones through that socket and runs a session on it: the guest sees its socket
+      # alone, another repository's address has no way out, and the push is refused before any
+      # byte of it reaches GitHub. The proxy runs as an unprivileged user with no capability, on
+      # its own network, behind its own rules; its control socket is in a volume that the sandbox
+      # container does not mount, and it logs no token, path or repository name. As for the
+      # egress proxy, the sandbox image stands in for the API image, with Core's source mounted
+      # read-only.
+      - name: Coding sessions reach GitHub only through their own git socket
+        working-directory: apps/core
+        run: >-
+          python tests/sandbox_isolation/coding_git_network.py
+          --git-image "${COMPOSE_PROJECT_NAME}-sandbox"
 
       # The retired switch chooses nothing, and an unsafe runtime is refused without the
       # acknowledgement, in the real image and with the generated configuration.

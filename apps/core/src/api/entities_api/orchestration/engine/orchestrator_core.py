@@ -23,7 +23,9 @@ Coding tool (specs/016-coding-agent, phase 2a):
 - An Agent Mode Run whose own snapshot declares the coding tool (``self._coding``, read once per
   call from the Run) is offered ``terminal`` and ``file_editor`` and may call them; any other
   Run is offered nothing new and is refused both names by the gate that exists.
-- A reply that its completion budget cut off executes none of its tool calls (INV-COD-11).
+- A reply that its completion budget cut off executes none of its tool calls (INV-COD-11), on
+  every worker: the turn's finish reason comes from ``_provider_deltas`` or from the frame that
+  a worker passes on (``_note_provider_finish``).
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients.inference_accounting_context import (
+    bind_accounting_harness,
     bind_accounting_supervisor,
     inference_accounting_turn,
 )
@@ -61,6 +64,9 @@ from src.api.entities_api.orchestration.mixins.code_interpreter_mixin import (
     CodeInterpreterMixin,
 )
 from src.api.entities_api.orchestration.mixins.coding_mixin import CodingMixin
+from src.api.entities_api.orchestration.mixins.condensation_mixin import (
+    CondensationMixin,
+)
 from src.api.entities_api.orchestration.mixins.consumer_tool_handlers_mixin import (
     ConsumerToolHandlersMixin,
 )
@@ -86,6 +92,7 @@ from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
+    CONTEXT_EXHAUSTED,
     EMPTY_REPLY,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
@@ -148,6 +155,7 @@ class OrchestratorCore(
     CodeInterpreterMixin,
     ShellExecutionMixin,
     CodingMixin,
+    CondensationMixin,
     ABC,
 ):
     def __init__(
@@ -607,6 +615,22 @@ class OrchestratorCore(
 
             state.current_block = "decision"
 
+    def _note_provider_finish(self, chunk: Any) -> None:
+        """Keep the finish reason of a turn whose worker passes the normaliser's last frame on.
+
+        ``_provider_deltas`` keeps it for the workers that read the stream through it; the
+        workers that read the normaliser themselves pass the frame on instead, so the engine
+        reads it here, and the cut-off rule holds whatever the worker (INV-COD-11).
+        """
+        if not isinstance(chunk, str) or '"provider_finish"' not in chunk:
+            return
+        try:
+            frame = json.loads(chunk)
+        except ValueError:
+            return
+        if isinstance(frame, dict) and frame.get("type") == "provider_finish":
+            self._provider_finish_reason = frame.get("reason")
+
     def _flag_empty_turn(self, run_id: str, reply: str, tool_calls_batch: Any) -> bool:
         """
         Report a model turn that ended with no reply and no tool call.
@@ -785,6 +809,12 @@ class OrchestratorCore(
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
         # once the harness has opened the Run's attempt.
         self._coding = None
+        # Condensation of a coding Run's context (spec 016 phase 3): the model and key that the
+        # summary call uses, what the previous call was sent, and whether nothing fits.
+        self._condensation_requested_model = model if isinstance(model, str) else None
+        self._condensation_api_key = api_key
+        self._condensation_sent = None
+        self._context_exhausted = False
         # Non-secret child-inference reference; do not forward to provider clients.
         provider_key_id = kwargs.pop("provider_key_id", None)
 
@@ -847,6 +877,16 @@ class OrchestratorCore(
                 harness = opened.session
                 self._native_exec.harness = harness
                 harness.start_heartbeat()
+                # The attempt's model calls are claimed under its harness actor: the usage
+                # ledger verifies a root Run's calls under the actor its scope is bound to
+                # (INV-INF-02; a supervisor that a role activates replaces the binding).
+                bind_accounting_harness(
+                    run_id=run_id,
+                    owner_user_id=harness.owner_id,
+                    epoch_id=harness.epoch_id,
+                    actor_id=harness.actor_id,
+                    assistant_id=harness.assistant_id,
+                )
                 # The coding tool exists only for an Agent Mode Run whose own snapshot
                 # declares it (INV-COD-01): read from the Run, never from a request.
                 self._coding = await run_tracked_sync(
@@ -958,6 +998,7 @@ class OrchestratorCore(
                         ) as provider_stream,
                     ):
                         async for chunk in provider_stream:
+                            self._note_provider_finish(chunk)
                             # Research text from a tool-bearing turn is not a final
                             # answer. The opted-in adapters leave final persistence
                             # and completion to this loop.
@@ -1040,6 +1081,20 @@ class OrchestratorCore(
                         }
                     )
 
+                    break
+
+                if self._context_exhausted:
+                    # A coding Run's context no longer fits (INV-COD-13): no call was sent. A
+                    # worker that reports its own failures as a frame lands here.
+                    await fail_run(self._native_exec, run_id, CONTEXT_EXHAUSTED)
+                    stream_failed = True
+                    yield json.dumps(
+                        {
+                            "type": "error",
+                            "content": f"Stream failure: {CONTEXT_EXHAUSTED}",
+                            "run_id": run_id,
+                        }
+                    )
                     break
 
                 # ------------------------------------------------------

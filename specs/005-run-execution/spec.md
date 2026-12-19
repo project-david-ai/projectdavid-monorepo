@@ -18,9 +18,11 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
 follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-07` and the process invariants
-`PI-01`, `PI-12`, `PI-13` and `PI-17` in [contracts/invariants.md](contracts/invariants.md), proved
-by tests in `tests/invariants/test_runs.py`, for PI-13 `tests/invariants/test_run_completion.py` and
-for PI-17 `tests/invariants/test_tool_history.py`.
+`PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
+proved by tests in `tests/invariants/test_runs.py`, for PI-13 `tests/invariants/test_run_completion.py`,
+for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
+`tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
+failure.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -221,6 +223,34 @@ answers without the result; the run spends turns and gives a wrong answer with n
    stream, **Then** each call gets a block of its own and both run (PI-17; GAP-47 closed
    2026-12-18).
 
+### User Story 7 - A long run keeps its task and whole tool exchanges in view (Priority: P2)
+
+A run whose history no longer fits its model's window still sends the model what it was asked to
+do (the thread's first user message), the request of the run and whole tool exchanges, the newest
+one among them, within the window. A run that declares the coding tool gets this from the
+condensation of [016](../016-coding-agent/spec.md) (masking, a summary, then whole exchanges left
+out); every other run is still cut by the legacy truncation, which does not keep it (GAP-53, open).
+
+**Why this priority**: a run that loses its task works on the wrong problem, and a context that
+cuts through a tool exchange is refused by the provider; both happen in exactly the long runs that
+cost the most.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_coding_condensation.py`: the
+coding runs' proofs pass, and the ordinary run's proof is a strict expected failure until GAP-53 is
+closed.
+
+**Acceptance Scenarios**:
+
+1. **Given** a coding run whose history passes its budget, **When** the engine builds a context,
+   **Then** the context starts with the system message and the task, holds the run's request and
+   only whole exchanges, the newest one among them, and fits the model's window (PI-19 through
+   INV-COD-12 of [016](../016-coding-agent/spec.md)).
+2. **Given** an ordinary run whose history passes its truncation threshold, **When** the engine
+   builds a context, **Then** the same holds (PI-19). Today it does not: the legacy truncation
+   leaves out the oldest messages first, the task among them, counts message text only and may cut
+   through an exchange (GAP-53, open, a strict expected failure, until the maintainers decide
+   whether ordinary runs adopt the condensation, 016 research M11).
+
 ### Edge Cases
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
@@ -301,6 +331,11 @@ answers without the result; the run spends turns and gives a wrong answer with n
   MUST carry each tool call in its assistant turn, as Core's `<fc>` block, and each result in a
   user turn that names its tool, for every model family; while a model writes its calls, the end
   of each call MUST close its block. Invariant: PI-17.
+- **FR-012** (a long run keeps its task): Every context that a run sends its model MUST keep the
+  thread's first user message (the task) and the run's own request in full and hold only whole
+  tool exchanges, the newest one among them, within the model's window. A coding run meets it by
+  the condensation of [016](../016-coding-agent/spec.md); an ordinary run does not yet (GAP-53).
+  Invariant: PI-19 (partial).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -314,9 +349,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 11 invariants of this context (7 aggregate, 4 process) are proved by at least
-  one test (33 test functions); checked by `test_registry.py`.
-- **SC-002**: All 80 required run mutants are killed; checked by
+- **SC-001**: All 12 invariants of this context (7 aggregate, 5 process) are proved by at least
+  one test (35 test functions); checked by `test_registry.py`. PI-19 is partial: its proofs for
+  coding runs pass and its proof for ordinary runs is the strict expected failure of GAP-53.
+- **SC-002**: All 81 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
@@ -328,7 +364,10 @@ Full model: [data-model.md](data-model.md).
   2026-12-18; their regression tests and 6 required mutants guard them. GAP-51 (medium: Ollama's
   chat API refused every history that carried a tool call, because its arguments came as a string)
   was found while OpenHands was run against that route and closed with PI-17 restated on
-  2026-12-19; its regression tests and 4 required mutants guard it.
+  2026-12-19; its regression tests and 4 required mutants guard it. GAP-53 (medium: an ordinary
+  run's context loses its task first and may cut a tool exchange) was catalogued open with PI-19 on
+  2026-12-19, when the condensation of [016](../016-coding-agent/spec.md) closed it for coding runs;
+  its strict expected failure turns into an unexpected pass, and fails the suite, when it is fixed.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
@@ -341,7 +380,8 @@ Full model: [data-model.md](data-model.md).
 - The run worker, inference providers and tool execution are infrastructure; this spec covers
   the run aggregate's rules and the purge, of model output only whether a turn gave anything at
   all (PI-13), not what it said, and of the prompt only that every tool exchange reaches the model
-  when Core writes the prompt as text itself (PI-17).
+  when Core writes the prompt as text itself (PI-17) and what a context keeps when the history no
+  longer fits (PI-19).
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,
   PI-06, PI-07, PI-11, PI-14, PI-15) are specified by their owners and listed in the contract.
 - The code that a model wrote through the code interpreter tool runs in the execution sandbox

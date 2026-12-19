@@ -19,15 +19,22 @@ GAP-50 registered and closed with PI-18, constitution v1.8.0), 2026-12-19 (phase
 agent: the context `coding` with INV-COD-01 to 11, INV-COD-18 and PI-16, constitution v2.0.0, no gap
 registered; the workspaces' volume in the shipped compose files, under INV-COD-04; OpenHands
 run against phase 1: GAP-51 registered and closed with PI-17 and GAP-52 with INV-INF-11; phase 2b
-of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered) |
-**Constitution**: v3.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (148 invariants, 52 gaps: 0 open, 52 closed)
+of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered; phase 2c of the
+coding agent: INV-COD-19 to 24, constitution v4.0.0, no gap registered; phase 3 of the coding
+agent: INV-COD-12, INV-COD-13 and PI-19, GAP-53 registered open by decision, GAP-54 registered and
+closed with INV-INF-02 restated, no amendment; the phase 2a follow-ups of the coding agent: GAP-55
+registered and closed with INV-COD-11 restated, INV-COD-04 and INV-SBX-07 restated; the egress
+sockets that Core opens: INV-COD-14 restated, no gap registered; the operator's private origins of
+the coding agent: INV-COD-14 and INV-COD-15 restated, constitution v5.0.0, no gap registered;
+pull requests from a coding session's branch: INV-COD-25, no amendment, no gap registered) |
+**Constitution**: v5.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (158 invariants, 55 gaps: 1 open, 54 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 832 of 832 required mutants of those guards are killed by the suite. The
+enforced in code, and 993 of 993 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -39,8 +46,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **12 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
-  2026-12-16, one on 2026-12-18, one on 2026-12-19): thread
+- **13 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16, one on 2026-12-18, two on 2026-12-19): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -50,10 +57,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   the identity that every worker acts under, which was read from a field of the Run that a client
   writes (GAP-32), a database connection URL with a literal password in the source of a public
   repository (GAP-37), a sandbox container that held the platform's whole configuration and
-  shared the stack's network with every other service (GAP-49), and an OpenAI-compatible route that
+  shared the stack's network with every other service (GAP-49), an OpenAI-compatible route that
   refused every request of OpenHands, the client its spec names first, over a prompt cache hint
-  (GAP-52).
-- **25 medium** and **10 low**, all closed (GAP-51 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  (GAP-52), and a usage ledger that refused every managed call of a Run in Agent Mode, a coding
+  Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54).
+- **27 medium** and **10 low**, all closed but one medium, GAP-53, open by decision since
+  2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
+  first and may cut through a tool exchange (GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -63,8 +73,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain, a run that completed although its model had said nothing, a default token
   cap that a thinking model spent before its first word, prompts that hid a run's tool calls
-  and results from the model, a history that Ollama refused after every tool call, and an erasure
-  that could delete the usage record of a call that had not ended. The dropped
+  and results from the model, a history that Ollama refused after every tool call, an erasure
+  that could delete the usage record of a call that had not ended, and a coding Run's rule for a
+  reply cut off by its budget that never fired on half the workers. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -125,9 +136,20 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   route refused the `prompt_cache_key` that OpenHands sends with every request, so no task could
   start on any model (GAP-52, high, accounting context), and that Ollama's chat API refused every
   history that carried a tool call, because its arguments came as a string (GAP-51, medium, runs
-  context).
+  context). Phase 3 of the coding agent (2026-12-19), which condenses a coding Run's context
+  instead of cutting it, found while it proved its summary call accounted that the usage ledger
+  refused every managed call of an Agent Mode Run (GAP-54, high, accounting context, closed in the
+  same change), and catalogued the faults of the legacy truncation, which every other Run keeps,
+  as GAP-53 (medium, runs context), open until the maintainer decides whether ordinary Runs adopt
+  the condensation (016 research M11). The follow-ups of phase 2a (2026-12-19) found, while they
+  gave a coding Run's cut-off reply its fixed text on the streams that require native tool calls,
+  that the engine learned a turn's finish reason only on the managed transport's own path, so on
+  the workers that read the stream normaliser themselves (vLLM, Ollama, Together's default and
+  four model families) a cut-off reply's calls ran and the model was never told to work in
+  smaller steps (GAP-55, medium, coding context, closed in the same change).
 
-All 52 gaps are registered and all 52 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 55 gaps are registered: 54 are closed, and GAP-53 is open by decision, encoded as a strict
+expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -136,7 +158,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 52 closed ones keep their entries
+catalogue is updated. The 54 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -165,6 +187,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-37 | high | closed 2026-12-16 | V, XI | INV-AUT-18 | The source of a public repository carried a database connection URL with a literal password |
 | GAP-49 | high | closed 2026-12-18 | IX | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole configuration file |
 | GAP-52 | high | closed 2026-12-19 | VII | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request |
+| GAP-54 | high | closed 2026-12-19 | I | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -189,6 +212,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-46 | medium | closed 2026-12-18 | III | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results |
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
+| GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
+| GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -1656,6 +1681,98 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
 - **Regression tests**: `test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted`.
 - **Guard**: M-INF11-07.
 
+## Coding agent phase 3 gaps (2026-12-19)
+
+Found while phase 3 of the coding agent was built: the condensation of a coding Run's context
+([016](../016-coding-agent/contracts/context-condensation.md), tasks T039 to T041), which replaces
+the legacy truncation for coding Runs only.
+
+### GAP-53: an ordinary Run's context loses its task first and may cut a tool exchange (open)
+
+- **Where it is**: `utilities/conversation_truncator.py` (`ConversationTruncator`), which
+  `orchestration/mixins/context_mixin.py` (`_set_up_context_window`) calls for every Run that does
+  not declare the coding tool, with the settings that `orchestration/workers/base_workers/qwen_base.py`
+  and the other workers give it.
+- **Impact**: the truncation leaves out the oldest messages other than the system message first,
+  so the thread's first user message, the task, goes first; it counts message text only, so tool
+  calls and their arguments are not counted; it may cut through a tool exchange, which providers
+  refuse; and a worker given no settings truncates at 128,000 tokens times 0.8, counted with the
+  tokenizer of another model where one is available locally, whatever the model's window. A long
+  Agent Mode Run can lose what it was asked to do, or fail on a call that the provider refuses
+  (016 research E17, the proposed PG-01).
+- **Why it is open**: spec 016 (FR-030) keeps the legacy truncation for ordinary Runs until the
+  maintainer decides whether they adopt the condensation (016 research M11); coding Runs keep their
+  task, their request and whole exchanges since phase 3 (INV-COD-12). PI-19, the rule for every
+  Run, is partial.
+- **Encoded by**: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`,
+  a strict expected failure: it builds the context of an Agent Mode Run that does not declare the
+  coding tool, over sixty tool exchanges, through the real engine's context builder (a Qwen
+  worker's settings and a window of 16,384 tokens), and asserts that the context keeps the task
+  and whole exchanges; a fix turns it into an unexpected pass, and the suite fails until the
+  catalogue closes the gap.
+- **Remediation**: let ordinary Runs adopt the condensation of coding Runs, or keep the task, the
+  request and whole exchanges in the truncation and measure with the model's own window.
+
+### GAP-54: every managed call of an Agent Mode Run was refused by the usage ledger (closed)
+
+- **Where it was**: `services/inference_usage_service.py` (`resolve_execution_lineage`),
+  `clients/inference_accounting_context.py` (`bind_accounting_supervisor`, the only binding) and
+  `orchestration/engine/orchestrator_core.py` (`process_conversation`).
+- **Impact**: the usage ledger verifies a call of a Run that executes under an attempt of its own
+  under the root actor that the Run's accounting is bound to, and only a supervisor that a role
+  activates was ever bound. The harness opens such an attempt for every Agent Mode Run, so the
+  durable claim of every managed call of an Agent Mode Run failed (`Root execution requires its
+  bound actor`) and the call was refused before it reached the provider: the Run failed at its first
+  model call, a coding Run on a managed model among them. With durable accounting switched on for
+  the other accounted providers, their calls failed the same way (016 research E49).
+- **Resolution**: the engine binds the harness's actor (`bind_accounting_harness`) when it opens an
+  Agent Mode Run's attempt, before any call; each turn's scope inherits the binding, and a
+  supervisor that a role activates in the same attempt replaces it for its turn. The ledger accepts
+  the live harness actor of the Run's current attempt (slot `agent`, role `agent_harness`) as a
+  root actor, as it accepts a live supervisor; an unbound call, another actor, another Run's
+  attempt and a retired actor are still refused (016 research D67). INV-INF-02 is restated.
+- **Regression tests**: `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`
+  and `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools` (the real engine,
+  managed transport, usage ledger and billing client), and
+  `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`;
+  Core unit tests in `apps/core/tests/unit/test_inference_usage_lineage.py`.
+- **Guard**: M-INF02-01 (no binding), M-INF02-02 (only a supervisor accepted) and M-INF02-03 (any
+  live actor of the attempt accepted).
+
+## Coding agent phase 2a follow-up gap (closed on 2026-12-19)
+
+Found while the follow-ups that phase 2a left were built (016 tasks T053, T055 and T056): T055 gave
+a coding Run's cut-off reply the cut-off rule's fixed text on the streams that require native tool
+calls, where it had failed the Run, and the proof of that change showed that the rule depended on
+the worker.
+
+### GAP-55: the cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py` (`process_conversation`), which
+  learned a turn's finish reason only from `orchestration/mixins/streaming_mixin.py`
+  (`_provider_deltas`), the path of the managed transport's native-only workers; the workers of
+  `vllm_raw_worker.py`, `ollama_default_base.py`, `default_base.py` and the Hermes, Llama, NVIDIA
+  and ServiceNow bases read `clients/delta_normalizer.py` themselves and pass its last frame
+  (`provider_finish`) on.
+- **Impact**: for a coding Run on one of those workers the engine never learned that the
+  completion budget had cut a reply off: every call of the reply that the worker could read ran,
+  and the model was never told to work in smaller steps (INV-COD-11). The proof of the rule set the
+  finish reason itself, as `_provider_deltas` does, and so never saw it (016 research E52).
+- **Resolution**: the engine keeps the reason of every `provider_finish` frame that a worker passes
+  on (`_note_provider_finish`), as `_provider_deltas` keeps it for the others; the frame still
+  reaches the client. In the same change a stream that requires native tool calls hands a coding
+  Run's cut-off reply to the engine, each call's arguments kept only when they are a complete JSON
+  object, and still refuses the cut-off reply of every other Run (016 research D74). INV-COD-11 is
+  restated.
+- **Regression tests**: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker`
+  (the engine with a worker that passes the frame on) and
+  `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` (the managed transport's
+  native-only worker and the default worker's Bonsai mode), with
+  `test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run`.
+- **Guard**: M-COD11-02 to M-COD11-10 (the frame not read, the cut-off option not set on either
+  path, every reply treated as cut off, incomplete arguments kept, the refusal loosened for other
+  Runs or other finishes).
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1811,10 +1928,14 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
 
 ## What was verified and what was not
 
-- **Verified offline**: 849 invariant test cases against the real production code (148 invariants,
-  16 contexts), 832 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (231
-  seconds as an unprivileged user for the 1338 after the fix of 016 E47 on 2026-12-19, 240
+- **Verified offline**: 956 invariant test cases against the real production code (158 invariants,
+  16 contexts), 993 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 7 minutes on 4 cores
+  (354 seconds as an unprivileged user for the 1528 after pull requests from a session's branch
+  on 2026-12-19, 351 seconds for the 1522 after the operator's private origins the same day, 402 seconds for the 1508 after the egress sockets that Core opens the same day, 398 seconds for the 1503 after the phase 2a follow-ups the same day, 434
+  seconds for the 1487 after phase 3's condensation the same day, 364
+  seconds for the 1452 after phase 2c's git the same day, 231
+  seconds for the 1338 after the fix of 016 E47 the same day, 240
   seconds for the 1337 after phase 2b's network the same day, 313
   seconds for the 1246 after the route's fixes for OpenHands the same day,
   while a model server shared the machine, 205 seconds for the 1236 after the workspaces' volume the
@@ -1827,7 +1948,18 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 21 minutes (1206 seconds for the 832
+  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1455 seconds for the 993
+  mutants after pull requests from a session's branch, all killed, as an unprivileged user with
+  three jobs; 1455 seconds for the 976 mutants after the operator's private origins, all killed, as an unprivileged user with three jobs
+  while Core's unit tests shared the machine for part of the run; 1623 seconds for
+  the 952 mutants after the egress sockets that Core opens, all killed, as an unprivileged user
+  with three jobs while Core's unit tests shared the machine for part of the run; 1604 seconds for
+  the 940 mutants after the phase 2a follow-ups, all killed, as an unprivileged user with three
+  jobs; 1680 seconds for the 927
+  mutants after phase 3's condensation, all killed, as an unprivileged user with three jobs, its
+  pre-flight in parts across the jobs' copies; 1672 seconds for the 904
+  mutants after phase 2c's git, all killed, as an unprivileged user with three jobs while other
+  checks shared the machine for part of the run; 1206 seconds for the 832
   mutants after the fix of 016 E47, all killed, as an unprivileged user with three jobs; 1221
   seconds for the 828 mutants after phase 2b's network, all killed, as an unprivileged user with three jobs; 932 seconds for the 772
   mutants after phase 2a, as an unprivileged user, which found that the image's new stage had hidden
@@ -1846,7 +1978,7 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   878 seconds for the 647 mutants of the final tree on 2026-12-16, 685 seconds for the 579 before
   the extension while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7
   minutes 22 seconds for the 436 of 2026-12-14; both vary with the load of the machine), so the
-  whole suite takes about 18 minutes; the kill list runs every night, the tests on every change.
+  whole suite takes about 18 to 36 minutes; the kill list runs every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,

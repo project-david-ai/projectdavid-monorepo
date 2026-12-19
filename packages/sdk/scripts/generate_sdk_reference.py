@@ -94,7 +94,7 @@ CLIENTS = (
         "workspaces",
         "workspaces_client",
         "WorkspacesClient",
-        "create import_archive upload_directory retrieve export download_diff delete",
+        "create create_from_repository import_archive upload_directory retrieve export download_diff download_diff_bytes delete",
     ),
     (
         "files",

@@ -20,6 +20,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import tempfile
 import time
 from dataclasses import dataclass, replace
@@ -34,8 +35,10 @@ from sandbox.services.isolation import (
     terminate_process,
 )
 
+from . import git as session_git
 from . import helper, transfer_guest
 from .egress import (
+    SOCKET_NAME,
     TEXT_NOT_AVAILABLE,
     EgressClient,
     EgressConfigError,
@@ -76,8 +79,12 @@ EventSink = Callable[[str, "CodingSession", dict[str, Any]], Awaitable[None]]
 class CallAdmission:
     """What Core's admission answered for one call: none of it comes from the caller.
 
-    ``network`` and ``hosts`` are the session's EgressPolicy (phase 2b): ``allowlist`` with the
-    host list after the operator's switch, owner gates and deny list, or ``none``.
+    ``network``, ``hosts`` and ``egress_socket`` are the session's EgressPolicy (phase 2b):
+    ``allowlist`` with the host list after the operator's switch, owner gates and deny list and
+    the name of the socket that Core opened for it on the egress proxy (T059), ``unavailable``
+    when Core could not open one, or ``none``. The ``git``
+    fields are its GitPolicy (phase 2c): the level, the repository, the branch and the name of
+    the socket that Core opened for the attempt on the git proxy, never a token.
     """
 
     owner_id: str
@@ -89,13 +96,26 @@ class CallAdmission:
     environment: str
     network: str = "none"
     hosts: tuple[str, ...] = ()
+    egress_socket: str = ""
+    git: str = "none"
+    git_repository: str = ""
+    git_repository_id: int = 0
+    git_branch: str = ""
+    git_socket: str = ""
+    git_author_name: str = ""
+    git_author_email: str = ""
 
 
-def egress_policy(admission: CallAdmission) -> tuple[str, tuple[str, ...]]:
-    """The EgressPolicy of an admission, in one comparable value (phase 2b)."""
+def egress_policy(admission: CallAdmission) -> tuple:
+    """The EgressPolicy of an admission, in one comparable value (phase 2b): a session whose
+    policy differs from the one it opened with closes with ``network_changed``. The socket's
+    name is part of it, so a session never keeps a socket that Core has replaced (T059).
+    """
+    if admission.network == "unavailable":
+        return "unavailable", ()
     if admission.network != "allowlist" or not admission.hosts:
         return "none", ()
-    return "allowlist", tuple(admission.hosts)
+    return "allowlist", tuple(admission.hosts), admission.egress_socket
 
 
 def refused(text: str, operation: str, outcome: str = "refused") -> dict[str, Any]:
@@ -132,6 +152,7 @@ class CodingService:
         reason: str | None = None,
         events: EventSink | None = None,
         egress: EgressClient | None = None,
+        git: session_git.GitRunDir | None = None,
     ):
         self.settings = settings
         self.environments = dict(environments)
@@ -139,6 +160,7 @@ class CodingService:
         self.reason = reason
         self.events = events
         self.egress = egress
+        self.git = git
         self.store = WorkspaceStore(settings) if settings is not None else None
         self.sessions: dict[tuple[str, str], CodingSession] = {}
         self.busy: set[tuple[str, str]] = set()
@@ -160,7 +182,12 @@ class CodingService:
             settings = coding_settings_from_env(environ)
             declared = parse_environments(environ)
             egress = EgressClient(run_dir_from_env(environ))
-        except (CodingConfigError, EgressConfigError) as error:
+            git = session_git.GitRunDir(session_git.run_dir_from_env(environ))
+        except (
+            CodingConfigError,
+            EgressConfigError,
+            session_git.GitConfigError,
+        ) as error:
             log.error("Coding sessions are off: %s", error)
             return cls(
                 settings=None,
@@ -199,6 +226,7 @@ class CodingService:
             reason=reason,
             events=events,
             egress=egress,
+            git=git,
         )
 
     @property
@@ -218,6 +246,12 @@ class CodingService:
             "network": (
                 "ready"
                 if self.egress is not None and self.egress.present()
+                else "unavailable"
+            ),
+            "git": (
+                "ready"
+                if self.git is not None
+                and os.path.isdir(os.path.join(self.git.run_dir, session_git.SESSIONS))
                 else "unavailable"
             ),
         }
@@ -283,6 +317,7 @@ class CodingService:
             workspace_bytes=settings.workspace_bytes,
             output_bytes=None,
         )
+        git, git_dir, git_env = self._open_git(admission, environment)
         network, egress_id = await self._open_network(admission, environment)
         request = SessionLaunchRequest(
             root=environment.root,
@@ -290,7 +325,9 @@ class CodingService:
             workspace_path=environment.workspace_path,
             read_only=admission.mode != "build",
             command=(environment.python, "-u", "-c", helper.BOOTSTRAP),
-            env=guest_environment(environment, network=egress_id is not None),
+            env=guest_environment(
+                environment, network=egress_id is not None, git=git_env
+            ),
             limits=limits,
             cpus=settings.cpus,
             egress_dir=(
@@ -298,6 +335,7 @@ class CodingService:
                 if self.egress is not None and egress_id is not None
                 else None
             ),
+            git_dir=git_dir,
         )
         try:
             launched = await self.runtime.launch_session(request)
@@ -317,6 +355,9 @@ class CodingService:
             network=network,
             egress_id=egress_id,
             policy=egress_policy(admission),
+            git=git,
+            git_socket=admission.git_socket if git_dir is not None else None,
+            git_policy=session_git.policy(admission),
         )
         try:
             await session.channel.start(
@@ -325,6 +366,7 @@ class CodingService:
                     settings,
                     admission.mode,
                     network=egress_id is not None,
+                    git=git_env,
                 )
             )
         except SessionFailed:
@@ -344,34 +386,76 @@ class CodingService:
                 ),
             )
             session.watchdog.start()
-        await self._emit(
-            "coding_session_opened",
-            session,
-            {
-                "mode": session.mode,
-                "environment": session.environment,
-                "network": session.network,
-            },
-        )
+        opened: dict[str, Any] = {
+            "mode": session.mode,
+            "environment": session.environment,
+            "network": session.network,
+        }
+        if session.git != "none":
+            opened["git"] = session.git
+        await self._emit("coding_session_opened", session, opened)
         return session
+
+    def _open_git(
+        self, admission: CallAdmission, environment: CodingEnvironment
+    ) -> tuple[str, str | None, dict[str, str] | None]:
+        """The session's git (phase 2c): ``none`` when the Run does not ask for it; its own
+        socket of the git proxy, mounted alone, when Core opened one for the attempt and the
+        workspace is the clone of that repository; otherwise ``unavailable``. Nothing is ever
+        sent another way (INV-COD-19)."""
+        level = admission.git
+        if level not in ("fetch", "push"):
+            return ("unavailable" if level == "unavailable" else "none"), None, None
+        assert self.store is not None
+        mount_point = os.path.join(environment.root, "run", "git")
+        directory = (
+            self.git.directory(admission.git_socket) if self.git is not None else None
+        )
+        if directory is None or not os.path.isdir(mount_point):
+            log.warning("A coding session asked for git; its socket is not there.")
+            return "unavailable", None, None
+        meta = self.store.meta(admission.owner_id, admission.thread_id) or {}
+        if meta.get("repository_id") != admission.git_repository_id:
+            log.warning(
+                "A coding session asked for git; its workspace is not that repository's clone."
+            )
+            return "unavailable", None, None
+        return (
+            level,
+            directory,
+            session_git.guest_git_environment(
+                admission.git_repository,
+                admission.git_author_name,
+                admission.git_author_email,
+            ),
+        )
 
     async def _open_network(
         self, admission: CallAdmission, environment: CodingEnvironment
     ) -> tuple[str, str | None]:
-        """The session's network (phase 2b): ``none`` without the allow-list; otherwise its
-        own socket of the egress proxy (``allowlist``), or ``unavailable`` when the proxy or
-        the environment cannot give it one. Nothing is ever sent another way."""
-        if egress_policy(admission)[0] == "none":
+        """The session's network (phase 2b): ``none`` without the allow-list; otherwise the
+        socket that Core opened for it on the egress proxy (``allowlist``), or ``unavailable``
+        when Core, the proxy or the environment cannot give it one. This service never opens a
+        socket itself (T059), and nothing is ever sent another way."""
+        policy = egress_policy(admission)
+        if policy[0] == "none":
             return "none", None
         mount_point = os.path.join(environment.root, "run", "egress")
-        if self.egress is None or not os.path.isdir(mount_point):
-            log.warning("A coding session asked for network; this deployment has none.")
+        if (
+            policy[0] != "allowlist"
+            or self.egress is None
+            or not os.path.isdir(mount_point)
+        ):
+            log.warning("A coding session asked for network; it has none now.")
             return "unavailable", None
-        egress_id = await self.egress.open(admission.owner_id, admission.hosts)
-        if egress_id is None:
+        egress_id = admission.egress_socket
+        # A name, never a path: the directory of that one socket, or no network.
+        if not SOCKET_NAME.fullmatch(egress_id) or not os.path.isdir(
+            self.egress.directory(egress_id)
+        ):
             log.warning(
-                "A coding session asked for network and the egress proxy did not open "
-                "its socket; the session has no network."
+                "A coding session asked for network and the socket that Core opened for it "
+                "is gone; the session has no network."
             )
             return "unavailable", None
         log.info(
@@ -410,6 +494,12 @@ class CodingService:
         }
         if session.egress_id is not None:
             details.update(totals(closed))
+        if session.git != "none":
+            # Core closes the git socket on this report, revokes its token and adds the git
+            # proxy's counts (phase 2c); the sandbox service never holds either.
+            details["git"] = session.git
+            if session.git_socket is not None:
+                details["git_socket"] = session.git_socket
         await self._emit("coding_session_closed", session, details)
 
     async def close_run(
@@ -506,6 +596,13 @@ class CodingService:
                 # A session never keeps more network than its current admission gives
                 # (INV-COD-14); the workspace stays, the shell starts again.
                 await self.close(session, "network_changed")
+                session = None
+            if session is not None and session.git_policy != session_git.policy(
+                admission
+            ):
+                # Nor other git than its current admission gives (INV-COD-19): another
+                # level, binding or socket opens a new session.
+                await self.close(session, "git_changed")
                 session = None
             opened = False
             if session is None:
@@ -636,6 +733,15 @@ class CodingService:
                     text + ("\n" if text and not text.endswith("\n") else "") + fact
                 )
             normal["refused_hosts"] = hosts
+        if request.get("op") == "terminal" and session.git == "unavailable":
+            # The Run asks for git and the session has none (phase 2c): said after each
+            # terminal result, so that the model does not retry blindly.
+            text = normal["text"]
+            normal["text"] = (
+                text
+                + ("\n" if text and not text.endswith("\n") else "")
+                + session_git.TEXT_NOT_AVAILABLE
+            )
         if normal["outcome"] == "ok":
             previous = result.get("previous")
             if undo_path is not None:
@@ -713,8 +819,12 @@ class CodingService:
         config: dict[str, Any],
         output_limit: int,
         sink: Any,
+        git_dir: str | None = None,
+        seconds: float = TRANSFER_SECONDS,
     ) -> int:
-        """Run the transfer program in a sandbox of its own; its output goes to ``sink``."""
+        """Run the transfer program in a sandbox of its own; its output goes to ``sink``. A
+        clone (phase 2c) also gets its own git socket, mounted alone: its only way out.
+        """
         assert self.settings is not None and self.runtime is not None
         limits = replace(
             HARDENED_LIMITS,
@@ -736,6 +846,7 @@ class CodingService:
                 env=guest_environment(environment),
                 limits=limits,
                 cpus=self.settings.cpus,
+                git_dir=git_dir,
             )
         )
         process = launched.process
@@ -745,7 +856,7 @@ class CodingService:
             await process.stdin.drain()
             process.stdin.close()
             written = 0
-            deadline = time.monotonic() + TRANSFER_SECONDS
+            deadline = time.monotonic() + seconds
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -881,6 +992,98 @@ class CodingService:
                 raise WorkspaceError("unavailable")
             self.store.touch(owner_id, thread_id, measure=False)
 
+    async def clone_workspace(
+        self,
+        owner_id: str,
+        thread_id: str,
+        *,
+        socket: str,
+        repository: str,
+        repository_id: int,
+        branch: str,
+        base: str,
+        seconds: int,
+    ) -> dict[str, Any]:
+        """Replace the workspace with a clone of its repository (phase 2c), made in a sandbox
+        of its own whose only way out is the clone's git socket: the whole history, the
+        session's branch checked out (or made from ``base``) with its upstream set, and a
+        baseline without ``.git``. Over the workspace limit or ``seconds``, nothing is kept.
+        """
+        if not self.ready:
+            raise WorkspaceError("unavailable")
+        assert self.settings is not None and self.store is not None
+        environment = self.transfer_environment()
+        assert environment is not None
+        git_dir = self.git.directory(socket) if self.git is not None else None
+        if git_dir is None or not os.path.isdir(
+            os.path.join(environment.root, "run", "git")
+        ):
+            raise WorkspaceError("unavailable")
+        key = (owner_id, thread_id)
+        async with self._lock(key):
+            if self.session_live(owner_id, thread_id) or key in self.busy:
+                raise WorkspaceError("busy")
+            self.busy.add(key)
+            staging = None
+            try:
+                staging = self.store.staging(owner_id, thread_id)
+                output = tempfile.SpooledTemporaryFile(max_size=65536)
+                with output:
+                    status = await self._transfer(
+                        environment,
+                        staging,
+                        read_only=False,
+                        config={
+                            "action": "clone",
+                            "repository": repository,
+                            "branch": branch,
+                            "start": base,
+                            "limit_bytes": self.settings.workspace_bytes,
+                            "seconds": seconds,
+                            "relay_port": session_git.RELAY_PORT,
+                            "socket": session_git.GUEST_SOCKET,
+                        },
+                        output_limit=65536,
+                        sink=output,
+                        git_dir=git_dir,
+                        seconds=seconds + 30,
+                    )
+                    output.seek(0)
+                    answer = _last_json(output.read())
+                if status != 0 or answer is None:
+                    raise WorkspaceError("clone_failed")
+                if answer.get("outcome") != "ok":
+                    code = answer.get("code")
+                    raise WorkspaceError(
+                        code if code in _CLONE_CODES else "clone_failed"
+                    )
+                base_commit = answer.get("base_commit")
+                if not isinstance(base_commit, str) or not _COMMIT.fullmatch(
+                    base_commit
+                ):
+                    raise WorkspaceError("clone_failed")
+                files = answer.get("files")
+                installed = self.store.install_import(
+                    owner_id,
+                    thread_id,
+                    staging,
+                    source_sha256=None,
+                    files=files if isinstance(files, int) and files >= 0 else 0,
+                    repository_id=repository_id,
+                )
+                staging = None
+                return dict(installed, base_commit=base_commit)
+            except SessionFailed as error:
+                raise WorkspaceError(
+                    "timeout" if str(error) == "timeout" else "clone_failed"
+                ) from error
+            except IsolationError as error:
+                raise WorkspaceError("unavailable") from error
+            finally:
+                self.busy.discard(key)
+                if staging is not None:
+                    _remove(staging)
+
     async def create(self, owner_id: str, thread_id: str) -> dict[str, Any]:
         """An empty workspace for the thread, in place of the one it had."""
         if not self.ready or self.store is None:
@@ -908,6 +1111,8 @@ class CodingService:
 _IMPORT_CODES = frozenset(
     {"not_an_archive", "member_outside", "special_member", "link_outside", "too_large"}
 )
+_CLONE_CODES = frozenset({"clone_failed", "base_missing", "too_large", "timeout"})
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def _last_json(data: bytes) -> dict[str, Any] | None:

@@ -113,6 +113,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 |---|---|---|---|---|
 | PI-13 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation | enforced | none |
 | PI-17 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation, accounting | enforced | none |
+| PI-19 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation, coding | partial | GAP-53 |
 
 ## Gaps
 

@@ -2,8 +2,10 @@
 
 Sections 2 and 3 (the SDK's workspace client and the coding frames) were built for phase 2a on
 2026-12-19 (tasks T027, T028), and what section 4 marks phase 2a or 2b in those phases (tasks T029,
-T054 and T037); what is marked phase 2c was designed on 2026-12-19 (research D49 to D59,
-[git-push.md](git-push.md)) and is not built; the rest is as proposed. Added on 2026-12-17 in the
+T054 and T037), and what it marks phase 2c in that phase (task T070, 2026-12-19; research D49 to
+D62, [git-push.md](git-push.md)), and what it marks phase 3 in that phase (tasks T039 and T040,
+2026-12-19), and sections 5 and 6 (the CLI and its ACP mode, tasks T044 and T046, 2026-12-19;
+research D77 and D78); the rest is as proposed. Added on 2026-12-17 in the
 review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
 terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
 a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
@@ -30,14 +32,16 @@ rest of what a coding client needs exists.
 |---|---|---|
 | `client.workspaces.create(thread_id)` | `PUT /v1/threads/{thread_id}/workspace` with `{}` | the status |
 | `client.workspaces.import_archive(thread_id, file_id)` | `PUT` with `{"source_file_id": ...}` | the status |
-| `client.workspaces.upload_directory(thread_id, path, include_ignored=False, include_git=False)` | packs a local directory into a `.tar.gz` (in a git repository, the files git lists as tracked or as untracked and not ignored; otherwise every file; never `.git` unless asked), uploads it through the Files service and imports it; refuses before uploading when the archive is over the workspace limit | the status |
+| `client.workspaces.upload_directory(thread_id, path, include_ignored=False, include_git=False)` | packs a local directory into a `.tar.gz` (in a git repository, the files git lists as tracked or as untracked and not ignored; otherwise every file; never `.git` unless asked), uploads it through the Files service and imports it, then deletes the uploaded archive, whatever the import's answer (research E54); refuses before uploading when the archive is over the workspace limit | the status |
 | `client.workspaces.retrieve(thread_id)` | `GET .../workspace` | the status, or `None` |
 | `client.workspaces.export(thread_id, format="diff")` | `POST .../workspace/export` (`diff` or `archive`) | the file's id |
-| `client.workspaces.download_diff(thread_id)` | an export as a diff, then the file's content | the diff's text |
+| `client.workspaces.download_diff(thread_id)` | an export as a diff, then the file's content; the exported file is deleted once read (E54) | the diff's text |
+| `client.workspaces.download_diff_bytes(thread_id)` | the same (added with the CLI, T044) | the diff's bytes, as they are, for a binary patch |
 | `client.workspaces.delete(thread_id)` | `DELETE .../workspace` | `None` |
 
-Phase 2c (proposed) adds the owner's link to a GitHub account and a workspace cloned from a
-repository (git-push.md, section 2):
+Phase 2c adds the owner's link to a GitHub account and a workspace cloned from a repository
+(git-push.md, section 2), and task T074 a pull request from the workspace's branch (git-push.md,
+section 10):
 
 | Method | What it does | Returns |
 |---|---|---|
@@ -46,6 +50,7 @@ repository (git-push.md, section 2):
 | `client.git.retrieve_github_link()` | `GET /v1/git/links/github` | the link, or `None` |
 | `client.git.delete_github_link()` | `DELETE /v1/git/links/github` | `None` |
 | `client.workspaces.create_from_repository(thread_id, repository, branch=None, base=None)` | `PUT .../workspace` with `{"repository": ..., "branch": ..., "base": ...}` | the status, with the repository, the branch and the base commit |
+| `client.workspaces.open_pull_request(thread_id, title, body=None, base=None, draft=False)` | `POST .../workspace/pull-request` with the title, and the text, the base and `draft` when given; Core opens it from the workspace's branch (no argument names the head), into the repository's default branch when `base` is left out; a blank title is refused before any request | the pull request's `number`, `url`, `head`, `base` and `draft`, and `created`, false when one from that branch into that base was open already |
 
 The callback page that receives the code belongs to the client (a page of a UI, or a listener of a
 CLI on the user's own machine) and is the address that the operator registered for the app; the
@@ -90,9 +95,9 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | Coding Runs (Core's agent, phases 2a and 3) | any model of the Run path that has a tool loop: a managed model, billed from the owner's credit, or a provider's model with the owner's own key (research D36, E32) | the same, plus the deployment's own open models: its vLLM deployments of Hugging Face models, its fine-tuned models (each for its owner only, INV-TRN-03) and its Ollama models (research E28, E33) |
 | Sessions | gVisor (spec 013) | the same; a host that cannot run gVisor refuses every coding call, and the sandbox's doctor command says why (research E29) |
 | Network for sessions (phase 2b) | the egress proxy | the same service, in every compose file that the platform ships (below); off until the operator turns it on |
-| Pushes from sessions (phase 2c, proposed) | the git proxy, with the platform's GitHub App | the same service, in every compose file that the platform ships; off until the operator turns it on, with a GitHub App that the operator registers for the deployment (below) |
+| Pushes from sessions (phase 2c) | the git proxy, with the platform's GitHub App | the same service, in every compose file that the platform ships; off until the operator turns it on, with a GitHub App that the operator registers for the deployment (below) |
 | The OpenAI-compatible route (phase 1) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below) |
-| Condensation (phase 3) | windows from the managed registry | windows from the deployments' records or the operator's map of model limits (below) |
+| Condensation (phase 3, built 2026-12-19) | windows from the managed registry | windows from the record of the deployment that serves the call, then the operator's map of model limits, else a default (below); the summary call goes to the same server as the Run's calls |
 
 A Run that declares the coding tool with a chat-only route (today the direct DeepSeek Flash route,
 research E32) is refused when its stream is requested, with a fixed text (INV-COD-01).
@@ -126,8 +131,11 @@ deployment takes its window from its deployment's record (`max_model_len`, resea
 map names it; a model that the map does not cap gets 4,096 completion tokens, the cap of Core's
 stateless mode today (research E3). The route lists models and caps completions by these values; a
 coding Run whose Assistant leaves the maximum on Auto asks for the completion cap (FR-021);
-condensation takes the window (context-condensation.md, section 1). A model that has no window
-anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
+condensation takes the window (context-condensation.md, section 1): for a coding Run, the window
+of the deployment that serves the call comes first, as the vLLM worker resolves it, then the map. A
+model that has no window anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation,
+and the env example documents it with the other settings of condensation (phase 3). An Ollama
+server must hold the model's window itself, because Core sends it none (research E51).
 
 ### The self-host stack (`packages/platform`)
 
@@ -139,8 +147,10 @@ anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
   generated one and the development example) gains the service `coding-egress`, which runs the
   proxy from Core's API image on a network of its own (`coding_egress_network`), not the one network
   that every service shares (research E29), with the volume `coding_egress` for the sessions'
-  sockets (the sandbox mounts it read-only) and the volume `coding_egress_ca` for its CA, and only
-  its own settings; the sandbox service gains that mount and the name `CODING_EGRESS_RUN_DIR`
+  sockets (the sandbox mounts it read-only), the volume `coding_egress_control` for the control
+  socket on which Core opens each session's socket (the API mounts it and no other service does,
+  tasks T059) and the volume `coding_egress_ca` for its CA, and only its own settings; the sandbox
+  service gains the first mount and the name `CODING_EGRESS_RUN_DIR`, the API the second
   (INV-COD-14 checks every such file, and finds any other compose file that starts the sandbox). The
   proxy creates the CA in its own volume on its first start with network on and never overwrites it,
   so the launcher (`pdavid`) needs no change (research D45). The env examples document the switches,
@@ -149,23 +159,32 @@ anywhere gets `CODING_DEFAULT_CONTEXT_WINDOW` (32,768) for condensation.
   services deploy are found in its registry (research E33); a model of the stack's own vLLM or
   Ollama server (the overlays, research E28) is listed in `MODEL_LIMITS`; the operator turns on
   `local` in `OPENAI_COMPAT_SOURCES`.
-- A stack without the proxy, or whose sandbox lacks the mount, gives its sessions no network: they
-  fail closed, each `terminal` result of a session that asked for network says
-  `[network: not available]`, and the sandbox service says at start-up that no egress proxy answers.
-- Phase 2c (proposed): every compose file that the platform ships gains the service `coding-git`,
-  which runs the git proxy from Core's API image on a network of its own (`coding_git_network`),
-  with the volume `coding_git` for the sessions' git sockets (the sandbox mounts it read-only) and
-  the volume `coding_git_control` for its control socket, which the API mounts and no other service
-  does; the API also mounts the files of the operator's app (its private key and client secret).
+- A stack without the proxy, or whose sandbox or API lacks its mount, gives its sessions no network:
+  they fail closed, each `terminal` result of a session that asked for network says
+  `[network: not available]`, the sandbox service says at start-up that no egress proxy answers,
+  and the API logs the same at each admission that asks for network.
+- Phase 2c: every compose file that the platform ships, and the generated one, has the service
+  `coding-git`, which runs the git proxy from Core's API image on a network of its own
+  (`coding_git_network`), with the volume `coding_git` for the sessions' git sockets (the sandbox
+  mounts it read-only, at `CODING_GIT_RUN_DIR`) and the volume `coding_git_control` for its control
+  socket, which the API mounts and no other service does. No shipped file mounts the files of the
+  operator's app: the operator adds that mount to the `api` service alone, read-only (research D61).
   The env examples document the switches, the app's settings and the bounds, with git off. As for
   the egress proxy, the launcher needs no change, and an upgraded stack's local compose copy needs
   the API's and the sandbox's new mounts by hand (research E45).
+- Phase 3: no service, volume, mount or network. The env examples document the five settings of
+  condensation with their defaults, which the API reads from `.env`; nothing needs to be set. The
+  shipped Ollama overlay sets no context length, so an operator who runs coding Runs on its models
+  sets Ollama's own `OLLAMA_CONTEXT_LENGTH` to at least the model's window (research E51).
 - An upgraded stack keeps its local copy of the compose file: the launcher's reconciliation adds the
   new service, volumes, network and environment names in its overlay, but never an item of a list
   of an existing service, on purpose (research E45). The operator adds the sandbox's two volume lines
   by hand (`coding_workspaces:/app/coding_workspaces` of phase 2a and
-  `coding_egress:/run/coding-egress:ro` of phase 2b), or starts from the packaged file; until then
-  workspaces stay in the sandbox container and sessions have no network.
+  `coding_egress:/run/coding-egress:ro` of phase 2b) and the API's line
+  `coding_egress_control:/run/coding-egress-control` (tasks T059), or starts from the packaged file;
+  until then workspaces stay in the sandbox container and sessions have no network. A stack that
+  ran phase 2b before T059 keeps running, but its sessions have no network until the API and the
+  proxy mount `coding_egress_control`.
 
 ### A deployment with a compose file of its own (phase 2b)
 
@@ -178,6 +197,9 @@ without network. To give them the allow-list:
 
    ```yaml
    services:
+     api:
+       volumes:
+         - coding_egress_control:/run/coding-egress-control   # added: where Core opens sockets
      sandbox:
        volumes:
          - coding_egress:/run/coding-egress:ro      # added
@@ -197,25 +219,35 @@ without network. To give them the allow-list:
        tmpfs: [/tmp]
        volumes:
          - coding_egress:/run/coding-egress
+         - coding_egress_control:/run/coding-egress-control
          - coding_egress_ca:/var/lib/coding-egress-ca
-       environment: [CODING_EGRESS_ENABLED, CODING_EGRESS_RUN_DIR, CODING_EGRESS_CA_CERT_FILE,
-         CODING_EGRESS_CA_KEY_FILE, CODING_EGRESS_REQUESTS_PER_MINUTE, CODING_EGRESS_MAX_CONNECTIONS,
-         CODING_EGRESS_BYTES_IN, CODING_EGRESS_BYTES_OUT, CODING_EGRESS_REQUEST_SECONDS]
+       environment: [CODING_EGRESS_ENABLED, CODING_EGRESS_RUN_DIR, CODING_EGRESS_CONTROL_DIR,
+         CODING_EGRESS_CA_CERT_FILE, CODING_EGRESS_CA_KEY_FILE, CODING_EGRESS_REQUESTS_PER_MINUTE,
+         CODING_EGRESS_MAX_CONNECTIONS, CODING_EGRESS_BYTES_IN, CODING_EGRESS_BYTES_OUT,
+         CODING_EGRESS_REQUEST_SECONDS, CODING_EGRESS_PRIVATE_ORIGINS,
+         CODING_EGRESS_PRIVATE_CA_FILE]
        dns: [1.1.1.1, 8.8.8.8]
        networks: [coding_egress_network]
    volumes:
      coding_egress:
+     coding_egress_control:
      coding_egress_ca:
    networks:
      coding_egress_network:
        driver: bridge
    ```
 
-   No other service joins `coding_egress_network` or mounts the two volumes, and the proxy gets no
-   `env_file`. The API reads the switches and the lists (`CODING_EGRESS_ENABLED`,
-   `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS`, `CODING_EGRESS_DEFAULT_HOSTS`,
-   `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS`) from its own configuration.
-3. `docker compose up -d --no-deps sandbox coding-egress`, then, to turn network on,
+   No other service joins `coding_egress_network`; beside the proxy, only the sandbox mounts
+   `coding_egress`, only the API mounts `coding_egress_control`, and nothing mounts
+   `coding_egress_ca`; the proxy gets no `env_file`. The API reads the switches and the lists
+   (`CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS`,
+   `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS`),
+   the operator's private origins (`CODING_EGRESS_PRIVATE_ORIGINS`, which the proxy reads too) and
+   `CODING_EGRESS_CONTROL_DIR` from its own configuration. A deployment with private origins (tasks
+   T058) mounts the file of its CA for them into the proxy alone, read-only, names it in
+   `CODING_EGRESS_PRIVATE_CA_FILE`, and gives the proxy any internal name that public resolvers do
+   not know with `extra_hosts`, all in its own override; the shipped files hold none of these.
+3. `docker compose up -d --no-deps api sandbox coding-egress`, then, to turn network on,
    `CODING_EGRESS_ENABLED=true` for the API and the proxy and `CODING_EGRESS_OWNERS` with the first
    owners (the rollout of section 4 of egress-and-abuse.md), and `up -d --no-deps api coding-egress`.
 4. **Read-only checks**, which print names, never values:
@@ -226,13 +258,15 @@ without network. To give them the allow-list:
    s = json.load(sys.stdin)["services"]; e = s["coding-egress"]
    print(e.get("user"), e.get("cap_drop"), sorted(e.get("cap_add") or []), e.get("read_only"), sorted(e["networks"]))
    print(sorted(e.get("environment") or {}), "env_file" in e)
-   print(sorted(v["target"] for v in s["sandbox"].get("volumes") or []))'
+   print(sorted(v["target"] for v in s["sandbox"].get("volumes") or []))
+   print(sorted(v["target"] for v in s["api"].get("volumes") or []))'
    # Its log: "ready" with network on, "off" without; never a value.
    docker logs --tail 5 <the proxy's container>
    # Its network has no other member.
    docker network inspect <project>_coding_egress_network --format '{{range .Containers}}{{println .Name}}{{end}}'
-   # The sandbox sees the proxy's control socket.
+   # The sandbox sees the sessions' sockets and its own control socket; the API sees Core's.
    docker exec <the sandbox's container> ls /run/coding-egress
+   docker exec <the API's container> ls /run/coding-egress-control
    ```
 
 5. **Credentials.** None to rotate: the proxy gets no credential of the platform, the sandbox gains
@@ -242,21 +276,27 @@ without network. To give them the allow-list:
 6. **Rollback.** `CODING_EGRESS_ENABLED=false` for the API and the proxy (no session gets network,
    and an Assistant that declares it can be updated only with `network` removed), or the compose file
    from its copy and `docker compose up -d --no-deps sandbox` (sessions fail closed), then
-   `docker compose rm -sf coding-egress`. The two volumes may stay; removing `coding_egress_ca`
+   `docker compose rm -sf coding-egress`. The three volumes may stay; removing `coding_egress_ca`
    removes the CA.
 
-### Pushes for a deployment with a compose file of its own (phase 2c, proposed)
+### Pushes for a deployment with a compose file of its own (phase 2c)
 
 Git stays off until the operator turns it on, so a deployment that does nothing keeps sessions that
-cannot push. The build of phase 2c will carry the final steps, as the constitution's development
-workflow asks of a control that lives in deployment configuration; as designed:
+cannot push. The steps, as the constitution's development workflow asks of a control that lives in
+deployment configuration:
 
 1. **Images and the app.** The API and sandbox images of the release that carries phase 2c (the git
    proxy is Core's code in the API image; the sandbox image's coding root has the `/run/git` mount
-   point). Register a GitHub App for the deployment: repository permissions Contents (read and
-   write) and nothing else (Metadata read comes with it), no webhook, no device flow, the callback
-   address of the client's link page, and installation on the accounts that should use it. Generate
-   its private key and a client secret, and store both as files that only the API mounts.
+   point). Git also needs the ORM release that carries the tables of phase 2c in the API's image
+   (data-model.md, "Tables of phase 2c"); with an older one the API logs that git stays off. Run the
+   database migrations of the release (`b823c6d0a89a` adds the two tables). Register a GitHub App for
+   the deployment: repository permissions Contents (read and write) and nothing else (Metadata read
+   comes with it), or, for owners to open pull requests from their sessions' branches, also Pull
+   requests (read and write) (git-push.md, section 10; an installation approves a permission added
+   later before tokens have it), no webhook, no device flow, the callback address of the client's link page, and
+   installation on the accounts that should use it. Generate its private key and a client secret,
+   and store both as files in a directory that only the API mounts (`private-key.pem` and
+   `client-secret`).
 2. **The exact change** to the compose file (or its override), the same as the shipped files:
 
    ```yaml
@@ -264,8 +304,7 @@ workflow asks of a control that lives in deployment configuration; as designed:
      api:
        volumes:
          - coding_git_control:/run/coding-git-control                       # added
-         - ./secrets/github-app.pem:/run/secrets/github-app.pem:ro           # added, the app's key
-         - ./secrets/github-app-client-secret:/run/secrets/github-app-client-secret:ro  # added
+         - ./secrets/coding-git:/run/secrets/coding-git:ro                   # added, the app's files
      sandbox:
        volumes:
          - coding_git:/run/coding-git:ro                                      # added
@@ -302,8 +341,10 @@ workflow asks of a control that lives in deployment configuration; as designed:
    No other service joins `coding_git_network` or mounts the two volumes, and the proxy gets no
    `env_file` and no file of the app. The API reads the switches, the app's settings and the prefix
    (`CODING_GIT_ENABLED`, `CODING_GIT_OWNERS`, `CODING_GIT_DENIED_OWNERS`,
-   `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_GITHUB_*`, `CODING_GIT_AUTHOR_*`) from its own
-   configuration.
+   `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_GITHUB_*`, with the two files as
+   `CODING_GIT_GITHUB_PRIVATE_KEY_FILE=/run/secrets/coding-git/private-key.pem` and
+   `CODING_GIT_GITHUB_CLIENT_SECRET_FILE=/run/secrets/coding-git/client-secret`, and
+   `CODING_GIT_AUTHOR_*`) from its own configuration.
 3. `docker compose up -d --no-deps api sandbox coding-git`; then, to turn git on,
    `CODING_GIT_ENABLED=true` for the API and the proxy, `CODING_GIT_OWNERS` with the first owners,
    and `up -d --no-deps api coding-git`.
@@ -321,11 +362,12 @@ workflow asks of a control that lives in deployment configuration; as designed:
    or the compose file from its copy and `docker compose up -d --no-deps api sandbox`, then
    `docker compose rm -sf coding-git`. Links and bindings stay in the database, unused.
 
-Measured: the CI job `image` runs the shipped compose file's proxy service with the real internet
-(egress-and-abuse.md, section 8). Not run: a deployment's own compose file, Docker Engine before
-28.0, rootless Docker and Docker Desktop.
+Measured: the CI job `image` runs the shipped compose file's egress proxy service with the real
+internet (egress-and-abuse.md, section 8), and its git proxy service against GitHub (git-push.md,
+section 9). Not run: a deployment's own compose file, Docker Engine before 28.0, rootless Docker and
+Docker Desktop.
 
-## 5. The CLI (a later phase)
+## 5. The CLI (built on 2026-12-19, task T044)
 
 A reference command-line client in the SDK package, a thin layer over sections 2 and 3:
 
@@ -351,26 +393,63 @@ workspace.
 With phase 2c the CLI may offer `--push` for a repository whose remote is on GitHub: it creates the
 workspace from that repository instead of uploading it, declares `git` `push`, and at the end prints
 the session's branch for the user to fetch and review instead of applying a diff. The CLI itself
-still never commits or pushes.
+still never commits or pushes. With `--pull-request` as well (task T074), once the Run completes it
+asks Core for a pull request from the session's branch into the repository's default branch, which
+Core opens with the operator's app (git-push.md, section 10), and prints its address.
 
-## 6. Editors
+As built (research D77):
+
+- Settings: the SDK's `ENTITIES_API_KEY` and `ENTITIES_BASE_URL`; the model from `--model`, else
+  `PROJECTDAVID_CODE_MODEL`, else the one last used with that deployment. What the CLI remembers
+  (the model, its Assistants, the thread of each directory, the diffs) is in a file of the user's
+  own under `$XDG_STATE_HOME/projectdavid-code` (`PROJECTDAVID_CODE_HOME`), kept apart per base URL
+  and key; no key is stored.
+- One Assistant for each kind of declaration (build or plan, with or without `network` and
+  `git`), created on first use and reused; a Run takes its model from its request.
+- The transcript goes to standard output: the model's text, `$ <command>` with its output,
+  `[<operation>] <path>` for a file_editor call, each edit's diff, and what is worth saying of a
+  call's end (`[exit 1]`, `[refused]`, `[output cut]`, `[network refused: <host>]`,
+  `[push pushed: <branch> <old>..<new>]`); notices and the question go to standard error.
+- `-y` (`--yes`) applies without asking. With no terminal to ask and no `--yes`, nothing is
+  applied, and the diff stays where the CLI said.
+- A thread's diff holds every change since the workspace's import, so after `--continue` the part
+  applied before is taken back first and put back if the new diff does not apply; a checkout whose
+  files changed since refuses the new diff and stays as it is.
+- `--push` takes the current branch's upstream remote (else `origin`), on GitHub, and the upstream
+  branch as the base; it needs build mode and a new thread.
+- `--pull-request` goes with `--push` only, and not with `--acp`. After a Run that completed, it
+  asks for the pull request, titled with the request's first line (cut to 256 characters) and with
+  the request as its text (cut to 65,536), and prints `Opened pull request #<n> from <branch> into
+  <base>: <address>`, or `Already open: ...` for one that was (as after `--continue`), or Core's
+  text when none could be opened. After a Run that did not complete it asks for none.
+- A session leaves no file in the owner's Files: the packed checkout and each turn's exported diff
+  are deleted once Core has used them (research E54). The thread stays, and so does its workspace
+  until the workspace expires, for `--continue`.
+- Exit codes: 0 when the Run completed, 1 when it did not, a diff did not apply or `--pull-request`
+  got no pull request, 2 for a usage error, 130 when interrupted.
+
+## 6. Editors (the ACP mode built on 2026-12-19, task T046)
 
 The step after the CLI (decided on 2026-12-17, research D35 and M16): an Agent Client Protocol mode
 of the same CLI, `projectdavid-code --acp`, which an editor starts as its agent and talks to over
-stdio (ACP v1, through the protocol's Python SDK, research O15).
+stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent-client-protocol`
+1.x, the optional dependency `projectdavid[acp]`, research O33 and D78).
 
-| ACP | The coding agent |
+| ACP | The coding agent (as built) |
 |---|---|
-| `initialize`, `session/new` | the CLI's start: pack the editor's working directory, create or continue the thread, import the workspace |
-| `session/set_mode` | `plan` or `build`, the Assistant's coding mode |
-| `session/prompt` | a message on the thread and a Run; `session/cancel` closes the stream, which cancels the Run (research E31) |
-| `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`, `read` or `edit` for `file_editor`), its `coding_output` as text content, its `coding_edit` as a diff, its `coding_result` as the call's status |
-| `session/request_permission`, then `fs/write_text_file` | at the end, the exported diff is applied to the editor's files only after the user accepts; nothing is committed or pushed |
+| `initialize`, `session/new` | the CLI's start: pack the session's directory (the repository it is in) into the workspace of a new thread; the session's id is the thread's. No `session/load`: each session starts a new thread, and `--continue` does not go with `--acp` |
+| `session/set_mode` | `build` (the first mode, or `plan` with `--plan`) or `plan`, the coding mode of the session's next Runs; `--network` declares the allow-listed network for all of them |
+| `session/prompt` | the prompt as a message on the thread (a link to a file of the session's directory becomes its path in the workspace) and a Run; `session/cancel` closes the stream, which cancels the Run (research E31), and the prompt ends as `cancelled` |
+| `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`; for `file_editor`, `read` for a view and `edit` for a change, with the file's location here), a command's `coding_output` as text content, a `coding_edit` as a diff in text content, and its `coding_result` as `completed` or `failed` (a refusal, a failure or an exit code other than 0) |
+| `session/request_permission`, then `git apply` | in build mode, the workspace's changes as one `edit` tool call with each file's text before and after; applied only after the user allows it, all of them or none, and nothing is committed or pushed. An editor that can read files is asked for the buffers of the files that would change, and nothing is applied while one has changes that are not saved |
 
 - Reach (research O16, O17): Zed and JetBrains IDEs natively, Neovim and Emacs through plugins, and
   VS Code, Cursor and Windsurf through the ACP client extensions on the Marketplace and Open VSX.
-- The work still runs in the platform's session sandbox; the editor's own terminal and file reads
-  (`terminal/*`, `fs/read_text_file`) are not used by the agent.
+- The work still runs in the platform's session sandbox; the editor's own terminal, its MCP servers
+  and its file writes (`terminal/*`, `fs/write_text_file`) are not used, and its file reads only to
+  see unsaved buffers (D78). The editor starts the command with the CLI's settings in its
+  environment (`ENTITIES_API_KEY`, `ENTITIES_BASE_URL`) and its arguments (`--acp`, `--model`); a
+  missing key or model ends it at once, with the CLI's message on standard error.
 - An agent that runs inside the editor and needs only models uses the OpenAI-compatible route
   (section 1).
 - Later, if needed: a VS Code extension over the CLI's event stream, for VS Code, Cursor and

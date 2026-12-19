@@ -138,6 +138,10 @@ class StreamingMixin:
         normalizer_options = (
             {"native_only": True} if getattr(self, "NATIVE_STREAM_ONLY", False) else {}
         )
+        if getattr(self, "_coding", None):
+            # A coding Run's cut-off reply reaches the engine, which answers its calls with
+            # the cut-off rule's text instead of failing the Run (INV-COD-11).
+            normalizer_options["cut_off_calls"] = True
         async with aclosing(raw_stream):
             async with asyncio.timeout(
                 max(0, deadline - time.time()) if deadline else None

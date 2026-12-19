@@ -69,6 +69,13 @@ What the code enforces:
   block of Core's tool protocol in its assistant turn and each run of results as one user turn
   named after its tool, before any family template runs; while a model writes its calls, the end
   of each call closes its block (PI-17; GAP-46 and GAP-47 closed 2026-12-18).
+- A run's context, when its history passes what the model's window holds, keeps the thread's first
+  user message (the task), the run's own request and only whole tool exchanges, the newest one
+  among them (PI-19). A run that declares the coding tool is condensed by the engine
+  ([016](../016-coding-agent/data-model.md)): its summaries are messages of the thread, role
+  `user`, with the metadata key `condensation`, which only the engine writes. Every other run goes
+  through the legacy truncation (`ConversationTruncator`), which leaves out the oldest messages
+  first and may cut through an exchange (GAP-53, open).
 - One non-terminal run per thread (INV-RUN-01), at admission and when a finished run resumes;
   the terminal statuses are `completed`, `failed`,
   `cancelled` and `expired`. `cancelling` exists in the vocabulary without special handling in

@@ -101,3 +101,7 @@ killed, no gap open.
 **Checkpoint (2026-12-18)**: 12 invariants proved by 36 test functions, 56 of 56 identity mutants
 killed, GAP-50 closed, no gap open. That the drain and a late end exclude each other under MySQL's
 row locks stays reviewed, not proved, until the harness of 001 T043 exists.
+
+## Phase 6: Erasure and the coding agent's git (spec 016, phase 2c)
+
+- [X] T016 Record what erasure does to the coding agent's git: the quarantine closes the git sockets of the owner's coding sessions, which revokes their tokens, and the later step deletes the owner's linked GitHub account and their workspaces' repository bindings before the threads; the rules are INV-COD-22 and INV-COD-23 in the context `coding` (016: T062, T068) [done 2026-12-19]

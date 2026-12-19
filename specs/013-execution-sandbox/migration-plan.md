@@ -491,4 +491,30 @@ The exact change for a deployment with a compose file of its own, its read-only 
 credentials (none to rotate) and the rollback are in
 [016 clients-and-self-hosting.md](../016-coding-agent/contracts/clients-and-self-hosting.md),
 section 4. An upgraded stack of the platform package needs the sandbox's mount by hand, because the
-launcher's reconciliation adds no item to a list of an existing service (016 research E45).
+launcher's reconciliation adds no item to a list of an existing service (016 research E45). Since
+016 T059 the API also mounts the proxy's control socket for Core
+(`coding_egress_control:/run/coding-egress-control`), which the sandbox never does: Core opens each
+session's socket there, and a stack whose API lacks that mount gives its sessions no network. Since
+016 T058 the proxy's environment list also names `CODING_EGRESS_PRIVATE_ORIGINS` and
+`CODING_EGRESS_PRIVATE_CA_FILE`, both empty by default, so a deployment that sets neither changes
+nothing; one that lists private origins sets the first in `.env` (the API reads it as well) and puts
+the CA file's mount and any internal name (`extra_hosts`) on the proxy in its own override. Its
+read-only check is the proxy's start-up line that counts the private networks it reaches; its
+rollback is to empty the setting and restart the API and the proxy.
+
+## 11. The coding sessions' git proxy (2026-12-19)
+
+Phase 2c of the coding agent ([016](../016-coding-agent/contracts/git-push.md)) adds one more
+service to every compose file that the platform ships, `coding-git`, which runs Core's code from the
+API image on a network of its own, and gives the sandbox container one read-only mount of the git
+proxy's sockets (`coding_git:/run/coding-git:ro`) and one listed name (`CODING_GIT_RUN_DIR`). The
+API mounts the proxy's control socket (`coding_git_control:/run/coding-git-control`), which the
+sandbox never does. The sandbox container stays on `sandbox_network` with nothing else; its second
+way out is those sockets, through which only each coding session's git traffic with its own
+repository passes. Git is off until the operator registers a GitHub App, mounts its key and client
+secret into the API alone and turns git on. The exact change for a deployment with a compose file of
+its own, its read-only checks, the credentials (the app's key and client secret, which the operator
+creates and can rotate in the app's settings) and the rollback are in
+[016 clients-and-self-hosting.md](../016-coding-agent/contracts/clients-and-self-hosting.md),
+section 4. An upgraded stack of the platform package needs the API's and the sandbox's mounts by
+hand, as for section 10 (016 research E45).

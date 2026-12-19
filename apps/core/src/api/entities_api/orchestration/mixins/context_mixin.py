@@ -873,6 +873,12 @@ class ContextMixin:
         managed_vision = getattr(
             self, "MANAGED_BEDROCK", False
         ) is True and is_managed_vision_model(getattr(self, "_inference_model", None))
+        if coding and trunk and not synthesis:
+            # A coding Run's context is condensed instead of truncated (spec 016 phase 3,
+            # INV-COD-12, INV-COD-13): the task, the request and whole tool exchanges stay.
+            return await self._condensed_coding_context(
+                system_msg, thread_id, managed_vision=managed_vision
+            )
         if managed_vision:
             owner_id = getattr(self, "_run_user_id", None)
             if not isinstance(owner_id, str) or not owner_id.strip():

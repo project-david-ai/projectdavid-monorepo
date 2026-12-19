@@ -6,7 +6,7 @@ and `file_editor` tools (MIT, research O1), because they are proven and familiar
 on agent trajectories; the semantics below are Project David's. Rules: INV-COD-01 and INV-COD-06 to
 INV-COD-11 ([proposed-invariants.md](proposed-invariants.md)). Sessions and workspaces:
 [workspace-session.md](workspace-session.md). Network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md).
-Pushes to the workspace's own repository (phase 2c, designed on 2026-12-19, not built):
+Pushes to the workspace's own repository (phase 2c, built on 2026-12-19):
 [git-push.md](git-push.md).
 
 ## 1. Declaration
@@ -26,7 +26,7 @@ An Assistant declares the coding tool in its `tools`:
 | `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
 | `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact host names of the owner |
-| `git` | optional, phase 2c (proposed): `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` (git-push.md, section 3) |
+| `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` (git-push.md, section 3) |
 
 Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
 and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
@@ -203,9 +203,12 @@ outcome only (INV-COD-10).
 
 - **Cut-off calls (INV-COD-11).** If the provider ended the reply because of its completion budget
   (`finish_reason` `length`) and the reply carries a tool call, no call of that reply is executed;
-  the model gets the fixed text above and the turn counts against the budget. A stream that
-  requires native tool calls refuses such a reply itself, before the engine sees a call, and the
-  Run fails (research E42, tasks T055).
+  the model gets the fixed text above and the turn counts against the budget. The engine learns
+  the finish reason whatever the worker: from the managed transport's own path, or from the last
+  frame of the stream normaliser that a worker passes on (research E52). A stream that requires
+  native tool calls hands a coding Run's cut-off reply to the engine, with each call's arguments
+  only when they are a complete JSON object, and still refuses the cut-off reply of every other
+  Run (research E42 and D74, tasks T055).
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
   (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the

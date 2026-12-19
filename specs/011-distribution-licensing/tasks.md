@@ -45,6 +45,9 @@ period: an offline check cannot prevent that.
 ## Phase 3: The coding agent's services in the self-host stack (spec 016)
 
 - [X] T008 Record the self-host stack's coding services: the sandbox's workspaces' volume (016 phase 2a, T054) and the egress proxy's service, network and volumes (016 phase 2b, T037), and what an upgraded stack's reconciliation adds and leaves to the operator (016 research E45) [done 2026-12-19: spec.md, Assumptions; no rule of this context changes]
+- [X] T009 Record the git proxy of coding sessions in the self-host stack: the service `coding-git`, its network and its two volumes, the API's and the sandbox's mounts, the app's files that the operator mounts into the API alone, git off by default, and what an upgraded stack's reconciliation leaves to the operator (016 phase 2c, T070) [done 2026-12-19]
+- [X] T010 Record the egress proxy's control socket for Core in the self-host stack: the volume `coding_egress_control`, mounted by the API and the proxy alone, where Core opens each coding session's egress socket (016 T059), and the API's mount that an upgraded stack's reconciliation leaves to the operator (016 research E45) [done 2026-12-19: spec.md]
+- [X] T011 Record the egress proxy's two settings for the operator's private origins in the self-host stack: `CODING_EGRESS_PRIVATE_ORIGINS` and `CODING_EGRESS_PRIVATE_CA_FILE` in the proxy's environment list and the `.env` example, empty by default, with the CA file and any internal name in the operator's own compose override (016 T058) [done 2026-12-19: spec.md]
 
 ## Dependencies and execution order
 

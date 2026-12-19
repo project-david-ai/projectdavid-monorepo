@@ -157,6 +157,11 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   of admitted work is not new work. A call whose process died leaves its attempt `streaming`: an
   operator closes it with `python -m src.api.entities_api.daemons.recover_inference_attempts`
   (a dry run unless `--confirmed-inactive`) after checking that it cannot run (PI-18, PI-04).
+- Erasure and the coding agent's git (016 phase 2c): the quarantine closes the git sockets of the
+  owner's coding sessions at once, which revokes their tokens, and the erasure's later step deletes
+  the owner's linked GitHub account and the repository bindings of their workspaces, before the
+  threads they point at. A link holds the account's id and login, never a token, so nothing else of
+  the owner's GitHub account is kept (016: INV-COD-22, INV-COD-23).
 - Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own

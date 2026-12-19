@@ -108,3 +108,29 @@ Full model: [data-model.md](data-model.md).
   `read_only`, which makes a key that may only read (INV-AUT-11); the SDK does not send it yet
   (adding it releases the package, 015 research, M12). No status and no route is added, and PI-11
   is unchanged.
+- The coding agent ([016](../016-coding-agent/contracts/clients-and-self-hosting.md)) adds no
+  status either. Its SDK surface is the workspaces client and the typed events of a Run's coding
+  frames (phase 2a; the mapping is INV-COD-18, in the context `coding`), `refused_hosts` in
+  `CodingResultEvent` (phase 2b) and, since phase 2c (2026-12-19), `client.git` for the owner's
+  linked GitHub account (`start_github_link`, `complete_github_link`, `retrieve_github_link`,
+  `delete_github_link`), `workspaces.create_from_repository` and `pushes` in `CodingResultEvent`
+  (each push's branch, outcome and commit ids). Like the workspaces client, the git client is
+  synchronous; it never sees a token, since the sign-in's code goes to Core, which keeps none.
+  They reach users with the next release of the `projectdavid` package; an older SDK keeps
+  working, since Core's answers and frames only gain fields.
+- The package also ships the coding agent's command-line client (016 T044 and T046, 2026-12-19):
+  the console script `projectdavid-code` (`projectdavid.cli.code`) and its Agent Client Protocol
+  mode for editors (`projectdavid.cli.acp_agent`, behind the optional `acp` extra, which also
+  joins the `dev` extra so that CI tests it). With them come `workspaces.download_diff_bytes` (a
+  diff as it is, for binary patches) and a change to `stream_inference_response`: a stream that
+  Core refuses now raises with Core's text in its response, where the response had no body before.
+  `workspaces.upload_directory` and `workspaces.download_diff` now delete the file that each made
+  for its own use (the uploaded archive, the exported diff) once Core has answered; before, every
+  call left one in the owner's Files (016 research E54). No status and no route is added, and PI-11
+  is unchanged.
+- Pull requests from a coding session's branch (016 T074, 2026-12-19): `workspaces.open_pull_request`
+  asks Core to open one on GitHub from the workspace's branch (Core's route
+  `POST /v1/threads/{thread_id}/workspace/pull-request`, INV-COD-25 in the context `coding`) and
+  answers its number, address, branches and whether it was opened or found open; the CLI's
+  `--pull-request` uses it after a Run with `--push`. The SDK never sees a token for it. No status
+  is added, and PI-11 is unchanged.

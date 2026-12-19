@@ -207,3 +207,13 @@ its tool, on the Run path and on the route, and a call whose arguments encode no
 sent. GAP-51 is closed with 2 test functions and 4 required mutants. T048: a Run whose Assistant
 sets `top_p` reaches Ollama with it instead of failing. T009 (the MySQL admission race) stays open
 on purpose.
+
+## Phase 11: A long run keeps its task (a process invariant that the coding agent's phase 3 found)
+
+- [X] T049 MEDIUM [US7]: catalogue PI-19 (process invariant; spans runs, conversation and coding; partial) and GAP-53 (medium, open) in `tests/invariants/invariants.yaml`: every context that a run sends its model keeps the task, the request and whole tool exchanges, the newest one among them, within the window; coding runs keep it by the condensation of 016 (INV-COD-12), and ordinary runs, still cut by the legacy truncation, do not (it leaves out the oldest messages first, counts message text only, may cut through an exchange and, for a worker given no settings, truncates at 128,000 tokens times 0.8 whatever the model's window); prove it in `tests/invariants/test_coding_condensation.py`, with the ordinary run's proof as GAP-53's strict expected failure, and require the mutant M-PI19-01, per FR-012 and PI-19 [done 2026-12-19; GAP-53 stays open by decision until the maintainers decide 016 research M11] (016: T041; 001: T102)
+- [X] T050 LOW: bring the counts (spec.md, plan.md, this file, the 001 documents, the contracts) in line with T049 [done 2026-12-19: this context has 12 invariants, 35 test functions and 81 required mutants, and one open gap]
+
+**Checkpoint (2026-12-19, a long run's context)**: T049 and T050 done. PI-19 is partial: a coding
+run keeps its task, its request and whole exchanges, and an ordinary run's proof is GAP-53's strict
+expected failure, which turns into an unexpected pass, and fails the suite, when the legacy
+truncation is fixed or replaced. T009 (the MySQL admission race) stays open on purpose.

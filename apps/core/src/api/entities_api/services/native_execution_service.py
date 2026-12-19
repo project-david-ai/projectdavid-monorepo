@@ -1117,6 +1117,28 @@ class NativeExecutionService:
             ),
         )
 
+    async def get_identified_messages(
+        self,
+        thread_id: str,
+        *,
+        strict_images: bool = False,
+        expected_owner_id: Optional[str] = None,
+    ) -> list:
+        """The LLM path's messages with their ids and roles: (id, role, payload) each.
+
+        FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3).
+        """
+        return await run_tracked_sync(
+            self.message_svc.get_identified_messages_internal,
+            thread_id,
+            strict_images=strict_images,
+            **(
+                {"expected_owner_id": expected_owner_id}
+                if expected_owner_id is not None
+                else {}
+            ),
+        )
+
     async def hydrate_messages(
         self, msgs: list, *, owner_id: Optional[str] = None
     ) -> list:

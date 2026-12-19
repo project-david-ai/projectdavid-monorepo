@@ -1,9 +1,9 @@
 # Quickstart: the coding agent
 
-Phases 1, 2a and 2b are built (sections 1 to 3; the route runs once the operator turns it on, and a
-coding Run needs gVisor in the sandbox, as the Code Interpreter does by default). Each later
-section, and phase 2c in section 3 (designed on 2026-12-19), says how a phase will be used and
-checked once it is built, so that the design can be judged against real use.
+Phases 1 to 2c are built (sections 1 to 3; the route runs once the operator turns it on, a coding
+Run needs gVisor in the sandbox, as the Code Interpreter does by default, and git needs the
+operator's GitHub App). Each later section says how a phase will be used and checked once it is
+built, so that the design can be judged against real use.
 
 ## 1. What can be checked today
 
@@ -116,8 +116,9 @@ Every compose file that the platform ships runs the egress proxy (`coding-egress
 with network off. The operator sets `CODING_EGRESS_ENABLED=true` for the API and the proxy and names
 the owners who may use it (`CODING_EGRESS_OWNERS`, `*` for everyone), then restarts both; the proxy
 creates the deployment's egress CA in its own volume on that first start. A deployment with its own
-compose file adds the service first ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md),
-section 4). The owner then declares:
+compose file adds the service, and the API's mount of the proxy's control socket for Core, first
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4); an
+upgraded stack whose API lacks that mount gives its sessions no network. The owner then declares:
 
 ```json
 {"type": "coding", "mode": "build", "network": "allowlist"}
@@ -133,15 +134,24 @@ internet, `cd apps/core && python tests/sandbox_isolation/coding_network.py` onc
 exists, never on a host where the stack serves
 ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
 
-### Phase 2c: let the session push its branch (designed, not built)
+### Phase 2c: let the session push its branch
 
 The operator registers a GitHub App for the deployment (Contents read and write, nothing else, no
-webhook), gives the API its key and client secret as files, sets `CODING_GIT_ENABLED=true` and the
+webhook, and Pull requests read and write when owners may ask Core to open pull requests from their
+sessions' branches; its callback address is the page of the operator's client that completes the
+link), puts
+its key and client secret in files that only the `api` service mounts, read-only (research D61),
+sets in the `.env` the app's id, slug and client id, the two file paths, the commits' agent
+identity (`CODING_GIT_AUTHOR_NAME`, `CODING_GIT_AUTHOR_EMAIL`), `CODING_GIT_ENABLED=true` and the
 first owners in `CODING_GIT_OWNERS`, and restarts the API and the git proxy
-([contracts/git-push.md](contracts/git-push.md), section 2;
-[contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4). An owner
-installs the app on the repository, links their GitHub account once, and creates the thread's
-workspace from the repository:
+([contracts/git-push.md](contracts/git-push.md), sections 2 and 6;
+[contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4). A
+deployment with a compose file of its own adds the `coding-git` service, its network and its two
+volumes, and the two mounts of the API and the sandbox, as that section's steps say. The API's image
+pins the ORM release that it was built with: git stays off for every session until an ORM release
+that carries the two tables of phase 2c is pinned, and the API's log says so at start-up (data
+model, "Tables of phase 2c"). An owner installs the app on the repository, links their GitHub
+account once, and creates the thread's workspace from the repository:
 
 ```python
 link = client.git.start_github_link()            # open link["authorize_url"] in a browser
@@ -159,7 +169,14 @@ In the session the workspace is a clone on the branch `projectdavid/fix-parser`;
 and runs `git push`, which creates the branch on GitHub or fast-forwards it, and the call's
 `coding_result` names the push. A tag, another branch, a deletion, a forced push or a push to
 another repository is refused, and git prints the reason. The owner reviews the branch and opens a
-pull request from it.
+pull request from it, on GitHub or through Core when the deployment's app has the Pull requests
+permission (tasks T074; the session itself cannot):
+
+```python
+client.workspaces.open_pull_request(thread.id, "Fix the parser", body="It drops the last token.")
+# {"number": 7, "url": "https://github.com/acme/app/pull/7", "head": "projectdavid/fix-parser",
+#  "base": "main", "draft": False, "created": True}
+```
 
 Before turning `push` on for a repository, its owner checks what a push to `projectdavid/**` starts:
 a workflow that runs on a push to any branch runs the agent's commits with the secrets it is given
@@ -167,37 +184,59 @@ a workflow that runs on a push to any branch runs the agent's commits with the s
 give their secrets only to protected environments, as for an outside contributor's branch. The
 session cannot add or change a workflow file: its token has no `workflows` permission.
 
-The proofs, once built: `cd tests/invariants && python -m pytest test_coding_git.py`, the git probes
-of the real-runtime suite, and the CI job `image`'s pushes through the stack's git proxy to a
-stand-in host (contracts/git-push.md, section 9).
+The proofs: `cd tests/invariants && python -m pytest test_coding_git.py`, the git probes of the
+real-runtime suite (`-k git`), and, with Docker and the internet, `cd apps/core && python
+tests/sandbox_isolation/coding_git_network.py` once the sandbox image exists, never on a host where
+the stack serves (contracts/git-push.md, section 9). Before offering git to owners, the operator
+pushes once to a test repository through the deployment's own app, and checks that a change to a
+workflow file is refused (spec.md, SC-013).
 
-## 4. Phase 3: long Runs (planned)
+## 4. Phase 3: long Runs (built on 2026-12-19)
 
 Nothing to switch on: a coding Run condenses when its context reaches 80% of the model's input
 budget. The `context_masked`, `context_summarised` and `context_truncated` events of its attempt say
-when and by how much; a summary also appears as a message of the thread, starting with
-`Summary of the earlier part of this conversation (made by the platform):`. A Run that no longer
-fits ends with the reason code `context_exhausted`.
+when and by how much; a summary also appears as a message of the thread, role `user`, starting with
+`Summary of the earlier part of this conversation (made by the platform):` and carrying the metadata
+key `condensation`, which no client may send (422). A Run that no longer fits ends with the reason
+code `context_exhausted`. Every other Run keeps the legacy truncation (GAP-53, research M11).
 
-## 5. Phase 4: the comparison (planned)
+The operator's settings, read by the API for each call; a value that is not valid is refused, its
+default used and the setting named in the log (contracts/context-condensation.md, section 1):
 
 ```bash
-cd tools/eval/swebench
-python run_arm.py --arm openhands --list dev --base-url https://<core-host>/v1
-python run_arm.py --arm core --list dev --base-url https://<core-host>
-python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified \
-  --predictions_path predictions/openhands.jsonl --max_workers 8 --run_id openhands-dev
-python report.py --prices <operator price table> --out ../../../specs/016-coding-agent/evaluation/
+CODING_CONDENSE_AT=0.8              # condense past this share of the input budget
+CODING_CONDENSE_TARGET=0.5          # and aim at this share
+CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that are never masked
+CODING_SUMMARY_MAX_TOKENS=4096      # the completion budget of a summary call
+CODING_DEFAULT_CONTEXT_WINDOW=32768 # a model with no window in the registry, its deployment or MODEL_LIMITS
 ```
 
-The command names are placeholders for the tool phase 4 builds; the protocol is
-[contracts/evaluation-protocol.md](contracts/evaluation-protocol.md).
+An Ollama server must hold at least the model's window itself (`OLLAMA_CONTEXT_LENGTH`, or the
+model's `num_ctx`), because Core sends it none (research E51).
 
-## 6. Clients and self-hosting (planned)
+The proofs: `cd tests/invariants && python -m pytest test_coding_condensation.py` (two Runs of one
+thread replayed over 300 turns with a managed model's window and with a window from `MODEL_LIMITS`,
+the summary call through the real managed transport, usage ledger and billing client, the local
+workers' summary calls, and the strict expected failure of an ordinary Run, GAP-53).
+
+## 5. Phase 4: the comparison (tooling built on 2026-12-19; the runs are the operator's)
+
+```bash
+python tools/eval/swebench/instance_lists.py check        # the lists are the recorded draw
+python -m unittest discover -s tools/tests -t tools/tests -p test_swebench_eval.py
+```
+
+A run, step by step (arm A through OpenHands, arm B's environment roots in batches, grading with
+the official harness, the report with the operator's price table), is in
+[tools/eval/swebench/README.md](../../tools/eval/swebench/README.md); the protocol is
+[contracts/evaluation-protocol.md](contracts/evaluation-protocol.md) and the choices made while
+building the tooling are research D68 to D72.
+
+## 6. Clients and self-hosting
 
 A client app on the SDK, against the hosted platform or a self-hosted Core alike (phase 2a;
 [contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). The `workspaces`
-client and the `Coding*` events are planned; the rest exists today.
+client and the `Coding*` events came with phase 2a; the rest existed before.
 
 ```python
 from projectdavid import Entity
@@ -248,11 +287,28 @@ names it. The same SDK code runs with any of them as `model`, and external agent
 the route as in section 2. Nothing of it reaches the managed billing service, and no provider key is
 used by the route.
 
-The reference CLI (a later phase) wraps the client above in one command:
-`projectdavid-code "make the failing test pass"`, which asks before it applies the diff and never
-commits or pushes. After it, editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and
-VS Code, Cursor or Windsurf through an ACP client extension) start `projectdavid-code --acp` as
-their agent and review each edit as a diff before it is written.
+The reference CLI (built on 2026-12-19, T044) wraps the client above in one command, run in the
+repository:
+
+```bash
+export ENTITIES_API_KEY=<your key> ENTITIES_BASE_URL=<the platform's address>
+projectdavid-code "make the failing test pass" --model <model>   # the model is remembered after
+projectdavid-code "now add a test for it" --continue              # the same thread and workspace
+```
+
+It shows each command with its output and each edit as a diff, then the diff's summary, and
+applies the diff only after you answer `y`; it never commits or pushes. `--plan` changes no file,
+`--network` lets the session download from the deployment's allow-listed hosts, and `--push` works
+on a clone of the checkout's GitHub remote and prints the branch that the session pushed; with
+`--pull-request` as well, a Run that completes ends with a pull request from that branch into the
+default branch, and the CLI prints its address.
+
+Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
+through an ACP client extension) start its ACP mode (T046) as their agent: install it with
+`pip install 'projectdavid[acp]'`, and give the editor the command `projectdavid-code` with the
+arguments `--acp --model <model>` and the two settings above in its environment. Each session
+works on a new workspace of the session's repository, with build and plan as its modes, and the
+editor shows the workspace's changes file by file before they are applied.
 
 ## 7. Change the design
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 
 import pytest
@@ -196,6 +197,73 @@ def test_attempt_lineage_is_verified_against_live_owned_rows(db, make, usage):
     assert usage.reserve_attempt(db, identity=_stateful(owner, run)).run_id == run.id
 
 
+@pytest.mark.invariant("INV-INF-02")
+def test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to(
+    db, make, usage
+):
+    """An Agent Mode Run executes under an attempt of its own. A call of the Run is verified
+    under the live root actor of that attempt that its accounting is bound to, the harness's
+    (or a supervisor that a role activated): unbound, bound to another actor of the attempt,
+    to another Run's attempt or to a retired actor, it is refused before any provider is
+    called (GAP-54)."""
+    from src.api.entities_api.harness.session import open_session
+    from src.api.entities_api.services.execution_ledger_service import (
+        ExecutionLedgerService,
+    )
+
+    owner = make.user()
+
+    def agent_run():
+        thread, assistant = make.thread(owner), make.assistant(owner)
+        return make.run(owner, thread, assistant, agent_mode="autonomous")
+
+    run, other = agent_run(), agent_run()
+    mine = asyncio.run(open_session(run.id, budget=10)).session
+    theirs = asyncio.run(open_session(other.id, budget=10)).session
+    ledger = ExecutionLedgerService()
+    reviewer = ledger.reserve_actor(
+        db,
+        epoch_id=mine.epoch_id,
+        slot="reviewer",
+        execution_role="code_reviewer",
+        ephemeral=True,
+    )
+    ledger.activate_actor(
+        db, actor_id=reviewer.id, assistant_id=run.assistant_id, model=None
+    )
+    db.commit()
+
+    def call(epoch_id=None, actor_id=None):
+        return dataclasses.replace(
+            _stateful(owner, run),
+            provider="bedrock",
+            requested_model="bedrock/qwen.qwen3-coder-next",
+            upstream_model="qwen.qwen3-coder-next",
+            root_run_id=run.id if epoch_id else None,
+            execution_epoch_id=epoch_id,
+            execution_actor_id=actor_id,
+            effective_assistant_id=run.assistant_id if epoch_id else None,
+        )
+
+    def verdict(identity):
+        try:
+            usage.resolve_execution_lineage(db, identity=identity)
+        except UsageConflict:
+            return "refused"
+        finally:
+            db.rollback()
+        return "accepted"
+
+    assert verdict(call(mine.epoch_id, mine.actor_id)) == "accepted"
+    assert verdict(call()) == "refused"
+    assert verdict(call(mine.epoch_id, reviewer.id)) == "refused"
+    assert verdict(call(theirs.epoch_id, theirs.actor_id)) == "refused"
+    assert verdict(call(mine.epoch_id, theirs.actor_id)) == "refused"
+    ledger.retire_actor(db, actor_id=mine.actor_id)
+    db.commit()
+    assert verdict(call(mine.epoch_id, mine.actor_id)) == "refused"
+
+
 @pytest.mark.invariant("INV-INF-03")
 def test_run_usage_is_summarised_only_from_the_owners_attempt_ledger(db, make, usage):
     owner, other = make.user(), make.user()
@@ -387,7 +455,10 @@ def test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with
     # Age is no proof; proof that the call cannot run closes it, with no counts made up.
     with pytest.raises(UsageValidationError):
         usage.recover_abandoned_attempt(
-            db, owner_user_id=owner_id, attempt_id="attempt_dead", confirmed_inactive=False
+            db,
+            owner_user_id=owner_id,
+            attempt_id="attempt_dead",
+            confirmed_inactive=False,
         )
     db.rollback()
     assert usage.recover_abandoned_attempt(
@@ -402,7 +473,9 @@ def test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with
     db.expire_all()
     assert erasure_state(db, owner_id) == "complete"
     assert db.get(User, owner_id) is None
-    assert db.query(InferenceUsageAttempt).filter_by(owner_user_id=owner_id).count() == 0
+    assert (
+        db.query(InferenceUsageAttempt).filter_by(owner_user_id=owner_id).count() == 0
+    )
     # Another tenant's unfinished attempt neither blocked the erasure nor went with it.
     other = usage.get_attempt(
         db, owner_user_id=bystander.id, attempt_id="attempt_other"

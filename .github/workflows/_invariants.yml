@@ -31,7 +31,9 @@ jobs:
   suite:
     name: ${{ inputs.scope == 'mutation' && 'kill list' || 'fast suite' }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.scope == 'mutation' && 45 || 15 }}
+    # The kill list took about 31 minutes for 719 mutants on a standard runner (4 CPUs); the
+    # limit leaves room for the list to grow and still stops a run that hangs.
+    timeout-minutes: ${{ inputs.scope == 'mutation' && 60 || 15 }}
     steps:
       # Fail closed: an unknown scope would otherwise skip both test steps and report success.
       - name: Check the scope

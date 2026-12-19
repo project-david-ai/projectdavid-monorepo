@@ -83,7 +83,7 @@ contexts:
     spec: specs/015-execution-authority
   coding:
     name: Coding agent (workspaces and sessions)
-    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation]
+    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink]
     spec: specs/016-coding-agent
   platform:
     name: Platform architecture (cross-cutting)
@@ -550,6 +550,22 @@ invariants:
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
+  - id: PI-19
+    kind: process
+    context: runs
+    spans: [runs, conversation, coding]
+    rule: >-
+      Every context that a Run sends its model keeps the thread's first user message (the task)
+      and the Run's own request in full and holds only whole tool exchanges, the newest one among
+      them, within the model's window. A coding Run's context is condensed (INV-COD-12); an
+      ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages
+      first and may cut through an exchange (GAP-53).
+    status: partial
+    gaps: [GAP-53]
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin
+      - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate
@@ -669,11 +685,18 @@ invariants:
     aggregate: InferenceUsageAttempt
     rule: >-
       An attempt belongs to one owner, its identity is immutable (an exact replay returns it,
-      any difference conflicts) and its lineage is verified against live rows the owner owns.
+      any difference conflicts) and its lineage is verified against live rows the owner owns. A
+      call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified
+      under the live root actor of that attempt that its accounting is bound to: the harness's
+      actor, which the engine binds when it opens the attempt and before any call, or a
+      supervisor that a role activates, which replaces it for its turn.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
       - apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage
+      - apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
   - id: INV-INF-03
     kind: aggregate
     context: accounting
@@ -1208,12 +1231,16 @@ invariants:
       reported and never swallowed or raised into the request, and what it leaves is found again
       by the sweepers. The end of an execution, the idle sweepers and the account erasure drain
       use the same removal, and erasure is refused while any workspace of the account is left.
+      The idle sweepers remove nothing while any process but the service's own runs beside them,
+      except the processes of live coding sessions, whose sandboxes mount only coding workspaces
+      (spec 016, T053).
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree
       - apps/core/src/api/sandbox/services/isolation/workspace.py::sweep_stale_executions
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_beside_coding_sessions
       - apps/core/src/api/sandbox/services/account_drain.py::drain_account
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
   - id: INV-SBX-08
@@ -1899,7 +1926,8 @@ invariants:
       declares it with an explicit mode, plan or build. The Assistant's routes refuse, in fixed
       words, a declaration without a mode, with a field or an environment that is unknown, with
       network that the deployment does not allow its owner (INV-COD-14) or with hosts that are not
-      exact names, too many or denied, made twice, beside a function named terminal or
+      exact names, too many or denied, with git that the deployment does not allow its owner or
+      outside build mode (INV-COD-19), made twice, beside a function named terminal or
       file_editor, or on an Assistant that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or
       change it. The two definitions, the instruction block and the dispatcher's authorisation of
       the two names come from the Run's snapshot alone, so a Run without the declaration is offered
@@ -1908,6 +1936,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal
+      - apps/core/src/api/entities_api/services/coding_git.py::declaration_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_tools_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_declaration
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
@@ -1920,9 +1949,10 @@ invariants:
     rule: >-
       Every coding command and file operation executes in a session sandbox of the runtime that
       separates tenants and hides the host (gVisor), with no network of its own (a network
-      namespace of its own and the runtime's network off; its only way out is the egress proxy of
-      INV-COD-14, when its Run declares network), an environment of listed names that holds no
-      platform credential, no capability and bounded resources. The sandbox service turns coding sessions
+      namespace of its own and the runtime's network off; its only ways out are the egress proxy
+      of INV-COD-14, when its Run declares network, and the git proxy of INV-COD-19, when its Run
+      declares git and its workspace is bound to a repository), an environment of listed names
+      that holds no platform credential, no capability and bounded resources. The sandbox service turns coding sessions
       off unless its runtime is that one; a session that cannot start refuses the call in fixed
       words, and nothing runs under another runtime or through the legacy shell path.
     status: enforced
@@ -1957,14 +1987,22 @@ invariants:
       A workspace belongs to its thread's owner and is kept under the owner and the thread: only a
       call that Core admitted for a Run of that owner on that thread reaches it. Core's workspace
       routes answer a thread that the caller does not own, a participant's included, like a
-      missing one. A workspace is deleted at the end of its retention, by its owner, with its
-      thread, and by its owner's erasure, which also closes the owner's sessions; an owner under
-      erasure has no call admitted. Until then it outlives the sandbox's container: every compose
-      file that the platform ships keeps the workspaces on a named volume that only the sandbox
-      mounts, and the sandbox image gives that volume to the user that runs the service.
+      missing one, and an import of any file but the owner's own live one like a missing file,
+      before anything is read from storage. A workspace is deleted at the end of its retention,
+      by its owner, with its thread, and by its owner's erasure, which also closes the owner's
+      sessions; an owner under erasure has no call admitted. Until then it outlives the sandbox's
+      container: every compose file that the platform ships keeps the workspaces on a named
+      volume that only the sandbox mounts, and the sandbox image gives that volume to the user
+      that runs the service. A workspace's binding to a repository (INV-COD-22) is deleted with
+      the workspace, in each of these ways, and when the workspace is emptied or replaced by an
+      import.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::put_workspace
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::_unbind
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_binding
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts
       - apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread
       - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
@@ -2067,15 +2105,76 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      A tool call in a reply that its completion budget cut off is not executed: where the
-      worker's stream hands the engine such a reply, each call of the reply gets the fixed text
-      that asks for smaller steps, nothing reaches the sandbox, and the turn ends with its
-      checkpoint (a stream that requires native tool calls refuses a cut-off reply itself, before
-      the engine sees a call: spec 016, E42).
+      A tool call in a reply that its completion budget cut off is not executed: whatever the
+      worker, the engine learns the turn's finish reason, each call of such a reply gets the
+      fixed text that asks for smaller steps, nothing reaches the sandbox, and the turn ends
+      with its checkpoint. A stream that requires native tool calls hands a coding Run's
+      cut-off reply to the engine, each call with its arguments only when they are complete, and
+      still refuses the cut-off reply of every other Run (spec 016, E42, T055).
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_note_provider_finish
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_cut_off_arguments
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream
+  - id: INV-COD-12
+    kind: aggregate
+    context: coding
+    aggregate: ContextCondensation
+    rule: >-
+      A coding Run's context is built for its model's window: the input budget is the window
+      (from the managed registry, the deployment's record, the operator's model limits, else a
+      default, in that order) less the call's completion budget and a margin, the larger of 1,024
+      tokens and 2% of the window. Every context that the Run sends keeps the system message,
+      the task and the Run's own request in full, holds only whole tool exchanges and keeps the
+      newest exchange and what follows it as stored; its estimated size is within the budget.
+      Past a share of the budget, the condensation first masks old tool outputs and long file
+      contents (never in the newest exchanges that the operator keeps, ten by default), then
+      summarises the middle, then leaves out the oldest whole exchanges; no worker cuts the
+      context it built. Settings that could break a context are refused and keep their
+      defaults.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::settings
+      - apps/core/src/api/entities_api/services/coding_condensation.py::context_window
+      - apps/core/src/api/entities_api/services/coding_condensation.py::input_budget
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+  - id: INV-COD-13
+    kind: aggregate
+    context: coding
+    aggregate: ContextCondensation
+    rule: >-
+      A summary replaces history only while the ledger records it: its message is a user
+      message of the thread whose content has the digest that a `context_summarised` event of a
+      Run of the same thread and owner recorded, after its boundary; any other message, whatever
+      its metadata, is ordinary, and no client can write the reserved metadata key. A summary is
+      one call to the Run's own model where the Run's calls go (the managed transport, the
+      deployment's own server or the worker's), with no tools and the summary's own budget, and
+      it is accounted wherever the Run's calls are: an attempt of the Run's owner under the
+      Run's attempt, which the event names. Each step is an event of the Run's attempt with ids
+      and sizes only. When the system message, the task, the request and the newest exchange do
+      not fit, no call is sent and the Run fails in fixed words with the reason code
+      `context_exhausted`, whether its worker raises the failure or reports it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::load_state
+      - apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::CONTEXT_EXHAUSTED
   - id: INV-COD-14
     kind: aggregate
     context: coding
@@ -2085,24 +2184,38 @@ invariants:
       operator's switch is on and the owner is permitted, all read when the session opens; a
       session whose network policy has changed by its next call is closed before that call runs.
       Its only path out is then the platform's egress proxy, through a Unix socket made for that
-      session and mounted alone beside the certificate of the deployment's egress CA: the
-      runtime's network stays off, so the guest has loopback only and no resolver of its own. A
-      session without network gets no socket. When the session closes, or the proxy stops, the
+      session's attempt and mounted alone beside the certificate of the deployment's egress CA:
+      the runtime's network stays off, so the guest has loopback only and no resolver of its
+      own. Only Core opens such a socket, for exactly the host list of the call's admission and
+      the hosts on it that Core marked as the operator's private origins, after the admission's
+      transaction, on a control socket in a volume that only Core's API and the proxy mount; the
+      proxy keeps an attempt's socket while its list and its marks are the same and replaces it
+      when either changes. The sandbox service reads a socket's refusals and closes
+      it, never opens one, and mounts a socket only by the name that the admission gives, never
+      by a path. A session without network gets no egress socket; its only other socket is its
+      git socket (INV-COD-19). When the session or its attempt ends, or the proxy stops, the
       socket is gone and the session has no network at all. The proxy listens on nothing but its
-      sockets, on a volume that only it and the sandbox mount and only it writes, and every compose
-      file that the platform ships runs it from the API's image on a network of its own, with its
-      own settings only (no credential) and none of the sandbox's capabilities, as an
-      unprivileged user once its rules are in place.
+      sockets, on volumes that only it and one other service mount (the sandbox, read-only, for
+      the sessions' sockets; Core's API for its control socket), and every compose file that the
+      platform ships runs it from the API's image on a network of its own, with its own settings
+      only (no credential) and none of the sandbox's capabilities, as an unprivileged user once
+      its rules are in place.
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/policy.py::session_policy
       - apps/core/src/api/entities_api/egress/policy.py::declaration_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::egress
+      - apps/core/src/api/entities_api/services/coding_egress.py::session_egress
+      - apps/core/src/api/entities_api/services/coding_egress.py::close_attempt
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/sandbox/services/core_artifacts.py::_egress_policy
       - apps/core/src/api/sandbox/services/coding/service.py::egress_policy
       - apps/core/src/api/sandbox/services/coding/service.py::call
+      - apps/core/src/api/sandbox/services/coding/service.py::_open_network
       - apps/core/src/api/sandbox/services/coding/egress.py::EgressClient
       - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
       - apps/core/src/api/entities_api/egress/proxy.py::EgressProxy
+      - apps/core/src/api/entities_api/egress/settings.py::proxy_settings_from_env
       - apps/core/src/api/entities_api/egress/__main__.py::main
       - packages/platform/docker-compose.yml
       - packages/platform/projectdavid_platform/docker-compose.yml
@@ -2114,24 +2227,36 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       The egress proxy forwards a request only to a host name on the session's list (the
-      operator's default list less its deny list, plus at most the configured number of exact
-      names that the owner declared, none of them denied), checked before the name is resolved;
-      never to an IP literal, another port or plain HTTP. It resolves the name itself, forwards
-      only when every address passes principle VI's policy and pins the checked address for the
-      session, and verifies the host's certificate against public roots. A name that does not
-      resolve, or not in time, refuses nothing: the host cannot be reached, and nothing is
-      pinned. The guest's TLS ends at the proxy with a certificate of the deployment's egress
+      operator's default list less its deny list, plus the hosts of the operator's private
+      origins less its deny list, plus at most the configured number of exact names that the
+      owner declared, none of them denied), checked before the name is resolved; never to an IP
+      literal, another port or plain HTTP. It resolves the name itself, forwards only when every
+      address passes principle VI's policy and pins the checked address for the session, and
+      verifies the host's certificate against public roots. For a host that Core marked as one
+      of the operator's private origins and that the proxy's own setting lists too, that policy
+      is the operator's allow-list for the exact origin: every address lies inside the networks
+      that the operator listed for it, all inside the private and shared ranges, and its
+      certificate may also come from the operator's own CA, which vouches for no other host. Core
+      marks a name only because the operator lists it, never because an owner declared it. A
+      name that does not resolve, or not in time, refuses nothing: the host cannot be reached,
+      and nothing is pinned. The guest's TLS ends at the proxy with a certificate of the deployment's egress
       CA, which the proxy creates once in its own volume and never replaces. The proxy's network
-      namespace refuses every range that principle VI refuses, so an address that a check missed
-      is still unreachable.
+      namespace refuses every range that principle VI refuses, except exactly the networks of
+      the operator's private origins, so an address that a check missed is still unreachable.
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::tunnel_refusal
       - apps/core/src/api/entities_api/egress/hosts.py::HostList
+      - apps/core/src/api/entities_api/egress/private.py::parse_private_origins
+      - apps/core/src/api/entities_api/egress/policy.py::session_policy
       - apps/core/src/api/entities_api/egress/proxy.py::public_destination
+      - apps/core/src/api/entities_api/egress/proxy.py::private_destination
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_operator_destination
       - apps/core/src/api/entities_api/egress/proxy.py::upstream_context
       - apps/core/src/api/entities_api/egress/proxy.py::_pin
+      - apps/core/src/api/entities_api/egress/proxy.py::_context
       - apps/core/src/api/entities_api/egress/ca.py::ensure_ca
+      - apps/core/src/api/entities_api/egress/wall.py::exception_networks
       - apps/core/src/api/entities_api/egress/wall.py::install
       - apps/core/src/api/entities_api/egress/wall.py::verify
   - id: INV-COD-16
@@ -2144,7 +2269,8 @@ invariants:
       protocol upgrade, a `Host` that is not the tunnel's name, a credential header from the guest
       and a request that HTTP/1.1 does not read are refused in fixed words. The proxy adds no
       credential, passes no cookie either way and drops the hop-by-hop headers; a redirect goes
-      back to the guest, whose next request is checked from the start.
+      back to the guest, whose next request is checked from the start. A push leaves a session
+      only through the git proxy (INV-COD-21).
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::request_refusal
@@ -2185,6 +2311,184 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_Budget
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+  - id: INV-COD-19
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A session reaches a repository with a credential only when its Run's snapshot declares git
+      `fetch` or `push` in build mode, the operator's switch is on, the owner is permitted, the
+      owner's account is linked, the thread is bound to a repository and the workspace is that
+      repository's clone, all read at each admission; a session whose git has changed by its next
+      call is closed before that call runs, and one that asked for git and has none says so after
+      each command. Its only path is then the platform's git proxy, through a Unix socket that
+      Core opened for that attempt and that is mounted alone into the session, with the runtime's
+      network still off. The guest, the sandbox service and the admission answer never hold the
+      credential. When the git proxy stops, Core closes the socket or the session closes, the
+      session can neither fetch with a credential nor push. The proxy listens on nothing but its
+      sockets: its control socket on a volume that only Core's API and the proxy mount, the
+      sessions' sockets on a volume that only it writes and only the sandbox reads; every compose
+      file that the platform ships runs it from the API's image on a network of its own, with its
+      own settings only (no credential, never the app's key), as an unprivileged user once its
+      rules are in place.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_git.py::admission_want
+      - apps/core/src/api/entities_api/services/coding_git.py::session_git
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/sandbox/services/coding/git.py::admission_git
+      - apps/core/src/api/sandbox/services/coding/service.py::_open_git
+      - apps/core/src/api/sandbox/services/coding/service.py::call
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::GitProxy
+      - apps/core/src/api/entities_api/gitproxy/__main__.py::main
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-COD-20
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The git proxy forwards only git's smart HTTP protocol for the session's one bound
+      repository, to the operator's git host, over HTTPS verified for the host's name, to an
+      address that passes principle VI and is pinned; it builds the request's path from the
+      session's grant and adds the session's credential itself. It refuses a request that carries
+      a credential from the guest, names another repository, path or host, or is neither a fetch
+      nor (for a session that may push) a push; it follows no redirect and passes no cookie or
+      credential challenge back to the guest. Its only request of its own is INV-COD-21's question
+      to the host about one commit's ancestry, with the session's token.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/gitproxy/rules.py::classify
+      - apps/core/src/api/entities_api/gitproxy/rules.py::credential_refusal
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_pin
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_target
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_upstream_headers
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_send
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_relay
+  - id: INV-COD-21
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A push reaches the host only when it holds exactly one command, on the session's own branch
+      (the operator's prefix and the name bound with the workspace), that creates the branch or
+      fast-forwards it, as proved from the commits of the pushed pack and, where their parents
+      leave the pack, from the host's answer about that commit, asked at most eight times; a
+      deletion, a tag, any other ref, an update that is not proved a fast-forward, `shallow`
+      lines, push options and a signed push are refused before any byte of the push is forwarded,
+      with a reason that git prints. The push advertisement offers neither deletions nor push
+      options, so git refuses those on its side as well.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/gitproxy/rules.py::rewrite_advertisement
+      - apps/core/src/api/entities_api/gitproxy/rules.py::parse_push
+      - apps/core/src/api/entities_api/gitproxy/rules.py::push_refusal
+      - apps/core/src/api/entities_api/gitproxy/pack.py::read_commits
+      - apps/core/src/api/entities_api/gitproxy/pack.py::fast_forward
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_receive
+  - id: INV-COD-22
+    kind: aggregate
+    context: coding
+    aggregate: GitAccountLink
+    rule: >-
+      A thread's workspace is bound to a repository only by its owner through Core, when the
+      owner's account on the host is linked by the host's own sign-in, completed in a request of
+      the same owner with a state issued to that owner, used once and unexpired, and with that
+      state's PKCE verifier; when the repository is public or readable by that account and has the
+      operator's app installed; and to one branch under the operator's prefix that is not the
+      repository's default branch. A link holds no token: the sign-in's user token is deleted as
+      soon as the account is read. Nothing in a Run, a tool call or a file binds, rebinds or widens
+      a binding. Links and bindings answer another owner like missing ones and are deleted with
+      their owner, and a binding with its workspace and its thread.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_git.py::start_link
+      - apps/core/src/api/entities_api/services/coding_git.py::state_verifier
+      - apps/core/src/api/entities_api/services/coding_git.py::complete_link
+      - apps/core/src/api/entities_api/routers/git_links_router.py::complete_github_link
+      - apps/core/src/api/entities_api/services/coding_git.py::prepare_binding
+      - apps/core/src/api/entities_api/services/coding_git.py::link_of
+      - apps/core/src/api/entities_api/services/coding_git.py::binding_of
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::_from_repository
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts
+      - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py::CodingGitLink
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py::CodingWorkspaceRepository
+  - id: INV-COD-23
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The credential is minted by Core for one session or one clone at a time, after the
+      admission's transaction has ended: an installation token of the operator's app narrowed to
+      the bound repository and to reading (fetch) or writing (push) its contents and nothing else,
+      minted only after the linked account's access (`write` or `admin` to push) is checked with a
+      token that is revoked at once; a token wider than asked is revoked and never used. It is
+      handed only to the git proxy, which uses it for an hour at most; it is never stored or
+      logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
+      until it expires while the host cannot be reached), and is revoked when its session closes,
+      its link is deleted, its owner enters erasure or the switch is turned off. GitHub is reached
+      on its own hosts only, with no redirect and no proxy setting; the app's private key and
+      client secret are read only by Core's API, from files.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
+      - apps/core/src/api/entities_api/services/coding_git.py::_checked_token
+      - apps/core/src/api/entities_api/services/coding_git.py::session_git
+      - apps/core/src/api/entities_api/services/coding_git.py::revoke
+      - apps/core/src/api/entities_api/services/coding_git.py::close_owner
+      - apps/core/src/api/entities_api/services/coding_git.py::close_all_when_off
+      - apps/core/src/api/entities_api/services/coding_git.py::app_from_env
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_grant
+  - id: INV-COD-24
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A session's git requests per minute, open connections, bytes received, bytes per push,
+      pushes and time per request are bounded by default, an operator can set only other positive
+      bounds, and passing a bound refuses the request. The git proxy logs each request with the
+      session, the owner's hash, the repository's id, the service, the status, the outcome and the
+      sizes (and, for a push, its old and new commit ids), never a token, a header value, a body, a
+      path or a repository's or branch's name. Core records each push as a `coding_push_finished`
+      event of the call's attempt, with no repository or branch name; only the stream of the
+      request that drives the Run sees the branch, and the session's closing event holds its git
+      level and totals.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/gitproxy/settings.py::bounds_from_env
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_rate
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_record
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_push_record
+      - apps/core/src/api/entities_api/services/coding_git.py::clean_push
+      - apps/core/src/api/entities_api/services/coding_git.py::take_pushes
+      - apps/core/src/api/entities_api/harness/hooks.py::coding_push_facts
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_session_details
+  - id: INV-COD-25
+    kind: aggregate
+    context: coding
+    aggregate: GitAccountLink
+    rule: >-
+      A pull request is opened from a workspace's branch only at its owner's request through
+      Core's API, when git is on and the owner permitted, the workspace is bound to a repository,
+      the owner's account is linked and may write to that repository, and the operator's app is
+      installed on it. Its head is always the binding's branch (no request names another) and its
+      base another branch of that repository (the default branch when none is named). Its token
+      is minted for that request alone, after those checks, narrowed to the repository's id and
+      to pull requests, and revoked before the answer; it is never stored, logged, answered or
+      handed to the git proxy or a session. An open pull request from that branch into that base
+      is answered instead of a second one, and GitHub's answer is used only when it names that
+      repository's pull request from that branch into that base, at GitHub's own address.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_git.py::open_pull_request
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::open_pull_request
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::PullRequestOpen
+      - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
+      - apps/core/src/api/entities_api/services/github_app.py::_refusal_kind
   - id: PI-16
     kind: process
     context: coding
@@ -3791,3 +4095,91 @@ gaps:
       reaches the provider.
     regression_tests:
       - test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted
+  - id: GAP-53
+    severity: medium
+    status: open
+    title: An ordinary Run's context loses its task first and may cut a tool exchange
+    invariants: [PI-19]
+    observed:
+      - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+    impact: >-
+      The legacy truncation, which every Run that does not declare the coding tool still goes
+      through, leaves out the oldest messages other than the system message first, so the task
+      goes first; it counts message text only (tool calls and their arguments are not counted)
+      and may cut through a tool exchange, which providers refuse; and a worker given no settings
+      truncates at 128,000 tokens times 0.8, counted with the tokenizer of another model where one
+      is available locally, whatever the model's window. A long Agent Mode Run can lose what it
+      was asked to do, or fail on a call that the provider refuses.
+    remediation: >-
+      Let ordinary Runs adopt the condensation of coding Runs (spec 016, research M11), or keep
+      the task, the request and whole exchanges in the truncation and measure with the model's
+      own window.
+    encoded_by:
+      - test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges
+  - id: GAP-54
+    severity: high
+    status: closed
+    title: Every managed call of an Agent Mode Run was refused by the usage ledger
+    invariants: [INV-INF-02]
+    observed:
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage
+      - apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_supervisor
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+    impact: >-
+      The usage ledger verifies a call of a Run that executes under an attempt of its own under
+      the root actor that the Run's accounting is bound to, and only a supervisor that a role
+      activates was ever bound. The harness opens such an attempt for every Agent Mode Run, so
+      the durable claim of every managed call of an Agent Mode Run failed and the call was
+      refused before it reached the provider: the Run failed at its first model call, a coding
+      Run on a managed model among them. With durable accounting switched on for the other
+      accounted providers, their calls failed the same way.
+    remediation: >-
+      Bind the harness's actor of the attempt to the Run's accounting when the attempt opens,
+      before any call, and accept it as a root actor of the attempt.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-19 (spec 016 phase 3, found while the summary call was proved accounted):
+      the engine binds the harness's actor (`bind_accounting_harness`) when it opens an Agent
+      Mode Run's attempt; each turn's scope inherits the binding, and a supervisor that a role
+      activates in the same attempt replaces it for its turn. The ledger accepts the live
+      harness actor of the Run's current attempt as a root actor, as it accepts a live
+      supervisor; an unbound call, another actor, another Run's attempt and a retired actor are
+      still refused.
+    regression_tests:
+      - test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt
+      - test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools
+      - test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to
+  - id: GAP-55
+    severity: medium
+    status: closed
+    title: The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves
+    invariants: [INV-COD-11]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+    impact: >-
+      The engine read a turn's finish reason only where ``_provider_deltas`` kept it. The
+      workers of vLLM and Ollama deployments, Together's default, Hermes, Llama, NVIDIA and
+      ServiceNow models read the stream normaliser themselves and pass its last frame on to
+      the client instead, so for a coding Run on one of them the engine never learned that the
+      completion budget had cut a reply off: every call of the reply that the worker could read
+      ran, and the model was never told to work in smaller steps. The proof of the rule set the
+      finish reason itself, as ``_provider_deltas`` does, and so never saw it.
+    remediation: >-
+      Let the engine read the finish reason from the frame that such a worker passes on, so
+      that the rule holds whatever the worker.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-19 (spec 016 T055, found while the strict streams were given the rule):
+      the engine keeps the reason of every ``provider_finish`` frame that a worker passes on
+      (``_note_provider_finish``), as ``_provider_deltas`` keeps it for the others, so a coding
+      Run's cut-off reply executes none of its calls on every worker. The frame still reaches
+      the client as before.
+    regression_tests:
+      - test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker
+      - test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine
