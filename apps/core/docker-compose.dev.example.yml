@@ -152,6 +152,11 @@ services:
       # Mount the same host directory that samba exposes — both containers
       # now read/write the same files on disk
       - ${SHARED_PATH}:/app/shared_data
+      # The git proxy's control socket (spec 016, phase 2c): the API opens each coding
+      # session's git socket there with the session's grant, and only the API and the proxy
+      # mount it. The app's private key and client secret are files that the API alone mounts
+      # when an operator turns git on (CODING_GIT_GITHUB_PRIVATE_KEY_FILE, .env.example).
+      - coding_git_control:/run/coding-git-control
     depends_on:
       db:
         condition: service_healthy
@@ -194,6 +199,9 @@ services:
       # The egress proxy's sockets (phase 2b), read-only: a session whose Run has network gets
       # its own socket from here, and the service asks the proxy for it.
       - coding_egress:/run/coding-egress:ro
+      # The git proxy's sockets (phase 2c), read-only: a session whose Run asks for git gets its
+      # own socket from here, which the API opened with the session's grant.
+      - coding_git:/run/coding-git:ro
     # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
     # with no value takes it from .env or the shell, and stays unset when neither has it.
     # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
@@ -238,6 +246,7 @@ services:
       - CODING_MAX_EDIT_BYTES
       - CODING_UNDO_DEPTH
       - CODING_EGRESS_RUN_DIR
+      - CODING_GIT_RUN_DIR
     # A network of its own that only the API shares, with no route out (INV-SBX-11).
     networks:
       - sandbox_network
@@ -295,6 +304,58 @@ services:
     networks:
       - coding_egress_network
 
+  # The git proxy of coding sessions (spec 016, phase 2c): a session whose Run asks for git
+  # fetches and pushes its workspace's repository through it, and the token that it adds lives
+  # here alone, in memory. It runs Core's API image with an entry point of its own, on a network
+  # that no other service joins. The API opens each session's socket on its control socket, in a
+  # volume that only the two mount; the sandbox reads the sessions' sockets from a second volume.
+  # It serves nothing until CODING_GIT_ENABLED is true.
+  coding-git:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+    container_name: coding_git
+    restart: always
+    # Root only to put its network rules in place (NET_ADMIN) and to give its volumes to the
+    # unprivileged user that it becomes before it serves anything (CHOWN, SETUID, SETGID); by
+    # then it holds no capability at all (INV-COD-19).
+    user: "0:0"
+    entrypoint: ["python", "-m", "src.api.entities_api.gitproxy"]
+    command: []
+    working_dir: /app
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - coding_git_control:/run/coding-git-control
+      - coding_git:/run/coding-git
+    # Only the proxy's own settings, never the whole .env: the app's key stays with the API.
+    environment:
+      - CODING_GIT_ENABLED
+      - CODING_GIT_CONTROL_DIR
+      - CODING_GIT_RUN_DIR
+      - CODING_GIT_REQUESTS_PER_MINUTE
+      - CODING_GIT_MAX_CONNECTIONS
+      - CODING_GIT_BYTES_IN
+      - CODING_GIT_PUSH_BYTES
+      - CODING_GIT_PUSHES_PER_SESSION
+      - CODING_GIT_REQUEST_SECONDS
+    # Public resolvers, as for the egress proxy: its rules refuse private addresses.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    networks:
+      - coding_git_network
+
   samba:
     image: dperson/samba
     container_name: samba_server
@@ -328,6 +389,8 @@ volumes:
   coding_egress:
     driver: local
   coding_egress_ca:
+  coding_git_control:
+  coding_git:
     driver: local
 
 networks:
@@ -348,4 +411,10 @@ networks:
   # of the stack; no other service joins it. Inside its own namespace the proxy also refuses
   # private, link-local and metadata addresses (INV-COD-15).
   coding_egress_network:
+    driver: bridge
+
+  # The git proxy's network (spec 016, phase 2c): a way out to the internet and nothing else
+  # of the stack; no other service joins it. Inside its own namespace the proxy refuses
+  # private, link-local and metadata addresses as the egress proxy does (INV-COD-19).
+  coding_git_network:
     driver: bridge
