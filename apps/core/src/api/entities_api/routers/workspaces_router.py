@@ -10,6 +10,7 @@ sandbox. A read-only key may read the status and nothing else (INV-AUT-11).
 from __future__ import annotations
 
 import tempfile
+from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
@@ -166,15 +167,22 @@ def put_workspace(
         record = files.get_file_by_id(source, user_id=owner_id)
         if record is None:
             raise HTTPException(status_code=404, detail=TEXT_FILE_MISSING)
-        if int(record.get("bytes") or 0) > coding_workspaces.workspace_limit():
+        limit = coding_workspaces.workspace_limit()
+        if int(record.get("bytes") or 0) > limit:
             raise HTTPException(
                 status_code=413, detail=coding_workspaces.TEXT_TOO_LARGE
             )
-        archive = files.get_file_as_object(source, user_id=owner_id)
-        try:
-            imported = coding_workspaces.import_archive(owner_id, thread_id, archive)
-        finally:
-            archive.close()
+        # The archive goes from the Files service to a file on Core's disk and from there to
+        # the sandbox in chunks: Core never holds it in memory (spec 016, T056).
+        with tempfile.TemporaryDirectory(prefix="coding-import-") as scratch:
+            path = Path(scratch) / "archive"
+            coding_workspaces.fetch_archive(
+                db, files.samba_client, source, path, limit=limit
+            )
+            with path.open("rb") as archive:
+                imported = coding_workspaces.import_archive(
+                    owner_id, thread_id, archive
+                )
         _unbind(db, thread_id)
         return _answer(imported, None)
     except WorkspaceFailure as failure:

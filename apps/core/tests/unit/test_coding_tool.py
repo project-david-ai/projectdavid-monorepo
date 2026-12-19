@@ -8,6 +8,7 @@ names, the call token, the workspace client's fixed texts and the read-only audi
 
 from __future__ import annotations
 
+import importlib
 import json
 import time
 from types import SimpleNamespace
@@ -256,3 +257,97 @@ def test_the_audit_prints_ids_and_names_only(monkeypatch, capsys):
     )
     assert printed[-1] == "READ ONLY COMPLETE - NO CHANGES"
     assert "secret" not in "\n".join(printed)
+
+
+# --- an imported archive goes through a file on Core's disk, never through memory (T056) ---------
+
+
+class _Storage:
+    """The Files service's storage: the stored file's row and its bytes on the share."""
+
+    def __init__(self, payload: bytes, *, row=True, broken=False):
+        self.payload, self.row, self.broken = payload, row, broken
+        self.downloads: list = []
+
+    def query(self, model):
+        found = SimpleNamespace(storage_path="tenant/file_1") if self.row else None
+        return SimpleNamespace(
+            filter=lambda *conditions: SimpleNamespace(first=lambda: found)
+        )
+
+    def download_file(self, remote_path, local_path):
+        self.downloads.append(remote_path)
+        if self.broken:
+            raise Exception("Failed to download file: share unreachable")
+        with open(local_path, "wb") as sink:
+            sink.write(self.payload)
+
+
+def test_an_archive_is_fetched_to_a_file_on_disk(tmp_path):
+    storage = _Storage(b"x" * 100)
+    destination = tmp_path / "archive"
+
+    coding_workspaces.fetch_archive(storage, storage, "file_1", destination, limit=100)
+
+    assert destination.read_bytes() == b"x" * 100
+    assert storage.downloads == ["tenant/file_1"]
+
+
+@pytest.mark.parametrize(
+    ("storage", "expected"),
+    [
+        (_Storage(b"x" * 101), (413, coding_workspaces.TEXT_TOO_LARGE)),
+        (_Storage(b"", row=False), (404, "File storage record not found")),
+        (_Storage(b"", broken=True), (500, coding_workspaces.TEXT_FILE_UNREADABLE)),
+    ],
+    ids=["larger than its record said", "no storage row", "an unreadable share"],
+)
+def test_an_archive_that_cannot_be_fetched_whole_is_refused(
+    tmp_path, storage, expected
+):
+    with pytest.raises(coding_workspaces.WorkspaceFailure) as refused:
+        coding_workspaces.fetch_archive(
+            storage, storage, "file_1", tmp_path / "archive", limit=100
+        )
+    assert (refused.value.status_code, refused.value.text) == expected
+
+
+def test_the_import_route_streams_the_archive_from_disk(monkeypatch):
+    # the module itself: the package exports its router under the same name
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+
+    storage = _Storage(b"PK" + b"z" * 3_000_000)
+    sent: list = []
+
+    class _Files:
+        def __init__(self, db):
+            self.samba_client = storage
+
+        def get_file_by_id(self, file_id, *, user_id):
+            return {"id": file_id, "bytes": len(storage.payload)}
+
+        def get_file_as_object(self, *args, **kwargs):
+            raise AssertionError("the archive was read into memory")
+
+    def import_archive(owner_id, thread_id, archive):
+        # a file on disk, read in chunks as the client sends it
+        sent.append(
+            (archive.fileno() >= 0, b"".join(coding_workspaces._chunks(archive)))
+        )
+        return {"thread_id": thread_id, "state": "ready"}
+
+    monkeypatch.setattr(routes, "FileService", _Files)
+    monkeypatch.setattr(routes, "_owned_thread", lambda db, thread_id, owner_id: None)
+    monkeypatch.setattr(routes, "_unbind", lambda db, thread_id: None)
+    monkeypatch.setattr(routes, "_answer", lambda found, binding: found)
+    monkeypatch.setattr(coding_workspaces, "import_archive", import_archive)
+
+    answer = routes.put_workspace(
+        "thread_1",
+        routes.WorkspacePut(source_file_id="file_1"),
+        db=storage,
+        auth_key=SimpleNamespace(user_id="user_1"),
+    )
+
+    assert answer == {"thread_id": "thread_1", "state": "ready"}
+    assert sent == [(True, storage.payload)]

@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from pathlib import Path
 from typing import Any, BinaryIO, Iterator, Mapping, Optional
 
 import httpx
@@ -40,6 +41,8 @@ TEXT_UNAVAILABLE = "Coding workspaces are not available."
 TEXT_MISSING = "Workspace not found"
 TEXT_BUSY = "The workspace is in use."
 TEXT_TOO_LARGE = "The workspace would be larger than this deployment allows."
+#: The Files service's own words for a stored file it cannot read (as before phase 2a's T056).
+TEXT_FILE_UNREADABLE = "Failed to retrieve file."
 #: The import refusals: an archive is refused as a whole, in these words.
 TEXT_IMPORT = {
     "not_an_archive": "The file is not a tar or zip archive.",
@@ -146,6 +149,26 @@ def _chunks(source: BinaryIO) -> Iterator[bytes]:
         if not data:
             return
         yield data
+
+
+def fetch_archive(db, samba, file_id: str, destination: Path, *, limit: int) -> None:
+    """Write the stored bytes of the file ``file_id`` to ``destination``, a file on Core's own
+    disk, from which an import streams them to the sandbox: Core never holds an archive in
+    memory (spec 016, E43, T056). The caller has checked that the file is the owner's and live
+    and its recorded size against ``limit``; bytes past ``limit`` are refused all the same.
+    """
+    from projectdavid_orm import FileStorage
+
+    storage = db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
+    if storage is None or not storage.storage_path:
+        raise WorkspaceFailure(404, "File storage record not found")
+    try:
+        samba.download_file(storage.storage_path, str(destination))
+    except Exception:
+        log.warning("A stored archive could not be read for an import.")
+        raise WorkspaceFailure(500, TEXT_FILE_UNREADABLE) from None
+    if destination.stat().st_size > limit:
+        raise WorkspaceFailure(413, TEXT_TOO_LARGE)
 
 
 def import_archive(owner_id: str, thread_id: str, archive: BinaryIO) -> dict[str, Any]:
