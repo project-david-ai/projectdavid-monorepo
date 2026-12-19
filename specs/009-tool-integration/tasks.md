@@ -74,3 +74,7 @@ metadata and public addresses put no UDP or TCP on the wire through the producti
 ## Phase 7: The git proxy as a caller of the outbound policy (spec 016, phase 2c)
 
 - [X] T015 Record the git proxy of coding sessions as a caller of the outbound policy: it reaches only the operator's git host over HTTPS, resolves it through the egress proxy's use of `resolve_public_destination`, forwards only when every address is public, pins the checked address for the session and follows no redirect; the rule is INV-COD-20 in the context `coding` (016: T066) [done 2026-12-19]
+
+## Phase 8: The operator's private origins of coding sessions (spec 016, T058)
+
+- [X] T016 Record the egress proxy's use of the operator's allow-list per exact origin: `resolve_operator_destination` resolves a coding session's private origin with the networks that the operator listed for it, and `operator_address` holds the checks that MCP's operator networks already made (MCP's `resolve_mcp_destination` calls it, unchanged in behaviour; its mutants M-TOL-01 to 22 and Core's unit tests of the outbound policy pass as before) (016: T058, research D79; INV-COD-15) [done 2026-12-19: spec.md; no invariant of this context changes]

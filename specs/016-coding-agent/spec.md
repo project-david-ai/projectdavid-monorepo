@@ -10,7 +10,8 @@ the platform's egress proxy) are built by one pull request, which carries consti
 3.0.0 and was merged into `dev` on 2026-12-19; phase 2c (pushes from sessions through a git proxy of
 the platform, decided on 2026-12-19) is built by the next pull request, which carries constitution
 4.0.0, and phase 3 (condensation for coding Runs) and phase 4's tooling (the SWE-bench comparison,
-whose runs are the operator's) joined that pull request the same day and need no amendment; the
+whose runs are the operator's) joined that pull request the same day and need no amendment, as did
+the operator's private origins for the egress proxy (tasks T058), which carry 5.0.0; the
 later phases are design. The design changes themselves added no code,
 route, setting or image. The rules that the design needs are written as proposed invariants and two
 proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
@@ -18,7 +19,8 @@ a catalogued invariant, with its tests and required mutants, in the change that 
 (principle VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2's in
 the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
 amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
-phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0. The decisions that belong to the maintainer are M1 to M19 in
+phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0, and step 4 (the
+operator's private origins, T058) version 5.0.0. The decisions that belong to the maintainer are M1 to M19 in
 [research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
 (research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
 and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
@@ -337,7 +339,9 @@ and clones a repository through the stack's proxy while every probe of
    literal or plain HTTP, **Then** it is refused with a fixed text and the name is never resolved
    (INV-COD-15).
 3. **Given** a listed name that resolves to a private, loopback or metadata address, **When** it is
-   requested, **Then** principle VI's policy refuses it (INV-COD-15).
+   requested, **Then** principle VI's policy refuses it (INV-COD-15), unless the operator listed its
+   exact origin with private networks (`CODING_EGRESS_PRIVATE_ORIGINS`, T058) and every address
+   lies inside them; an owner's addition never makes a name resolve that way.
 4. **Given** a `POST` that is not a git fetch negotiation, a `git push`, a request with an
    `Authorization` header or a `Host` that differs from the tunnel's name, **When** it reaches the
    proxy, **Then** it is refused with a fixed text (INV-COD-16).
@@ -541,7 +545,11 @@ the sandbox service, the logs, the ledger or the frames.
 - The operator stops the proxy in the middle of a download: the session's network fails closed and
   the session itself stays.
 - A host that the owner added resolves to a private address: refused when it is requested, by
-  principle VI's policy, whatever its name.
+  principle VI's policy, whatever its name, unless the operator lists the same name as one of its
+  private origins, which makes it the operator's entry (T058).
+- The operator's private origin resolves to one address inside its networks and one outside: the
+  whole name is refused; a name that only an internal resolver knows is given to the proxy in the
+  operator's own compose override (research D79).
 - A client disconnects in the middle of a coding Run: the Run is cancelled, as every Run is today
   when its stream closes (research E31); its session closes with the attempt, the workspace keeps
   its changes, and nothing is replayed. A managed model call in progress runs to its end and
@@ -683,10 +691,13 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   call's admission, on a control socket that the sandbox's container cannot reach; the sandbox
   service mounts the socket that the admission names and never opens one (research D76).
 - **FR-025** (destinations): The proxy MUST forward a request only to a host name on the session's
-  list (the operator's default list less its deny list, plus at most 20 exact names of the owner),
-  checked before the name is resolved; never to an IP literal; over HTTPS on port 443 only; and only
-  when every address of the name passes principle VI's policy, pinned for the session. Proposed
-  invariant: INV-COD-15.
+  list (the operator's default list less its deny list, plus the hosts of the operator's private
+  origins less its deny list, plus at most 20 exact names of the owner), checked before the name is
+  resolved; never to an IP literal; over HTTPS on port 443 only; and only when every address of the
+  name passes principle VI's policy, pinned for the session. For a host of the operator's private
+  origins that policy is the operator's allow-list for that exact origin, its networks inside the
+  private and shared ranges, and the operator's own CA may vouch for that host and no other (T058).
+  Proposed invariant: INV-COD-15.
 - **FR-026** (downloads only, no credential): The proxy MUST allow only `GET`, `HEAD` and a git fetch
   negotiation with a bounded body; it MUST refuse a push, any other method or body, a protocol
   upgrade, a `Host` that differs from the tunnel's name and any credential header from the guest;

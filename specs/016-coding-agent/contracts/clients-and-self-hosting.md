@@ -222,7 +222,8 @@ without network. To give them the allow-list:
        environment: [CODING_EGRESS_ENABLED, CODING_EGRESS_RUN_DIR, CODING_EGRESS_CONTROL_DIR,
          CODING_EGRESS_CA_CERT_FILE, CODING_EGRESS_CA_KEY_FILE, CODING_EGRESS_REQUESTS_PER_MINUTE,
          CODING_EGRESS_MAX_CONNECTIONS, CODING_EGRESS_BYTES_IN, CODING_EGRESS_BYTES_OUT,
-         CODING_EGRESS_REQUEST_SECONDS]
+         CODING_EGRESS_REQUEST_SECONDS, CODING_EGRESS_PRIVATE_ORIGINS,
+         CODING_EGRESS_PRIVATE_CA_FILE]
        dns: [1.1.1.1, 8.8.8.8]
        networks: [coding_egress_network]
    volumes:
@@ -238,8 +239,12 @@ without network. To give them the allow-list:
    `coding_egress`, only the API mounts `coding_egress_control`, and nothing mounts
    `coding_egress_ca`; the proxy gets no `env_file`. The API reads the switches and the lists
    (`CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS`,
-   `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS`)
-   and `CODING_EGRESS_CONTROL_DIR` from its own configuration.
+   `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS`),
+   the operator's private origins (`CODING_EGRESS_PRIVATE_ORIGINS`, which the proxy reads too) and
+   `CODING_EGRESS_CONTROL_DIR` from its own configuration. A deployment with private origins (tasks
+   T058) mounts the file of its CA for them into the proxy alone, read-only, names it in
+   `CODING_EGRESS_PRIVATE_CA_FILE`, and gives the proxy any internal name that public resolvers do
+   not know with `extra_hosts`, all in its own override; the shipped files hold none of these.
 3. `docker compose up -d --no-deps api sandbox coding-egress`, then, to turn network on,
    `CODING_EGRESS_ENABLED=true` for the API and the proxy and `CODING_EGRESS_OWNERS` with the first
    owners (the rollout of section 4 of egress-and-abuse.md), and `up -d --no-deps api coding-egress`.

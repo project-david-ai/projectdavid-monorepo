@@ -23,15 +23,17 @@ of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered; p
 coding agent: INV-COD-19 to 24, constitution v4.0.0, no gap registered; phase 3 of the coding
 agent: INV-COD-12, INV-COD-13 and PI-19, GAP-53 registered open by decision, GAP-54 registered and
 closed with INV-INF-02 restated, no amendment; the phase 2a follow-ups of the coding agent: GAP-55
-registered and closed with INV-COD-11 restated, INV-COD-04 and INV-SBX-07 restated) |
-**Constitution**: v4.0.0 |
+registered and closed with INV-COD-11 restated, INV-COD-04 and INV-SBX-07 restated; the egress
+sockets that Core opens: INV-COD-14 restated, no gap registered; the operator's private origins of
+the coding agent: INV-COD-14 and INV-COD-15 restated, constitution v5.0.0, no gap registered) |
+**Constitution**: v5.0.0 |
 **Catalogue**: `tests/invariants/invariants.yaml` (157 invariants, 55 gaps: 1 open, 54 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 952 of 952 required mutants of those guards are killed by the suite. The
+enforced in code, and 976 of 976 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1925,11 +1927,11 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 945 invariant test cases against the real production code (157 invariants,
-  16 contexts), 952 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 954 invariant test cases against the real production code (157 invariants,
+  16 contexts), 976 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 7 minutes on 4 cores
-  (402 seconds as an unprivileged user for the 1508 after the egress sockets that Core opens on
-  2026-12-19, 398 seconds for the 1503 after the phase 2a follow-ups the same day, 434
+  (351 seconds as an unprivileged user for the 1522 after the operator's private origins on
+  2026-12-19, 402 seconds for the 1508 after the egress sockets that Core opens the same day, 398 seconds for the 1503 after the phase 2a follow-ups the same day, 434
   seconds for the 1487 after phase 3's condensation the same day, 364
   seconds for the 1452 after phase 2c's git the same day, 231
   seconds for the 1338 after the fix of 016 E47 the same day, 240
@@ -1945,7 +1947,9 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1623 seconds for
+  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1455 seconds for the 976
+  mutants after the operator's private origins, all killed, as an unprivileged user with three jobs
+  while Core's unit tests shared the machine for part of the run; 1623 seconds for
   the 952 mutants after the egress sockets that Core opens, all killed, as an unprivileged user
   with three jobs while Core's unit tests shared the machine for part of the run; 1604 seconds for
   the 940 mutants after the phase 2a follow-ups, all killed, as an unprivileged user with three

@@ -79,7 +79,8 @@ egress proxy (Core's code in a container of its own, on a network that reaches t
   name with an internal address. As a second wall that does not depend on its own checks, it puts
   routing rules in its own network namespace before it serves anything, which refuse private,
   shared, link-local (the cloud's metadata service included), multicast and reserved destinations,
-  checks that they refuse, and then gives up root (research D46): it starts as root with only
+  except exactly the networks of the operator's private origins (section 3, step 5), checks that
+  they refuse, and then gives up root (research D46): it starts as root with only
   `NET_ADMIN`, `CHOWN`, `SETUID` and `SETGID`, and serves as an unprivileged user with no
   capability and no way back (`no-new-privileges`), on a read-only root file system. It gets only
   its own settings, never the deployment's configuration file, and holds no credential of the
@@ -90,8 +91,9 @@ egress proxy (Core's code in a container of its own, on a network that reaches t
   session closes. In `coding_egress_control`, which only it and Core's API mount: Core's control
   socket, the only place where a session's socket is opened (tasks T059, research D76). Core asks
   for it after the admission's transaction, never under the Run's row lock, for exactly the host
-  list of the admission's EgressPolicy and keyed by the attempt: the proxy keeps the attempt's
-  socket while the list is the same and replaces it when the list changes, and Core closes it when
+  list of the admission's EgressPolicy, with the hosts on it that are the operator's private
+  origins marked (tasks T058), and keyed by the attempt: the proxy keeps the attempt's socket while
+  the list and its marks are the same and replaces it when either changes, and Core closes it when
   the policy becomes none and when the attempt or the Run ends. The admission's answer names the
   socket, and the sandbox service mounts that socket's directory alone into the session, by its
   name and never by a path. It never opens a socket, so a process that escaped into its container
@@ -138,14 +140,31 @@ that repeats a refused request slows itself down (research D47).
    included), shared or reserved, and one bad answer refuses the name. The checked address is pinned
    for the session, so DNS rebinding cannot move a later request. An owner can never add a private
    address. Principle VI also lets an operator list private origins with their networks, as it does
-   for MCP servers; the proxy does not offer that yet, so it refuses every private address (task
-   T058). A name that does not resolve, or not within 10 seconds, refuses nothing, since no
+   for MCP servers, and the proxy offers it (tasks T058, research D79): `CODING_EGRESS_PRIVATE_ORIGINS`
+   maps exact HTTPS origins (`https://<exact host name>`, port 443, no path) to networks that lie
+   inside the private and shared ranges (10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16
+   and fc00::/7), at most 64 origins and 64 networks in all, 16 for one origin. Core's API and the
+   proxy both read it. Core puts each origin's host on every list with network as an entry of the
+   operator's, less the deny list, and marks it in its open request; a name is marked only because
+   the operator lists it, never because an owner declared it. The proxy resolves a host that Core
+   marked and that its own
+   setting lists with principle VI's policy for an operator's origin
+   (`resolve_operator_destination`): every answer must lie inside that origin's networks and be
+   none of link-local, the wire server, multicast, unspecified, scoped or an IPv4 address in an
+   IPv6 form, so one answer elsewhere, private or public, refuses the name. Every other host gets
+   the public check, so a host that one side alone names is refused if it resolves privately. A
+   name that only an internal resolver knows reaches the proxy through the operator's own compose
+   override (`extra_hosts`), since the proxy resolves with public resolvers (section 2). A name that
+   does not resolve, or not within 10 seconds, refuses nothing, since no
    address was found: the guest gets the 502 of step 6, which clients such as pip retry, nothing
    is pinned, and the next request resolves the name again (research E47).
 6. **Upstream.** The proxy verifies the host's certificate against public roots (`certifi`) for the
    allowed name, with TLS 1.2 or later; a host that cannot be reached, or whose certificate fails,
-   gets 502. It hands redirects to the client, whose next request is checked from step 1, so a
-   redirect to a host off the list is refused.
+   gets 502. For the operator's private origins, and for them only, it also trusts the operator's
+   own CA certificates (`CODING_EGRESS_PRIVATE_CA_FILE`, a PEM file mounted into the proxy's
+   container and read once while it is still root), so that CA vouches for no other host. It hands
+   redirects to the client, whose next request is checked from step 1, so a redirect to a host off
+   the list is refused.
 7. **Bounds.** The bytes sent are checked before a request is forwarded, the bytes received are
    counted while a response streams and cut when the budget is spent, and each request has its time
    (section 4).
@@ -192,10 +211,12 @@ whose CPU time is high while its Run makes few calls is visible there.
 | `CODING_EGRESS_RUN_DIR` | `/run/coding-egress` | where the proxy's sockets are, as the proxy and the sandbox service mount it |
 | `CODING_EGRESS_CONTROL_DIR` | `/run/coding-egress-control` | where Core's control socket is, as the proxy and Core's API mount it; never in or under the run directory (the proxy refuses to start) |
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, created in its volume | an operator's own CA instead; both or neither |
+| `CODING_EGRESS_PRIVATE_ORIGINS` | empty (none) | the operator's private origins with their networks, as JSON (section 3, step 5); Core's API and the proxy both read it, and a value that is not valid turns network off for every session (Core) and stops the proxy |
+| `CODING_EGRESS_PRIVATE_CA_FILE` | empty (public roots only) | the operator's own CA certificates for its private origins only, as a path inside the proxy's container; a file that is not one stops the proxy |
 
-Core reads the switches, the lists and the control directory (the API service), the proxy reads
-the switch, its run and control directories, its CA and the bounds, and the sandbox service reads
-only the run directory. A setting
+Core reads the switches, the lists, the private origins and the control directory (the API
+service), the proxy reads the switch, its run and control directories, its CA, the private origins
+with their CA and the bounds, and the sandbox service reads only the run directory. A setting
 of Core that is not valid turns network off for every session and the log names the setting, never
 its value. An owner's permission and the lists are read when a session opens and answered in the
 admission (workspace-session.md, section 4): a permission withdrawn or a host denied later reaches
@@ -231,7 +252,8 @@ for any name under it, so only domains the operator trusts belong there.
 | **Crypto mining** | Pools are out of reach: no raw TCP or UDP, port 443 to listed names only, no protocol upgrade, downloads only, each request cut at 300 s. Compute is bounded for every session, network or not: 2 CPUs, 7,200 CPU seconds, 4 hours of life, 10 minutes idle, 2 sessions per owner, no GPU. A session exists only inside an Agent Mode Run whose every model call is admitted through Core (and billed, for a managed model). CPU seconds are recorded per session (and billable, M14). | An owner can spend a session's CPU budget on anything, with or without network, and could hand results to a host they added through download requests. The budgets bound it; charging for compute (M14) makes it a loss. |
 | **Attacks on other hosts** (floods, scans, brute force, spam, exploits) | No raw sockets, UDP or ICMP (no floods or amplification), no port but 443 (no mail, no SSH), names from the list only (no scanning of address ranges), downloads only (no form posts, so no credential stuffing), 600 requests a minute and 16 connections per session, 2 sessions per owner, byte and time bounds. Every request is logged with its owner, so an abuse report can be traced, and the operator can deny the owner or stop the proxy. | An owner who adds a host can send it download requests within those bounds; they are attributable to that owner. |
 | **Reaching the platform** (metadata service, databases, Core, other sessions) | The guest has no interface; the proxy applies principle VI to every address, refuses IP literals and pins what it checked; its own namespace refuses private, link-local and metadata ranges again; the proxy's own network has no route to the platform's services; a session's socket is its own, and its mounts hold no other socket. | A sandbox escape, which spec 013 already names; network adds no path into the platform. |
-| **A sandbox escape into the sandbox service's container** | The container's network still reaches only the API; its one way out is the proxy's sockets, through which only HTTPS downloads from public addresses pass, within each session's bounds, each logged. It cannot open a socket: only Core opens one, for the list of a Run's admission, on a control socket in a volume that the container does not mount, and the sandbox service's own control socket refuses to (T059, research D76). | The sockets of the sessions that are live in that container, with the lists that their owners and the operator chose: data placed in download URLs to those hosts (R8), within the sessions' bounds. |
+| **Reaching an internal host** (an operator's private origin, T058) | Only the operator opens one, per exact HTTPS origin and per network inside the private and shared ranges; an owner's name is never resolved with those networks; every answer of the name must lie inside them; the operator's CA vouches for those hosts only; the proxy's rules let through exactly those networks and check that their neighbours still refuse. | Downloads from those hosts, as from any listed host, within the session's bounds; an operator who lists a network wider than the host's own lets the name resolve anywhere inside it. |
+| **A sandbox escape into the sandbox service's container** | The container's network still reaches only the API; its one way out is the proxy's sockets, through which only HTTPS downloads from public addresses, or from the operator's private origins at their networks, pass, within each session's bounds, each logged. It cannot open a socket: only Core opens one, for the list of a Run's admission, on a control socket in a volume that the container does not mount, and the sandbox service's own control socket refuses to (T059, research D76). | The sockets of the sessions that are live in that container, with the lists that their owners and the operator chose: data placed in download URLs to those hosts (R8), within the sessions' bounds. |
 | **Theft of the platform's or another tenant's data** | No credential of the platform in the guest; only the owner's workspace is mounted; nothing internal is reachable (row above). | Nothing of the platform's is reachable to take. |
 | **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials refused, so an attacker's token cannot authorise an upload; git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
 | **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review, or, with git (phase 2c), as commits on the session's own branch, which the owner reviews before merging. | The owner's review of the diff or the branch (research R5). |
@@ -280,7 +302,21 @@ declaration are listed in coding-tools.md, section 1.
   no other runs it; the declaration's refusals and the session's policy from the switches; only
   Core opens a session's socket, for the list of its admission, kept or replaced per attempt and
   closed with the attempt or the Run, while the sandbox service's control socket, on the socket
-  itself, opens nothing, and the sandbox service takes a socket by its name only (T059).
+  itself, opens nothing, and the sandbox service takes a socket by its name only (T059). For the
+  operator's private origins (T058): the setting's table (exact HTTPS origins, networks inside the
+  private and shared ranges, the bounds, texts that name the setting only); Core's marks (the
+  origins' hosts less the deny list, never an owner's name) and its open request, whose marks keep
+  or replace the attempt's socket; the proxy resolves with an origin's networks only a host that
+  Core marked and its own setting lists, with principle VI's function over scripted answers
+  (inside, outside, public, scoped, mapped, failed and slow); the operator's CA vouches for those
+  hosts only; the entry point excepts exactly the origins' networks and reads the CA file as root,
+  failing closed on one it cannot use; the rules' netlink messages put the exceptions ahead of the
+  refusing rules, and the check after them finds an exception wider than the operator's network.
+- On a real kernel (`apps/core/tests/sandbox_isolation/test_egress_rules.py`, the probes job of
+  the sandbox-isolation workflow): in a network namespace of the test's own, the rules with the
+  operator's networks as exceptions let through exactly those networks, refuse their neighbours,
+  the rest of the private ranges, link-local and the wire server, and without exceptions refuse
+  them all (T058).
 - In a real gVisor session (`apps/core/tests/sandbox_isolation/test_coding_sessions.py`, with a
   stand-in proxy): a session with network sees only its socket and the CA's certificate, read-only,
   and its tools reach the socket through the relay; it still has no interface but loopback and no

@@ -134,7 +134,11 @@ Full model: [data-model.md](data-model.md).
   `coding_egress_ca` (the CA that it creates). Network for sessions is off until the operator
   turns it on in `.env`; the launcher writes no CA and no setting for it. On an upgraded stack the
   launcher's reconciliation adds the new service, volumes and network, but not the sandbox's and the
-  API's new mounts (016 research E45).
+  API's new mounts (016 research E45). Since 016 T058 the proxy also reads the operator's private
+  origins (`CODING_EGRESS_PRIVATE_ORIGINS`, which the API reads too) and the file of the operator's
+  CA for them (`CODING_EGRESS_PRIVATE_CA_FILE`); both are empty by default, and the file, and any
+  internal name that public resolvers do not know (`extra_hosts`), go in the operator's own compose
+  override, never in a shipped file.
   Since phase 2c (the same day) the stack also has the git proxy of coding sessions, a service
   `coding-git` that runs Core's API image on a network of its own (`coding_git_network`) with the
   volumes `coding_git` (the sessions' git sockets, read-only for the sandbox) and

@@ -1,4 +1,42 @@
 <!--
+Sync Impact Report (5.0.0)
+- Version change: 4.0.0 -> 5.0.0 (MAJOR: principle IX relaxed in one more point, the egress
+  proxy's private origins; principle VI's sentence on coding sessions extended; nothing removed).
+  It takes effect when the pull request that carries it merges: tasks T058 of the coding agent
+  (spec 016), in the pull request of phases 2c and 3. This is step 4 of the amendment in the plan
+  of 016, in the words it gives.
+- Principle modified: IX's sentence on the sandbox's container: the sockets of the egress proxy
+  forward only HTTPS downloads from public addresses, or from an origin that the operator listed
+  with its own private networks, at addresses inside those networks only, within bounds. Why: a
+  deployment's own package registry or git mirror often sits on a private network (spec 016,
+  research D79), and a coding session in such a deployment could download nothing it needs. A
+  proxy that reaches private addresses at all is a weaker guarantee than one that reaches public
+  ones only, so the change is MAJOR, as steps 1 to 3 were (spec 016, research M7).
+- Principle modified: VI's sentence on coding sessions gains: a private address is opened to them
+  only by the operator's allow-list for an exact origin, never by an owner's addition. Its first
+  sentence already allowed such a list, so VI is not weakened. Its invariants line does not change
+  (INV-COD-15 carries it).
+- Invariants: INV-COD-15 is restated (for a host that Core marked as one of the operator's private
+  origins and that the proxy's own setting lists too, every address lies inside the networks that
+  the operator listed for that exact origin, inside the private and shared ranges; the operator's
+  CA, when given, vouches for those hosts only; the proxy's rules let through exactly those
+  networks), with 8 more proofs and 21 more required mutants (M-COD15-18 to M-COD15-38). INV-COD-14
+  is restated (Core's open request carries its marks, and an attempt keeps its socket only for the
+  same list and marks), with 1 more proof and 3 more required mutants (M-COD14-27 to M-COD14-29).
+  The proxy's rules with the operator's networks are also proven on a real kernel, in a network
+  namespace, by apps/core/tests/sandbox_isolation/test_egress_rules.py. No gap is registered or
+  closed (55 gaps, GAP-53 still open).
+- Sections unchanged: principles I to V, VII, VIII, X and XI; Domain model and invariant catalogue;
+  Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013 and 016 and the gap report of 001 name the version;
+  spec 016 carries the private origins (tasks T058, contracts/egress-and-abuse.md), spec 009 the
+  egress proxy as a caller of the outbound policy's operator allow-list, spec 011 the two settings
+  of the self-host stack, and spec 013 the exceptions of the proxy's rules.
+-->
+
+<!--
 Sync Impact Report (4.0.0)
 - Version change: 3.0.0 -> 4.0.0 (MAJOR: principle IX relaxed in one more point, git pushes from a
   coding session; principle VI's last sentence extended; nothing removed). It takes effect when
@@ -528,7 +566,9 @@ platform runs inside private networks and cloud hosts with metadata services; an
 fetch is a server-side request forgery.
 Code that a model wrote has no network of its own (principle IX). The requests that a coding
 session makes through the platform's egress proxy are outbound fetches of the platform: each
-passes this policy and the session's allow-list, and an owner can never add a private address.
+passes this policy and the session's allow-list, and an owner can never add a private address:
+only the operator's allow-list for an exact origin opens one to them, for every session with
+network.
 The requests that the platform's git proxy makes for a coding session go only to the operator's
 git host, over HTTPS, and each passes this policy too.
 Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06, INV-COD-15, INV-COD-20.
@@ -588,9 +628,10 @@ same allowlisted environment and no network, and there is no elevated shell. The
 holds the sandbox service MUST hold only the configuration that the service reads, never the
 platform's whole configuration, and MUST share a network only with the service that calls it, with
 no way to the platform's other services, the host or the internet but the sockets of the egress
-proxy, which forward only HTTPS downloads from public addresses, within bounds, and the sockets of
-the git proxy, which forward only each session's git traffic with its own repository, within
-bounds; it is the second wall, for when the first one fails.
+proxy, which forward only HTTPS downloads from public addresses, or from an origin that the
+operator listed with its own private networks at addresses inside those networks only, within
+bounds, and the sockets of the git proxy, which forward only each session's git traffic with its
+own repository, within bounds; it is the second wall, for when the first one fails.
 Invariants: INV-SBX-01 to 11, PI-14, INV-COD-02, INV-COD-05, PI-16, INV-COD-14, INV-COD-16,
 INV-COD-17, INV-COD-19, INV-COD-21, INV-COD-24.
 
@@ -707,4 +748,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 4.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-19
+**Version**: 5.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-19

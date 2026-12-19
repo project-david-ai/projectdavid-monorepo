@@ -175,8 +175,13 @@ Full model: [data-model.md](data-model.md).
   the platform's egress proxy ([016](../016-coding-agent/contracts/egress-and-abuse.md)) are
   outbound fetches of the platform: the proxy resolves each listed host name with this context's
   `resolve_public_destination`, forwards only when every address is public and pins the checked
-  address for the session (INV-COD-15, in the context `coding`). It does not offer the operator's
-  allow-list of private origins (016 T058), so it refuses every private address. A name that does
+  address for the session (INV-COD-15, in the context `coding`). Since constitution v5.0.0 (the
+  same day) it also offers the operator's allow-list of private origins (016 T058): a host that
+  Core marked as one of them, and that the proxy's own setting lists, is resolved with this
+  context's `resolve_operator_destination`, every address inside the networks that the operator
+  listed for that exact origin; the checks it shares with MCP's operator networks (link-local, the
+  wire server, multicast, unspecified, scoped and IPv4-in-IPv6 forms) are one function,
+  `operator_address`, so MCP's behaviour is unchanged. A name that does
   not resolve raises `DestinationUnresolved`, a kind of the policy's error, so that the proxy tells
   the guest that the host cannot be reached instead of refused (016 research E47); every other
   caller still treats it as a refusal. Since constitution v4.0.0 (the same day) the git proxy of

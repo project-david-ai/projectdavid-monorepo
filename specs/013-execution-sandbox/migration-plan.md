@@ -494,7 +494,13 @@ section 4. An upgraded stack of the platform package needs the sandbox's mount b
 launcher's reconciliation adds no item to a list of an existing service (016 research E45). Since
 016 T059 the API also mounts the proxy's control socket for Core
 (`coding_egress_control:/run/coding-egress-control`), which the sandbox never does: Core opens each
-session's socket there, and a stack whose API lacks that mount gives its sessions no network.
+session's socket there, and a stack whose API lacks that mount gives its sessions no network. Since
+016 T058 the proxy's environment list also names `CODING_EGRESS_PRIVATE_ORIGINS` and
+`CODING_EGRESS_PRIVATE_CA_FILE`, both empty by default, so a deployment that sets neither changes
+nothing; one that lists private origins sets the first in `.env` (the API reads it as well) and puts
+the CA file's mount and any internal name (`extra_hosts`) on the proxy in its own override. Its
+read-only check is the proxy's start-up line that counts the private networks it reaches; its
+rollback is to empty the setting and restart the API and the proxy.
 
 ## 11. The coding sessions' git proxy (2026-12-19)
 

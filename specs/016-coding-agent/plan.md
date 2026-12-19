@@ -114,7 +114,8 @@ invariants lines of I and V name INV-COD-22 and INV-COD-23. Re-checked on 2026-1
 against v4.0.0: it passes as the constitution stands, with no amendment; its summary message and
 its events record what the platform did, never what was said (IV), its summary call is accounted
 like the Run's calls (III), and a Run that cannot continue ends with a fixed text and a reason
-code (X).*
+code (X). Re-checked on 2026-12-19 for the operator's private origins (tasks T058) against v5.0.0,
+which the same pull request carries: step 4 is applied, so principles VI and IX pass for them.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -123,14 +124,14 @@ code (X).*
 | III Aggregates own their invariants | Passes | usage only through the inference usage service; Run and Action statuses only through their services; workspaces only through their service; the `condensation` key of a message's metadata is reserved for the engine (INV-INF-09, INV-COD-13) |
 | IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body; the coding frames of the stream are never stored, so the record stays what INV-COD-10 allows; in 2c, a push's event holds commit ids and sizes, never a name, a message or a token (INV-COD-10, INV-COD-13, INV-COD-17, INV-COD-18, INV-COD-24) |
 | V Secrets never leave, errors say nothing | Passes | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none; in 2c, the app's key stays in the API and the token minted for a session goes only to the git proxy, is never stored or logged and is revoked at close (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16, INV-COD-23) |
-| VI Outbound access policy-gated | Passes (2b since v3.0.0, step 2; 2c since v4.0.0, step 3) | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it, and refuses every private address, since the operator's private origins are not offered to it (INV-COD-15, research D17, task T058); in 2c the git proxy's requests go only to the git host, over HTTPS, and each passes the policy too (INV-COD-20) |
+| VI Outbound access policy-gated | Passes (2b since v3.0.0, step 2; 2c since v4.0.0, step 3; private origins since v5.0.0, step 4) | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it, and refuses every private address but those of the operator's private origins, each inside the networks that the operator listed for that exact origin, never for an owner's name (INV-COD-15, research D17, D79, task T058); in 2c the git proxy's requests go only to the git host, over HTTPS, and each passes the policy too (INV-COD-20) |
 | VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes; the four coding frames are new stream types that the SDK maps to typed events, and an older SDK skips them (INV-COD-13, INV-COD-18) |
 | VIII Invariants are executable | Passes as a plan | every proposed rule names its test and its required mutant (contracts/proposed-invariants.md); each is catalogued by the phase that builds it (tasks.md) |
-| IX Untrusted code in a disposable, least-privilege sandbox | Passes (2a since v2.0.0, step 1; 2b since v3.0.0, step 2; 2c since v4.0.0, step 3) | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy, and the sandbox's container reaches nothing but the proxy's sockets (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16); 2c: a session may push its own branch of its workspace's repository through the git proxy, which holds the credential (INV-COD-19, INV-COD-21, INV-COD-24) |
+| IX Untrusted code in a disposable, least-privilege sandbox | Passes (2a since v2.0.0, step 1; 2b since v3.0.0, step 2; 2c since v4.0.0, step 3; private origins since v5.0.0, step 4) | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy, and the sandbox's container reaches nothing but the proxy's sockets (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16); 2c: a session may push its own branch of its workspace's repository through the git proxy, which holds the credential (INV-COD-19, INV-COD-21, INV-COD-24) |
 | X Agent execution explicit, bounded and durable | Passes | coding needs Agent Mode and a declared mode in the Run's snapshot; the engine stays the one loop; a session dies with its attempt, which X says since v2.0.0; nothing is replayed (INV-COD-01, INV-COD-05, INV-COD-07, PI-16) |
 | XI Authority decided by the platform | Passes | the coding tools are routed names that only a coding Run's snapshot authorises (INV-AUT-01, INV-AUT-02); in 2c, the repository and the branch come from the owner's binding through Core, never from the model or a field that a client writes to a Run, and what the token may do is fixed when Core mints it (INV-COD-21, INV-COD-22, INV-COD-23) |
 
-### The amendment (step 1 applied in v2.0.0 by phase 2a; step 2 in v3.0.0 by phase 2b; step 3 in v4.0.0 by phase 2c)
+### The amendment (step 1 applied in v2.0.0 by phase 2a; step 2 in v3.0.0 by phase 2b; step 3 in v4.0.0 by phase 2c; step 4 in v5.0.0 by tasks T058)
 
 **Step 1, with phase 2a.** Principle IX, first sentence, today: "Code that a model wrote or a tenant supplied (the Code
 Interpreter and any runtime of the same kind) MUST run in a sandbox that is created for that one
@@ -207,6 +208,22 @@ platform holds for it), so this plan treats it as a MAJOR version (4.0.0), as st
 (research M7); the Sync Impact Report, the catalogue, the tests and the kill list change in the
 same pull request. Applied on 2026-12-19 as version 4.0.0 by the phase 2c pull request, in the
 words above.
+
+**Step 4, with tasks T058 (the operator's private origins).** Principle IX's sentence on the
+sandbox's container, after step 3: "... but the sockets of the egress proxy, which forward only
+HTTPS downloads from public addresses, within bounds, and the sockets of the git proxy ...". It
+becomes: "... but the sockets of the egress proxy, which forward only HTTPS downloads from public
+addresses, or from an origin that the operator listed with its own private networks at addresses
+inside those networks only, within bounds, and the sockets of the git proxy ...".
+
+Principle VI's sentence on coding sessions, "... and an owner can never add a private address.",
+gains: "only the operator's allow-list for an exact origin opens one to them, for every session
+with network." Its first sentence already allowed such a list, so VI is not weakened.
+
+No invariants line changes (INV-COD-15 carries the rule). This step relaxes IX again (the egress
+proxy may reach private addresses that the operator chose), so it is a MAJOR version (5.0.0), as
+steps 1 to 3 were (research M7, D79). Applied on 2026-12-19 as version 5.0.0 by the pull request of
+phases 2c and 3, in the words above.
 
 Since version 1.6.0 (2026-12-18) principle IX also says that the commands a model sends to the
 computer tool's shell run in the same sandbox with no network, and that the sandbox's container

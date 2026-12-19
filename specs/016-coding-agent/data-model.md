@@ -174,13 +174,15 @@ Run with `context_exhausted`).
   workspace is mounted (default `/workspace`) and what the toolset contains. Only the operator's
   allow-list (`CODING_ENVIRONMENTS`) names them; nothing is pulled at run time.
 - **EgressPolicy** (phase 2b): `{"network": "none"}`, or `{"network": "allowlist", "hosts": [...]}`
-  with the session's host list: the operator's default list less the operator's deny list, plus at
-  most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact names of the owner less the deny list. Core builds
-  it at each admission from the Run's snapshot and the operator's settings as they are then
+  with the session's host list: the operator's default list less the operator's deny list, plus the
+  hosts of the operator's private origins less the deny list (tasks T058), plus at most
+  `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact names of the owner less the deny list; when the list
+  holds private origins, `"private": [...]` names them, and only them. Core builds it at each
+  admission from the Run's snapshot and the operator's settings as they are then
   (`egress/policy.py`, `session_policy`), never from a request or the model, and then opens the
-  attempt's socket of the egress proxy for exactly that list (`services/coding_egress.py`, tasks
-  T059): the answer to the sandbox service adds the socket's name, or says `unavailable` when no
-  socket could be opened. The bounds (requests per minute, open connections, bytes each way, time
+  attempt's socket of the egress proxy for exactly that list and those marks
+  (`services/coding_egress.py`, tasks T059): the answer to the sandbox service adds the socket's
+  name, never the marks, or says `unavailable` when no socket could be opened. The bounds (requests per minute, open connections, bytes each way, time
   per request) are the proxy's settings, the same for every session
   ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md)).
 - **GitPolicy** (phase 2c): `{"git": "none"}`, or `{"git": "fetch"}` or `{"git": "push"}` with the
@@ -285,6 +287,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, which it creates in its volume `coding_egress_ca` (an operator's own: both or neither) | egress-and-abuse |
 | `CODING_EGRESS_RUN_DIR` | `/run/coding-egress` (the volume `coding_egress`) | egress-and-abuse |
 | `CODING_EGRESS_CONTROL_DIR` | `/run/coding-egress-control` (the volume `coding_egress_control`, the API and the proxy only) | egress-and-abuse |
+| `CODING_EGRESS_PRIVATE_ORIGINS`, `CODING_EGRESS_PRIVATE_CA_FILE` (T058) | none (a JSON map of exact HTTPS origins to networks inside the private and shared ranges, read by the API and the proxy), none (the operator's CA for those origins only, a PEM file in the proxy's container) | egress-and-abuse |
 | `CODING_GIT_ENABLED`, `CODING_GIT_OWNERS`, `CODING_GIT_DENIED_OWNERS` (phase 2c) | `false`, nobody, nobody | git-push |
 | `CODING_GIT_BRANCH_PREFIX`, `CODING_GIT_AUTHOR_NAME`, `CODING_GIT_AUTHOR_EMAIL` (phase 2c) | `projectdavid/`, none, none (both needed when git is on) | git-push |
 | `CODING_GIT_GITHUB_APP_ID`, `CODING_GIT_GITHUB_APP_SLUG`, `CODING_GIT_GITHUB_CLIENT_ID`, `CODING_GIT_GITHUB_PRIVATE_KEY_FILE`, `CODING_GIT_GITHUB_CLIENT_SECRET_FILE` (phase 2c) | none (the operator's app; read by the API only) | git-push |

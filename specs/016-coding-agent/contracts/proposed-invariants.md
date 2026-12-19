@@ -20,8 +20,10 @@ the generated [invariants.md](invariants.md) of the context, and INV-AUT-01 and 
 to 17 are in the context `coding` under the ids proposed here, with their proofs in
 `tests/invariants/test_coding_egress.py` (INV-COD-17 also on the session events proof of
 `test_coding_agent.py`) and their required mutants; INV-COD-01 and INV-COD-02 were restated for the
-network. The catalogued INV-COD-15 differs in one point: the operator's private origins are not
-offered to the proxy yet, so it refuses every private address (tasks T058); INV-COD-14 also says
+network. The catalogued INV-COD-15 differed in one point: the operator's private origins were not
+offered to the proxy yet, so it refused every private address; tasks T058 offered them on
+2026-12-19 and restated INV-COD-15 as proposed here ("or the operator's private list for that exact
+origin"), with Core's marks and the proxy's own setting both needed (research D79); INV-COD-14 also says
 where the proxy runs (its own network, a volume that only it and the sandbox mount, its own
 settings, no privilege once it serves) and INV-COD-17 that an operator can set only other positive
 bounds and that the model reads which hosts were refused. **Phase 2c is catalogued (2026-12-19).**

@@ -1180,6 +1180,32 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   editor that can read files is asked for the buffers of the files that would change, and nothing
   is applied while one has changes that are not saved. Neither the editor's MCP servers nor its
   terminal are used: the agent's tools run in the session sandbox.
+- **D79 The operator's private origins for coding sessions (decided while T058 was built).**
+  `CODING_EGRESS_PRIVATE_ORIGINS` maps exact HTTPS origins to networks inside the private and shared
+  ranges: the allow-list per exact origin that principle VI already gives an operator for MCP
+  servers. Core's API and the egress proxy both read it, each by its name. Core puts each origin's
+  host on every list with network, less the deny list, as an entry of the operator's, and marks it
+  in its open request; the proxy resolves with that origin's networks only a host that Core marked
+  and that its own setting lists. A host that one side alone names gets the public check, so a skew
+  between the two settings refuses rather than opens, and neither a fault in Core's API nor a
+  request on its control socket can open a network that the operator did not give the proxy. A
+  name is marked only because the operator lists it, never because an owner adds it, so an owner
+  still cannot reach a private address. Every answer of a marked name must lie inside its origin's
+  networks
+  (`resolve_operator_destination`, with MCP's checks for link-local, the wire server, multicast,
+  unspecified, scoped and IPv4-in-IPv6 forms, which both now share as `operator_address`). The
+  proxy's rules gain one rule per network, `to <network> lookup main`, ahead of the refusing ones
+  (priorities 10 to 99, before 100), and their check probes each exception's neighbours, which must
+  still refuse, so a rule wider than the operator's network stops the proxy; it does not probe
+  inside an exception, which also needs a route that the rules do not give. The upstream's
+  certificate may also come from the operator's own CA (`CODING_EGRESS_PRIVATE_CA_FILE`, read once
+  as root), in a TLS context used for those hosts only, so that CA never vouches for a public host.
+  Names that only an internal resolver knows are the operator's to give the proxy in its own compose
+  override (`extra_hosts`); the shipped proxy keeps public resolvers (D46), since an internal
+  resolver could answer a public name with an internal address. Why not MCP's setting: its networks
+  belong to MCP servers, and these origins reach every session with network, so they are listed
+  apart. This relaxes IX's sentence on the sandbox's container: step 4 of the amendment
+  (constitution 5.0.0), MAJOR as M7 decided for every step.
 
 ## 5. Relation to each bounded context
 
