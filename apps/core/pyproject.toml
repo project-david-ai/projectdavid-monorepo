@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "entities_api"
-version = "1.76.0"
+version = "1.76.1"
 description = "Unified multi vendor AI inference API"
 readme = "README.md"
 
@@ -38,7 +38,7 @@ dependencies = [
   "PyYAML>=6.0",
   "pymysql",
   "projectdavid-common>=0.83.0",
-  "projectdavid-orm>=1.24.0"
+  "projectdavid-orm>=1.25.0"
 ]
 
 [project.optional-dependencies]
