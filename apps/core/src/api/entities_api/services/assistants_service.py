@@ -680,7 +680,9 @@ class AssistantService:
             # The coding tool's rules hold for the Assistant as it will be (spec 016,
             # INV-COD-01): an update cannot leave it declared without Agent Mode.
             refusal = coding_tool.declaration_refusal(
-                db_asst.tool_configs, agent_mode=db_asst.agent_mode
+                db_asst.tool_configs,
+                agent_mode=db_asst.agent_mode,
+                owner_id=user_id,
             )
             if refusal is not None:
                 raise HTTPException(status_code=422, detail=refusal)

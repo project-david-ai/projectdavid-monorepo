@@ -42,6 +42,17 @@ _FACTS = (
 )
 
 
+def _refused_hosts(value: Any) -> list[str]:
+    """At most five host names, each a bounded printable string (phase 2b)."""
+    if not isinstance(value, list):
+        return []
+    return [
+        host
+        for host in value
+        if isinstance(host, str) and 0 < len(host) <= 253 and host.isprintable()
+    ][:5]
+
+
 def _capped(text: str, limit: int) -> str:
     """At most ``limit`` characters, head and tail kept, like the model's view of output."""
     if len(text) <= limit:
@@ -295,6 +306,9 @@ class CodingMixin:
             exit_code=facts.get("exit_code"),
             duration_ms=facts["duration_ms"],
             truncated=facts["truncated"] or budget.cut,
+            # The hosts that the egress proxy refused during the call (phase 2b): for the
+            # client's view only, never the Action or the ledger (INV-COD-10).
+            refused_hosts=_refused_hosts(result.get("refused_hosts")),
         )
 
         text = result.get("text")

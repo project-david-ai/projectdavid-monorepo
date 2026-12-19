@@ -27,9 +27,11 @@ import pty
 import re
 import select
 import signal
+import socket
 import struct
 import sys
 import termios
+import threading
 import time
 
 # The texts that reach the model; the placeholders are numbers only (coding-tools.md, 5).
@@ -197,6 +199,7 @@ class Shell:
         self.running = False
         self.started = False
         self.exit_status = None
+        self.on_start = None
 
     # The end of every command: its status and its directory, on descriptor 3, never on the
     # terminal, so that no output can be mistaken for it by accident.
@@ -257,6 +260,8 @@ class Shell:
         self._drain(0.05)
         self.running = False
         self.started = True
+        if self.on_start is not None:
+            self.on_start()
 
     def reap(self):
         """Collect every finished child: the helper is the guest's first process, so the
@@ -586,6 +591,100 @@ def write_private(path, data):
     )
     with os.fdopen(descriptor, "wb") as handle:
         handle.write(data)
+
+
+# -- the network relay (phase 2b) ------------------------------------------------------------
+
+
+def pump(source, target):
+    """Bytes one way until the source ends; then the target hears the end."""
+    try:
+        while True:
+            data = source.recv(65536)
+            if not data:
+                break
+            target.sendall(data)
+    except OSError:
+        pass
+    finally:
+        try:
+            target.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def bridge(client, path):
+    """One connection of a program in the guest, carried to the session's own socket."""
+    upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        upstream.connect(path)
+    except OSError:
+        client.close()
+        upstream.close()
+        return
+    back = threading.Thread(target=pump, args=(upstream, client))
+    back.daemon = True
+    back.start()
+    pump(client, upstream)
+    back.join()
+    client.close()
+    upstream.close()
+
+
+def relay_main(port, path):
+    """Listen on the guest's loopback only, where HTTPS_PROXY points, and pass every
+    connection to the socket that the sandbox service mounted for this session. It adds
+    nothing and decides nothing: the egress proxy behind that socket does."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen(64)
+    while True:
+        client, _address = server.accept()
+        worker = threading.Thread(target=bridge, args=(client, path))
+        worker.daemon = True
+        worker.start()
+
+
+class Relay:
+    """The relay process of a session with network. Killing it only loses the network until
+    the next call, which starts it again (and so does ``reset``)."""
+
+    def __init__(self, config):
+        self.port = config["port"]
+        self.path = config["socket"]
+        self.pid = None
+
+    def alive(self):
+        if self.pid is None:
+            return False
+        try:
+            pid, _status = os.waitpid(self.pid, os.WNOHANG)
+        except ChildProcessError:  # the helper's own reaping collected it
+            self.pid = None
+            return False
+        if pid == self.pid:
+            self.pid = None
+            return False
+        return True
+
+    def ensure(self):
+        if self.alive():
+            return
+        pid = os.fork()
+        if pid == 0:  # the relay
+            try:
+                os.setsid()
+                null = os.open(os.devnull, os.O_RDWR)
+                for descriptor in (0, 1, 2):
+                    os.dup2(null, descriptor)
+                os.closerange(3, 65536)
+                # A peer that went away is an error to handle, never a signal that kills.
+                signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+                relay_main(self.port, self.path)
+            finally:
+                os._exit(0)
+        self.pid = pid
 
 
 # -- the file editor -----------------------------------------------------------------------
@@ -979,6 +1078,10 @@ def main(config):
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     shell = Shell(config)
     editor = Editor(config)
+    relay = Relay(config["relay"]) if config.get("relay") else None
+    if relay is not None:
+        # A reset kills every process but this one: the relay comes back with the new shell.
+        shell.on_start = relay.ensure
     shell.start()
     send({"type": "ready"})
     buffer = b""
@@ -999,6 +1102,8 @@ def main(config):
 
             op = request.get("op")
             if op == "terminal":
+                if relay is not None:
+                    relay.ensure()
                 result = shell.run(request, emit)
             elif op == "file_editor":
                 result = editor.run(request)

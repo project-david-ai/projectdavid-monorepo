@@ -24,6 +24,7 @@ from typing import Any, AsyncIterator, Iterable, Mapping, Optional
 import httpx
 import jwt
 
+from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
 
 log = logging.getLogger(__name__)
@@ -53,7 +54,10 @@ TEXT_ENVIRONMENT = (
 )
 TEXT_ONCE = "An Assistant can declare the coding tool only once."
 TEXT_FIELD = "The coding tool has a field that it does not know."
-TEXT_NETWORK = "Network for coding sessions is not enabled."
+TEXT_NETWORK = egress_policy.TEXT_NETWORK
+TEXT_HOST_INVALID = egress_policy.TEXT_HOST_INVALID
+TEXT_HOST_COUNT = egress_policy.TEXT_HOST_COUNT
+TEXT_HOST_DENIED = egress_policy.TEXT_HOST_DENIED
 TEXT_RUN_OVERRIDE = "A Run cannot switch on or change the coding tool."
 TEXT_CHAT_ONLY = "The coding tool needs a model that can call tools."
 TEXT_CUT_OFF = (
@@ -140,10 +144,15 @@ def coding_entries(tools: Any) -> list[dict[str, Any]]:
 
 
 def declaration_refusal(
-    tools: Any, *, agent_mode: Any, environ: Mapping[str, str] | None = None
+    tools: Any,
+    *,
+    agent_mode: Any,
+    environ: Mapping[str, str] | None = None,
+    owner_id: Any = None,
 ) -> Optional[str]:
     """The fixed text that refuses a declaration the rules do not allow (422 at the
-    Assistant's routes), or None when ``tools`` may be stored."""
+    Assistant's routes), or None when ``tools`` may be stored. ``owner_id`` is the owner
+    of the Assistant: only a permitted owner may declare network (phase 2b)."""
     entries = coding_entries(tools)
     if not entries:
         return None
@@ -159,9 +168,13 @@ def declaration_refusal(
         environ
     ):
         return TEXT_ENVIRONMENT
-    # Phase 2b brings the allow-listed network; until then a session never has one.
-    if entry.get("network", "none") != "none" or entry.get("allowed_hosts"):
-        return TEXT_NETWORK
+    # The allow-listed network (phase 2b): the operator's switch, the owner's permission,
+    # exact names, their number and the deny list (contracts/egress-and-abuse.md, 1).
+    refusal = egress_policy.declaration_refusal(
+        entry, owner_id=owner_id, config=egress_policy.egress_config(environ)
+    )
+    if refusal is not None:
+        return refusal
     if CODING_TOOL_NAMES & set(function_names(tools)):
         return TEXT_NAME_TAKEN
     if not is_agent_mode(agent_mode):
@@ -182,8 +195,13 @@ def function_names(tools: Any) -> list[str]:
     return names
 
 
-def declaration(tools: Any) -> Optional[dict[str, str]]:
-    """The one valid declaration in ``tools``, normalised; None for anything else."""
+def declaration(tools: Any) -> Optional[dict[str, Any]]:
+    """The one valid declaration in ``tools``, normalised; None for anything else.
+
+    ``network`` is ``none`` or ``allowlist``; with ``allowlist``, ``allowed_hosts`` holds the
+    owner's valid additions. Whether a session gets network is the EgressPolicy's decision,
+    taken when the session opens (``egress``).
+    """
     entries = coding_entries(tools)
     if len(entries) != 1:
         return None
@@ -192,23 +210,50 @@ def declaration(tools: Any) -> Optional[dict[str, str]]:
     environment = entry.get("environment", DEFAULT_ENVIRONMENT)
     if mode not in MODES or not isinstance(environment, str) or not environment:
         return None
-    return {"mode": mode, "environment": environment}
+    network = entry.get("network", egress_policy.NONE)
+    result: dict[str, Any] = {"mode": mode, "environment": environment}
+    if network == egress_policy.ALLOWLIST:
+        result["network"] = network
+        result["allowed_hosts"] = egress_policy.normalised_hosts(
+            entry.get("allowed_hosts")
+        )
+    else:
+        result["network"] = egress_policy.NONE
+    return result
 
 
-def run_declaration(run: Any) -> Optional[dict[str, str]]:
+def run_declaration(run: Any) -> Optional[dict[str, Any]]:
     """What the Run's own snapshot declares: the only source of the coding tool's offer."""
     if run is None or not run_is_agent_mode(run):
         return None
     return declaration(getattr(run, "tools", None))
 
 
-def load_run_declaration(run_id: str) -> Optional[dict[str, str]]:
-    """``run_declaration`` of the stored Run (the engine reads it once per call)."""
+def egress(
+    coding: Optional[Mapping[str, Any]],
+    owner_id: Any,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """The session's EgressPolicy (phase 2b): ``{"network": "none"}``, or ``allowlist`` with
+    its hosts, from the Run's snapshot and the operator's settings as they are now."""
+    return egress_policy.session_policy(
+        coding, owner_id=owner_id, config=egress_policy.egress_config(environ)
+    )
+
+
+def load_run_declaration(run_id: str) -> Optional[dict[str, Any]]:
+    """``run_declaration`` of the stored Run with its EgressPolicy (the engine reads it once
+    per call): the instruction block and the terminal's description say what it allows.
+    """
     from src.api.entities_api.db.database import SessionLocal
     from src.api.entities_api.models.models import Run
 
     with SessionLocal() as db:
-        return run_declaration(db.get(Run, run_id))
+        run = db.get(Run, run_id)
+        coding = run_declaration(run)
+        if coding is None:
+            return None
+        return {**coding, "egress": egress(coding, getattr(run, "user_id", None))}
 
 
 def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
@@ -226,7 +271,25 @@ def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
 # -- what the model is offered ---------------------------------------------------------------
 
 
-def tool_definitions(mode: str) -> list[dict[str, Any]]:
+#: The terminal description's ``{network}`` sentence (contracts/coding-tools.md, 2).
+NETWORK_NONE = "There is no network."
+NETWORK_ALLOWLIST = (
+    "Downloads over HTTPS from the allowed hosts work through the configured proxy; "
+    "nothing else on the network does."
+)
+
+
+def has_network(coding: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the session's EgressPolicy (``coding["egress"]``) is the allow-list."""
+    policy = coding.get("egress") if coding else None
+    return (
+        isinstance(policy, Mapping)
+        and policy.get("network") == egress_policy.ALLOWLIST
+        and bool(policy.get("hosts"))
+    )
+
+
+def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]]:
     commands = EDITOR_COMMANDS["build" if mode == "build" else "plan"]
     terminal = {
         "type": "function",
@@ -234,8 +297,9 @@ def tool_definitions(mode: str) -> list[dict[str, Any]]:
             "name": TERMINAL,
             "description": (
                 "Run a command in a persistent bash shell inside the workspace sandbox. "
-                "The working directory and environment persist between calls. There is no "
-                "network. A call returns when the command finishes, after 30 seconds without "
+                "The working directory and environment persist between calls. "
+                f"{NETWORK_ALLOWLIST if network else NETWORK_NONE} "
+                "A call returns when the command finishes, after 30 seconds without "
                 "new output, or at its timeout; a command that is still running keeps "
                 "running. With is_input, the text is typed into the running program (C-c "
                 "interrupts it); an empty command reads more output. Long output keeps its "
@@ -285,7 +349,20 @@ def tool_definitions(mode: str) -> list[dict[str, Any]]:
     return [terminal, editor]
 
 
-def instructions(coding: Mapping[str, str], workspace_path: str = "/workspace") -> str:
+def network_line(coding: Mapping[str, Any]) -> str:
+    """What the instruction block says of the network: none, or the hosts and the rules."""
+    if not has_network(coding):
+        return "There is no network: nothing can be downloaded or uploaded."
+    hosts = [str(host) for host in coding["egress"]["hosts"]]
+    return (
+        "Downloads over HTTPS work through the configured proxy from these hosts only: "
+        + ", ".join(hosts)
+        + ". Nothing can be uploaded or pushed, no credential can be sent, and every other "
+        "host, address or protocol is refused."
+    )
+
+
+def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") -> str:
     """The instruction block of the coding tool (the include list of the ``coding`` type)."""
     mode = coding.get("mode")
     if mode == "build":
@@ -299,8 +376,7 @@ def instructions(coding: Mapping[str, str], workspace_path: str = "/workspace") 
     return "\n".join(
         [
             "### CODING WORKSPACE",
-            f"The workspace is at {workspace_path}. There is no network: nothing can be "
-            "downloaded or uploaded.",
+            f"The workspace is at {workspace_path}. {network_line(coding)}",
             mode_line,
             (
                 "The environment has bash, the core utilities, git, rg (ripgrep), diff, "
@@ -315,7 +391,7 @@ def instructions(coding: Mapping[str, str], workspace_path: str = "/workspace") 
     )
 
 
-def extend_system_message(content: str, coding: Mapping[str, str]) -> str:
+def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
     """A system message with the coding tool's definitions and its instruction block.
 
     The builders end the message with ``tools:`` and a JSON list on one line (the workers that
@@ -343,7 +419,9 @@ def extend_system_message(content: str, coding: Mapping[str, str]) -> str:
                 and tool["function"].get("name") in CODING_TOOL_NAMES
             )
         ]
-    tools.extend(tool_definitions(coding.get("mode", "plan")))
+    tools.extend(
+        tool_definitions(coding.get("mode", "plan"), network=has_network(coding))
+    )
     block = instructions(coding)
     head = head.rstrip()
     heading = "### AVAILABLE TOOLS"

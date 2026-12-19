@@ -21,6 +21,7 @@ from sandbox.services.isolation import Launched, terminate_process
 from sandbox.services.isolation.watchdog import process_tree
 
 from . import helper
+from .egress import guest_network_environment, relay_config
 from .environments import CodingEnvironment
 from .settings import CodingSettings
 
@@ -44,6 +45,7 @@ CLOSE_REASONS = frozenset(
         "lifetime",
         "limit",
         "sandbox_error",
+        "network_changed",
     }
 )
 #: How long the sandbox and the shell in it may take to come up.
@@ -59,9 +61,13 @@ class SessionFailed(Exception):
     """The sandbox or its helper failed; the session is closed with ``sandbox_error``."""
 
 
-def guest_environment(environment: CodingEnvironment) -> dict[str, str]:
-    """The whole environment of the guest: nothing of the host, no credential."""
-    return {
+def guest_environment(
+    environment: CodingEnvironment, *, network: bool = False
+) -> dict[str, str]:
+    """The whole environment of the guest: nothing of the host, no credential. A session with
+    network (phase 2b) also gets the proxy and CA variables, which point inside the guest.
+    """
+    values = {
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "HOME": GUEST_HOME,
         "TERM": "xterm",
@@ -71,23 +77,33 @@ def guest_environment(environment: CodingEnvironment) -> dict[str, str]:
         "PIP_NO_INPUT": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
+    if network:
+        values.update(guest_network_environment())
+    return values
 
 
 def helper_config(
-    environment: CodingEnvironment, settings: CodingSettings, mode: str
+    environment: CodingEnvironment,
+    settings: CodingSettings,
+    mode: str,
+    *,
+    network: bool = False,
 ) -> dict[str, Any]:
-    return {
+    config: dict[str, Any] = {
         "workspace": environment.workspace_path,
         "mode": mode,
         "tmp": GUEST_TMP,
         "shell": environment.shell,
-        "env": guest_environment(environment),
+        "env": guest_environment(environment, network=network),
         "max_output_chars": settings.max_output_chars,
         "no_output_seconds": settings.no_output_seconds,
         "call_timeout_seconds": settings.call_timeout_seconds,
         "max_call_timeout_seconds": settings.max_call_timeout_seconds,
         "max_edit_bytes": settings.max_edit_bytes,
     }
+    if network:
+        config["relay"] = relay_config()
+    return config
 
 
 def cpu_seconds(pid: int, proc_root: str = "/proc") -> float:
@@ -196,6 +212,13 @@ class CodingSession:
     channel: HelperChannel
     opened_at: float = field(default_factory=time.monotonic)
     last_call_at: float = field(default_factory=time.monotonic)
+    #: ``none``, ``allowlist`` (its socket is open) or ``unavailable`` (the Run asks for
+    #: network and the proxy could not open the socket): phase 2b.
+    network: str = "none"
+    egress_id: str | None = None
+    #: The EgressPolicy that the session was opened under: a later admission that gives
+    #: another one closes the session (``network_changed``) before its call runs.
+    policy: tuple[str, tuple[str, ...]] = ("none", ())
     calls: int = 0
     cpu_seconds: float = 0.0
     closed_reason: str | None = None

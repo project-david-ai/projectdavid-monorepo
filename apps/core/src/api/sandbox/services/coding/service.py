@@ -35,6 +35,14 @@ from sandbox.services.isolation import (
 )
 
 from . import helper, transfer_guest
+from .egress import (
+    TEXT_NOT_AVAILABLE,
+    EgressClient,
+    EgressConfigError,
+    network_fact,
+    run_dir_from_env,
+    totals,
+)
 from .environments import CodingEnvironment, check_environment, parse_environments
 from .session import (
     TEXT_ENDED,
@@ -66,7 +74,11 @@ EventSink = Callable[[str, "CodingSession", dict[str, Any]], Awaitable[None]]
 
 @dataclass(frozen=True)
 class CallAdmission:
-    """What Core's admission answered for one call: none of it comes from the caller."""
+    """What Core's admission answered for one call: none of it comes from the caller.
+
+    ``network`` and ``hosts`` are the session's EgressPolicy (phase 2b): ``allowlist`` with the
+    host list after the operator's switch, owner gates and deny list, or ``none``.
+    """
 
     owner_id: str
     thread_id: str
@@ -75,6 +87,15 @@ class CallAdmission:
     action_id: str
     mode: str
     environment: str
+    network: str = "none"
+    hosts: tuple[str, ...] = ()
+
+
+def egress_policy(admission: CallAdmission) -> tuple[str, tuple[str, ...]]:
+    """The EgressPolicy of an admission, in one comparable value (phase 2b)."""
+    if admission.network != "allowlist" or not admission.hosts:
+        return "none", ()
+    return "allowlist", tuple(admission.hosts)
 
 
 def refused(text: str, operation: str, outcome: str = "refused") -> dict[str, Any]:
@@ -110,12 +131,14 @@ class CodingService:
         runtime: SandboxRuntime | None,
         reason: str | None = None,
         events: EventSink | None = None,
+        egress: EgressClient | None = None,
     ):
         self.settings = settings
         self.environments = dict(environments)
         self.runtime = runtime
         self.reason = reason
         self.events = events
+        self.egress = egress
         self.store = WorkspaceStore(settings) if settings is not None else None
         self.sessions: dict[tuple[str, str], CodingSession] = {}
         self.busy: set[tuple[str, str]] = set()
@@ -136,7 +159,8 @@ class CodingService:
         try:
             settings = coding_settings_from_env(environ)
             declared = parse_environments(environ)
-        except CodingConfigError as error:
+            egress = EgressClient(run_dir_from_env(environ))
+        except (CodingConfigError, EgressConfigError) as error:
             log.error("Coding sessions are off: %s", error)
             return cls(
                 settings=None,
@@ -161,12 +185,20 @@ class CodingService:
                 continue
             ready[name] = checked
         reason = None if ready else "no coding environment is usable"
+        if not egress.present():
+            # A stack without the egress proxy (phase 2b) fails closed: a session whose Run
+            # asks for network opens without it, and each terminal result says so.
+            log.info(
+                "Coding sessions have no network: no egress proxy answers in its run "
+                "directory (CODING_EGRESS_RUN_DIR)."
+            )
         return cls(
             settings=settings,
             environments=ready,
             runtime=runtime,
             reason=reason,
             events=events,
+            egress=egress,
         )
 
     @property
@@ -183,6 +215,11 @@ class CodingService:
             "reason": None if self.ready else self.reason,
             "environments": sorted(self.environments),
             "live_sessions": len(self.live_sessions()),
+            "network": (
+                "ready"
+                if self.egress is not None and self.egress.present()
+                else "unavailable"
+            ),
         }
 
     # -- sessions ---------------------------------------------------------------------------
@@ -246,17 +283,27 @@ class CodingService:
             workspace_bytes=settings.workspace_bytes,
             output_bytes=None,
         )
+        network, egress_id = await self._open_network(admission, environment)
         request = SessionLaunchRequest(
             root=environment.root,
             workspace=tree,
             workspace_path=environment.workspace_path,
             read_only=admission.mode != "build",
             command=(environment.python, "-u", "-c", helper.BOOTSTRAP),
-            env=guest_environment(environment),
+            env=guest_environment(environment, network=egress_id is not None),
             limits=limits,
             cpus=settings.cpus,
+            egress_dir=(
+                self.egress.directory(egress_id)
+                if self.egress is not None and egress_id is not None
+                else None
+            ),
         )
-        launched = await self.runtime.launch_session(request)
+        try:
+            launched = await self.runtime.launch_session(request)
+        except BaseException:
+            await self._close_network(egress_id)
+            raise
         session = CodingSession(
             owner_id=admission.owner_id,
             thread_id=admission.thread_id,
@@ -267,14 +314,23 @@ class CodingService:
             workspace_dir=tree,
             launched=launched,
             channel=HelperChannel(launched.process),
+            network=network,
+            egress_id=egress_id,
+            policy=egress_policy(admission),
         )
         try:
             await session.channel.start(
-                helper_config(environment, settings, admission.mode)
+                helper_config(
+                    environment,
+                    settings,
+                    admission.mode,
+                    network=egress_id is not None,
+                )
             )
         except SessionFailed:
             session.closed_reason = "sandbox_error"
             await session.kill()
+            await self._close_network(egress_id)
             raise
         if launched.accounting_pid:
             session.watchdog = ResourceWatchdog(
@@ -291,9 +347,44 @@ class CodingService:
         await self._emit(
             "coding_session_opened",
             session,
-            {"mode": session.mode, "environment": session.environment},
+            {
+                "mode": session.mode,
+                "environment": session.environment,
+                "network": session.network,
+            },
         )
         return session
+
+    async def _open_network(
+        self, admission: CallAdmission, environment: CodingEnvironment
+    ) -> tuple[str, str | None]:
+        """The session's network (phase 2b): ``none`` without the allow-list; otherwise its
+        own socket of the egress proxy (``allowlist``), or ``unavailable`` when the proxy or
+        the environment cannot give it one. Nothing is ever sent another way."""
+        if egress_policy(admission)[0] == "none":
+            return "none", None
+        mount_point = os.path.join(environment.root, "run", "egress")
+        if self.egress is None or not os.path.isdir(mount_point):
+            log.warning("A coding session asked for network; this deployment has none.")
+            return "unavailable", None
+        egress_id = await self.egress.open(admission.owner_id, admission.hosts)
+        if egress_id is None:
+            log.warning(
+                "A coding session asked for network and the egress proxy did not open "
+                "its socket; the session has no network."
+            )
+            return "unavailable", None
+        log.info(
+            "Coding session of run %s has network through egress session %s.",
+            admission.run_id,
+            egress_id,
+        )
+        return "allowlist", egress_id
+
+    async def _close_network(self, egress_id: str | None) -> dict[str, Any] | None:
+        if egress_id is None or self.egress is None:
+            return None
+        return await self.egress.close(egress_id)
 
     async def close(self, session: CodingSession, reason: str) -> None:
         if session.closed_reason is not None:
@@ -301,6 +392,8 @@ class CodingService:
         session.closed_reason = reason
         session.measure_cpu()
         await session.kill()
+        # The session's network ends with it: its socket, its tunnels and their counts.
+        closed = await self._close_network(session.egress_id)
         if self.sessions.get((session.owner_id, session.thread_id)) is session:
             del self.sessions[(session.owner_id, session.thread_id)]
         if self.store is not None:
@@ -308,16 +401,16 @@ class CodingService:
                 self.store.touch(session.owner_id, session.thread_id)
             except (OSError, WorkspaceError):
                 pass
-        await self._emit(
-            "coding_session_closed",
-            session,
-            {
-                "reason_code": reason,
-                "calls": session.calls,
-                "duration_ms": int((time.monotonic() - session.opened_at) * 1000),
-                "cpu_seconds": int(round(session.cpu_seconds)),
-            },
-        )
+        details: dict[str, Any] = {
+            "reason_code": reason,
+            "calls": session.calls,
+            "duration_ms": int((time.monotonic() - session.opened_at) * 1000),
+            "cpu_seconds": int(round(session.cpu_seconds)),
+            "network": session.network,
+        }
+        if session.egress_id is not None:
+            details.update(totals(closed))
+        await self._emit("coding_session_closed", session, details)
 
     async def close_run(
         self, run_id: str, reason: str, *, attempt_id: str | None = None
@@ -408,6 +501,11 @@ class CodingService:
                 return refused(TEXT_IN_USE, operation)
             if session is not None and session.attempt_id != admission.attempt_id:
                 await self.close(session, "attempt_superseded")
+                session = None
+            if session is not None and session.policy != egress_policy(admission):
+                # A session never keeps more network than its current admission gives
+                # (INV-COD-14); the workspace stays, the shell starts again.
+                await self.close(session, "network_changed")
                 session = None
             opened = False
             if session is None:
@@ -528,7 +626,16 @@ class CodingService:
             finally:
                 session.last_call_at = time.monotonic()
             session.calls += 1
+            network = await self._network_fact(session, request)
         normal = self._normalise(result, operation)
+        if network is not None:
+            fact, hosts = network
+            if fact:
+                text = normal["text"]
+                normal["text"] = (
+                    text + ("\n" if text and not text.endswith("\n") else "") + fact
+                )
+            normal["refused_hosts"] = hosts
         if normal["outcome"] == "ok":
             previous = result.get("previous")
             if undo_path is not None:
@@ -538,6 +645,22 @@ class CodingService:
                     session.owner_id, session.thread_id, request["path"], previous
                 )
         return normal
+
+    async def _network_fact(
+        self, session: CodingSession, request: Mapping[str, Any]
+    ) -> tuple[str, list[str]] | None:
+        """What a ``terminal`` result says of the session's network (phase 2b): the requests
+        that the proxy refused during the call, or that the network is not available. None
+        for a session without network and for the file editor."""
+        if request.get("op") != "terminal" or session.network == "none":
+            return None
+        if (
+            session.network == "unavailable"
+            or session.egress_id is None
+            or self.egress is None
+        ):
+            return TEXT_NOT_AVAILABLE, []
+        return network_fact(await self.egress.take(session.egress_id))
 
     def _normalise(self, result: Mapping[str, Any], operation: str) -> dict[str, Any]:
         """The guest's answer, checked and bounded: it is data, never trusted."""

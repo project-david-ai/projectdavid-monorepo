@@ -77,6 +77,9 @@ CODING_OPERATIONS = frozenset(
 )
 CODING_OUTCOMES = frozenset({"ok", "refused", "running", "failed"})
 CODING_MODES = frozenset({"plan", "build"})
+# A session's network (phase 2b): none, its own socket of the egress proxy, or asked for and
+# not available (the proxy could not open the socket).
+CODING_NETWORK_STATES = frozenset({"none", "allowlist", "unavailable"})
 CODING_CLOSE_REASONS = frozenset(
     {
         "run_ended",
@@ -87,5 +90,8 @@ CODING_CLOSE_REASONS = frozenset(
         "lifetime",
         "limit",
         "sandbox_error",
+        # Phase 2b: the admission now gives the session another network (the operator's
+        # switch, owner gates or deny list changed); the next call opens a new session.
+        "network_changed",
     }
 )

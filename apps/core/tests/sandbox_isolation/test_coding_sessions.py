@@ -8,6 +8,14 @@ network, the host's loopback, the service's credentials, another workspace, the 
 and a writable root. They also check that closing a session kills every process in it, that the
 transfers refuse an archive that climbs out, and that an exported diff applies with git.
 
+Phase 2b gives a session whose Run declares an allow-list one way out: its own socket of the egress
+proxy, mounted into the sandbox, which a relay in the guest serves on loopback. The probes here use
+a stand-in for the proxy (its control protocol, and one socket per session that answers 403 to
+every request), because the question is the path, not the proxy's decisions: the guest still has
+no interface but loopback and no resolver, its socket is the only one it can reach, and a session
+without network has none (the proxy's decisions are proven offline in
+``tests/invariants/test_coding_egress.py``, and against the internet in the image job).
+
 Coding sessions run only under gVisor, so every test here carries ``gvisor`` in its name (the
 image job of the ``sandbox-isolation`` workflow selects them with ``-k gvisor``). The environment
 root comes from ``CODING_ENVIRONMENTS``, or the image's own ``standard`` root when it is unset;
@@ -21,9 +29,11 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import tarfile
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -35,7 +45,12 @@ OTHER = "owner_probe_b"
 
 
 def _admission(
-    thread_id: str, *, owner: str = OWNER, mode: str = "build", run: str = "1"
+    thread_id: str,
+    *,
+    owner: str = OWNER,
+    mode: str = "build",
+    run: str = "1",
+    hosts: tuple[str, ...] = (),
 ):
     from sandbox.services.coding.service import CallAdmission
 
@@ -47,19 +62,27 @@ def _admission(
         action_id="act_probe",
         mode=mode,
         environment="standard",
+        network="allowlist" if hosts else "none",
+        hosts=hosts,
     )
 
 
 class Coding:
     """One ``CodingService`` over a scratch workspace root, driven synchronously."""
 
-    def __init__(self, workspace_root: Path, state_dir: Path):
+    def __init__(
+        self, workspace_root: Path, state_dir: Path, egress_run_dir: Path | None = None
+    ):
         from sandbox.services.coding.service import CodingService
         from sandbox.services.isolation import create_runtime
 
         environ = {
             "CODING_WORKSPACE_ROOT": str(workspace_root),
             "CODING_NO_OUTPUT_SECONDS": "5",
+            # No proxy unless a test gives one: a deployment's own run directory is not used.
+            "CODING_EGRESS_RUN_DIR": str(
+                egress_run_dir or workspace_root.parent / "no-egress-proxy"
+            ),
         }
         if os.getenv("CODING_ENVIRONMENTS"):
             environ["CODING_ENVIRONMENTS"] = os.environ["CODING_ENVIRONMENTS"]
@@ -89,13 +112,105 @@ class Coding:
         self.loop.close()
 
 
+class StandInProxy:
+    """The egress proxy's control protocol, and one socket per session that answers 403 to every
+    request and keeps the request's first line (phase 2b)."""
+
+    def __init__(self, run_dir: Path):
+        self.run_dir = run_dir
+        self.sessions = run_dir / "sessions"
+        self.sessions.mkdir(mode=0o711)
+        self.first_lines: list[str] = []
+        self.ops: list[str] = []
+        self.sockets: list[socket.socket] = []
+        self.control = self._listen(run_dir / "control.sock", self._control)
+
+    def _listen(self, path: Path, handle) -> socket.socket:
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(str(path))
+        listener.listen(16)
+        path.chmod(0o666)
+        self.sockets.append(listener)
+
+        def serve() -> None:
+            while True:
+                try:
+                    connection, _ = listener.accept()
+                except OSError:
+                    return
+                with connection:
+                    connection.settimeout(10)
+                    try:
+                        handle(connection)
+                    except OSError:
+                        pass
+
+        threading.Thread(target=serve, daemon=True).start()
+        return listener
+
+    @staticmethod
+    def _read(connection: socket.socket, end: bytes) -> bytes:
+        data = b""
+        while end not in data and len(data) < 65536:
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        return data
+
+    def _control(self, connection: socket.socket) -> None:
+        request = json.loads(self._read(connection, b"\n") or b"{}")
+        self.ops.append(request.get("op", ""))
+        answer: dict = {"ok": True}
+        if request.get("op") == "open":
+            directory = self.sessions / request["session"]
+            directory.mkdir(mode=0o755)
+            (directory / "ca.pem").write_text("stand-in CA certificate\n")
+            self._listen(directory / "egress.sock", self._session)
+        elif request.get("op") in ("take", "close"):
+            answer.update(
+                fact="", refused_hosts=[], requests=len(self.first_lines), refused=0
+            )
+        connection.sendall((json.dumps(answer) + "\n").encode())
+
+    def _session(self, connection: socket.socket) -> None:
+        head = self._read(connection, b"\r\n\r\n")
+        self.first_lines.append(head.split(b"\r\n", 1)[0].decode("latin-1"))
+        connection.sendall(
+            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+
+    def stop(self) -> None:
+        for listener in self.sockets:
+            listener.close()
+
+
 @pytest.fixture
-def coding(available, gvisor_state, monkeypatch):
+def egress_proxy():
+    run_dir = Path(tempfile.mkdtemp(prefix="coding-egress-", dir=_scratch_base()))
+    run_dir.chmod(0o755)
+    proxy = StandInProxy(run_dir)
+    try:
+        yield proxy
+    finally:
+        proxy.stop()
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
+@pytest.fixture
+def coding(available, gvisor_state, monkeypatch, request):
     available("gvisor")
     monkeypatch.setenv(CANARY_ENV, CANARY_VALUE)
     monkeypatch.setenv("ADMIN_API_KEY", "canary-admin-key-not-real")
     workspace_root = Path(tempfile.mkdtemp(prefix="coding-ws-", dir=_scratch_base()))
-    instance = Coding(workspace_root, gvisor_state)
+    proxy = (
+        request.getfixturevalue("egress_proxy")
+        if "egress_proxy" in request.fixturenames
+        else None
+    )
+    instance = Coding(
+        workspace_root, gvisor_state, proxy.run_dir if proxy is not None else None
+    )
     if not instance.service.ready:
         instance.close()
         shutil.rmtree(workspace_root, ignore_errors=True)
@@ -111,11 +226,11 @@ def coding(available, gvisor_state, monkeypatch):
 
 
 def _lines(result: dict) -> list[str]:
-    """The command's output, without the footer that the tool adds (exit code, directory)."""
+    """The command's output, without the footer that the tool adds (exit code, network)."""
     return [
         line.strip()
         for line in result["text"].splitlines()
-        if line.strip() and not line.startswith("[exit code:")
+        if line.strip() and not line.startswith(("[exit code:", "[network:"))
     ]
 
 
@@ -310,3 +425,77 @@ def test_an_exported_diff_applies_to_the_imported_files_with_git_gvisor(
         names = {member.name.removeprefix("./") for member in tree.getmembers()}
     assert {"pkg/mod.py", "new.txt"} <= names and "README.md" not in names
     assert json.dumps(status)  # the status holds sizes and times only
+
+
+# --- Phase 2b: a session's network is its own socket of the egress proxy, and nothing else ----
+
+PROXY_LINE = (
+    "env | grep -c -E '^(HTTPS_PROXY|https_proxy)=http://127.0.0.1:3128$' || true"
+)
+FETCH = (
+    'python3 -c "import sys, urllib.request; '
+    "sys.excepthook = lambda kind, error, trace: print("
+    "'refused-403' if '403' in str(error) else 'failed'); "
+    "urllib.request.urlopen('https://pypi.org/simple/', timeout=10); print('fetched')\" "
+    "2>/dev/null"
+)
+RAW = (
+    'python3 -c "import socket; s = socket.socket(); s.settimeout(3); '
+    "print('reached' if s.connect_ex(('1.1.1.1', 443)) == 0 else 'refused')\" "
+    "2>/dev/null || echo refused"
+)
+RESOLVE = (
+    "python3 -c \"import socket; socket.getaddrinfo('pypi.org', 443)\" 2>/dev/null "
+    "&& echo resolved || echo unresolved"
+)
+
+
+def test_a_session_with_network_reaches_only_its_own_proxy_socket_gvisor(
+    coding, egress_proxy
+):
+    admission = _admission("thread_egress", hosts=("pypi.org",))
+    # The guest's tools go through the relay on loopback, which leads to the session's socket.
+    assert _last_line(coding.terminal(admission, PROXY_LINE)) == "2"
+    fetched = coding.terminal(admission, FETCH)
+    assert _last_line(fetched) == "refused-403", fetched["text"]
+    # (urllib asks with HTTP/1.0, pip and git with HTTP/1.1)
+    assert [line.rsplit(" ", 1)[0] for line in egress_proxy.first_lines] == [
+        "CONNECT pypi.org:443"
+    ]
+    # The socket and the CA's certificate are all that the guest sees of the proxy, read-only.
+    listed = coding.terminal(admission, "ls -A /run/egress | tr '\\n' ' '")
+    assert _last_line(listed) == "ca.pem egress.sock", listed["text"]
+    wrote = coding.terminal(
+        admission, "touch /run/egress/x 2>/dev/null && echo wrote || echo refused"
+    )
+    assert _last_line(wrote) == "refused", wrote["text"]
+    # Everything else is as without network: no interface but loopback, no resolver, no address.
+    assert _last_line(coding.terminal(admission, RAW)) == "refused"
+    assert _last_line(coding.terminal(admission, RESOLVE)) == "unresolved"
+    interfaces = coding.terminal(
+        admission, "ls /sys/class/net 2>/dev/null | grep -v '^lo$' | wc -l"
+    )
+    assert _last_line(interfaces) == "0", interfaces["text"]
+    # The proxy's own control socket is out of reach: only the session's socket is mounted.
+    assert egress_proxy.ops[0] == "open" and egress_proxy.ops.count("open") == 1
+    coding.run(coding.service.close_run(admission.run_id, "run_ended"))
+    assert egress_proxy.ops[-1] == "close"
+
+
+def test_a_session_without_network_has_no_socket_and_no_proxy_gvisor(
+    coding, egress_proxy
+):
+    admission = _admission("thread_no_egress")
+    assert _last_line(coding.terminal(admission, PROXY_LINE)) == "0"
+    listed = coding.terminal(admission, "ls -A /run/egress | wc -l")
+    assert _last_line(listed) == "0", listed["text"]
+    assert _last_line(coding.terminal(admission, FETCH)) == "failed"
+    assert egress_proxy.ops == [] and egress_proxy.first_lines == []
+
+
+def test_a_session_whose_proxy_is_missing_has_no_network_and_says_so_gvisor(coding):
+    admission = _admission("thread_proxy_missing", hosts=("pypi.org",))
+    result = coding.terminal(admission, "echo hello")
+    assert result["text"].rstrip().endswith("[network: not available]"), result["text"]
+    assert _last_line(coding.terminal(admission, PROXY_LINE)) == "0"
+    assert _last_line(coding.terminal(admission, FETCH)) == "failed"

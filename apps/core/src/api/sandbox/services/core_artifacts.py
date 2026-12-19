@@ -198,7 +198,31 @@ async def admit_coding_call(token: str) -> dict | CodingRefusal:
     for name in CODING_ADMISSION_FIELDS:
         if not isinstance(result.get(name), str) or not result[name]:
             raise RuntimeError("Invalid coding admission.")
-    return {name: result[name] for name in CODING_ADMISSION_FIELDS}
+    answer = {name: result[name] for name in CODING_ADMISSION_FIELDS}
+    answer.update(_egress_policy(result.get("egress")))
+    return answer
+
+
+def _egress_policy(value: object) -> dict:
+    """The session's EgressPolicy from Core's answer (phase 2b); anything else is none."""
+    if not isinstance(value, dict) or value.get("network") != "allowlist":
+        return {"network": "none", "hosts": ()}
+    hosts = value.get("hosts")
+    if (
+        not isinstance(hosts, list)
+        or not hosts
+        or len(hosts) > 2048
+        or not all(
+            isinstance(host, str)
+            and 0 < len(host) <= 255
+            and host.isascii()
+            and host.isprintable()
+            and " " not in host
+            for host in hosts
+        )
+    ):
+        return {"network": "none", "hosts": ()}
+    return {"network": "allowlist", "hosts": tuple(hosts)}
 
 
 async def report_coding_event(

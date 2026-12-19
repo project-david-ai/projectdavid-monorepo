@@ -163,6 +163,13 @@ class ExecutionLedgerService:
             "environment",
             "calls",
             "cpu_seconds",
+            # The session's network (phase 2b, INV-COD-17): its level and the egress proxy's
+            # totals, never a host, a path or a header.
+            "network",
+            "egress_requests",
+            "egress_refused",
+            "egress_bytes_in",
+            "egress_bytes_out",
         }
     )
 

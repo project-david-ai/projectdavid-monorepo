@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
 from .base import (
+    EGRESS_GUEST_PATH,
     SHELL_COMMAND,
     Launched,
     LaunchRequest,
@@ -449,6 +450,17 @@ def build_session_spec(
             ],
         }
     )
+    if request.egress_dir is not None:
+        # A session with network (phase 2b): its own socket and the CA's certificate, alone
+        # and read-only; runsc gets --host-uds=open for this session only (runsc_command).
+        mounts.append(
+            {
+                "destination": EGRESS_GUEST_PATH,
+                "type": "bind",
+                "source": request.egress_dir,
+                "options": ["rbind", "ro", "nosuid", "nodev", "noexec"],
+            }
+        )
     linux: dict[str, Any] = {
         "namespaces": [{"type": kind} for kind in GUEST_NAMESPACES]
     }
@@ -485,6 +497,7 @@ def runsc_command(
     container_id: str,
     rootless: bool,
     action: str = "run",
+    host_uds: bool = False,
 ) -> list[str]:
     command = [
         settings.runsc,
@@ -495,6 +508,11 @@ def runsc_command(
         "--overlay2=none",
         "--host-settings=ignore",
     ]
+    if host_uds:
+        # Only a coding session with network: the guest may connect to a host socket that
+        # is mounted into it, and its mounts hold one, its own (INV-COD-14). It keeps
+        # --network=none: no interface but loopback, no resolver.
+        command.append("--host-uds=open")
     if settings.debug_log:
         command += ["--debug", f"--debug-log={settings.debug_log.rstrip('/')}/"]
     if not settings.use_cgroups:
@@ -683,7 +701,11 @@ class GVisorRuntime(SandboxRuntime):
         )
 
     def _bundle(
-        self, prefix: str, build: Callable[[], dict[str, Any]]
+        self,
+        prefix: str,
+        build: Callable[[], dict[str, Any]],
+        *,
+        host_uds: bool = False,
     ) -> tuple[str, str, list[str]]:
         """A private bundle holding the spec that ``build`` returns, and its runsc command."""
         container_id = prefix + secrets.token_hex(8)
@@ -698,7 +720,9 @@ class GVisorRuntime(SandboxRuntime):
         except BaseException:
             remove_tree(bundle)
             raise
-        command = self._command(bundle=bundle, container_id=container_id)
+        command = self._command(
+            bundle=bundle, container_id=container_id, host_uds=host_uds
+        )
         return container_id, bundle, command
 
     async def _delete(self, container_id: str) -> None:
@@ -787,9 +811,15 @@ class GVisorRuntime(SandboxRuntime):
                     env=dict(request.env),
                     limits=request.limits,
                     cpus=request.cpus,
+                    egress_dir=(
+                        os.path.realpath(request.egress_dir)
+                        if request.egress_dir is not None
+                        else None
+                    ),
                 ),
                 use_cgroups=settings.use_cgroups,
             ),
+            host_uds=request.egress_dir is not None,
         )
 
     async def launch_session(self, request: SessionLaunchRequest) -> Launched:

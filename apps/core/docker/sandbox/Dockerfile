@@ -7,7 +7,8 @@
 # agent expects (git, ripgrep, a C toolchain, diff and patch), and no network utilities. It is a
 # root of its own, never the service's, so a session sees neither the service's code nor another
 # thread's workspace. The sandbox service checks it when it starts (CODING_ENVIRONMENTS); the
-# doctor command reports the result.
+# doctor command reports the result. /run/egress is the empty mount point of a session's egress
+# socket and CA certificate (phase 2b): the root is read-only, so the point must exist in it.
 FROM python:3.11-slim AS coding-standard
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
@@ -20,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         file \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
-    && mkdir -p /workspace \
+    && mkdir -p /workspace /run/egress \
     && for tool in bash python3 git rg gcc make diff patch; do \
         command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 1; }; \
     done

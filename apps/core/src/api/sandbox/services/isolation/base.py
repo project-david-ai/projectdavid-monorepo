@@ -43,6 +43,12 @@ class SessionLaunchRequest:
     set (plan mode). ``command`` is the guest's first process, which reads its requests on its
     standard input and answers on its standard output. ``env`` is the whole guest environment:
     a runtime adds nothing to it. Closing the session kills every process in it.
+
+    ``egress_dir`` is set only for a session with network (spec 016 phase 2b): the host
+    directory that holds the session's own socket of the egress proxy and the CA's
+    certificate, mounted alone and read-only at ``EGRESS_GUEST_PATH``. The guest may connect
+    to that socket and to no other host socket; without it, a session has no host socket at
+    all and no network (INV-COD-14).
     """
 
     root: str
@@ -53,6 +59,11 @@ class SessionLaunchRequest:
     env: Mapping[str, str]
     limits: ResourceLimits
     cpus: int | None = None
+    egress_dir: str | None = None
+
+
+#: Where a session with network finds its egress socket and the CA's certificate.
+EGRESS_GUEST_PATH = "/run/egress"
 
 
 @dataclass

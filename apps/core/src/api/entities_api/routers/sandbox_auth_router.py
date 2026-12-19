@@ -359,6 +359,9 @@ def _admit_coding_call(claims: dict):
             "action_id": action.id,
             "mode": coding["mode"],
             "environment": coding["environment"],
+            # The session's network (phase 2b): the Run's snapshot after the operator's
+            # switch, owner gates and deny list, as they are now (INV-COD-14).
+            "egress": coding_tool.egress(coding, run.user_id),
         }
         db.rollback()
     track_authenticated_request(answer["owner_id"])
@@ -374,6 +377,9 @@ class CodingEventReport(BaseModel):
 
 def _session_details(event_type: str, details: dict) -> dict | None:
     """The details of a session event, checked one by one (INV-COD-10); None if invalid."""
+    network = details.get("network", "none")
+    if network not in harness_vocabulary.CODING_NETWORK_STATES:
+        return None
     if event_type == harness_vocabulary.CODING_SESSION_OPENED:
         mode, environment = details.get("mode"), details.get("environment")
         if (
@@ -383,16 +389,24 @@ def _session_details(event_type: str, details: dict) -> dict | None:
             return None
         if environment not in coding_tool.environment_names():
             return None
-        return {"mode": mode, "environment": environment}
+        return {"mode": mode, "environment": environment, "network": network}
     reason = details.get("reason_code")
     if reason not in harness_vocabulary.CODING_CLOSE_REASONS:
         return None
-    clean = {"reason_code": reason}
-    for key in ("calls", "duration_ms", "cpu_seconds"):
+    clean = {"reason_code": reason, "network": network}
+    for key in (
+        "calls",
+        "duration_ms",
+        "cpu_seconds",
+        "egress_requests",
+        "egress_refused",
+        "egress_bytes_in",
+        "egress_bytes_out",
+    ):
         value = details.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        if value != value or value < 0 or value > 10**12:  # NaN or out of range
+        if value != value or value < 0 or value > 10**15:  # NaN or out of range
             continue
         clean[key] = int(value) if key != "cpu_seconds" else round(float(value), 3)
     return clean
