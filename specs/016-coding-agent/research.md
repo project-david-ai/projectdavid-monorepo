@@ -772,7 +772,10 @@ M17 was added while phase 1 was built.
 - **M4** Network for sessions. Decided on 2026-12-17: an allow-list through the platform's egress
   proxy (D17, D24 to D28). Its open parts were accepted as proposed in the review the same day:
   the default list of contracts/egress-and-abuse.md, section 5; owners may add up to 20 exact names;
-  the rollout starts with the owners that the operator lists, then every owner.
+  the rollout starts with the owners that the operator lists, then every owner. The bounds were
+  measured on 2026-12-19 (section 11, P5): a common pip install and a full clone used 5.5 % of the
+  request bound and 2.2 % of the bytes received, so the defaults stay; npm, Cargo and Go were not
+  measured.
 - **M5** Workspace retention and size (proposed: 72 hours after the last session closes, 1 GiB).
 - **M6** Session limits (proposed defaults in contracts/workspace-session.md), confirmed by
   measurement in phase 2. Measured on 2026-12-19 (section 10, P1 to P4): on a 4-vCPU guest twenty
@@ -969,3 +972,34 @@ How to repeat: a script that builds a `CodingService` from `CODING_ENVIRONMENTS`
 `create_runtime` with `SANDBOX_RUNTIME=gvisor`, opens sessions through `service.call` and reads
 `Pss` from `/proc/<pid>/smaps_rollup` for each process of `process_tree(launched.accounting_pid)`,
 run as an ordinary user with a scratch directory outside `/tmp`, as the real-runtime probes are.
+
+## 11. Measurements (phase 2b, 2026-12-19)
+
+Measured, not estimated, in one run of the CI job `image`, in its step "Coding sessions download
+through the egress proxy, and nothing else leaves"
+(`apps/core/tests/sandbox_isolation/coding_network.py`): a GitHub-hosted Ubuntu 24.04 runner, runsc
+`release-20261207.4` on the `systrap` platform as an ordinary user without cgroups, the compose
+file's proxy service with its default bounds, the real internet, and one session started by the
+sandbox service in its own container.
+
+- **P5 Downloads against the bounds.** A `pip download` of `numpy==2.1.3`, `pandas==2.2.3` and
+  `requests==2.32.3` with their dependencies (10 files, 29.6 MiB on disk) took 3.5 s, and a full
+  `git clone` of `psf/requests` (6,497 commits, 18.3 MiB on disk) took 1.1 s. Together they made 33
+  requests through the proxy, received 46,421,249 bytes (44.3 MiB) and sent 23,911 bytes; none was
+  refused. Against the default bounds of section 4 of contracts/egress-and-abuse.md: 33 of the 600
+  requests that any minute allows (5.5 %), 2.2 % of the 2 GiB received, 0.04 % of the 64 MiB sent,
+  and every request ended far within 300 s (neither step took 4 s). The session's CPU time was 5 s
+  of its 7,200.
+
+What this means for M4: the defaults hold for pip and git, and they stay as proposed. The bound
+that such work comes nearest is the request rate: the two steps' pace, 33 requests in 4.6 s, would
+be 430 requests a minute if a longer install kept it up, under the 600 that any minute allows. pip
+does not retry a 429 (pip 25.0.1 retries 500, 502, 503, 520 and 527 only), so an install that
+passes the bound fails and has to be run again rather than slowing down. Not measured: npm, Cargo
+and Go, whose clients fetch several files at once; whether a large JavaScript install stays under
+600 requests in any minute is for a run of `npm ci` through the proxy to show, and until then the
+operator can raise `CODING_EGRESS_REQUESTS_PER_MINUTE`.
+
+How to repeat: the job runs the measurement on every change to the sandbox's paths and prints it on
+the line `measured (not a check)`, with the closing events of the sessions above it. It never fails
+the job.

@@ -276,4 +276,5 @@ declaration are listed in coding-tools.md, section 1.
   link-local or metadata addresses nor resolve a name of the stack; its log lines name the host and
   never a path, a query or a header's value.
 - Measured in the same job, not checked: a `pip download` of three common packages and a full
-  `git clone`, their requests, peak rate and bytes against the default bounds (research P5).
+  `git clone`, their requests, their pace and their bytes against the default bounds (research
+  P5).
