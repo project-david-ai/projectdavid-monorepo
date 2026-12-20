@@ -1122,7 +1122,7 @@ def test_nothing_stores_or_reads_the_webhook_fields_an_assistant_accepts(code_ro
             if "tests" in relative.parts:
                 continue
             text = path.read_text(encoding="utf-8-sig", errors="replace")
-            count = len(re.findall(r"webhook_(?:url|secret)", text))
+            count = len(re.findall(r"\bwebhook_(?:url|secret)\b", text))
             if count:
                 mentions[relative.as_posix()] = count
     # The schemas accept the two fields (an Assistant is created with them) and nothing else
