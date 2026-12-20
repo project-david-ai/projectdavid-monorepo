@@ -69,8 +69,9 @@ def main():
         print(f'has_core={str(manifest is not None).lower()}', file=out)
         if manifest:
             print(f'version={manifest["version"]}', file=out)
-            for service in ('api', 'router', 'sandbox'):
-                print(f'{service}={manifest["images"]["thanosprime/projectdavid-core-" + service]}', file=out)
+            for service in ('api', 'router', 'sandbox', 'ingestion-worker'):
+                key = service.replace('-', '_')
+                print(f'{key}={manifest["images"]["thanosprime/projectdavid-core-" + service]}', file=out)
     if manifest:
         print(json.dumps(manifest, indent=2))
 

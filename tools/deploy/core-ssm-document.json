@@ -1,18 +1,19 @@
 {
   "schemaVersion": "2.2",
-  "description": "Deploy only digest-pinned Core API, router and sandbox through the installed host deployment engine.",
+  "description": "Deploy only digest-pinned Core API, router, sandbox and ingestion-worker through the installed host deployment engine.",
   "parameters": {
     "Version": {"type": "String", "allowedPattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
     "ApiDigest": {"type": "String", "allowedPattern": "^sha256:[0-9a-f]{64}$"},
     "RouterDigest": {"type": "String", "allowedPattern": "^sha256:[0-9a-f]{64}$"},
-    "SandboxDigest": {"type": "String", "allowedPattern": "^sha256:[0-9a-f]{64}$"}
+    "SandboxDigest": {"type": "String", "allowedPattern": "^sha256:[0-9a-f]{64}$"},
+    "IngestionWorkerDigest": {"type": "String", "allowedPattern": "^sha256:[0-9a-f]{64}$"}
   },
   "mainSteps": [{
     "action": "aws:runShellScript",
     "name": "deployCore",
     "inputs": {
       "timeoutSeconds": "2100",
-      "runCommand": ["/usr/bin/python3 /usr/local/lib/projectdavid/core-production.py --apply --version '{{ Version }}' --api '{{ ApiDigest }}' --router '{{ RouterDigest }}' --sandbox '{{ SandboxDigest }}'"]
+      "runCommand": ["/usr/bin/python3 /usr/local/lib/projectdavid/core-production.py --apply --version '{{ Version }}' --api '{{ ApiDigest }}' --router '{{ RouterDigest }}' --sandbox '{{ SandboxDigest }}' --ingestion-worker '{{ IngestionWorkerDigest }}'"]
     }
   }]
 }
