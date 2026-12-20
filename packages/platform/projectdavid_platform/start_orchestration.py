@@ -21,6 +21,12 @@ from urllib.parse import quote_plus
 
 import typer
 
+from projectdavid_platform.billing_provisioning import (
+    BILLING_OVERLAY_FILENAME,
+    BillingProvisioningError,
+    provision_local_billing,
+    validate_existing_billing_secrets,
+)
 from projectdavid_platform.credential_handoff import handoff_admin_credential
 from projectdavid_platform.runtime_reconcile import (
     generate_secret,
@@ -788,6 +794,10 @@ class Orchestrator:
             ollama_overlay = getattr(self, "_reconciled_ollama_compose_overlay", None)
             if ollama_overlay is not None:
                 files += ["-f", str(ollama_overlay)]
+
+        billing_overlay = Path.cwd() / BILLING_OVERLAY_FILENAME
+        if billing_overlay.is_file():
+            files += ["-f", str(billing_overlay)]
 
         release_override = getattr(
             self.args,
@@ -1903,6 +1913,11 @@ class Orchestrator:
     def _handle_up(self):
         load_dotenv(dotenv_path=self._ENV_FILE, override=True)
         self._validate_secrets()
+        try:
+            validate_existing_billing_secrets(Path.cwd())
+        except BillingProvisioningError as exc:
+            self.log.error("%s", exc)
+            raise SystemExit(1) from exc
 
         release_override = getattr(
             self.args,
@@ -2811,6 +2826,101 @@ def bootstrap_admin(
         typer.echo(f"  Credential handoff: " f"{result.get('credential_file')}")
 
     typer.echo("  ADMIN_API_KEY is stored in the platform .env.")
+    typer.echo("=" * 60 + "\n")
+
+
+@app.command(name="provision-billing")
+def provision_billing(
+    portal_dir: Path = typer.Option(
+        ...,
+        "--portal-dir",
+        help="Path to the local projectdavid-portal repository.",
+    ),
+    runtime_dir: Optional[Path] = typer.Option(
+        None,
+        "--runtime-dir",
+        help="Core runtime directory (defaults to top-level --runtime-dir or CWD).",
+    ),
+    core_network: Optional[str] = typer.Option(
+        None,
+        "--core-network",
+        help="Override the Core Docker Compose bridge network name.",
+    ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Emit a machine-readable provisioning summary.",
+    ),
+) -> None:
+    """Provision opt-in local Core and Portal billing bridge credentials."""
+    if runtime_dir is not None:
+        _activate_runtime_directory(runtime_dir)
+
+    try:
+        result = provision_local_billing(
+            runtime_dir=Path.cwd(),
+            portal_dir=portal_dir,
+            core_network=core_network,
+        )
+    except BillingProvisioningError as exc:
+        if json_output:
+            typer.echo(json.dumps({"status": "error", "error": str(exc)}))
+        else:
+            typer.echo(f"[error] {exc}", err=True)
+        raise SystemExit(1) from exc
+
+    summary = {
+        "status": "ok",
+        "runtime_dir": str(result.runtime_dir),
+        "portal_dir": str(result.portal_dir),
+        "core_network": result.core_network,
+        "managed_secret_created": result.managed_secret.created,
+        "vector_secret_created": result.vector_secret.created,
+        "core_overlay": str(result.core_overlay_path),
+        "portal_env": str(result.portal_env_path),
+        "stripe_ready": result.stripe_ready,
+        "stale_backend_env_keys": list(result.stale_backend_env_keys),
+    }
+    if json_output:
+        typer.echo(json.dumps(summary, separators=(",", ":")))
+        return
+
+    typer.echo("\n" + "=" * 60)
+    typer.echo("  Local Billing Provisioning Complete")
+    typer.echo("=" * 60)
+    typer.echo(f"  Core runtime    : {result.runtime_dir}")
+    typer.echo(f"  Portal repo     : {result.portal_dir}")
+    typer.echo(f"  Core network    : {result.core_network}")
+    typer.echo(
+        f"  Inference secret: {'created' if result.managed_secret.created else 'preserved'}"
+    )
+    typer.echo(
+        f"  Vector secret   : {'created' if result.vector_secret.created else 'preserved'}"
+    )
+    typer.echo(f"  Core overlay    : {result.core_overlay_path}")
+    typer.echo(f"  Portal env      : {result.portal_env_path}")
+    if not result.stripe_ready:
+        typer.echo(
+            "\n  [warning] Stripe sandbox secret files are missing in "
+            f"{result.portal_dir / 'apps' / 'backend' / '.secrets'} "
+            "(stripe_api_key, stripe_webhook_secret). Portal billing bridges require them.",
+            err=True,
+        )
+    if result.stale_backend_env_keys:
+        typer.echo(
+            "\n  [warning] apps/backend/.env contains legacy bridge keys ("
+            + ", ".join(result.stale_backend_env_keys)
+            + "). Compose overrides them, but bare backend runs may read them.",
+            err=True,
+        )
+    typer.echo("\n  Next steps:")
+    typer.echo("    1. pdavid --mode up --force-recreate")
+    typer.echo(
+        "    2. (in portal/apps/frontend) python deploy/dev_compose.py --check-only"
+    )
+    typer.echo(
+        "    3. (in portal/apps/frontend) python deploy/dev_compose.py up -d --force-recreate backend frontend portal-nginx"
+    )
     typer.echo("=" * 60 + "\n")
 
 

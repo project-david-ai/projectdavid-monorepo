@@ -1,4 +1,5 @@
 include projectdavid_platform/*.yml
+include projectdavid_platform/*.json
 recursive-include projectdavid_platform/docker *.conf
 recursive-include projectdavid_platform/docker *.yaml
 recursive-include projectdavid_platform/docker *.yml
