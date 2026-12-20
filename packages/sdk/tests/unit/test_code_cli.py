@@ -17,10 +17,12 @@ from scripted_deployment import (
     FRAMES,
     NOTES,
     ScriptedDeployment,
+    approve_frames,
     git,
     make_repo,
 )
 
+from projectdavid import CodingApprovalEvent
 from projectdavid.cli import code
 
 SDK = Path(__file__).resolve().parents[2]
@@ -207,6 +209,146 @@ def test_plan_mode_declares_plan_and_exports_nothing(repo, deployment, cli):
     assert assistant["tools"] == [{"type": "coding", "mode": "plan"}]
     assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
     assert "Plan mode changes no file" in cli.err
+
+
+class Late(io.StringIO):
+    """Answers typed at a terminal, each only once the platform stopped waiting for its call."""
+
+    def __init__(self, text: str, deployment: ScriptedDeployment) -> None:
+        super().__init__(text)
+        self.deployment = deployment
+        self.asked = 0
+
+    def isatty(self) -> bool:
+        return True
+
+    def readline(self, *args) -> str:  # type: ignore[override]
+        self.asked += 1
+        ends = time.monotonic() + 10
+        while len(self.deployment.expired_calls) < self.asked:
+            assert time.monotonic() < ends, "the call never stopped waiting"
+            time.sleep(0.01)
+        return super().readline(*args)
+
+
+def test_approve_mode_asks_before_each_command_and_change_and_runs_only_a_yes(
+    repo, deployment, cli
+):
+    deployment.frames = approve_frames()
+    # No to the command, yes to the change, then yes to applying the workspace's diff.
+    status = cli(
+        "fix it", "--approve", "--model", "m", cwd=repo, answers=Typed("n\ny\ny\n")
+    )
+
+    assert status == code.EXIT_OK, cli.err
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "approve"}]
+    # The view ran at once; the command and the change each waited for an answer.
+    assert deployment.calls("POST", r"/v1/actions/act_1/decision") == []
+    assert deployment.calls("POST", r"/v1/actions/act_2/decision") == [
+        {"decision": "decline"}
+    ]
+    assert deployment.calls("POST", r"/v1/actions/act_3/decision") == [
+        {"decision": "approve"}
+    ]
+    assert deployment.decisions == {"act_2": "declined", "act_3": "approved"}
+    # What each call would do came before its question; the declined command never ran.
+    assert "$ rm -rf build\n[declined]" in cli.out
+    assert "REMOVED" not in cli.out
+    assert (
+        "[str_replace] /workspace/calc.py\n-     return a - b\n+     return a + b\n"
+        in (cli.out)
+    )
+    assert EDIT.rstrip("\n") in cli.out
+    assert "FILE VIEW TEXT" not in cli.out
+    assert "Run it? (5 s to answer) [y/N]" in cli.err
+    assert "Make this change? (5 s to answer) [y/N]" in cli.err
+    # The workspace's diff is still offered, and applied only after its own yes.
+    assert "Applied. Nothing was committed" in cli.err
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+def test_a_call_that_stopped_waiting_is_not_run_and_the_cli_says_so(
+    repo, deployment, cli
+):
+    deployment.frames = approve_frames(seconds=0)
+    deployment.diffs = [b""]
+    status = cli(
+        "fix it",
+        "--approve",
+        "--model",
+        "m",
+        cwd=repo,
+        answers=Late("y\ny\n", deployment),
+    )
+
+    assert status == code.EXIT_OK, cli.err
+    # The yes came after the wait: Core refused it, nothing ran, and the transcript says so.
+    assert deployment.decisions == {"act_2": "expired", "act_3": "expired"}
+    assert deployment.calls("POST", r"/v1/actions/act_2/decision") == [
+        {"decision": "approve"}
+    ]
+    assert "The call no longer waited (its time ran out), so it did not run." in cli.err
+    assert "$ rm -rf build\n[expired]" in cli.out
+    assert "REMOVED" not in cli.out and EDIT.rstrip("\n") not in cli.out
+
+
+def test_approve_mode_needs_a_terminal_and_is_not_plan_mode(repo, deployment, cli):
+    assert cli("x", "--approve", "--plan", "--model", "m", cwd=repo) == code.EXIT_USAGE
+    assert "Choose one of --approve and --plan." in cli.err
+    # --yes answers no question of approve mode: without a terminal nobody could answer.
+    assert cli("x", "--approve", "--model", "m", "-y", cwd=repo) == code.EXIT_USAGE
+    assert "--approve asks you before each command and change" in cli.err
+    assert deployment.requests == []
+
+
+@pytest.mark.parametrize(
+    "frame, lines",
+    [
+        (
+            {"tool": "file_editor", "operation": "create", "file_text": "a\nb\n"},
+            ["+ a", "+ b"],
+        ),
+        (
+            {
+                "tool": "file_editor",
+                "operation": "insert",
+                "insert_line": 3,
+                "new_str": "x",
+            },
+            ["  (after line 3)", "+ x"],
+        ),
+        (
+            {
+                "tool": "file_editor",
+                "operation": "insert",
+                "insert_line": 0,
+                "new_str": "",
+            },
+            ["  (at the top)", "+"],
+        ),
+        (
+            {"tool": "file_editor", "operation": "undo_edit"},
+            ["  (undo the last edit of this file)"],
+        ),
+        ({"tool": "terminal", "operation": "command", "command": "ls"}, []),
+    ],
+)
+def test_a_waiting_calls_change_is_shown_line_by_line(frame, lines):
+    event = CodingApprovalEvent(run_id="run_1", action_id="act_1", **frame)
+    assert code.approval_lines(event) == lines
+
+
+def test_a_long_proposed_change_is_cut_to_its_first_lines():
+    event = CodingApprovalEvent(
+        run_id="run_1",
+        tool="file_editor",
+        operation="create",
+        file_text="".join(f"line {n}\n" for n in range(100)),
+    )
+    shown = code.approval_lines(event, limit=3)
+    assert shown == ["+ line 0", "+ line 1", "+ line 2", "  ... 97 more lines"]
+    assert code.approval_question(event) == "Make this change?"
 
 
 def test_network_declares_the_allow_list_and_assistants_are_reused(
@@ -413,7 +555,7 @@ def test_push_needs_a_github_remote_and_build_mode(repo, deployment, cli):
     deployment.link = {"host": "github.com", "login": "octocat"}
     assert cli("x", "--push", "--model", "m", cwd=repo) == code.EXIT_USAGE
     assert cli("x", "--push", "--plan", "--model", "m", cwd=repo) == code.EXIT_USAGE
-    assert "--push needs build mode" in cli.err
+    assert "--push needs build or approve mode" in cli.err
     assert [(method, path) for method, path, _body in deployment.requests] == [
         ("GET", "/v1/git/links/github"),
         ("GET", "/v1/git/links/github"),

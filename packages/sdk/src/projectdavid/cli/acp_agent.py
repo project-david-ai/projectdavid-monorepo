@@ -6,16 +6,19 @@ SDK, ``agent-client-protocol``, Apache 2.0, the ``acp`` extra):
 
 * ``session/new`` packs the session's directory (the repository it is in) into the workspace of
   a new thread, and the ACP session is that thread;
-* ``session/set_mode`` chooses ``build`` (the default) or ``plan`` for the prompts that follow;
+* ``session/set_mode`` chooses ``build`` (the default), ``approve`` or ``plan`` for the prompts
+  that follow; in approve mode each command and each change waits for the editor's permission
+  (``session/request_permission``) before it runs in the sandbox, and one that the user rejects
+  is not run (tasks T045);
 * ``session/prompt`` adds the prompt to the thread and starts a coding Run, whose events come back
   as ``session/update`` notifications: the model's text as message chunks, each terminal command
   as an ``execute`` tool call with its output, each file_editor call as a ``read`` or ``edit``
   tool call with its diff;
 * ``session/cancel`` closes the Run's stream, which cancels the Run (research E31);
-* in build mode a prompt ends with the workspace's changes, shown file by file as one ``edit``
-  tool call that asks for the editor's permission (``session/request_permission``); only once the
-  user allows it does ``git apply`` change the files here, all of them or none. Nothing is
-  committed.
+* in build and approve mode a prompt ends with the workspace's changes, shown file by file as
+  one ``edit`` tool call that asks for the editor's permission (``session/request_permission``);
+  only once the user allows it does ``git apply`` change the files here, all of them or none.
+  Nothing is committed.
 
 The agent's tools run in Core's sandbox, so the editor's terminal and its MCP servers are not used;
 of the editor's file system only reads are used, to refuse changes to a file whose open buffer has
@@ -89,6 +92,7 @@ from projectdavid.cli.code import (
     _http_failure,
     apply_diff,
     find_root,
+    mode_of,
     open_deployment,
     preview_diff,
     result_facts,
@@ -97,6 +101,7 @@ from projectdavid.cli.code import (
 from projectdavid.clients.workspaces_client import WorkspaceTooLarge
 from projectdavid.entity import Entity
 from projectdavid.events import (
+    CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
     CodingOutputEvent,
@@ -120,12 +125,22 @@ MODES = {
             "its changes before they reach your files."
         ),
     ),
+    "approve": SessionMode(
+        id="approve",
+        name="Approve",
+        description=(
+            "The agent asks before each command and each change in its sandbox; at the end you "
+            "review its changes before they reach your files."
+        ),
+    ),
     "plan": SessionMode(
         id="plan",
         name="Plan",
         description="The agent reads and runs commands in its sandbox but changes no file.",
     ),
 }
+#: The modes whose prompts end with the workspace's changes to apply.
+WRITE_MODES = ("build", "approve")
 
 #: The characters of a command's output that its tool call shows (the end of it).
 OUTPUT_LIMIT = 64 * 1024
@@ -134,6 +149,9 @@ SHOWN_LIMIT = 1024 * 1024
 #: The permission to apply the workspace's changes.
 APPLY = "apply"
 SKIP = "skip"
+#: The permission to run a call that waits (approve mode), and the ends of one that did not run.
+RUN = "run"
+NOT_RUN = ("declined", "expired")
 
 ToolKind = Literal["read", "edit", "execute", "other"]
 #: A file_editor operation's words in a tool call's title, and the call's kind.
@@ -227,6 +245,10 @@ class _Call:
     call_id: str
     tool: str
     output: str = ""
+    #: What the call would change, shown while it waited for the user (approve mode).
+    proposed: List[Union[FileEditToolCallContent, ContentToolCallContent]] = field(
+        default_factory=list
+    )
 
 
 @dataclass
@@ -330,7 +352,8 @@ class CodingAcpAgent:
         session = self._session(session_id)
         if mode_id not in MODES:
             raise RequestError(
-                INVALID_PARAMS, f"No mode {mode_id!r}: the modes are build and plan."
+                INVALID_PARAMS,
+                f"No mode {mode_id!r}: the modes are build, approve and plan.",
             )
         session.mode = mode_id
         return SetSessionModeResponse()
@@ -407,7 +430,7 @@ class CodingAcpAgent:
             await self._say(
                 session, f"The Run ended as {status}" + (f": {error}" if error else ".")
             )
-        if session.mode == "build" and not session.cancelled:
+        if session.mode in WRITE_MODES and not session.cancelled:
             await self._offer_changes(session, run_id)
         return PromptResponse(
             stop_reason="cancelled" if session.cancelled else "end_turn"
@@ -496,6 +519,8 @@ class CodingAcpAgent:
                         content=[_shown(_fenced(event.diff, "diff"))],
                     ),
                 )
+        elif isinstance(event, CodingApprovalEvent):
+            await self._approval(session, event)
         elif isinstance(event, CodingResultEvent):
             await self._result(session, event)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
@@ -555,20 +580,24 @@ class CodingAcpAgent:
         if call is None:
             return
         facts = result_facts(event)
-        failed = event.outcome in ("refused", "failed") or (
+        failed = event.outcome in ("refused", "failed") + NOT_RUN or (
             event.outcome == "ok" and event.exit_code not in (None, 0)
         )
-        shown = ""
+        content: List[Union[FileEditToolCallContent, ContentToolCallContent]] = []
         if call.tool == "terminal":
             shown = _fenced(call.output) if call.output else ""
             if facts:
                 shown = (shown + "\n" if shown else "") + "[" + "] [".join(facts) + "]"
+            content = [_shown(shown)] if shown else []
+        elif event.outcome in NOT_RUN:
+            # The change stays shown, under the fact that it was not made.
+            content = call.proposed + [_shown("[" + "] [".join(facts) + "]")]
         await self._update(
             session,
             ToolCallProgress(
                 tool_call_id=call.call_id,
                 status="failed" if failed else "completed",
-                content=[_shown(shown)] if shown else None,
+                content=[*content] if content else None,
                 raw_output={
                     "outcome": event.outcome,
                     "exit_code": event.exit_code,
@@ -581,6 +610,87 @@ class CodingAcpAgent:
     @staticmethod
     def _call_of(session: _Session, action_id: Optional[str]) -> Optional[_Call]:
         return session.calls.get(action_id or session.last_call or "")
+
+    async def _approval(self, session: _Session, event: CodingApprovalEvent) -> None:
+        """A call that waits for the user (approve mode): ask the editor, then tell Core.
+
+        The Run waits for the answer, at most ``event.seconds``; a call that the user rejects,
+        or that is not answered in time, is not run, and its result says so.
+        """
+        call = self._call_of(session, event.action_id)
+        if call is None or not event.action_id:
+            return
+        call.proposed = self._proposed(session, event)
+        await self._update(
+            session,
+            ToolCallProgress(
+                tool_call_id=call.call_id,
+                status="pending",
+                content=[*call.proposed] if call.proposed else None,
+            ),
+        )
+        terminal = event.tool == "terminal"
+        permission = await self._client().request_permission(
+            session_id=session.thread_id,
+            tool_call=ToolCallUpdate(tool_call_id=call.call_id, status="pending"),
+            options=[
+                PermissionOption(
+                    option_id=RUN,
+                    name="Run" if terminal else "Make the change",
+                    kind="allow_once",
+                ),
+                PermissionOption(
+                    option_id=SKIP,
+                    name="Don't run" if terminal else "Don't change",
+                    kind="reject_once",
+                ),
+            ],
+        )
+        outcome = permission.outcome
+        approved = isinstance(outcome, AllowedOutcome) and outcome.option_id == RUN
+        decided = await asyncio.to_thread(self.coding.decide, event.action_id, approved)
+        if approved and decided:
+            await self._update(
+                session,
+                ToolCallProgress(tool_call_id=call.call_id, status="in_progress"),
+            )
+        elif not decided:
+            await self._say(
+                session,
+                "The call no longer waited (its time ran out), so it did not run.",
+            )
+
+    @staticmethod
+    def _proposed(
+        session: _Session, event: CodingApprovalEvent
+    ) -> List[Union[FileEditToolCallContent, ContentToolCallContent]]:
+        """What a call that waits would do, as the tool call's content."""
+        if event.tool == "terminal":
+            return [_shown(_fenced(event.command or "", "sh"))] if event.command else []
+        local = _local_path(session.root, event.path)
+        path = str(local) if local is not None else (event.path or "")
+        if event.operation == "create":
+            return [
+                FileEditToolCallContent(
+                    path=path, old_text=None, new_text=event.file_text or ""
+                )
+            ]
+        if event.operation == "str_replace":
+            return [
+                FileEditToolCallContent(
+                    path=path,
+                    old_text=event.old_str or "",
+                    new_text=event.new_str or "",
+                )
+            ]
+        if event.operation == "insert":
+            where = (
+                f"after line {event.insert_line}" if event.insert_line else "at the top"
+            )
+            return [_shown(f"Insert {where}:\n{_fenced(event.new_str or '')}")]
+        if event.operation == "undo_edit":
+            return [_shown("Undo the last edit of this file.")]
+        return []
 
     # -- the workspace's changes -------------------------------------------------------------
 
@@ -803,7 +913,7 @@ def serve(
         CodingAgent(client, state),
         model=model,
         network=options.network,
-        mode="plan" if options.plan else "build",
+        mode=mode_of(options),
     )
     saved = sys.stdout
     # Standard output is the protocol's: what the SDK prints goes to standard error with

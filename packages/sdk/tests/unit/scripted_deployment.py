@@ -22,7 +22,7 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 NOW = 1_766_000_000
 
@@ -95,6 +95,124 @@ FRAMES = [
 ]
 
 
+def _not_run(action_id: str, outcome: str) -> Dict[str, Any]:
+    return {
+        "type": "coding_result",
+        "action_id": action_id,
+        "outcome": outcome,
+        "exit_code": None,
+        "duration_ms": 0,
+        "truncated": False,
+    }
+
+
+def _waits(action_id: str, seconds: float, approved: List[Dict[str, Any]]):
+    """Core's wait for the owner's decision on a call, and the frames of each of its ends."""
+    return {
+        "await": action_id,
+        "seconds": seconds,
+        "approved": approved,
+        "declined": [_not_run(action_id, "declined")],
+        "expired": [_not_run(action_id, "expired")],
+    }
+
+
+def approve_frames(seconds: float = 5) -> List[Dict[str, Any]]:
+    """A Run in approve mode (tasks T045): a view that runs at once, then a command and a change
+    that each wait for the owner's decision and run only with a yes."""
+    return [
+        {"type": "content", "content": "Let me look first."},
+        {
+            "type": "coding_call",
+            "action_id": "act_1",
+            "tool": "file_editor",
+            "operation": "view",
+            "mode": "approve",
+            "path": "/workspace/calc.py",
+        },
+        {"type": "coding_output", "action_id": "act_1", "content": "FILE VIEW TEXT\n"},
+        {
+            "type": "coding_result",
+            "action_id": "act_1",
+            "outcome": "ok",
+            "exit_code": None,
+            "duration_ms": 3,
+            "truncated": False,
+        },
+        {
+            "type": "coding_call",
+            "action_id": "act_2",
+            "tool": "terminal",
+            "operation": "command",
+            "mode": "approve",
+            "command": "rm -rf build",
+        },
+        {
+            "type": "coding_approval",
+            "action_id": "act_2",
+            "tool": "terminal",
+            "operation": "command",
+            "seconds": int(seconds),
+            "command": "rm -rf build",
+        },
+        _waits(
+            "act_2",
+            seconds,
+            [
+                {"type": "coding_output", "action_id": "act_2", "content": "REMOVED\n"},
+                {
+                    "type": "coding_result",
+                    "action_id": "act_2",
+                    "outcome": "ok",
+                    "exit_code": 0,
+                    "duration_ms": 9,
+                    "truncated": False,
+                },
+            ],
+        ),
+        {
+            "type": "coding_call",
+            "action_id": "act_3",
+            "tool": "file_editor",
+            "operation": "str_replace",
+            "mode": "approve",
+            "path": "/workspace/calc.py",
+        },
+        {
+            "type": "coding_approval",
+            "action_id": "act_3",
+            "tool": "file_editor",
+            "operation": "str_replace",
+            "seconds": int(seconds),
+            "path": "/workspace/calc.py",
+            "old_str": "    return a - b",
+            "new_str": "    return a + b",
+        },
+        _waits(
+            "act_3",
+            seconds,
+            [
+                {
+                    "type": "coding_edit",
+                    "action_id": "act_3",
+                    "path": "/workspace/calc.py",
+                    "operation": "str_replace",
+                    "diff": EDIT,
+                },
+                {
+                    "type": "coding_result",
+                    "action_id": "act_3",
+                    "outcome": "ok",
+                    "exit_code": None,
+                    "duration_ms": 5,
+                    "truncated": False,
+                },
+            ],
+        ),
+        {"type": "content", "content": "Fixed the sign in add()."},
+    ]
+
+
 def git(root: Path, *arguments: str) -> str:
     done = subprocess.run(
         ["git", *arguments], cwd=root, check=True, capture_output=True, text=True
@@ -148,6 +266,12 @@ class ScriptedDeployment:
         self.stream_requests: List[Dict[str, Any]] = []
         self.stream_closed = threading.Event()
         self.stream_started = threading.Event()
+        #: Approve mode: the calls whose coding_approval frame was sent and that still wait,
+        #: and each call's end (approved, declined or expired), as Core keeps them.
+        self.waiting: Set[str] = set()
+        self.decisions: Dict[str, str] = {}
+        #: The calls whose wait ended without a decision, in turn.
+        self.expired_calls: List[str] = []
         self._ids = itertools.count(1)
         self._exports = 0
         self._lock = threading.Lock()
@@ -328,6 +452,9 @@ class ScriptedDeployment:
             }
             self.runs[run["id"]] = run
             return 200, run
+        found = re.fullmatch(r"/v1/actions/([^/]+)/decision", path)
+        if method == "POST" and found:
+            return self._decide(found.group(1), body)
         found = re.fullmatch(r"/v1/runs/([^/]+)/cancel", path)
         if method == "POST" and found and found.group(1) in self.runs:
             run = self.runs[found.group(1)]
@@ -395,6 +522,38 @@ class ScriptedDeployment:
         }
         return 201, dict(self.pulls[thread_id], created=True)
 
+    def _decide(self, action_id: str, body: Dict[str, Any]):
+        """Core's decision route as a client meets it: once, while the call waits."""
+        if action_id not in self.waiting and action_id not in self.decisions:
+            return 404, {"detail": "Action not found."}
+        if action_id not in self.waiting or set(body) != {"decision"}:
+            return 409, {"detail": "This call does not wait for a decision."}
+        if body["decision"] not in ("approve", "decline"):
+            return 422, {"detail": "decision must be approve or decline"}
+        decision = "approved" if body["decision"] == "approve" else "declined"
+        self.waiting.discard(action_id)
+        self.decisions[action_id] = decision
+        return 200, {"action_id": action_id, "decision": decision}
+
+    def _await_decision(
+        self, handler: BaseHTTPRequestHandler, frame: Dict[str, Any]
+    ) -> List[Dict[str, Any]]:
+        """Wait, with keepalives, for the decision on a call; the frames of its end."""
+        action_id = frame["await"]
+        ends = time.monotonic() + frame.get("seconds", 5)
+        while True:
+            with self._lock:
+                decision = self.decisions.get(action_id)
+                if decision is None and time.monotonic() >= ends:
+                    self.waiting.discard(action_id)
+                    decision = self.decisions[action_id] = "expired"
+                    self.expired_calls.append(action_id)
+            if decision is not None:
+                return list(frame.get(decision, []))
+            handler.wfile.write(b": keepalive\n\n")
+            handler.wfile.flush()
+            time.sleep(0.05)
+
     def _stream(self, handler: BaseHTTPRequestHandler, body: Dict[str, Any]) -> None:
         self.stream_requests.append(body)
         run = self.runs.get(body.get("run_id"))
@@ -403,7 +562,9 @@ class ScriptedDeployment:
         handler.end_headers()
         self.stream_started.set()
         try:
-            for frame in self.frames:
+            pending = list(self.frames)
+            while pending:
+                frame = pending.pop(0)
                 if "stall" in frame:
                     ends = time.monotonic() + frame["stall"]
                     while time.monotonic() < ends:
@@ -411,6 +572,12 @@ class ScriptedDeployment:
                         handler.wfile.flush()
                         time.sleep(0.05)
                     continue
+                if "await" in frame:
+                    pending[:0] = self._await_decision(handler, frame)
+                    continue
+                if frame.get("type") == "coding_approval":
+                    with self._lock:
+                        self.waiting.add(frame["action_id"])
                 data = dict(frame, run_id=body.get("run_id"))
                 handler.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
                 handler.wfile.flush()

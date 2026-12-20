@@ -43,6 +43,7 @@ class StreamEvent:
             "CodingOutputEvent": "coding_output",
             "CodingEditEvent": "coding_edit",
             "CodingResultEvent": "coding_result",
+            "CodingApprovalEvent": "coding_approval",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -376,7 +377,8 @@ class CodingEditEvent(StreamEvent):
 
 @dataclass
 class CodingResultEvent(StreamEvent):
-    """A coding call ends: ok, running (still running), refused or failed.
+    """A coding call ends: ok, running (still running), refused or failed; in approve mode also
+    declined, or expired when nobody decided in time.
 
     ``refused_hosts`` (phase 2b) names at most five hosts whose requests the egress proxy
     refused during the call; it is empty for a session without network.
@@ -393,6 +395,33 @@ class CodingResultEvent(StreamEvent):
     truncated: bool = False
     refused_hosts: List[str] = field(default_factory=list)
     pushes: List[Dict[str, Optional[str]]] = field(default_factory=list)
+
+
+@dataclass
+class CodingApprovalEvent(StreamEvent):
+    """A coding call of a Run in approve mode waits for its owner's decision (tasks T045).
+
+    It follows the call's ``CodingCallEvent`` and carries what the call would do: the command
+    (terminal) or the path and the text that it would write or replace (file_editor), each capped
+    like a call's output. The Run waits at most ``seconds``; decide with
+    ``client.actions.decide_coding_call(action_id, approve=...)``. A declined call, or one that
+    nobody decided in time, is not run: its ``CodingResultEvent`` says ``declined`` or
+    ``expired``.
+    """
+
+    action_id: Optional[str] = None
+    tool: str = ""
+    operation: str = ""
+    seconds: Optional[int] = None
+    command: Optional[str] = None
+    path: Optional[str] = None
+    file_text: Optional[str] = None
+    old_str: Optional[str] = None
+    new_str: Optional[str] = None
+    insert_line: Optional[int] = None
+
+    def __str__(self):
+        return self.command if self.command is not None else (self.path or "")
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────

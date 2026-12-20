@@ -7,6 +7,7 @@ from .entity import Entity
 from .events import (
     CodeExecutionGeneratedFileEvent,
     CodeExecutionOutputEvent,
+    CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
     CodingOutputEvent,
@@ -42,6 +43,7 @@ __all__ = [
     "CodingOutputEvent",
     "CodingEditEvent",
     "CodingResultEvent",
+    "CodingApprovalEvent",
     "DecisionEvent",
     "ToolCallRequestEvent",
     "WebStatusEvent",

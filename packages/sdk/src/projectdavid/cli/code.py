@@ -8,7 +8,8 @@ shows its summary and applies it to the local checkout with ``git apply`` only a
 confirms. It never commits or pushes. With ``--push`` the session itself pushes its own branch on
 GitHub (phase 2c), and the CLI prints that branch instead of applying a diff; with
 ``--pull-request`` as well, it then asks the platform to open a pull request from that branch
-(tasks T074).
+(tasks T074). With ``--approve`` the Run waits before each command and each change: the CLI
+shows what the call would do, asks, and tells the platform the answer (tasks T045).
 
 The work runs in Core's session sandbox, never on this machine. The same command works against
 the hosted platform and a self-hosted Core: the base URL and the key are the SDK's settings
@@ -58,6 +59,7 @@ from projectdavid.clients.synchronous_inference_wrapper import (
 from projectdavid.clients.workspaces_client import WorkspaceTooLarge
 from projectdavid.entity import Entity, MissingAPIKeyError
 from projectdavid.events import (
+    CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
     CodingOutputEvent,
@@ -96,6 +98,9 @@ INSTRUCTIONS = (
 
 #: The workspace's directory in Core's coding sessions (the default coding environment's).
 WORKSPACE = "/workspace"
+#: The lines of a proposed change that approve mode shows before it asks (tasks T045).
+SHOWN_LINES = 40
+TEXT_ONE_MODE = "Choose one of --approve and --plan."
 
 _RUNNING = frozenset({"queued", "pending", "in_progress", "processing", "retrying"})
 _BUSY = "The workspace is in use."
@@ -728,6 +733,19 @@ class CodingAgent:
         title, body = pull_request_text(prompt)
         return self.client.workspaces.open_pull_request(thread_id, title, body=body)
 
+    def decide(self, action_id: str, approve: bool) -> bool:
+        """Approve or decline a call that waits for the user (approve mode, tasks T045).
+
+        False when the call no longer waits: its time ran out, or it was decided already.
+        """
+        try:
+            self.client.actions.decide_coding_call(action_id, approve=approve)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (404, 409):
+                return False
+            raise
+        return True
+
     def linked_host(self) -> Optional[str]:
         """The git host of the owner's linked account, which is the deployment's; None without
         a link or when Core cannot say."""
@@ -779,6 +797,40 @@ def result_facts(event: CodingResultEvent) -> List[str]:
             f"{_short(push.get('old_commit'))}..{_short(push.get('new_commit'))}"
         )
     return facts
+
+
+def _marked(text: Optional[str], mark: str, limit: int) -> List[str]:
+    lines = (text or "").splitlines() or [""]
+    shown = [f"{mark} {line}".rstrip() for line in lines[:limit]]
+    if len(lines) > limit:
+        shown.append(f"  ... {len(lines) - limit} more lines")
+    return shown
+
+
+def approval_lines(event: CodingApprovalEvent, limit: int = SHOWN_LINES) -> List[str]:
+    """What a file_editor call that waits would change (approve mode), for the user to judge.
+
+    A terminal call shows its command already, on its call's line; a view never waits.
+    """
+    if event.tool == "terminal":
+        return []
+    if event.operation == "create":
+        return _marked(event.file_text, "+", limit)
+    if event.operation == "str_replace":
+        return _marked(event.old_str, "-", limit) + _marked(event.new_str, "+", limit)
+    if event.operation == "insert":
+        where = f"after line {event.insert_line}" if event.insert_line else "at the top"
+        return [f"  ({where})"] + _marked(event.new_str, "+", limit)
+    if event.operation == "undo_edit":
+        return ["  (undo the last edit of this file)"]
+    return []
+
+
+def approval_question(event: CodingApprovalEvent) -> str:
+    seconds = f" ({event.seconds} s to answer)" if event.seconds else ""
+    if event.tool == "terminal":
+        return f"Run it?{seconds}"
+    return f"Make this change?{seconds}"
 
 
 class Terminal:
@@ -837,6 +889,9 @@ class Terminal:
         elif isinstance(event, CodingEditEvent):
             if event.diff:
                 self.line(event.diff.rstrip("\n"))
+        elif isinstance(event, CodingApprovalEvent):
+            for line in approval_lines(event):
+                self.line(line)
         elif isinstance(event, CodingResultEvent):
             self._result(event)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
@@ -885,6 +940,14 @@ def parser() -> argparse.ArgumentParser:
         "--plan",
         action="store_true",
         help="plan mode: the agent reads and runs commands but changes no file",
+    )
+    parse.add_argument(
+        "--approve",
+        action="store_true",
+        help=(
+            "approve mode: the agent asks you before each command and each change it makes "
+            "(needs a terminal; --yes does not answer these questions)"
+        ),
     )
     parse.add_argument(
         "--network",
@@ -984,6 +1047,13 @@ def open_deployment(
     return client, state, model
 
 
+def mode_of(options: argparse.Namespace) -> str:
+    """The coding tool's mode that the options ask for: plan, approve or build."""
+    if options.plan:
+        return "plan"
+    return "approve" if getattr(options, "approve", False) else "build"
+
+
 class CodeCommand:
     """One invocation of ``projectdavid-code``."""
 
@@ -1009,8 +1079,17 @@ class CodeCommand:
                 f'Say what the agent should do, as in: {PROG} "make the failing test pass"',
                 EXIT_USAGE,
             )
+        if options.approve and options.plan:
+            raise CodeError(TEXT_ONE_MODE, EXIT_USAGE)
+        if options.approve and not self.ui.interactive:
+            raise CodeError(
+                "--approve asks you before each command and change: run it in a terminal.",
+                EXIT_USAGE,
+            )
         if options.push and options.plan:
-            raise CodeError("--push needs build mode: leave out --plan.", EXIT_USAGE)
+            raise CodeError(
+                "--push needs build or approve mode: leave out --plan.", EXIT_USAGE
+            )
         if options.pull_request and not options.push:
             raise CodeError(
                 "--pull-request opens one from the session's branch: add --push.",
@@ -1032,7 +1111,7 @@ class CodeCommand:
     ) -> int:
         options, ui = self.options, self.ui
         declaration = Declaration(
-            mode="plan" if options.plan else "build",
+            mode=mode_of(options),
             network=options.network,
             push=options.push,
         )
@@ -1159,9 +1238,23 @@ class CodeCommand:
         try:
             async for event in events:
                 self.ui.show(event)
+                if isinstance(event, CodingApprovalEvent) and event.action_id:
+                    self._decide(agent, event)
         finally:
             await events.aclose()
         self.ui.line("")
+
+    def _decide(self, agent: CodingAgent, event: CodingApprovalEvent) -> None:
+        """Ask whether to run a call that waits, and tell the platform (approve mode).
+
+        The question is asked on this thread, the stream's: the Run waits for the answer, and
+        an interrupt here closes the stream like any other.
+        """
+        approved = self.ui.confirm(approval_question(event), assume_yes=False) is True
+        if not agent.decide(str(event.action_id), approved):
+            self.ui.note(
+                "The call no longer waited (its time ran out), so it did not run."
+            )
 
     def _report_branch(self, agent: CodingAgent, thread_id: str, code: int) -> int:
         ui = self.ui
@@ -1322,6 +1415,8 @@ def _serve_acp(
     ):
         if given:
             raise CodeError(f"{flag} does not go with --acp.", EXIT_USAGE)
+    if options.approve and options.plan:
+        raise CodeError(TEXT_ONE_MODE, EXIT_USAGE)
     try:
         from projectdavid.cli.acp_agent import serve
     except ImportError as exc:

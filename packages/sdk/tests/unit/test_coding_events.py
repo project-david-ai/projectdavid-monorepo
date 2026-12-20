@@ -3,6 +3,7 @@
 import pytest
 
 from projectdavid import (
+    CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
     CodingOutputEvent,
@@ -97,6 +98,7 @@ def test_each_event_serialises_with_its_frame_type(stream):
         ("coding_output", CodingOutputEvent),
         ("coding_edit", CodingEditEvent),
         ("coding_result", CodingResultEvent),
+        ("coding_approval", CodingApprovalEvent),
     ):
         event = stream._map_chunk_to_event({"type": frame_type, "run_id": "run_1"})
         assert isinstance(event, cls)
@@ -172,3 +174,58 @@ def test_a_result_without_git_has_no_pushes(stream):
         {"type": "coding_result", "run_id": "run_1", "outcome": "ok", "pushes": "x"}
     )
     assert event.pushes == []
+
+
+def test_a_call_that_waits_carries_what_it_would_do(stream):
+    """Approve mode (tasks T045): the command, or the path and the text of a change."""
+    command = stream._map_chunk_to_event(
+        {
+            "type": "coding_approval",
+            "run_id": "run_1",
+            "action_id": "act_4",
+            "tool": "terminal",
+            "operation": "command",
+            "seconds": 600,
+            "command": "make test",
+        }
+    )
+    assert isinstance(command, CodingApprovalEvent)
+    assert (
+        command.action_id,
+        command.tool,
+        command.operation,
+        command.seconds,
+        command.command,
+        command.path,
+    ) == ("act_4", "terminal", "command", 600, "make test", None)
+    assert str(command) == "make test"
+
+    change = stream._map_chunk_to_event(
+        {
+            "type": "coding_approval",
+            "run_id": "run_1",
+            "action_id": "act_5",
+            "tool": "file_editor",
+            "operation": "insert",
+            "seconds": "600",
+            "path": "/workspace/app.py",
+            "new_str": "x = 1\n",
+            "old_str": 7,
+            "insert_line": 2,
+        }
+    )
+    assert isinstance(change, CodingApprovalEvent)
+    assert (change.path, change.new_str, change.insert_line) == (
+        "/workspace/app.py",
+        "x = 1\n",
+        2,
+    )
+    # Values of the wrong type are left out, as for the other coding frames.
+    assert change.seconds is None and change.old_str is None
+    assert change.file_text is None and change.command is None
+    assert str(change) == "/workspace/app.py"
+    assert change.to_dict()["type"] == "coding_approval"
+    flag = stream._map_chunk_to_event(
+        {"type": "coding_approval", "run_id": "run_1", "insert_line": True}
+    )
+    assert flag.insert_line is None and flag.tool == "" and flag.action_id is None

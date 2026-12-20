@@ -36,6 +36,7 @@ from scripted_deployment import (
     FRAMES,
     NOTES,
     ScriptedDeployment,
+    approve_frames,
     git,
     make_repo,
 )
@@ -210,7 +211,11 @@ def test_a_prompt_streams_the_run_and_its_changes_apply_once_allowed(
         "test_calc.py",
     ]
     assert started.modes.current_mode_id == "build"
-    assert [mode.id for mode in started.modes.available_modes] == ["build", "plan"]
+    assert [mode.id for mode in started.modes.available_modes] == [
+        "build",
+        "approve",
+        "plan",
+    ]
     # The prompt is the message, its file link a path in the workspace; one Assistant in build
     # mode; the Run and its stream on the model of the command line.
     (message,) = deployment.messages.values()
@@ -355,6 +360,117 @@ def test_plan_on_the_command_line_is_the_first_mode(repo, deployment, agent):
     assert assistant["tools"] == [
         {"type": "coding", "mode": "plan", "network": "allowlist"}
     ]
+
+
+@pytest.mark.parametrize("chosen", ["command line", "session mode"])
+def test_approve_mode_asks_the_editor_before_each_command_and_change(
+    repo, deployment, agent, chosen
+):
+    deployment.frames = approve_frames()
+    # Not the command, yes to the change, then apply the workspace's changes here.
+    editor = Editor(answers=["skip", "run", "apply"])
+
+    async def scenario():
+        extra = ["--approve"] if chosen == "command line" else []
+        async with agent.connected(editor, *extra) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            if chosen == "session mode":
+                await conn.set_session_mode(
+                    session_id=started.session_id, mode_id="approve"
+                )
+            reply = await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="fix it")]
+            )
+        return started, reply
+
+    started, reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn", agent.stderr()
+    if chosen == "command line":
+        assert started.modes.current_mode_id == "approve"
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "approve"}]
+    # The view ran at once; the command and the change each waited for the editor's answer.
+    assert deployment.decisions == {"act_2": "declined", "act_3": "approved"}
+    assert deployment.calls("POST", r"/v1/actions/act_1/decision") == []
+    (command_asked, change_asked, apply_asked) = editor.permissions
+    command, change = editor.start("act_2"), editor.start("act_3")
+    assert command_asked[0].tool_call_id == command.tool_call_id
+    assert change_asked[0].tool_call_id == change.tool_call_id
+    assert [(o.option_id, o.name, o.kind) for o in command_asked[1]] == [
+        ("run", "Run", "allow_once"),
+        ("skip", "Don't run", "reject_once"),
+    ]
+    assert [(o.option_id, o.name) for o in change_asked[1]] == [
+        ("run", "Make the change"),
+        ("skip", "Don't change"),
+    ]
+    assert apply_asked[0].tool_call_id.startswith("apply-")
+    # While it waited, each call showed what it would do; the declined command never ran.
+    waiting = editor.progress("act_2")[0]
+    assert waiting.status == "pending"
+    assert waiting.content[0].content.text == "```sh\nrm -rf build\n```"
+    ended = editor.progress("act_2")[-1]
+    assert (ended.status, ended.content[0].content.text) == ("failed", "[declined]")
+    assert ended.raw_output["outcome"] == "declined"
+    assert "REMOVED" not in repr(editor.updates)
+    proposed = editor.progress("act_3")[0]
+    assert proposed.status == "pending"
+    (edit,) = proposed.content
+    assert isinstance(edit, FileEditToolCallContent)
+    assert (edit.path, edit.old_text, edit.new_text) == (
+        str(repo / "calc.py"),
+        "    return a - b",
+        "    return a + b",
+    )
+    assert [update.status for update in editor.progress("act_3")] == [
+        "pending",
+        "in_progress",
+        None,
+        "completed",
+    ]
+    # The workspace's changes are still offered at the end, and applied once allowed.
+    assert (repo / "calc.py").read_text() == AFTER
+
+
+def test_a_change_answered_too_late_is_not_made_and_the_editor_is_told(
+    repo, deployment, agent
+):
+    deployment.frames = approve_frames(seconds=0)
+    deployment.diffs = [b""]
+
+    class LateEditor(Editor):
+        async def request_permission(self, session_id, tool_call, options, **kwargs):
+            asked = len(self.permissions) + 1
+            while len(deployment.expired_calls) < asked:
+                await asyncio.sleep(0.01)
+            return await super().request_permission(
+                session_id, tool_call, options, **kwargs
+            )
+
+    editor = LateEditor(answers=["run", "run"])
+
+    async def scenario():
+        async with agent.connected(editor, "--approve") as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            return await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="fix it")]
+            )
+
+    reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn", agent.stderr()
+    assert deployment.decisions == {"act_2": "expired", "act_3": "expired"}
+    assert "The call no longer waited (its time ran out), so it did not run." in (
+        editor.text()
+    )
+    ended = editor.progress("act_3")[-1]
+    assert ended.status == "failed"
+    # The change that was proposed stays shown, under the fact that it was not made.
+    edit, fact = ended.content
+    assert (edit.old_text, edit.new_text) == ("    return a - b", "    return a + b")
+    assert fact.content.text == "[expired]"
+    assert (repo / "calc.py").read_text() == BEFORE
 
 
 def test_cancel_closes_the_stream_which_cancels_the_run(repo, deployment, agent):
@@ -513,7 +629,7 @@ def test_what_the_agent_does_not_offer_is_refused(repo, deployment, agent):
 
     assert refusals["mode"] == (
         -32602,
-        "No mode 'yolo': the modes are build and plan.",
+        "No mode 'yolo': the modes are build, approve and plan.",
     )
     assert refusals["session"][0] == -32602
     assert refusals["image"][0] == -32602
@@ -571,6 +687,7 @@ def test_acp_needs_its_package(repo, monkeypatch, tmp_path):
         (["--acp", "--pull-request"], "--pull-request does not go with --acp"),
         (["--acp", "--continue"], "--continue does not go with --acp"),
         (["--acp", "--yes"], "--yes does not go with --acp"),
+        (["--acp", "--approve", "--plan"], "Choose one of --approve and --plan."),
     ],
 )
 def test_options_that_do_not_go_with_acp(repo, tmp_path, argv, said):

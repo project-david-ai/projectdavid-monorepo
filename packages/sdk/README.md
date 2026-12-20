@@ -523,6 +523,7 @@ projectdavid-code "make the failing test pass" --model <model>
 | Option | What it does |
 |---|---|
 | `--plan` | plan mode: the agent reads and runs commands but changes no file |
+| `--approve` | approve mode: the agent asks you before each command and each change, and runs only what you allow |
 | `--network` | the session may download from the deployment's allow-listed hosts |
 | `--continue` | carry on the last thread of this directory, its workspace and its conversation |
 | `--push` | work on a clone of the checkout's GitHub remote; the session pushes its own branch |
@@ -538,7 +539,7 @@ The model is remembered after its first use (or set `PROJECTDAVID_CODE_MODEL`). 
 pip install "projectdavid[acp]"
 ```
 
-Give the editor the command `projectdavid-code` with the arguments `--acp --model <model>`, and `ENTITIES_API_KEY` and `ENTITIES_BASE_URL` in its environment. Each session works on a new workspace of the session's repository, with build and plan as its modes; the editor shows the workspace's changes file by file, and they reach your files only after you allow them.
+Give the editor the command `projectdavid-code` with the arguments `--acp --model <model>`, and `ENTITIES_API_KEY` and `ENTITIES_BASE_URL` in its environment. Each session works on a new workspace of the session's repository, with build, approve and plan as its modes (in approve mode the editor asks you before each command and each change in the sandbox); the editor shows the workspace's changes file by file, and they reach your files only after you allow them.
 
 ---
 
