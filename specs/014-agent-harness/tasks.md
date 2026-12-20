@@ -77,6 +77,10 @@ cannot give (T024).
 
 - [X] T026 Record that `HarnessSession.take_in` writes the owner's messages that a turn boundary of a coding Run took in, as `user` messages of its thread, with a `coding_steering_taken` event in one transaction under the attempt's fence, so a superseded attempt writes none; the waiting messages are the coding tool's own queue, so the harness adds none (016: PI-20; T079) [done 2026-12-20; the harness's own invariants are unchanged]
 
+## Phase 6: What the coding agent's Runs that keep running changed (spec 016, T080)
+
+- [X] T027 Record that INV-HRN-06 is restated for 016's coding Runs that keep running when their stream closes: a client that goes away no longer cancels a coding Run that its owner streamed with `keep_running`, whose attempt runs in a task of the API's process until the Run ends, its owner cancels it (honoured at the engine's next check from any process) or the process stops; every other Run is cancelled when its client goes away, as before, and the harness package is unchanged (016: PI-21; T080) [done 2026-12-20; the harness's own invariants are unchanged but for INV-HRN-06's wording, proved by PI-21's tests and their mutants]
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task

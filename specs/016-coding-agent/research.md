@@ -394,6 +394,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   declined, could reach its next turn boundary before the message and read it a step late (a test
   of the CLI failed about once in ten runs under load). It is now sent first.
   `git grep -n 'reused and attempt == 0' -- $C/gitproxy/proxy.py`.
+- **E59** (found while T080's Runs that keep running were designed and built, 2026-12-20) Two
+  facts.
+  - A task that a request starts copies the request's context, and with it the request's activity
+    (`services/request_activity.py`), which closes when the request ends. Work that such a task
+    offloads to a thread after the request ended would be counted against an activity that is
+    closed, and the owner would not count as active for account erasure while the task runs, so
+    erasure could begin under a Run that still writes. A Run that keeps running runs in a task
+    created outside the request's activity, which holds the owner's account as active until the
+    task is done (`create_account_task`, D88).
+  - The CLI's steering of T079 counted a message twice when the Run named it on the stream before
+    the send's answer came back, and could drop a line typed as the stream ended (CI failed on it
+    once). The CLI now keeps what the Run names before the answer and sends what was typed before
+    it stops; the SDK's, nothing in Core.
+  `git grep -n 'context.run(_current_request.set, None)' -- $C/services/request_activity.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1634,22 +1648,72 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   whose answer was lost with an HTTP error (git prints no text for an error to a push, only `RPC
   failed`, and the model would not know to look).
 
+- **D88 Coding Runs that keep running when their stream closes (T080, 2026-12-20).** A Run whose
+  stream closes is cancelled (E31), and clients rely on that to stop a Run, so the change is the
+  owner's to ask for, per request: `keep_running` on `POST /v1/completions`,
+  only with `stream` and only for a Run whose own snapshot declares the coding tool (422
+  otherwise); 409 while a worker holds the Run's lease, and 503 when the buffer cannot be opened,
+  and nothing runs then. The Run's attempt runs in a task of the API's process, apart from the
+  request (`services/coding_frames.py`): the task holds the owner's account as active for erasure
+  until it ends (E59), the owner's cancel stops it at the engine's next check from any process, and
+  a stop of the process cancels it as it cancels a Run whose stream is open (`stop_all`, at
+  shutdown, waiting up to 10 seconds for them all); a crash leaves the attempt to the harness's
+  recovery, like any attempt whose worker was lost. Each frame is numbered (`id:
+  <start in ms>-<n>`) and written to the Run's buffer, a Redis stream under the owner's id and the
+  Run's (`coding:frames:{owner}:{run}`) in one transaction per frame: it holds the newest 8 MiB of
+  frames, trimmed exactly, and a frame over 1 MiB as a note of its size; it expires an hour after
+  its last frame and ten minutes after its end mark; a new stream of the Run replaces it (the start
+  in its ids changes); the owner's erasure removes it with the owner's other keys. A write that
+  fails or takes more than five seconds leaves a gap and never stops the Run. The request that
+  started the Run gets every frame whole with its id from the task, until it falls more than 8 MiB
+  behind, when it is let go with a `behind` note; closing it leaves the Run going. `GET
+  /v1/runs/{run_id}/stream` lets the owner follow the buffer from any process, after the frame
+  named by `after` or `Last-Event-ID`, or from its start (another tenant gets the missing Run's
+  404, a Run without a buffer 404, an `after` that is no frame id 422). A follower is told how many
+  of the frames it asked for are gone (`lost`, with the count, or without it when the id names a
+  stream that was replaced), and, when the buffer was quiet for 15 seconds, why it brings nothing
+  more: `worker_lost` when the attempt's lease stalled, `ended` when the attempt ended without the
+  stream's end (seen twice), `gone` when the buffer expired or was replaced. Clients: the SDK's
+  `keep_running` on the stream methods follows a lost connection again after the last frame read
+  (five tries in a row, after 1 to 16 seconds, at once after `behind`), `follow_run_stream` and the
+  synchronous `follow_chunks` and `follow_events` follow from any process, and `CodingStreamEvent`
+  carries the notes; the CLI and its ACP mode stream with `keep_running` and cancel the Run
+  themselves when their user stops it (Ctrl-C, `session/cancel`). Rules: PI-21 (`coding`, spanning
+  runs, harness and identity); INV-HRN-06 and INV-COD-18 restated. No principle changes, so the
+  constitution stays at 5.0.0: the harness adds no table, status, queue or process (principle X),
+  since the task is the API process's own, as a managed call that outlives its caller is (PI-18),
+  the buffer is the coding tool's, as steering's queue is (D86), and the harness package is
+  unchanged; a cancel is still honoured from any process and is final. Cost: one Redis transaction
+  per frame of such a Run and at most 8 MiB per Run for an hour; for each follower, a blocking read
+  of at most 5 seconds at a time, and one look at the attempt's lease after 15 quiet seconds.
+  Limit: two requests that ask in the same moment to keep running one Run both pass the lease
+  check, which comes before the attempt takes the lease; the harness runs one attempt and refuses
+  the other, but the later request's buffer replaces the earlier one's, so a follower may find the
+  refused stream's end instead of the running attempt's frames, which the request that started
+  that attempt still gets. The CLI and the ACP mode stream each Run once. Alternatives: keeping every coding Run going when its stream closes (a client that closes the
+  stream to stop a Run, as the CLI and the ACP mode did, would leave it running); a queue of
+  attempts with workers of their own (a new process, which principle X keeps out, and a hop for
+  every frame); frames in a table (an ORM change, and INV-COD-18 keeps them out of tables); a
+  publish and subscribe channel (a follower that was away would lose frames, and nothing would
+  number them); rebuilding the stream from the thread (the thread holds what the model saw, not the
+  live output, which is never stored); an unbounded buffer, or one per reader.
+
 ## 5. Relation to each bounded context
 
 | Context (spec) | What the design uses | What changes when it is built |
 |---|---|---|
-| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), and removes the owner's waiting steering messages (T079) |
+| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), removes the owner's waiting steering messages (T079), and the buffers of the owner's coding Runs that keep running (T080), which hold the owner as active until they end |
 | conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a working coding Run takes in are `user` messages of its thread, marked with the Run (T079) |
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2); a third mode, `approve` (T045) |
-| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045); the steering route, whose messages a coding Run takes in at its turn boundaries (T079) |
+| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045); the steering route, whose messages a coding Run takes in at its turn boundaries (T079); a coding Run that keeps running when its stream closes, and the route that follows its stream (T080) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c); `coding_call_decided` (T045); `coding_steering_taken` (T079) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048); INV-INF-16, the Anthropic Messages API on the route (T076) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079) |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream and cancelling the Run themselves (T080) |
 | sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
-| harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2); the owner's messages written by the attempt that holds the Run, with their record; PI-20 (T079) |
+| harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2); the owner's messages written by the attempt that holds the Run, with their record; PI-20 (T079); a coding Run streamed to keep running is not cancelled when its stream closes (INV-HRN-06 restated, PI-21, T080) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
 
 ## 6. Assumptions made (no sign-off was waited for)
@@ -1678,7 +1742,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 
 - The order of the later phases (M13) was chosen without a sign-off, on 2026-12-20: approve mode
   first (T045, built), then steering (T079, built), coding Runs that go on when their stream
-  closes (T080) and explorer sub-runs (T081). Approve mode came first because it needs nothing of
+  closes (T080, built) and explorer sub-runs (T081). Approve mode came first because it needs nothing of
   the others, and steering before Runs that go on without their stream because both clients
   already hold a stream open for the whole Run.
 
@@ -1742,9 +1806,9 @@ M20 while the operator's git host was built the same day (T072).
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs
-  that go on when their stream closes (E31). Approve mode was built on 2026-12-20 (T045, D85), and
-  steering the same day (T079, D86); the rest follow as T080 and T081 in the order of section 6
-  unless the maintainer reorders them.
+  that go on when their stream closes (E31). Approve mode was built on 2026-12-20 (T045, D85),
+  steering the same day (T079, D86), and coding Runs that go on when their stream closes too (T080,
+  D88); explorer sub-runs follow as T081 unless the maintainer reorders them.
 - **M14** Billing of a session's compute and egress. Accepted on 2026-12-17 as proposed: this work
   meters them, recorded per session from phases 2a and 2b, and they are charged only when the
   billing service offers a rate for them, since Core holds no monetary rates (D22). The commercial
@@ -1842,7 +1906,9 @@ M20 while the operator's git host was built the same day (T072).
 - **R14 A closed stream ends the Run.** A client that loses its connection, or a CLI interrupted by
   its user, cancels the Run (E31). Mitigations: the workspace keeps every change made so far, the
   thread keeps the tool messages, and the client continues with a new message on the same thread;
-  Runs that go on without their stream are a later decision (M13).
+  since T080 a coding Run streamed with `keep_running` goes on, and its owner follows its stream
+  again from its buffer; the CLI and its ACP mode use it, and cancel the Run themselves when their
+  user stops it (D88).
 - **R15 ACP is young.** v2 is in preview (O15) and VS Code's support comes from community extensions
   (O16). Mitigations: the ACP mode pins v1 through the protocol's own SDK and is a thin layer over
   the CLI, so a protocol change touches that layer only; the CLI and the SDK do not depend on it.

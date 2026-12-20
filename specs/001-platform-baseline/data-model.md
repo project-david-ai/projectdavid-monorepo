@@ -34,7 +34,8 @@ and PI-16, with phase 2b the same day: INV-COD-14 to INV-COD-17, and with phase 
 INV-COD-19 to INV-COD-24, and with phase 3 the same day: INV-COD-12 and INV-COD-13, beside PI-19
 of runs, which every Run's context must keep, and with the pull requests from a session's branch
 the same day: INV-COD-25, and with the operator's git host the same day: INV-COD-26, and with
-approve mode on 2026-12-20: INV-COD-27, and with steering the same day: PI-20. Its phase 1
+approve mode on 2026-12-20: INV-COD-27, and with steering the same day: PI-20, and with Runs
+that keep running when their stream closes the same day: PI-21. Its phase 1
 added rules to
 existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
@@ -158,7 +159,9 @@ several contexts at once.
   Actions and the events of its attempts, not a table: the mode is the Run's snapshot of the
   Assistant's setting (the only input), the turn is the Run's `current_turn`, every step is an
   event of the attempt, and the end is a terminal status with a reason code (INV-HRN-01,
-  INV-HRN-02, INV-HRN-03, INV-HRN-05, INV-HRN-06, PI-15).
+  INV-HRN-02, INV-HRN-03, INV-HRN-05, INV-HRN-06, PI-15). A client that goes away cancels the
+  Run, except a coding Run that its owner streamed to keep running (016: PI-21, since
+  2026-12-20).
 - **ExecutionLease** (entity): who may execute the Run now: its newest attempt (ledger epoch),
   kept alive by a heartbeat; the attempt number is the generation and every write of the engine
   carries it and is refused under the attempt's lock once a newer one exists (INV-HRN-08,
@@ -205,7 +208,10 @@ several contexts at once.
   operator's setting, for its owner's yes, which Core's admission requires too, and a call that is
   declined or that nobody decided in time never reaches the session (INV-COD-27, since
   2026-12-20). The owner's messages to a working Run wait, bounded, under the owner's key and
-  enter its thread only at a turn boundary (PI-20, since 2026-12-20). Its network, when the Run's
+  enter its thread only at a turn boundary (PI-20, since 2026-12-20). A Run that its owner streams
+  to keep running goes on when its stream closes, its frames in a bounded buffer under the
+  owner's key that expires and that only the owner follows again (PI-21, since 2026-12-20). Its
+  network, when the Run's
   snapshot turns the allow-list on and
   the operator permits its owner, is one socket of the platform's egress proxy, which forwards
   HTTPS downloads from the session's listed hosts only, each address checked by principle VI's

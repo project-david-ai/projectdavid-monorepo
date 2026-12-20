@@ -156,10 +156,11 @@ keeps_an_action"`.
    with `--apply`, **Then** the Run is failed with the reason `worker_lost`, its open Actions are
    closed and its attempt ends in one transaction; run without `--apply` it only lists
    (INV-HRN-05, PI-15).
-6. **Given** an owner who cancels a Run from another process, or a client that goes away, **When**
-   the engine reaches its next check, **Then** it stops, starts no Action, records nothing after the
-   outcome, the Run's open Actions are cancelled with the reason `cancelled`, and its actor is
-   retired (INV-HRN-06, PI-15).
+6. **Given** an owner who cancels a Run from another process, or a client that goes away (unless
+   the Run is a coding Run that its owner streamed to keep running, 016 T080), **When** the engine
+   reaches its next check, **Then** it stops, starts no Action, records nothing after the outcome,
+   the Run's open Actions are cancelled with the reason `cancelled`, and its actor is retired
+   (INV-HRN-06, PI-15).
 7. **Given** a cancelled Run, **When** anyone asks the engine to execute it, **Then** no session
    opens and nothing is recorded (INV-HRN-06).
 8. **Given** the ledger cannot record the outcome, **When** a Run is moved to a terminal status,
@@ -285,6 +286,13 @@ only has to be shown, safely.
   `coding_steering_taken` event of the attempt (`HarnessSession.take_in`), under the attempt's
   fence: a superseded attempt writes nothing and leaves them for the attempt that holds the Run.
   The queue is the coding tool's own, so the harness still adds no queue (016: PI-20).
+- **Coding Runs that keep running when their stream closes** ([016](../016-coding-agent/spec.md),
+  T080). A coding Run that its owner streams with `keep_running` is the one Run that a client
+  going away does not cancel (INV-HRN-06 restated): its attempt runs in a task of the API's
+  process, and the owner's cancel, the Run's own end or a stop of the process ends it, the cancel
+  honoured at the engine's next check from any process as before. The task and the buffer of its
+  frames are the coding tool's own; the harness package is unchanged and still adds no table, no
+  status, no queue and no process (016: PI-21).
 
 ## Requirements *(mandatory)*
 

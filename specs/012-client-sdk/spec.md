@@ -158,3 +158,15 @@ Full model: [data-model.md](data-model.md).
   or no to an approve-mode question with the decline, and offers what the Run did not read as the
   next request; the ACP mode sends none. No status is added, and PI-11 is unchanged; an older SDK
   skips the new frame.
+- Runs that keep running when their stream closes (016 T080, 2026-12-20): `keep_running=True` on
+  `stream_inference_response`, `stream_chunks` and `stream_events` (a streamed coding Run only;
+  `ValueError` without a stream) asks Core that the Run go on when its stream closes, and the SDK
+  then follows the Run's stream again after a lost connection, from the last frame read
+  (`Last-Event-ID`), waiting 1, 2, 4, 8 and 16 seconds between tries and starting again after each
+  frame; a request that never left, a refusal and a Run with nothing to follow are raised at once.
+  `follow_run_stream(run_id, after=None)`, `follow_chunks` and `follow_events` follow such a Run
+  from any process of its owner, and the `coding_stream` frame arrives as `CodingStreamEvent`
+  (`lost` with how many frames, `omitted` with a frame's size, `worker_lost`, `ended`, `gone`). The
+  CLI and its ACP mode stream their Runs this way, follow them again and say what they could not
+  show, and cancel the Run themselves when the user stops it. No status is added, and PI-11 is
+  unchanged; without `keep_running` a request is sent as before.

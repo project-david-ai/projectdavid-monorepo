@@ -196,6 +196,27 @@ At most eight messages wait at once, for an hour at most
 (`GET /v1/runs/{run_id}/harness`) shows how far the Run has got; the coding events are ledger events
 of its attempt and hold no content.
 
+A coding Run is cancelled when its stream closes, unless it asks to keep running (tasks T080). Then
+the Run goes on without its client, and the SDK follows the Run's stream again after a lost
+connection, from the last frame it read:
+
+```python
+from projectdavid import CodingStreamEvent
+
+for event in stream.stream_events(model=model, keep_running=True):
+    if isinstance(event, CodingStreamEvent):  # what the stream says of itself
+        print(event.status, event.frames)  # "lost" with how many frames, "worker_lost", ...
+
+# later, from any process of the owner (after stream.setup(..., run_id=run.id)):
+for event in stream.follow_events():  # GET /v1/runs/{run_id}/stream, from the stream's start
+    ...
+client.runs.cancel_run(run.id)  # the only way to stop it before it ends
+```
+
+The Run's frames are kept for its owner alone, at most 8 MiB of them, until an hour after the last
+one and ten minutes after the stream's end
+([contracts/coding-tools.md](contracts/coding-tools.md), section 9).
+
 The proofs: `cd tests/invariants && python -m pytest test_coding_agent.py`, and the real-runtime
 probes in `apps/core/tests/sandbox_isolation/test_coding_sessions.py` (CI job `image`). Not checked
 yet: the whole path through the SDK against a running deployment (SC-011) and a coding Run with a
@@ -419,7 +440,8 @@ default branch, and the CLI prints its address. While the agent works, type a li
 to send it to the agent, which reads it after its current step; a line that came after its last
 step is offered as your next request on the same workspace. If the CLI stops while it applies a
 diff (a crash, a kill), its next apply first settles the checkout from what it holds, and says
-what it found.
+what it found. The Run keeps running when the connection is lost, and the CLI follows it again
+from the last frame it showed, saying what it could not show; Ctrl-C cancels the Run (T080).
 
 Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
 through an ACP client extension) start its ACP mode (T046) as their agent: install it with

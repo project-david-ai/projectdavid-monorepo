@@ -411,14 +411,20 @@ ledger event or log line.
 2. **Given** a coding Run in progress, **When** the model runs a command or edits a file, **Then**
    the client receives `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`,
    capped like the model's view (INV-COD-18).
-3. **Given** a client whose stream closed during a coding Run, **When** it comes back, **Then** the
-   Run was cancelled, as every Run is when its stream closes (research E31), the workspace holds
-   every change made so far, the thread's tool messages show what the model saw, and a new message
-   on the same thread continues the work; live output is not replayed (INV-COD-18).
+3. **Given** a client whose stream closed during a coding Run that it did not ask to keep running,
+   **When** it comes back, **Then** the Run was cancelled, as every Run is when its stream closes
+   (research E31), the workspace holds every change made so far, the thread's tool messages show
+   what the model saw, and a new message on the same thread continues the work; live output is not
+   replayed (INV-COD-18).
 4. **Given** a coding Run in progress (tasks T079), **When** its owner sends it a message
    (`runs.steer`), **Then** the model reads it after the results of the turn in progress and before
    its next call, the client is told which messages the Run took in, and a message that came after
    the Run's last turn is named as not taken in when the Run ends (PI-20).
+5. **Given** a coding Run that its owner streams with `keep_running` (tasks T080), **When** the
+   client's connection is lost, **Then** the Run goes on, and the client follows its stream again
+   after the last frame it read, from this process or another, getting each frame once, told how
+   many frames are gone when some are, and told why a stream that went quiet brings nothing more;
+   only the owner's cancel, the Run's own end or the process's stop ends the Run (PI-21).
 
 ---
 
@@ -490,6 +496,10 @@ nothing changes on disk before the editor's permission (`packages/sdk/tests/unit
 5. **Given** a CLI session in a terminal (tasks T079), **When** the developer types a line while the
    agent works, **Then** the agent reads it at its next turn boundary, and a line that came too late
    is offered as the next prompt.
+6. **Given** the CLI or its ACP mode (tasks T080), **When** the connection to the deployment drops
+   while the agent works, **Then** the Run goes on and the stream is followed again, each frame
+   shown once; Ctrl-C, or the editor's cancel, cancels the Run, and a stream that cannot be followed
+   again is said to leave the Run going.
 
 ---
 
@@ -613,10 +623,26 @@ the sandbox service, the logs, the ledger or the frames.
 - The operator's private origin resolves to one address inside its networks and one outside: the
   whole name is refused; a name that only an internal resolver knows is given to the proxy in the
   operator's own compose override (research D79).
-- A client disconnects in the middle of a coding Run: the Run is cancelled, as every Run is today
-  when its stream closes (research E31); its session closes with the attempt, the workspace keeps
-  its changes, and nothing is replayed. A managed model call in progress runs to its end and
-  settles (INV-INF-14).
+- A client disconnects in the middle of a coding Run that it did not stream to keep running: the Run
+  is cancelled, as every Run is when its stream closes (research E31); its session closes with the
+  attempt, the workspace keeps its changes, and nothing is replayed. A managed model call in
+  progress runs to its end and settles (INV-INF-14). A coding Run streamed with `keep_running`
+  (T080) goes on: its frames wait in its buffer, and the client follows them after the last frame
+  it read (PI-21).
+- The API's process that runs a coding Run that keeps running stops (T080): an orderly stop cancels
+  the Run, as it cancels a Run whose stream is open, and ends its buffer; a crash leaves the Run's
+  attempt without a worker, which the harness's recovery treats like any other, and a follower is
+  told that the worker was lost.
+- A follower of a Run that keeps running falls far behind, or comes back after the buffer let its
+  oldest frames go (T080): the buffer holds the newest 8 MiB of frames, so the follower is told how
+  many of the frames it asked for are gone; a frame longer than 1 MiB is held as a note of its size,
+  which the stream that started the Run still gets whole; the request that started the Run is let
+  go once it falls more than 8 MiB behind, and its client follows the buffer.
+- The owner streams a Run that keeps running again, asking again that it keep running (T080):
+  refused (409) while a worker executes it; once it is not executed, the new stream replaces the
+  Run's buffer, and a follower of the old one is told that its stream is gone. Two such requests in
+  the same moment, before either attempt takes the lease: the harness runs one attempt, and the
+  buffer may hold the other request's stream instead (research D88, its limit).
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
@@ -931,6 +957,21 @@ Every phase:
   the host's answer was lost; and the CLI and its ACP mode MUST settle an apply to the user's
   checkout that a crash cut short before they apply another diff. Invariants: INV-COD-21,
   INV-COD-24 and INV-COD-25 (restated); the SDK's tests prove the clients' part.
+- **FR-055** (Runs that keep running; tasks T080, built on 2026-12-20): The owner of a coding Run
+  MUST be able to ask, when they stream it, that the Run go on when its stream closes; Core MUST
+  refuse the request for any other Run and for a Run that is not streamed, and every other Run
+  MUST still be cancelled when its stream closes. The request MUST be refused while a worker
+  executes the Run and when the Run's buffer cannot be opened, and nothing MUST run then. The Run
+  MUST then run apart from the request that started it, counted as its owner's activity for
+  account erasure, and MUST end only at its owner's cancel, its own end or a stop of the process,
+  which MUST cancel it. Its frames MUST go to a buffer that belongs to the owner, holds at most 8
+  MiB of frames, expires, is replaced by a new stream of the Run and is removed by the owner's
+  erasure; a frame that the buffer cannot hold MUST leave a gap that a follower is told of, never
+  stop the Run. Only the owner MUST follow the buffer, from any process, after the last frame they
+  read; another tenant MUST be told what a missing Run tells. A follower MUST be told how many of
+  the frames it asked for are gone, and why a stream that went quiet brings nothing more. The SDK
+  MUST follow a lost connection again, and the CLI and its ACP mode MUST cancel the Run themselves
+  when their user stops it. Contract: contracts/coding-tools.md, section 9. Invariant: PI-21.
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -939,8 +980,9 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   uploaded. No invariant: SDK tests (tasks.md).
 - **FR-034** (stream, phase 2a): Core MUST show each coding call in the Run's stream as
   `coding_call`, `coding_output`, `coding_edit` and `coding_result` frames, capped like the model's
-  view, only in the stream of the request that drives the Run, and MUST NOT store or log them; the
-  SDK MUST map them to typed events. Proposed invariant: INV-COD-18.
+  view, only to the Run's owner: in the stream of the request that drives the Run and, for a Run
+  that keeps running when its stream closes, in its buffer (FR-055); it MUST NOT store them in a
+  table or log them. The SDK MUST map them to typed events. Invariant: INV-COD-18.
 - **FR-035** (route sources, phase 1): The route MUST serve only managed models unless the operator
   turns on `local`; then it MUST also serve the open models that the deployment serves itself (base
   models with an active deployment, fine-tuned models to their owner only, and models of its own
@@ -992,9 +1034,10 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   **GitGrant** (phase 2c: a session's git level with its repository and branch, and what Core
   hands the git proxy for one session, the token included), **CompletionRequest**,
   **ManagedModelCard**, **ModelLimits** (a window and a completion cap for a model outside the
-  managed registry; route side, in the `accounting` context) and **SteeringMessage** (T079: the
+  managed registry; route side, in the `accounting` context), **SteeringMessage** (T079: the
   owner's message to a working coding Run, which waits in the Run's bounded queue until a turn
-  boundary takes it in as a `user` message of the thread).
+  boundary takes it in as a `user` message of the thread) and **FrameBuffer** (T080: the numbered
+  frames of a coding Run that keeps running when its stream closes, which only its owner follows).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
@@ -1082,6 +1125,15 @@ the sandbox service nor a client can change (research D52). Full model:
   opening's answer is lost (an error, a dropped connection, GitHub gone), is answered with the open
   one and never opened twice; and the CLI, stopped at each step of an apply, settles the checkout
   before its next apply from what the checkout holds.
+- **SC-019** (tasks T080): Against Core's real route, harness and engine with a stand-in sandbox, a
+  coding Run streamed with `keep_running` runs to its end after its stream closes and its owner
+  follows every frame from the buffer, each once, after the last one read; every other Run is still
+  cancelled when its stream closes, and `keep_running` is refused for it; the owner's cancel and the
+  process's stop end such a Run; a follower is told exactly how many frames a failed write, the cap
+  or a slow reader cost it, and why a quiet stream stopped; another tenant follows nothing; the
+  owner's erasure removes the buffers. The SDK, the CLI and the ACP mode follow a cut connection
+  again and show each frame once, and the CLI and the ACP mode cancel the Run when their user stops
+  it.
 
 ## Assumptions
 
@@ -1125,8 +1177,8 @@ the sandbox service nor a client can change (research D52). Full model:
 
 ## Out of scope (later phases, recorded so that phases 1 to 4 leave room)
 
-- Read-only explorer sub-runs through delegation, and coding Runs that go on when their stream
-  closes (M13, tasks T080, T081); approve mode (T045, FR-052) and steering (T079, FR-053) are
+- Read-only explorer sub-runs through delegation (M13, task T081); approve mode (T045, FR-052),
+  steering (T079, FR-053) and coding Runs that go on when their stream closes (T080, FR-055) are
   built.
 - Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads and
   other writes from a session, and pushes other than phase 2c's (to another repository or branch,

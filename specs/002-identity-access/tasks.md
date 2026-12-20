@@ -109,3 +109,7 @@ row locks stays reviewed, not proved, until the harness of 001 T043 exists.
 ## Phase 7: Erasure and the coding agent's steering (spec 016, T079)
 
 - [X] T017 Record what erasure does to the coding agent's steering: an owner under erasure sends a coding Run no message, and the later step removes the messages that still wait for the owner's Runs with the owner's other cached keys; the rule is PI-20 in the context `coding`, which spans this context, proved by `test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs` with its mutants; this context gains no invariant (016: T079) [done 2026-12-20]
+
+## Phase 8: Erasure and the coding agent's Runs that keep running (spec 016, T080)
+
+- [X] T018 Record what erasure does to the coding agent's Runs that keep running when their stream closes: the Run's attempt runs in a task that counts its owner as active (`request_activity.create_account_task`), so the erasure is not finished while it runs, and the later step removes the buffers of the owner's Runs' frames with the owner's other cached keys; the rule is PI-21 in the context `coding`, which spans this context, proved by `test_an_owners_erasure_removes_the_buffers_of_their_runs` with its mutants; this context gains no invariant (016: T080) [done 2026-12-20]

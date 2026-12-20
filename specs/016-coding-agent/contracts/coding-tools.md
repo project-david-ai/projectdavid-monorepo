@@ -234,9 +234,11 @@ outcome only (INV-COD-10).
   ([git-push.md](git-push.md)).
 - **What a client sees (INV-COD-18).** Each call reaches the stream of the request that drives the
   Run as `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`, capped like
-  the text the model sees and never stored
+  the text the model sees and never stored in a table or logged
   ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 3); in approve mode a call
-  that waits shows `coding_approval` between `coding_call` and the rest (section 7).
+  that waits shows `coding_approval` between `coding_call` and the rest (section 7). For a Run that
+  keeps running when its stream closes, the frames also go to its buffer, which only its owner
+  follows (section 9).
 
 ## 7. Approve mode (tasks T045, built on 2026-12-20)
 
@@ -275,9 +277,9 @@ and works in a build session: the sandbox knows plan and build only, and Core's 
    result (`approval`), and recorded in the Run's ledger as `coding_call_decided` with the tool,
    the outcome and the operation.
 3. The engine reads the decision every half second, at most `CODING_APPROVAL_SECONDS` (600; any
-   value is held between 10 and 3600), and stops at once when the Run is cancelled or its stream
-   closes (research E31). A wait that runs out ends under the same locks as a decision, so only
-   one of them wins.
+   value is held between 10 and 3600), and stops at once when the Run is cancelled or, unless the
+   Run keeps running when its stream closes (section 9), its stream closes (research E31). A wait
+   that runs out ends under the same locks as a decision, so only one of them wins.
 4. After the wait, whatever its end, the Run is back in progress. An approved call runs as in build
    mode and its facts carry `"approval": "approved"`. A declined call never reaches the sandbox:
    its Action ends `cancelled`, with the facts `{"operation", "outcome": "declined", "output_chars":
@@ -341,3 +343,84 @@ them at its next turn boundary (PI-20; research D86):
 
 A message that the Run took in is never the task or the Run's own request to the condensation
 (INV-COD-12): those stay the messages that started the Run.
+
+## 9. Runs that keep running when their stream closes (tasks T080, built on 2026-12-20)
+
+A Run whose stream closes is cancelled (research E31). The owner of a coding Run may ask instead,
+when they stream it, that the Run go on, and follow its stream again from any process (PI-21;
+research D88):
+
+1. The owner streams the Run with `keep_running`:
+
+   ```http
+   POST /v1/completions
+   {"run_id": "...", "thread_id": "...", "message_id": "...", "assistant_id": "...",
+    "model": "...", "stream": true, "keep_running": true}
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the caller's coding Run, streamed, that no worker executes | 200, the stream below |
+   | `stream` false | 422 `A Run keeps running only when it is streamed: set stream to true.` |
+   | a Run whose snapshot does not declare the coding tool | 422 `Only a coding Run keeps running when its stream closes.` |
+   | a worker executes the Run (it holds the Run's lease) | 409 `This Run is running already: follow its stream.` |
+   | the buffer cannot be opened | 503 `Runs that keep running are not available now.` |
+   | anything else | what the route answers any request |
+
+   Nothing runs after a refusal. `keep_running` is false by default, and a Run streamed without it
+   is cancelled when its stream closes, as before.
+2. The Run's attempt runs in a task of its own in the API's process, apart from the request: the
+   owner counts as active for account erasure until it ends (PI-18), and it ends only with the
+   Run's own end, the owner's cancel (`POST /v1/runs/{run_id}/cancel`, honoured at the engine's
+   next check from any process) or a stop of the process, which cancels it as it cancels a Run
+   whose stream is open (an orderly stop waits up to 10 seconds for them all). Each frame is
+   numbered, its id the stream's start in milliseconds and its number, and the request that started
+   the Run gets every frame whole with its id:
+
+   ```text
+   id: 1766000000123-1
+   data: {"type": "coding_call", "run_id": "...", "action_id": "act_...", ...}
+
+   id: 1766000000123-2
+   data: {"type": "coding_output", ...}
+   ```
+
+   Closing that stream leaves the Run going. A reader that falls more than 8 MiB of frames behind
+   gets `{"type": "coding_stream", "run_id": "...", "status": "behind"}` and its response ends; its
+   client follows the buffer from the last frame it read.
+3. Each frame is also written to the Run's buffer, a Redis stream under its owner's id and the
+   Run's (`coding:frames:{owner}:{run}`). The buffer holds the newest 8 MiB of frames (the oldest
+   go first), and a frame of more than 1 MiB as a note of its size (`{"type": "coding_stream",
+   "status": "omitted", "bytes": n}`); it expires an hour after its last frame and ten minutes
+   after its end; a new stream of the Run replaces it; the owner's erasure removes it. A write that
+   fails, or that takes more than five seconds, leaves a gap in the buffer and never stops the Run.
+4. The owner follows the buffer:
+
+   ```http
+   GET /v1/runs/{run_id}/stream?after=1766000000123-41
+   Last-Event-ID: 1766000000123-41
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the caller's Run, with a buffer | 200, the frames after `after` (or `Last-Event-ID`; `after` first), each with its id, or from the start of the buffer, until the Run's last frame |
+   | no such Run, or another owner's | 404 `Run not found` |
+   | no buffer (the Run was not streamed to keep running, or its buffer expired) | 404 `This Run has no stream to follow.` |
+   | an `after` that is no frame id | 422 `after must be the id of a frame of this Run's stream.` |
+   | the buffer cannot be read | 503 `Runs that keep running are not available now.` |
+
+   In place of frames a follower is told, with a `coding_stream` frame that has no id:
+
+   | `status` | When |
+   |---|---|
+   | `lost` | frames after the one asked for are gone (the cap, a failed write); `frames` says how many, and is left out when `after` names a frame of a stream that the buffer no longer holds |
+   | `omitted` | the frame was too long to hold; `bytes` says its size |
+   | `worker_lost` | the stream went quiet for 15 seconds and the Run's attempt has no worker (its lease stalled) |
+   | `ended` | the stream went quiet and the Run's attempt ended without the stream's end (seen twice, 15 seconds apart) |
+   | `gone` | the buffer expired, or a new stream of the Run replaced it |
+
+   After `worker_lost`, `ended` and `gone` the response ends. A follower that lost its connection
+   follows again after the last frame it read, and gets each frame once.
+
+The buffer holds what the owner's stream carries and nothing more, capped like the model's view
+(INV-COD-18); no table and no log keeps a frame.

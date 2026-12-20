@@ -146,6 +146,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-14 | [Execution sandbox (Code Interpreter and computer shell isolation)](../../../specs/013-execution-sandbox/spec.md) | runs, sandbox | enforced | none |
 | PI-15 | [Agent harness (Agent Mode execution)](../../../specs/014-agent-harness/spec.md) | runs, ledger, harness | enforced | none |
 | PI-20 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, ledger, identity | enforced | none |
+| PI-21 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, identity | enforced | none |
 
 ## Gaps
 

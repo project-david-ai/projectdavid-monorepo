@@ -74,6 +74,13 @@ section 8):
 |---|---|---|
 | `client.runs.steer(run_id, content)` | `POST /v1/runs/{run_id}/steering` with `{"content": ...}`; an id that is not one Run's, and content that is not text or is blank, are refused before any request; Core's 404, 409 and 503 reach the caller as the SDK's HTTP errors | `{"id": "steer_...", "run_id": ..., "waiting": ...}`: the message's id, and how many messages wait for the Run with it |
 
+Task T080 adds coding Runs that keep running when their stream closes (coding-tools.md, section 9):
+
+| Method | What it does | Returns |
+|---|---|---|
+| `client.inference.stream_inference_response(..., keep_running=True)`, and `keep_running` on the synchronous stream's `stream_chunks` and `stream_events` | the Run's stream with `"keep_running": true` (sent only when asked; with `stream=False` refused before any request). When the connection is lost, or Core lets the reader go because it fell behind, the stream is followed again with `GET /v1/runs/{run_id}/stream` and the id of the last frame read (`Last-Event-ID`), five times in a row at most, after waits of 1, 2, 4, 8 and 16 seconds (none after Core let the reader go); a frame read starts the count again. A request that never reached Core (no connection), and a refusal, are not followed; a 5xx of a follow is followed again; a Run with nothing to follow (404) ends the stream with the error that lost it | the chunks, each frame once, in order |
+| `client.inference.follow_run_stream(run_id, after=None)`, and `follow_chunks(after=None)` and `follow_events(after=None)` on the synchronous stream | follows such a Run from any process, after the frame `after` or from the start of what Core keeps, and again after a lost connection as above; an id that is not one Run's, and an `after` that is not a frame's id, are refused before any request; Core's 404 reaches the caller as the SDK's HTTP error | the chunks, or the typed events |
+
 Used as they are: `client.assistants.create_assistant(..., tools=[{"type": "coding", "mode":
 "build"}], agent_mode=True)`, the thread, message, file and Run methods, and the event stream
 (`stream_events`). The `coding` type joins the shared list of platform tools in
@@ -93,18 +100,21 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call; in phase 2c `pushes`: one entry per push of the call, with the branch, the outcome (`pushed`, `refused`, `rejected` or `failed`) and the old and new commit ids; since T045 the outcome `declined` or `expired` for an approve-mode call that did not run | `CodingResultEvent` |
 | `coding_approval` (T045) | `action_id`, `tool`, `operation`, `seconds` (how long the call waits), and `command` (for `terminal`) or `path` with, as the call has them, `file_text`, `old_str`, `new_str` and `insert_line` (for `file_editor`): what an approve-mode call would do; it follows the call's `coding_call` and waits for `actions.decide_coding_call` | `CodingApprovalEvent` |
 | `coding_steering` (T079) | `status` and `ids` (`action_id` is null): `taken` with the ids of the owner's messages that a turn boundary took in, or `left` with those that the Run did not take in before it completed; never their text | `CodingSteeringEvent` |
+| `coding_stream` (T080) | `status`, and `frames` or `bytes`: what the stream of a Run that keeps running says of itself (coding-tools.md, section 9): `lost` (`frames`: how many are gone, when known), `omitted` (`bytes`: the size of a frame too long to keep), `worker_lost`, `ended` or `gone`; `behind` is the SDK's own and never an event | `CodingStreamEvent` (`status`, `frames`, `size`) |
 
 - The frames go only to the stream of the request that drives the Run, whose key is the Run's
-  owner's, as every frame does today. They are never stored or logged; the record keeps only the
-  facts that INV-COD-10 allows.
+  owner's, as every frame does today, and, for a Run that keeps running when its stream closes
+  (T080), to its buffer, which only its owner follows. They are never stored in a table or logged;
+  the record keeps only the facts that INV-COD-10 allows.
 - Output and diffs in the stream are capped per call like the output the model sees (30,000
   characters, head and tail kept, coding-tools.md section 3).
-- Closing the stream cancels the Run, as it does for every Run today (research E31): the session
-  closes with its attempt, and the workspace keeps every change made so far. A client that comes
-  back, or a second client, reads what the model saw from the thread's tool messages and the Run's
-  progress from `GET /v1/runs/{run_id}/harness`, and continues with a new message on the same
-  thread; live output is not replayed. Runs that go on without their stream are a later step
-  (task T080; research M13, R14).
+- Closing the stream cancels the Run, as it does for every Run (research E31), unless the owner
+  streamed it with `keep_running` (T080): the session closes with its attempt, and the workspace
+  keeps every change made so far. A client that comes back, or a second client, reads what the
+  model saw from the thread's tool messages and the Run's progress from `GET
+  /v1/runs/{run_id}/harness`, and continues with a new message on the same thread; live output is
+  not replayed. A Run streamed with `keep_running` goes on instead, and its owner follows its
+  stream again from its buffer (coding-tools.md, section 9), after the last frame read.
 - An SDK that predates these types skips them (it skips every frame type it does not know), and
   nothing else in the stream changes.
 
@@ -428,9 +438,13 @@ projectdavid-code "make the failing test in tests/test_parser.py pass" [--plan |
 
 The same command works against the hosted platform and a self-hosted Core (the base URL and key are
 the SDK's settings). `--continue` sends the next message on the same thread, so the workspace and
-the conversation carry over (research D14). An interrupted CLI (Ctrl-C, a lost connection) cancels
-the Run (research E31); it says so, applies nothing, and `--continue` picks the work up from the
-workspace.
+the conversation carry over (research D14). Since T080 the CLI streams its Runs with
+`keep_running`: a lost connection is followed again after the last frame shown, so each frame is
+shown once, and a note says what the stream says of itself (frames lost, a frame too long to keep,
+a lost worker). Ctrl-C cancels the Run (`runs.cancel_run`), says so, applies nothing, and
+`--continue` picks the work up from the workspace; when the platform cannot be told, the CLI says
+that the Run may go on. A stream that cannot be followed again ends the CLI with the Run's id, said
+to go on without it.
 
 With phase 2c the CLI may offer `--push` for a repository whose remote is on GitHub (the
 deployment's GitHub host, task T072): it creates the workspace from that repository instead of
@@ -506,7 +520,7 @@ stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent
 |---|---|
 | `initialize`, `session/new` | the CLI's start: pack the session's directory (the repository it is in) into the workspace of a new thread; the session's id is the thread's. No `session/load`: each session starts a new thread, and `--continue` does not go with `--acp` |
 | `session/set_mode` | `build` (the first mode, or `plan` with `--plan`, or `approve` with `--approve`), `approve` or `plan`, the coding mode of the session's next Runs; `--network` declares the allow-listed network for all of them |
-| `session/prompt` | the prompt as a message on the thread (a link to a file of the session's directory becomes its path in the workspace) and a Run; `session/cancel` closes the stream, which cancels the Run (research E31), and the prompt ends as `cancelled` |
+| `session/prompt` | the prompt as a message on the thread (a link to a file of the session's directory becomes its path in the workspace) and a Run, streamed with `keep_running` since T080, so a lost connection is followed again and each frame shown once; `session/cancel` cancels the Run (`runs.cancel_run`) and closes the stream, and the prompt ends as `cancelled` |
 | `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`; for `file_editor`, `read` for a view and `edit` for a change, with the file's location here), a command's `coding_output` as text content, a `coding_edit` as a diff in text content, and its `coding_result` as `completed` or `failed` (a refusal, a failure or an exit code other than 0) |
 | `session/request_permission` for a call (T045) | in approve mode, each call that waits: its tool call goes `pending` with what it would do (the command, or the change as a diff of the text it replaces), and the editor is asked with the options `Run` or `Make the change` (allow once) and `Don't run` or `Don't change` (reject once); the answer goes to Core, and a call that the user rejected ends `failed` with `[declined]` under the change that was not made. A call answered too late ends `[expired]`, and the agent says so |
 | `session/request_permission`, then `git apply` | in build and approve mode, the workspace's changes as one `edit` tool call with each file's text before and after; applied only after the user allows it, all of them or none, and nothing is committed or pushed. An editor that can read files is asked for the buffers of the files that would change, and nothing is applied while one has changes that are not saved |

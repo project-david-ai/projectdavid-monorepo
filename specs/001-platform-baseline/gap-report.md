@@ -34,15 +34,16 @@ registered; coding calls on every worker: GAP-56 registered and closed with INV-
 no amendment; approve mode for coding Runs: INV-COD-27, no amendment, no gap registered;
 steering of coding Runs: PI-20, no amendment, no gap registered; safe repeats of the coding
 agent's outside calls: GAP-57 and GAP-58 registered and closed with INV-COD-21, INV-COD-24 and
-INV-COD-25 restated, no amendment) |
+INV-COD-25 restated, no amendment; coding Runs that keep running when their stream closes: PI-21,
+INV-HRN-06 and INV-COD-18 restated, no amendment, no gap registered) |
 **Constitution**: v5.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (163 invariants, 58 gaps: 1 open, 57 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (164 invariants, 58 gaps: 1 open, 57 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1167 of 1167 required mutants of those guards are killed by the suite. The
+enforced in code, and 1209 of 1209 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -2031,11 +2032,13 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1052 invariant test cases against the real production code (163 invariants,
-  16 contexts), 1167 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1059 invariant test cases against the real production code (164 invariants,
+  16 contexts), 1209 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
-  (553 seconds as an unprivileged user for the 1665 after the safe repeats of the coding
-  agent's outside calls on 2026-12-20, while the kill list ran beside them, 471 seconds for the 1660 after steering of coding Runs the
+  (472 seconds as an unprivileged user for the 1678 after coding Runs that keep running
+  when their stream closes on 2026-12-20, 553 seconds for
+  the 1665 after the safe repeats of the coding agent's outside calls the same day, while the
+  kill list ran beside them, 471 seconds for the 1660 after steering of coding Runs the
   same day, while the kill list ran beside them, 495 seconds for the 1646 after approve mode
   the same day, 497 seconds for the 1629 after coding calls on every worker the same day, while
   the kill list ran beside them, 487 seconds for the 1628 after the Anthropic
@@ -2056,9 +2059,12 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 37 minutes (2224 seconds for the 1167
-  mutants after the safe repeats of the coding agent's outside calls, all killed, as an
-  unprivileged user with three jobs; 1960 seconds for the 1159 mutants after steering of coding
+  seconds for 931 on 2026-12-15) and the kill list 11 to 37 minutes (1958 seconds for the 1209
+  mutants after coding Runs that keep running when their stream closes, all killed, as an
+  unprivileged user with three jobs while the suite, then Core's unit tests, shared the machine
+  for part of the run; 2224 seconds for the 1167
+  mutants after the safe repeats of the coding agent's outside calls, all killed, the same way;
+  1960 seconds for the 1159 mutants after steering of coding
   Runs, all killed, the same way; 1858 seconds for the 1133 mutants after approve mode, all killed, the same way; 1996
   seconds for the 1101
   mutants after coding calls on every worker, all killed, as an unprivileged user with three

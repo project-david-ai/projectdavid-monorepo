@@ -167,6 +167,12 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   that still wait for the owner's Runs (the Redis keys `coding:steering:{owner}:*`) with the
   owner's other cached keys; a message that a Run took in is a message of its thread and goes with
   it (016: PI-20).
+- Erasure and the coding agent's Runs that keep running when their stream closes (016 T080): such
+  a Run's attempt runs in a task of its own that counts its owner as active, so the erasure is not
+  finished while it runs, as with an open request of the owner; the erasure's later step removes
+  the buffers of the owner's Runs' frames (the Redis keys `coding:frames:{owner}:*`) with the
+  owner's other cached keys, and an owner under erasure starts and follows no such Run, as with
+  every request of such an owner (016: PI-21).
 - Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own
