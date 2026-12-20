@@ -5,10 +5,11 @@ which holds the git proxy; the rest is also on `dev` at `8014be0`) | **Spec**: [
 
 This file holds what the design rests on: the facts about the platform as it is, the facts from
 outside, the decisions with the alternatives that were weighed, what was left to the maintainer, and
-the risks; then the measurements of the build (section 10) and what the build changed from the
-design (section 11). Code facts were read at `775cad8`; each comes with a command that reproduces it from the
-repository root (line numbers are not given because they move). Outside facts were read on
-2026-12-20; each names its source.
+the risks; then the measurements of the build (section 10), what the build changed from the
+design (section 11) and which code decides and which enforces (section 12). Code facts were read
+at `775cad8`, those of section 12 at the head of the branch; each comes with a command that
+reproduces it from the repository root (line numbers are not given because they move). Outside
+facts were read on 2026-12-20; each names its source.
 
 ## 1. The question
 
@@ -464,3 +465,124 @@ The build follows the design; where it differs, the difference and its reason ar
   managed runtime copies the shipped files again at every start and gets the whole arrangement.
 - **Not built**, as planned: the later steps of User Story 6 (T024, T025). The measurements on a
   release host (section 10) are for the release, not for this pull request.
+
+## 12. Which code decides and which enforces
+
+The maintainer asked, after the build, which process runs each function of `outbound/`, whether it
+decides who may do what or enforces a decision, and where a service decides. Read at the head of
+this branch. To reproduce: `grep -rnE "entities_api\.outbound|outbound_network_policy import"
+apps/core/src/api --include=*.py` lists every import of the shared core and of Core's policy module
+by file (add `-A8` for the names of a long import). A file runs in the process of its package,
+except the two that the answer names.
+
+Three words. **Decides** (a policy decision point) is code that needs an owner, a Run, a tenant, the
+operator's settings or a grant to answer who may do what. **Enforces** (a policy enforcement point)
+applies a decision that it was handed, or a rule that is the same for everyone, to a connection: the
+wall, a pinning, a limit, the record, the tunnel. **Format** is what both sides read (a list, the
+parser of a setting, a head); it answers nothing alone. In the table, *API* is Core's API, *plane*
+the agent egress plane, *egress* the coding egress proxy and *git* the git proxy.
+
+**The answer: nothing in `outbound/` decides.** Of its 19 rows, 12 enforce and 7 are format. The
+code that decides is Core's: `egress/policy.py` (who gets network, and to which hosts),
+`services/coding_git.py` (who gets git, for which repository and branch, with which token) and
+`services/outbound_network_policy.py` with the clients that call it (the web egress, the MCP
+transport and the favicon resolver: which origin and address a model's or a tenant's connection may
+reach, and which owner and Run its head names). Two files do not sit where they run:
+`egress/policy.py` is in the egress proxy's package but runs in Core's API (the proxy takes only
+`switch_from_env` and `EgressConfigError` from it), and `gitproxy/host.py` is read by Core's API and
+by the git proxy.
+
+| Function | Runs in | Kind | What it does |
+|---|---|---|---|
+| `public_destination`, `Unresolved` | plane (SearxNG's socket), egress, git | enforces | Resolves the name itself, requires every address to be public and pins one; a lookup that fails is `Unresolved` (no address was found, so none was refused). |
+| `private_destination` | egress, git | enforces | The same, inside the networks that the operator listed for one origin. |
+| `upstream_context` | egress, git | enforces | TLS to the upstream against the public roots; with the operator's CA too, for its private origins only. |
+| `exact_name` | API, plane, egress | format | The syntax of one host name. The API checks declared hosts, the hosts of a declaration's credentials, a repository's host and the host of a credential that an owner stores; the plane its search hosts at start; egress each tunnel's host, the marks that Core sends and the host of each credential that Core hands it. |
+| `operator_entry` | egress | format | The syntax of an entry of the list that Core sends when a session opens. |
+| `parse_entries`, `HostListError` | API | format | Read the operator's host lists. |
+| `HostList.of`, `.entries`, `.without` | API; egress (`of`) | format | Core composes a session's list with them; egress rebuilds the list it was given. |
+| `HostList` membership (`in`) | egress; API | enforces | Egress matches each tunnel's host against the session's list. Inside Core's decision, the same test reads the deny list. |
+| `parse_private_origins`, `PrivateOrigins`, `.hosts`, `PrivateOriginsError` | API (`egress/policy.py`); egress (`egress/settings.py`) | format | One setting, `CODING_EGRESS_PRIVATE_ORIGINS`, read by both processes (F4). |
+| `PrivateOrigins.networks_of`, `.networks` | egress | enforces | The networks that a marked host may resolve into, and the wall's exceptions. |
+| `origin_host`, `private_network` | API; git (both through `gitproxy/host.py`) | format | Read the git host's settings (`CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS`). |
+| `shown_host` | plane, egress | enforces | Audit: what a record line may show of a host. |
+| `shown_method` | egress, git | enforces | Audit: what a record line may show of a method. |
+| `head`, `target` | API | format | Core's decision as the plane reads it: the pinned address and port, the purpose, the origin, the owner's pseudonym and the Run. Core refuses a connection with no owner before it writes a head. |
+| `refusal`, `ESTABLISHED`, the other answers, `HEAD_LIMIT` | plane; the API reads `ESTABLISHED` and `HEAD_LIMIT` | enforces | The tunnel's answers and the head's limit. |
+| `install`, `verify` | plane, egress, git (each at start) | enforces | The second wall: the refused networks and the operator's exceptions, proved before a connection is served. |
+| `exception_networks` | plane (directly); `install` calls it for all three | enforces | Which of the operator's networks the wall may open: inside the private ranges only. |
+| `drop_privileges`, `UNPRIVILEGED`, `WallError` | plane, egress, git | enforces | Root and every capability given up once the rules are in. |
+| `refused`, `rule_message`, `effective_capabilities` | inside `wall.py`; `refused` also in the real-engine probes | enforces | Probe a refusal, write a rule, read the capabilities. |
+
+Principle VI's functions (`services/outbound_network_policy.py`) are the one rule that runs on both
+sides. Core calls its `resolve_*` functions to decide and pin; the plane calls `public_address` and
+`operator_address` to check Core's pin again (`INV-GWY-02`); the proxies and the search socket call
+the `resolve_*` functions through `destinations.py`, because they resolve names themselves.
+
+What Core hands each plane, at this head, and nothing else:
+
+- To egress, on Core's control socket: the attempt's key, the owner's hash, the session's host list,
+  those hosts of it that Core marks as the operator's private origins and, for the hosts that the
+  Run's snapshot names, the owner's network credentials (at most 8: the host, the kind and the
+  value; spec 016 T047). It also sends an order to forget an owner's credential when the owner
+  replaces or deletes it or begins erasure.
+- To git, on the git proxy's control socket: the key, the owner's hash and a grant (the level, the
+  repository, the session's branch, one token narrowed to the repository, and its expiry).
+- To the plane, a head for each tunnel: the pinned address and port, the purpose, the origin, the
+  owner's pseudonym and the Run.
+
+Where a service decides, and whether it matters:
+
+- **F1 The plane alone decides which hosts SearxNG may reach.** A tunnel from SearxNG's relay must
+  name a host of `AGENT_EGRESS_SEARCH_HOSTS` (the hosts of the shipped engines by default) at port
+  443; the plane resolves it and pins one address. Core is not on that path and SearxNG's traffic
+  names no owner or Run, so the decision cannot be by who: it is the operator's one list. The relay
+  reads nothing and decides nothing. Keep.
+- **F2 The plane decides again which networks an MCP origin may reach.** After Core decided and
+  pinned (D2, D7), `address_class` checks the head's address against the plane's own copy of
+  `PROJECT_DAVID_MCP_PRIVATE_ORIGINS`, read once at start (contracts/agent-egress.md, 3.2). Core's
+  API reads that setting from its environment file and the plane as a passed-through variable, so two
+  readers hold one setting, each until its own container is recreated. A drift fails closed or
+  changes nothing: a plane that holds less than Core refuses with `not_permitted`, which its record
+  shows, and a plane that holds more changes nothing, because Core refused first. Keep.
+- **F3 The plane's bounds are per owner and per Run, from the head.** It cannot check either (R6);
+  the volume of Core's socket is the only authentication. They are quotas, not permissions: a wrong
+  label spends the wrong counter and opens nothing. Keep.
+- **F4 The egress proxy decides which listed hosts resolve into private networks.** Core marks the
+  operator's private origins on a session's list; the proxy keeps the marks that its own
+  `CODING_EGRESS_PRIVATE_ORIGINS` lists too and resolves those inside the origin's networks (T058).
+  It takes two keys by design: a mark that Core made alone opens nothing. The rest of its rules are
+  the same for every session: the list, downloads only, no credential from the guest, its bounds.
+  Since T047 it also adds one header to a tunnel's own host, after every check: the owner's
+  credential that Core handed it for that host, each entry checked again, kept in memory for the
+  live session alone and dropped when Core says to forget it. It decides nothing about whose
+  credential that is or which hosts carry one: Core's admission read the owner's rows for the
+  hosts that the Run's snapshot names (INV-COD-29, INV-COD-30). Keep.
+- **F5 The git proxy decides what a granted session may do with its repository.** From the grant
+  and the bytes alone it admits that repository only; refuses a push to a fetch grant; takes a push
+  only as one ref, the grant's branch, never a deletion, and only a creation or a fast-forward that
+  the pack or the host's own answer proves; refuses push options, a certificate and a shallow push;
+  and uses a token for an hour at most, whatever expiry it came with. Core reads a push's record
+  afterwards and never sees its bytes, so this cannot move to Core. No owner enters it. Keep.
+- **F6 Outside the gateway, the sandbox service caps live coding sessions per owner**
+  (`CODING_SESSIONS_PER_OWNER`, 2 by default) from the owner id of Core's admission: a quota keyed
+  by an identity that Core supplies, like F3. It decides nothing about network or git: it mounts the
+  socket that Core named and no other.
+- **F7 The egress proxy keeps one owner's kept answers apart from another's (T083).** With the
+  operator's cache on (`CODING_EGRESS_CACHE_MB`, which the proxy alone reads), the proxy decides
+  what to keep and to whom to give it. A key begins with the owner's hash from Core's `open`, then
+  the host, the target and two headers, so an answer goes only to a session of the owner that
+  fetched it, only for a request that passed the tunnel's checks, the request's rules and the
+  session's bounds, and never for a host that carries the owner's credential or for a private
+  origin. A wrong hash could give a session an anonymous answer that another owner had fetched;
+  it could open no host, no network and no credential. It needs only the label that Core already
+  sends. Keep.
+
+**What follows.** No service decides by who, except to count and to keep one owner's kept answers
+apart from another's: the plane's tunnels and the sandbox service's sessions are bounded per owner
+(F3, F6), and the egress proxy's cache is keyed by owner (F7). Every other decision in a service
+comes from a grant (F5), from a list or a credential that Core handed it (egress) or from the
+operator's settings (F1, F2, F4). Core is the one place that grants or withholds network, git, an
+origin or a credential; the services apply what it grants. One move was left alone, because it
+changes the path of proven code (the kill list follows each mutant's file) and no behaviour:
+`egress/policy.py` under `services/`, so that a package holds only what its process runs.
