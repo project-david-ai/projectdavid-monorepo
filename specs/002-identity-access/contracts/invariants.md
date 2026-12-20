@@ -15,7 +15,7 @@ Aggregates: User, ApiKey, AccountErasure.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 12 | 0 | 0 | 12 |
 
-36 test functions prove them, 0 open gaps touch them (3 closed) and 56 mutants are required to be killed.
+37 test functions prove them, 0 open gaps touch them (3 closed) and 56 mutants are required to be killed.
 
 ## Verify
 
@@ -109,7 +109,7 @@ A permitted profile update is persisted or rejected, never acknowledged and drop
 A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes, and there it passes the one key check (hash, expiry, the erasure fence, the kind of key); a request that sends a key in both headers must send the same key; every refused key gets one fixed answer, and a read-only key may list the models but not ask for a completion.
 
 - Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
-- Tests: `test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_openai_compat.py::test_a_read_only_key_lists_models_and_is_refused_completions`, `test_openai_compat.py::test_every_refused_key_gets_the_same_answer`
+- Tests: `test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_openai_compat.py::test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_a_read_only_key_lists_models_and_is_refused_completions`, `test_openai_compat.py::test_every_refused_key_gets_the_same_answer`
 - Mutants: M-IAM10-01, M-IAM10-02, M-IAM10-03, M-IAM10-04
 
 ### PI-02: process across identity, runs, ledger, accounting, enforced

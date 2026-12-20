@@ -9,7 +9,7 @@ built, so that the design can be judged against real use.
 
 ```bash
 cd tests/invariants
-python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03) and T048 (INV-INF-15)
+python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03), T048 (INV-INF-15) and T076 (INV-INF-16)
 python -m pytest test_coding_agent.py               # the proofs of phase 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
 python -m pytest test_coding_egress.py              # the proofs of phase 2b (INV-COD-14 to 17)
 python mutation/run_kill_list.py --context accounting --context identity --context training
@@ -78,6 +78,39 @@ reply = client.responses.create(
     input="Explain what a race condition is.",
 )
 print(reply.output_text)
+```
+
+Claude Code speaks only Anthropic's Messages API (research O37), which the route serves at
+`POST /anthropic/v1/messages` since T076 when the operator also sets
+`ANTHROPIC_COMPAT_ENABLED=true` ([contracts/anthropic-messages.md](contracts/anthropic-messages.md)).
+Anthropic does not support Claude Code with models other than Claude through a gateway; this is
+what the route was tested with:
+
+```bash
+export ANTHROPIC_BASE_URL=https://<core-host>/anthropic
+export ANTHROPIC_API_KEY=$PD_KEY
+export CLAUDE_CODE_MAX_OUTPUT_TOKENS=16384     # at most the model's completion cap
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144   # the model's window, from GET /v1/models
+export CLAUDE_CODE_ATTRIBUTION_HEADER=0        # the same system text on every turn
+claude --model bedrock/qwen.qwen3-coder-next
+```
+
+Without `CLAUDE_CODE_MAX_OUTPUT_TOKENS` Claude Code asks for 32000 tokens, which the route
+refuses for a model whose cap is lower. The header `X-ProjectDavid-Ignored-Params` names what
+Claude Code sends and the route does not apply, among them its effort on a model that takes none.
+When an input is too long for the model, the route says so in the words on which Claude Code
+compacts its conversation. The same route from the Anthropic client:
+
+```python
+from anthropic import Anthropic
+
+claude = Anthropic(base_url="https://<core-host>/anthropic", api_key=PD_KEY)
+message = claude.messages.create(
+    model="bedrock/qwen.qwen3-coder-next",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Explain what a race condition is."}],
+)
+print(message.content[0].text)
 ```
 
 The proofs: `cd tests/invariants && python -m pytest test_openai_compat.py`.

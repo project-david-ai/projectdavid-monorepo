@@ -6,20 +6,23 @@ T054 and T037), and what it marks phase 2c in that phase (task T070, 2026-12-19;
 D62, [git-push.md](git-push.md)), and what it marks phase 3 in that phase (tasks T039 and T040,
 2026-12-19), and sections 5 and 6 (the CLI and its ACP mode, tasks T044 and T046, 2026-12-19;
 research D77 and D78), and the Responses API for agents that speak it (tasks T048, 2026-12-19;
-research O36 and D82, [responses-api.md](responses-api.md)); the rest is as proposed. Added on 2026-12-17 in the
+research O36 and D82, [responses-api.md](responses-api.md)), and Anthropic's Messages API for
+agents that speak only that (tasks T076, 2026-12-20; research O37 and D83,
+[anthropic-messages.md](anthropic-messages.md)); the rest is as proposed. Added on 2026-12-17 in the
 review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
 terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
 a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
 ([proposed-invariants.md](proposed-invariants.md)). The routes it relies on:
 [workspace-session.md](workspace-session.md), [coding-tools.md](coding-tools.md),
-[chat-completions.md](chat-completions.md) and [responses-api.md](responses-api.md).
+[chat-completions.md](chat-completions.md), [responses-api.md](responses-api.md) and
+[anthropic-messages.md](anthropic-messages.md).
 
 ## 1. Two kinds of client
 
 | Client | What it uses | Where the work runs |
 |---|---|---|
 | An app that drives Core's coding agent (a CLI, a UI, an IDE extension) | the SDK, or the REST routes: an Assistant with the coding tool, threads, files, the workspace, Runs and their stream | Core's loop, and the session sandbox |
-| An agent that brings its own loop (OpenHands, OpenCode, Aider, Codex, an editor's agent) | the OpenAI-compatible route, for model calls only: Chat Completions, or the Responses API for an agent that speaks only that (Codex, research O36) | on the client's machine; Core runs no tool (INV-INF-10) |
+| An agent that brings its own loop (OpenHands, OpenCode, Aider, Codex, Claude Code, an editor's agent) | the OpenAI-compatible route, for model calls only: Chat Completions, the Responses API for an agent that speaks only that (Codex, research O36), or Anthropic's Messages API for one that speaks only that (Claude Code, research O37) | on the client's machine; Core runs no tool (INV-INF-10) |
 
 Both work the same way against the hosted platform and a self-hosted Core: the client sets a base
 URL and a key, and nothing else differs.
@@ -97,7 +100,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | Sessions | gVisor (spec 013) | the same; a host that cannot run gVisor refuses every coding call, and the sandbox's doctor command says why (research E29) |
 | Network for sessions (phase 2b) | the egress proxy | the same service, in every compose file that the platform ships (below); off until the operator turns it on |
 | Pushes from sessions (phase 2c) | the git proxy, with the platform's GitHub App | the same service, in every compose file that the platform ships; off until the operator turns it on, with a GitHub App that the operator registers for the deployment (below) |
-| The OpenAI-compatible route (phase 1; the Responses API since T048) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below), in both dialects |
+| The OpenAI-compatible route (phase 1; the Responses API since T048, the Anthropic Messages API since T076) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below), in every dialect |
 | Condensation (phase 3, built 2026-12-19) | windows from the managed registry | windows from the record of the deployment that serves the call, then the operator's map of model limits, else a default (below); the summary call goes to the same server as the Run's calls |
 
 A Run that declares the coding tool with a chat-only route (today the direct DeepSeek Flash route,
@@ -115,7 +118,7 @@ research E32) is refused when its stream is requested, with a fixed text (INV-CO
 For `local`, each call is accounted as the Run path accounts a call to the deployment's own
 inference, which records no usage attempt today (research E35, M17); the request contract, the
 fixed errors, the limits and the rules of
-chat-completions.md and responses-api.md (no tool run, nothing stored) hold; 402 never applies. A call goes only to the
+chat-completions.md, responses-api.md and anthropic-messages.md (no tool run, nothing stored) hold; 402 never applies. A call goes only to the
 deployment's own inference, through the worker that the Run path uses for that model, never to an
 address the caller names and never to the managed billing service. An inactive deployment's model is
 not listed and is `model_not_found`.

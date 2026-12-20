@@ -28,15 +28,17 @@ sockets that Core opens: INV-COD-14 restated, no gap registered; the operator's 
 the coding agent: INV-COD-14 and INV-COD-15 restated, constitution v5.0.0, no gap registered;
 pull requests from a coding session's branch: INV-COD-25, no amendment, no gap registered; the
 operator's git host of the coding agent: INV-COD-26, no amendment, no gap registered; OpenAI's
-Responses API on the coding agent's route: INV-INF-15, no amendment, no gap registered) |
+Responses API on the coding agent's route: INV-INF-15, no amendment, no gap registered;
+Anthropic's Messages API on the coding agent's route: INV-INF-16, no amendment, no gap
+registered) |
 **Constitution**: v5.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (160 invariants, 55 gaps: 1 open, 54 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (161 invariants, 55 gaps: 1 open, 54 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1060 of 1060 required mutants of those guards are killed by the suite. The
+enforced in code, and 1099 of 1099 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1930,10 +1932,11 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 992 invariant test cases against the real production code (160 invariants,
-  16 contexts), 1060 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1034 invariant test cases against the real production code (161 invariants,
+  16 contexts), 1099 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 7 minutes on 4 cores
-  (437 seconds as an unprivileged user for the 1581 after the Responses API on 2026-12-19,
+  (487 seconds as an unprivileged user for the 1628 after the Anthropic Messages API on
+  2026-12-20, 437 seconds for the 1581 after the Responses API on 2026-12-19,
   350 seconds for the 1547 after the operator's git host the same day, 354 seconds for the 1528 after pull requests from a session's branch the same day, 351 seconds for the 1522 after the operator's private origins the same day, 402 seconds for the 1508 after the egress sockets that Core opens the same day, 398 seconds for the 1503 after the phase 2a follow-ups the same day, 434
   seconds for the 1487 after phase 3's condensation the same day, 364
   seconds for the 1452 after phase 2c's git the same day, 231
@@ -1950,8 +1953,11 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1582 seconds for the 1060
-  mutants after the Responses API, all killed, as an unprivileged user with three jobs; 1472
+  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1860 seconds for the 1099
+  mutants after the Anthropic Messages API, all killed, as an unprivileged user with three jobs
+  while Core's unit tests shared the machine for part of the run;
+  1582 seconds for the 1060 mutants after the Responses API, all killed, as an unprivileged user
+  with three jobs; 1472
   seconds for the 1038 mutants after the operator's git host, all killed, as an unprivileged user
   with three jobs;
   1455 seconds for the 993 mutants after pull requests from a session's branch, all killed, as an

@@ -131,7 +131,11 @@ GitAccountLink. Re-checked on 2026-12-19 for OpenAI's Responses API on the route
 against v5.0.0: it passes as the constitution stands, with no amendment; the dialect runs the
 route's own completion, so each call is one accounted attempt of the key's owner (III), the route
 keeps no response and runs no tool (I, IV), and nothing of a request or a reply is logged (IV);
-INV-INF-15 is catalogued under the aggregate InferenceUsageAttempt.*
+INV-INF-15 is catalogued under the aggregate InferenceUsageAttempt. Re-checked on 2026-12-20 for
+Anthropic's Messages API on the route (tasks T076) against v5.0.0: it passes as the constitution
+stands, with no amendment; the dialect runs the route's own completion (III), keeps nothing and
+runs no tool, loading none on demand (I, IV), and logs nothing of a request or a reply (IV);
+INV-INF-16 is catalogued under the aggregate InferenceUsageAttempt.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -283,6 +287,7 @@ green, never merged by its author.
 | Later | `feat(core)`: pull requests from a session's branch (built on 2026-12-19, in the same pull request; tasks T074) | Core's owner-only route that opens a pull request on GitHub from the workspace's branch with a token for that request alone, the check of GitHub's answer, the SDK's `workspaces.open_pull_request` and the CLI's `--pull-request` | INV-COD-25 | phase 2c |
 | Later | `feat(core)`: OpenAI's Responses API on the route (built on 2026-12-19, in the same pull request; tasks T048) | `POST /v1/responses`: the request checked into the route's own, namespaces flattened and restored, the Response object and its stream; Chat Completions and it share one beginning (`_begin`). The Anthropic Messages API (T076) and provider keys on the route (T077, M1) follow | INV-INF-15 (007) | phase 1 |
 | Later | `feat(core)`: the operator's git host (built on 2026-12-19, in the same pull request; tasks T072) | `CODING_GIT_GITHUB_URL` for a GHE.com subdomain or a GitHub Enterprise Server, with a server's networks and CA file; Core's client and the git proxy at the host's own addresses, links and bindings that count on that host only, the host carried to the session's git configuration and the clone; the CLI's remotes on that host. GitLab and Bitbucket wait for M20 (T075) | INV-COD-26 | phase 2c and T074 |
+| Later | `feat(core)`: Anthropic's Messages API on the route (built on 2026-12-20, in the same pull request; tasks T076) | `POST /anthropic/v1/messages` behind `ANTHROPIC_COMPAT_ENABLED`: the request checked into the route's own, deferred tools left out and tool references refused, the Message and its stream through the shared beginning; an effort that is only a hint is accepted and named on a model without one. Provider keys on the route (T077, M1) follow | INV-INF-16 (007) | phase 1 and T048 |
 
 ## Project Structure
 
@@ -315,8 +320,10 @@ specs/016-coding-agent/
 ```text
 apps/core/src/api/entities_api/
 ├── routers/openai_compat_router.py          # phase 1: POST /v1/chat/completions, GET /v1/models[/{model}]; T048: POST /v1/responses
+├── routers/anthropic_compat_router.py       # T076: POST /anthropic/v1/messages, mounted by app.py when ANTHROPIC_COMPAT_ENABLED is true
 ├── services/openai_compat_service.py        # phase 1: validation, normalisation, the accounted call, stream translation
 ├── services/openai_responses_service.py     # T048: the Responses request checked into the route's own, and the Response written back
+├── services/anthropic_messages_service.py   # T076: the Messages request checked into the route's own, and the Message written back
 ├── services/inflight_limit.py               # phase 1: per-owner completions in flight (Redis)
 ├── dependencies.py                          # phase 1: the key from Authorization: Bearer or X-API-Key, one check
 ├── clients/bedrock_models.py                # phase 1: context_window per model
@@ -381,7 +388,7 @@ packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding`
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
-tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API
+tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API; T076: INV-INF-16, the Anthropic Messages API
 tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b

@@ -8,7 +8,9 @@ the key's owner. A self-hosted deployment may also serve its own open models thr
 Rules: INV-IAM-10, INV-INF-08 to INV-INF-14 and INV-TRN-03
 ([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, E28,
 E33, E34, O2, O12. OpenAI's Responses API is the same completion in a second dialect, added by
-tasks T048 on 2026-12-19 ([responses-api.md](responses-api.md), INV-INF-15).
+tasks T048 on 2026-12-19 ([responses-api.md](responses-api.md), INV-INF-15), and Anthropic's
+Messages API the same completion in a third dialect, under a prefix and a switch of its own,
+added by tasks T076 on 2026-12-20 ([anthropic-messages.md](anthropic-messages.md), INV-INF-16).
 
 ## 1. Routes and switches
 
@@ -16,11 +18,14 @@ tasks T048 on 2026-12-19 ([responses-api.md](responses-api.md), INV-INF-15).
 |---|---|
 | `POST /v1/chat/completions` | one completion, streamed or not |
 | `POST /v1/responses` | the same completion in the Responses API's terms ([responses-api.md](responses-api.md); T048) |
+| `POST /anthropic/v1/messages` | the same completion in Anthropic's terms, mounted only when `ANTHROPIC_COMPAT_ENABLED` is `true` ([anthropic-messages.md](anthropic-messages.md); T076) |
 | `GET /v1/models` | the models the key's owner may use through the route |
 | `GET /v1/models/{model}` | one of them (the id may contain `/`) |
 
 - `OPENAI_COMPAT_ENABLED` (default `false`). When it is not `true` the route's paths are not
-  mounted and answer like any unknown path.
+  mounted and answer like any unknown path. `ANTHROPIC_COMPAT_ENABLED` (default `false`) mounts
+  the Anthropic dialect alone, which uses the settings below as the other paths do
+  ([anthropic-messages.md](anthropic-messages.md)).
 - When it is `true` but the managed path is off (`BEDROCK_ENABLED`,
   `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` not all `true`),
   completions of managed models answer 503 `service_unavailable` and the list holds no managed

@@ -682,6 +682,38 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `response.completed`, `response.incomplete` or `response.failed`; it retries a failure whose code
   it does not know. Its context window is a setting of its own (`model_context_window`, O18).
 
+- **O37** (read 2026-12-19 and 2026-12-20 while T076 was built: the requests of Claude Code
+  2.1.353, the npm package `@anthropic-ai/claude-code`, captured against local stand-ins; its
+  pages on LLM gateways, model settings and environment variables at https://code.claude.com/docs
+  the same days; the Messages API's types in the official Python client 2.23.0 from PyPI) Claude
+  Code speaks only Anthropic's Messages API to a model provider. `ANTHROPIC_BASE_URL` points it at
+  a gateway, to which it sends each turn as one `POST <base>/v1/messages?beta=true` with `stream`
+  true, the key in `x-api-key` (`ANTHROPIC_AUTH_TOKEN` sends a bearer instead), and
+  `anthropic-version` and `anthropic-beta` headers. Its body holds `model`, `max_tokens` (32000
+  unless `CLAUDE_CODE_MAX_OUTPUT_TOKENS` sets it), `system` as text blocks (the first an
+  attribution line that changes with each version, which `CLAUDE_CODE_ATTRIBUTION_HEADER=0`
+  leaves out; the others marked with `cache_control`), `messages`, `tools`, `metadata.user_id`,
+  `thinking` (`adaptive`, display `omitted`), `output_config.effort` (`high`) and
+  `context_management` (one `clear_thinking_20251015` edit); it sends no sampling control and no
+  `tool_choice`. Its messages open with a user turn; `system` messages in the conversation carry
+  its environment and the names of the tools it defers, where they apply; an assistant turn holds
+  text and `tool_use` blocks (and the model's `thinking` blocks, sent back); a user turn holds its
+  `tool_result` blocks first (text, or a list of text parts, with `is_error`) and then text. With
+  tool search on (with MCP servers, or `ENABLE_TOOL_SEARCH`), it marks the tools it defers with
+  `defer_loading` and answers its `ToolSearch` tool with `tool_reference` blocks inside a tool
+  result; when a gateway refuses such a request with a 400, it sends it twice more and then
+  without tool search, every tool offered and each reference replaced by a line of text, and goes
+  on. It reads text, thinking and `input_json_delta` deltas, takes its input count from the usage
+  of the `message_delta` event (it adds `input_tokens`, `cache_read_input_tokens` and
+  `cache_creation_input_tokens` to know how full its context is) and ends a turn on
+  `message_stop`. A refusal whose message says that the prompt is too long makes it compact the
+  conversation (a summary written by the same model, asked for text only) and go on from the
+  summary. Its gateway page says that `POST /v1/messages/count_tokens` is optional (Claude Code
+  estimates without it), that a gateway's model list is read only for ids that contain `claude`
+  or `anthropic`, that a gateway should send `ping` events while it waits, and that the context
+  window of a model whose id does not start with `claude-` is `CLAUDE_CODE_MAX_CONTEXT_TOKENS`.
+  Anthropic does not support Claude Code with models other than Claude through a gateway.
+
 ## 4. Decisions
 
 - **D1 Build on Core's loop, harness and authorisation; use OpenHands from outside.** The coding
@@ -695,7 +727,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the tools owners already use) and the instrument of phase 4.
 - **D3 Chat Completions only.** It is what OpenHands (through LiteLLM), OpenCode, Aider and most
   agents speak. The Responses API and the Anthropic Messages API are later adapters over the same
-  core. (The Responses API was added on 2026-12-19, since Codex speaks nothing else: O36, D82.)
+  core. (The Responses API was added on 2026-12-19, since Codex speaks nothing else: O36, D82;
+  the Anthropic Messages API on 2026-12-20, under a prefix and a switch of its own: O37, D83.)
 - **D4 Managed public models only.** The route sells managed inference; tenant provider keys on the
   route would add a second credential path for no new capability (M1). On a self-hosted deployment
   the operator may add its own sources (D31).
@@ -1362,6 +1395,44 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   whole input with every turn and needs none); offering hosted web search to the model as a
   function (Core would run a tool for the caller); refusing the request that declares web search
   (Codex declares it with every request, so it could never run).
+- **D83 Anthropic's Messages API as a third dialect of the route (decided while T076 was built).**
+  `POST /anthropic/v1/messages`, behind a switch of its own (`ANTHROPIC_COMPAT_ENABLED`) and the
+  route's key, sources and limits, checks a request into the request that Chat Completions makes
+  and runs it as the same completion, through the same beginning (`_begin`) as the other two
+  dialects; its events are written back as a Message, or as the Messages stream. Its prefix is its
+  own because `POST /v1/messages` is Core's own messages route, which a client of the dialect
+  must never reach in its place; its switch is its own because the dialect serves a client that
+  its maker does not support with other models (O37), which an operator should choose to offer.
+  The system text and the caller's messages reach the model in their order, a system message in
+  the conversation in its place, the model's earlier calls under the caller's ids, and each result
+  only when it answers a call of the closest preceding assistant message. Stateless and running no
+  tool as the route is (D6, INV-INF-10): what only Anthropic's service does (a code container, its
+  MCP connector, a thread, fallbacks, server tools, stored files, structured output) is refused by
+  name, and so is a `tool_reference`, which would load a tool on demand; a tool that the client
+  defers (`defer_loading`) is never offered, since nothing would load it. Claude Code answers that
+  refusal by sending its request again without tool search (O37), so it works without the route
+  loading anything. The model's earlier thinking is not sent (named), as on the other dialects;
+  reasoning is shown, as thinking blocks without a signature, only when `thinking` asks for it and
+  does not hide it, since a client that did not ask may not read such blocks. Claude Code sends an
+  effort with every request: on a model without reasoning effort the dialect accepts it and names
+  it (`effort_hint`) instead of refusing it as Chat Completions does, since Anthropic's effort is
+  a hint and refusing it would refuse every request of Claude Code there; `xhigh` and `max` ask
+  for the most there is (`high`). Errors are Anthropic's error object with the route's fixed
+  texts, each naming its field; an input longer than the model's window says that the prompt is
+  too long, the words on which Claude Code compacts its conversation (O37). Text and reasoning are
+  streamed as they arrive; each call is written whole when the model's turn ends, as on the
+  Responses API, with the input the model wrote, never one that the route makes up;
+  `message_delta` (the stop reason and the usage) and `message_stop` come only after the final
+  usage and settlement, and a failure after the stream began is one `error` event. The usage puts
+  the cached part of the prompt apart, as Anthropic counts it, so that a client that adds the
+  counts sees the prompt once. Rules: INV-INF-16 (accounting) beside INV-INF-08 to INV-INF-14,
+  which hold for every dialect. No principle changes: the dialect keeps no state and runs no tool,
+  so the constitution stays at 5.0.0. Alternatives: mounting it at `/v1/messages` behind the
+  route's switch (Core's own route lives there); loading deferred tools and answering tool
+  references in the route (Core would keep the client's tool definitions and decide what the
+  model sees, a tool loader for a route that runs none); refusing Claude Code's effort on such
+  models (Claude Code could not use them at all); passing Anthropic's cache marks to the provider
+  (the managed transport sends none for any dialect).
 
 ## 5. Relation to each bounded context
 
@@ -1372,7 +1443,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c) |
-| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048) |
+| accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048); INV-INF-16, the Anthropic Messages API on the route (T076) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |

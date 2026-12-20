@@ -23,7 +23,9 @@ was ever bound to a run's accounting (GAP-54, high, closed the same day): the en
 harness's actor when it opens the attempt, INV-INF-02 is restated, and the context has 43 test
 functions and 47 required mutants (T012). Later that day the route gained OpenAI's Responses API
 for Codex, which speaks nothing else (INV-INF-15, T013): 18 invariants, 53 test functions and 69
-required mutants.
+required mutants. On 2026-12-20 it gained Anthropic's Messages API for Claude Code, under a prefix
+and a switch of its own (INV-INF-16, T014): 19 invariants, 64 test functions and 108 required
+mutants.
 On 2026-12-18 the review of that pull request found that an erasure could delete the attempt of a
 managed call that ran on after its caller left, and refused the call's end: the end of an attempt
 admitted before the quarantine is now recorded while the erasure is pending, the erasure waits for

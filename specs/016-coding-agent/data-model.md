@@ -260,7 +260,9 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 - Through the route: OpenAI objects and error objects with fixed texts (contracts/chat-completions.md),
   and since T048 OpenAI's Response objects and stream events, whose failure after the stream began is
   one `response.failed` event with the same fixed texts (contracts/responses-api.md); no response is
-  kept, so nothing is read back later.
+  kept, so nothing is read back later. Since T076 Anthropic's Message objects, stream events and
+  error objects, with the same fixed texts, each naming its field, and a failure after the stream
+  began as one `error` event (contracts/anthropic-messages.md).
 - In a coding Run's stream (phase 2a): for each coding call, `coding_call`, then `coding_output` or
   `coding_edit`, then `coding_result`, with output and diffs capped like the model's view, sent only
   to the stream of the request that drives the Run and never stored or logged; the SDK maps them to
@@ -346,7 +348,7 @@ No column holds a token or a secret. A read of either answers another owner like
 | agent (004) | the Assistant declares `coding` with its mode and must be in Agent Mode |
 | runs (005) | the Run's snapshot decides; every coding call is an Action; PG-01 lives here as the open GAP-53 (PI-19) |
 | ledger (006) | the events above, `coding_push_finished` in phase 2c; their detail keys join the allow-list |
-| accounting (007) | the route's attempts, from either dialect (Chat Completions, and the Responses API since T048, INV-INF-15); the summary calls of phase 3, under the Run's attempt and the harness's actor that the engine binds to an Agent Mode Run's accounting (INV-INF-02, GAP-54); the context window of each model; the route's sources and the model limits map (INV-INF-13) |
+| accounting (007) | the route's attempts, from any of its dialects (Chat Completions, the Responses API since T048, INV-INF-15, and Anthropic's Messages API since T076, INV-INF-16); the summary calls of phase 3, under the Run's attempt and the harness's actor that the engine binds to an Agent Mode Run's accounting (INV-INF-02, GAP-54); the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c), with the policy for an operator's own destination for a GitHub Enterprise Server on the operator's network (T072) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
 | distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b); the git proxy's service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
