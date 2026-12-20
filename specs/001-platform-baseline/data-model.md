@@ -214,8 +214,10 @@ several contexts at once.
   snapshot asks for it, the operator permits its owner and the owner bound its workspace to a
   repository, is one socket of the platform's git proxy, which holds a token that Core minted for
   that session alone, narrowed to that repository's contents for at most an hour, and forwards
-  only fetches and pushes that create or fast-forward the session's own branch (INV-COD-19 to
-  INV-COD-21, INV-COD-23, INV-COD-24). Its record is events of the attempt with no content, a
+  only fetches and pushes that create or fast-forward the session's own branch, each push once,
+  telling git at once when the host's answer was lost and recording such a push as failed, its
+  result unknown (INV-COD-19 to INV-COD-21, INV-COD-23, INV-COD-24; since 2026-12-20 for the
+  push sent once). Its record is events of the attempt with no content, a
   push's commit ids and sizes included, and the proxies' log lines with no path, query, header
   value or body; the model and the vocabulary are in [016](../016-coding-agent/data-model.md).
 - **GitAccountLink** (root, phase 2c): an owner's linked GitHub account, proved by GitHub's own
@@ -224,7 +226,9 @@ several contexts at once.
   owner, and the binding with its thread and its workspace (INV-COD-22, INV-COD-04). Tables
   `coding_git_links` and `coding_workspace_repositories`. Through them the owner asks Core for a
   pull request from the workspace's branch, opened with a token for that request alone that never
-  reaches a session (INV-COD-25, since 2026-12-19); it leaves no row. A link and a binding
+  reaches a session (INV-COD-25, since 2026-12-19), and asked again, after a crash, a race or a
+  lost answer too, gets the pull request that is open instead of a second one (since 2026-12-20);
+  it leaves no row. A link and a binding
   record their git host and count only while it is the deployment's: github.com, a GHE.com
   subdomain or a GitHub Enterprise Server that the operator names (INV-COD-26, since 2026-12-19).
 - **ContextCondensation** (phase 3): one recorded change to what a coding Run's model calls see,

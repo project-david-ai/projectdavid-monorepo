@@ -247,6 +247,16 @@ A push refused at step 5 is answered as git's own status report, in the form the
 (`unpack ok`, then `ng <ref> <reason>`), so that git prints ` ! [remote rejected] <ref> (<reason>)`
 and the model reads why. Every other refusal is a 403 or 429 with a fixed text.
 
+A push that passes the checks reaches the host once (tasks T082, research D87): the proxy sends it
+on a connection opened for it, closing the one kept from git's discovery, and never sends it again,
+since a connection that drops before the answer may have carried a push that the host took. When
+no whole answer comes back (the connection drops, or the request's time or a bound runs out), git
+is answered at once, while nothing of an answer has gone to it, with its own report, `ng <ref> the
+host's answer was lost, so the push may have landed: fetch before pushing again`; git prints it
+beside the branch, and its HTTP client, which sends a request again on a kept connection that
+closes without an answer, does not send the push again. git's next push reads the branch from what
+the host advertises, so a push that landed shows as up to date.
+
 What the host refuses on its own reaches git as the host's own report: a push that adds or changes a
 file under `.github/workflows/`, since the token never has the `workflows` permission (research
 O25, D55); a push that the repository's branch rules or rulesets refuse; a file over the host's size
@@ -300,14 +310,16 @@ sessions per owner and the other bounds of a session are those of workspace-sess
 - **The proxy's log**: one line per request (`coding_git_request`, JSON) with the session, the owner
   as the SHA-256 of the owner's id, the repository's id, the service, the method, the status, the
   outcome (`forwarded`, or the refusal's code), the bytes each way and the duration; for a push, its
-  old and new commit ids and the host's result (`ok` or `rejected`). Never a token, a header value,
+  old and new commit ids and the host's result (`ok`, `rejected`, or `unknown` when its answer was
+  unreadable or lost). Never a token, a header value,
   a body, a path, a repository's or branch's name, a commit message or the host's reason text. Over
   the request bound the log keeps one line a second with a count (research D47).
 - **The ledger**: after each coding call, Core reads from the proxy the pushes that the session made
   during the call and writes one `coding_push_finished` event for each, with the call's Action, in
   the transaction that records the call's end: `outcome` (`pushed`, `refused`, `rejected` by the
-  host, or `failed`), `refusal_code`, `old_commit`, `new_commit`, `pack_bytes` and `duration_ms`
-  (data-model.md). No event holds a repository's or branch's name: the thread's binding names them
+  host, or `failed`: the host's answer was unreadable or, since T082, lost after the push left
+  whole, so its result is unknown), `refusal_code`, `old_commit`, `new_commit`, `pack_bytes` and
+  `duration_ms` (data-model.md). No event holds a repository's or branch's name: the thread's binding names them
   for its owner. `coding_session_opened` gains `git` (`none`, `fetch`, `push` or `unavailable`) and
   `coding_session_closed` gains `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in` and
   `git_bytes_out`.
@@ -419,7 +431,9 @@ The texts of the pull request route are in section 10.
   file that starts the sandbox runs the proxy alone on its own network and no other service mounts
   its volumes; the proxy imports nothing of Core that could read the app's key, and puts its rules in
   place and gives up root before it serves. 50 test functions (67 cases) and 66 required mutants,
-  with 6 more for the restated rules.
+  with 6 more for the restated rules. Since T082: a push whose answer is lost, to a dropped
+  connection or to the request's time, reaching the host once, git told that it may have landed
+  and the push recorded as failed (1 test function, 2 cases, and 4 required mutants).
 - In a real gVisor session (`apps/core/tests/sandbox_isolation/test_coding_sessions.py`, with `git
   http-backend` behind the session's socket in place of the proxy and the host): the workspace is
   cloned through the socket in a one-off sandbox, on the session's branch made from `base`; the
@@ -469,6 +483,14 @@ and with it:
 2. when there is none, opens one: `POST /repos/{owner}/{repo}/pulls` with `title`, `head` (the
    binding's branch), `base`, `draft` and, when given, `body`.
 
+When GitHub refuses the opening because a pull request from the branch into the base is open
+(another request opened it after step 1), or its answer to the opening is lost (an error, a
+dropped connection, GitHub gone), Core asks step 1's question again and answers the open pull
+request with `created` false (tasks T082, research D87): a request repeated after a crash or a
+retry never opens a second pull request and never fails for the one that is open. When the second
+look finds none, the refusal or the failure stands. `created` is true only when GitHub answered
+this request's opening.
+
 The token is revoked before the answer, whatever GitHub answered. It is never stored, logged,
 answered, or handed to the git proxy or a session. GitHub's answer is used only when it is the pull
 request asked for: a positive `number`, `head.ref` the session's branch, `base.ref` the base,
@@ -495,9 +517,9 @@ then, research O34), each request is refused with its text and nothing else chan
 | GitHub: the head is not valid (the session has not pushed its branch) | 409 | `The session's branch is not on GitHub yet.` |
 | GitHub: the base is not valid (no such branch) | 422 | `The base branch does not exist.` |
 | GitHub: no commits between the base and the branch | 409 | `The session's branch has no commits that the base lacks.` |
-| GitHub: a pull request for those branches already exists (one that the search did not find) | 409 | `A pull request from the session's branch into the base is already open.` |
+| GitHub: a pull request for those branches already exists (one that neither look found) | 409 | `A pull request from the session's branch into the base is already open.` |
 | any other refusal of GitHub's (a draft where the repository's plan offers none, or GitHub's answer to too many pull requests too quickly) | 422 | `GitHub refused the pull request.` |
-| GitHub cannot be reached, or its answer is not the pull request asked for | 503 | `Git for coding sessions is not available.` |
+| GitHub cannot be reached (after an opening whose answer was lost, only when a second look finds none open), or its answer is not the pull request asked for | 503 | `Git for coding sessions is not available.` |
 
 Clients: the SDK's `workspaces.open_pull_request(thread_id, title, body=None, base=None,
 draft=False)`, and the CLI's `--pull-request`, which goes with `--push`: once the Run completes,
@@ -510,10 +532,13 @@ scripted GitHub of section 9): each check in its order with its text, every one 
 for pull requests is minted; the token's narrowing to the repository's id and pull requests, its
 use for the two calls alone and its revocation before the answer, on success and on GitHub's
 refusals; no proxy session, answer or log line with it; a second request answered with 200 and
-the open pull request, never a second one; a draft into another base; GitHub's refusals told
-apart by their fields; the search naming the repository's owner with the branch; an answer about
-another repository, branch or base, or with another address, refused; a request that names a head
-refused. 2 test functions and 17 required mutants. Not proved in CI: a pull request on GitHub
+the open pull request, never a second one, and GitHub not asked to open another; a draft into
+another base; GitHub's refusals told apart by their fields; the search naming the repository's
+owner with the branch; an answer about another repository, branch or base, or with another
+address, refused; a request that names a head refused; since T082, a request that another one beat
+to the opening, and one whose opening's answer was lost to an error, a dropped connection or GitHub
+going away, answered with the open pull request (`created` false) and a failure that a second look
+cannot settle kept. 3 test functions and 21 required mutants. Not proved in CI: a pull request on GitHub
 itself, which needs a registered app as a push does (section 9); the operator's test push of tasks
 T071 can open one.
 

@@ -552,6 +552,13 @@ the sandbox service, the logs, the ledger or the frames.
    at addresses inside the listed networks and trusts the operator's CA for it alone, a repository
    on another host is refused, and the links and bindings made on github.com before count for
    nothing (INV-COD-26, tasks T072).
+9. **Given** a session whose push the host took, **When** the connection drops before the host's
+   answer, or the answer comes after the request's time, **Then** the push reaches the host once
+   (neither the git proxy nor git's HTTP client sends it again), git prints that the host's answer
+   was lost and the push may have landed, the push is recorded as failed, and git's next push
+   finds the branch up to date; and **When** the owner asks for a pull request while another
+   request opens one, or GitHub's answer to the opening is lost, **Then** Core answers the open
+   pull request and never opens a second (INV-COD-21, INV-COD-24, INV-COD-25, tasks T082).
 
 ---
 
@@ -628,6 +635,18 @@ the sandbox service, the logs, the ledger or the frames.
   the person's work is lost (INV-COD-21).
 - A push adds or changes a workflow file (phase 2c): GitHub refuses it, because the session's token
   never has the `workflows` permission, and git prints GitHub's reason (research D55).
+- The host takes a push and its answer is lost, because the connection drops or the answer comes
+  after the request's time (T082): the push reaches the host once, git is told at once that the
+  host's answer was lost and the push may have landed, and the push is recorded as failed; git's
+  next push reads the branch from the host and finds it up to date if the push landed
+  (INV-COD-21, INV-COD-24; GAP-57).
+- Two requests to open a pull request from the same branch race, or GitHub's answer to an opening
+  is lost (T082): GitHub keeps one open, and Core looks again and answers it with `created` false,
+  so a client that asks again after a crash or a retry gets the open one and never a second
+  (INV-COD-25; GAP-58).
+- The CLI stops in the middle of applying a diff to the user's checkout (a crash, a kill): before
+  its next apply it settles the last one from what the checkout holds, and says what it settled
+  (T082).
 - The bound repository is renamed or transferred (phase 2c): the binding keeps the repository's id
   and the name that the session's git configuration uses; each new token's answer gives the current
   full name, to which the git proxy sends; if the app or the account has lost access, the session's
@@ -903,6 +922,15 @@ Every phase:
   009, 011, 012, 013, 014 and this one), and, for each pull request of phase 2 (2a, 2b and 2c),
   amend the constitution as proposed in plan.md, all in one pull request (the constitution's
   governance).
+- **FR-054** (safe to repeat; tasks T082, built on 2026-12-20): Every coding call and client step
+  that reaches outside the sandbox MUST be safe to repeat after a crash or a retry: a repeat MUST
+  NOT make a second outside effect, and what the model, the owner and the ledger are told MUST NOT
+  contradict what happened. A push MUST reach the host once; a push without a whole answer MUST be
+  recorded as failed with its result unknown, and git MUST be told that it may have landed; a
+  request to open a pull request MUST answer the open one, also after another request opened it or
+  the host's answer was lost; and the CLI and its ACP mode MUST settle an apply to the user's
+  checkout that a crash cut short before they apply another diff. Invariants: INV-COD-21,
+  INV-COD-24 and INV-COD-25 (restated); the SDK's tests prove the clients' part.
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -1047,6 +1075,13 @@ the sandbox service nor a client can change (research D52). Full model:
   when the Run ends and dropped; another tenant, a Run that has ended and a ninth waiting message
   are refused; the owner's erasure removes what waits; the CLI sends what the developer types while
   the agent works.
+- **SC-018** (tasks T082): Against the real git proxy and a stand-in host, a push whose answer is
+  lost, because the connection drops or because the answer comes after the request's time, reaches
+  the host once, git prints that it may have landed, the record says failed, and git's next push
+  finds the branch up to date; a pull request asked for while another request opens it, or whose
+  opening's answer is lost (an error, a dropped connection, GitHub gone), is answered with the open
+  one and never opened twice; and the CLI, stopped at each step of an apply, settles the checkout
+  before its next apply from what the checkout holds.
 
 ## Assumptions
 

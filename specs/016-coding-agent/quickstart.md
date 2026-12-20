@@ -269,6 +269,11 @@ client.workspaces.open_pull_request(thread.id, "Fix the parser", body="It drops 
 #  "base": "main", "draft": False, "created": True}
 ```
 
+Asking again is safe, after a crash or a lost answer too (tasks T082): the pull request that is
+open from the branch into the base comes back with `"created": False`, and none is opened twice. A
+push is never sent twice either: when the host's answer is lost, git prints that the push may have
+landed, and the next `git push` reads the branch from GitHub.
+
 Before turning `push` on for a repository, its owner checks what a push to `projectdavid/**` starts:
 a workflow that runs on a push to any branch runs the agent's commits with the secrets it is given
 (research R17). Leave the prefix out of such workflows (`branches-ignore: ['projectdavid/**']`), or
@@ -412,7 +417,9 @@ on a clone of the checkout's GitHub remote and prints the branch that the sessio
 `--pull-request` as well, a Run that completes ends with a pull request from that branch into the
 default branch, and the CLI prints its address. While the agent works, type a line and press Enter
 to send it to the agent, which reads it after its current step; a line that came after its last
-step is offered as your next request on the same workspace.
+step is offered as your next request on the same workspace. If the CLI stops while it applies a
+diff (a crash, a kill), its next apply first settles the checkout from what it holds, and says
+what it found.
 
 Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
 through an ACP client extension) start its ACP mode (T046) as their agent: install it with

@@ -366,6 +366,34 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the boundaries that a Run's turns with tool calls make, and names the rest when the Run ends
   (D86); an owner who still wants them sends them as the next Run's prompt, which the CLI offers.
   `git grep -n 'final_status = StatusEnum.completed.value' -- $C/orchestration/workers`.
+- **E58** (found on 2026-12-20 while every coding call that reaches outside the sandbox was
+  checked for what a repeat does, T082) Three of them could act twice, or say the opposite of what
+  happened, after a crash or a retry.
+  - The git proxy sends a request once more when a connection that it kept from an earlier request
+    drops before any byte of an answer (`_send`), which is safe for a read. A push went on the
+    connection kept from git's discovery, so when the host took a push and the connection dropped
+    before its answer, the proxy sent the push again: the repeat said that the branch was where it
+    had been before the first one landed, so the host refused it as stale (`cannot lock ref ... is
+    at <new> but expected <old>`), git printed the branch as rejected by the host, and Core
+    recorded `rejected` for a push that had landed. When the answer did not come within the
+    request's time, the proxy closed git's connection without an answer, and git's HTTP client
+    (libcurl) sent the push again on a new connection (`Connection died, retrying a fresh
+    connect`), with the same result. The host's compare-and-swap kept the repeat from changing
+    anything; what the model and the ledger were told was wrong. Catalogued as GAP-57 of `coding`
+    and closed with D87.
+  - The pull request route looks for an open pull request before it opens one, and GitHub keeps
+    one open from a branch into a base, so it never opened two; but a request that another one
+    beat to the opening got GitHub's refusal as 409, and one whose opening's answer was lost got
+    503, for a pull request that was open. Catalogued as GAP-58 of `coding` and closed with D87.
+  - The CLI and its ACP mode wrote their record of what they had applied to the user's checkout
+    only after `git apply` had changed it, so a crash in between left the checkout holding one
+    diff and the record naming another: the next apply took back the wrong diff, or could take
+    none back and stopped. Closed with D87 (the SDK's; nothing in Core).
+  And one found on the way, in the CLI of T079: in approve mode an answer other than yes or no went
+  to the Run as a message after the call was declined, so the Run, which goes on once the call is
+  declined, could reach its next turn boundary before the message and read it a step late (a test
+  of the CLI failed about once in ten runs under load). It is now sent first.
+  `git grep -n 'reused and attempt == 0' -- $C/gitproxy/proxy.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1558,6 +1586,53 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   exchange may still be open); continuing a completed Run with the messages that were left (E57);
   steering in the ACP mode (the protocol sends a prompt only after the last one ended, so a message
   typed meanwhile is the next prompt already).
+
+- **D87 Every coding call that reaches outside the sandbox is safe to repeat (T082, 2026-12-20).**
+  Each outside effect of the coding agent was checked for what a repeat after a crash or a retry
+  does, whether the git proxy, Core, a client or the model repeats it. Safe as built: the egress
+  proxy (downloads only: `GET`, `HEAD` and a git fetch's negotiation, which change nothing at their
+  hosts, INV-COD-16); the app's installation tokens (a repeat mints another, narrowed, revoked when
+  done and dead within the hour, and a revocation that finds none counts as done, INV-COD-23);
+  account links (a state is used once, an owner has one link per host, and deleting a missing link
+  changes nothing, INV-COD-22, INV-COD-26); a workspace from a repository (a clone with a read
+  token, and a binding is replaced, never added); managed billing (one admission per attempt and
+  one settlement, INV-INF-09, INV-INF-02, PI-03); a push as git makes it (each push says where the
+  branch must be before it moves, the host refuses a stale one, and the proxy forwards only a
+  creation or a fast-forward of the session's own branch, INV-COD-21); approve decisions (a second
+  decision gets 409, and a call runs once, INV-COD-27); and steering (each message is new by
+  design; the SDK repeats no request, and the CLI offers a message that the Run did not read
+  rather than sending it again, PI-20). Changed:
+  1. The git proxy sends a push once, on a connection opened for it (the one kept from git's
+     discovery is closed first), and never sends it again. When no whole answer comes back (the
+     connection drops, or the request's time or a bound runs out), the push is recorded as
+     `failed`, its result unknown, never as refused or rejected, and git, while nothing of an
+     answer has gone to it, is answered at once with its own report, `ng <ref> the host's answer
+     was lost, so the push may have landed: fetch before pushing again`, so that its HTTP client
+     does not send the push again. git's next push reads the branch from what the host advertises:
+     a push that landed shows as up to date, and one that did not is sent as a new push. Rules:
+     INV-COD-21 and INV-COD-24 restated; GAP-57 closed.
+  2. The pull request route, after GitHub refuses the opening because one is open, or after
+     GitHub's answer to the opening is lost (an error, a dropped connection, GitHub gone), looks
+     again and answers the open pull request with `created` false; when the second look finds
+     none, the refusal or the failure stands, and `created` is true only when GitHub answered this
+     request's opening. Rules: INV-COD-25 restated; GAP-58 closed.
+  3. The CLI and its ACP mode apply a diff to the user's checkout through a journal beside their
+     record: the diff to apply is written first, the record of the diff applied before is set
+     aside once that diff is taken back, and the journal becomes the record in one rename once the
+     new diff is applied (a refused diff puts the earlier one and its record back). Before their
+     next apply they settle what a crash left, from what the checkout holds (`git apply --check`,
+     forward and reverse): the diff that the checkout holds counts as applied, the earlier one is
+     the record again when the checkout still holds it, and neither counts when it holds neither;
+     they say which. The CLI's approve-mode answer that goes to the Run as a message is sent before
+     the call is declined. Proved by the SDK's tests (012: T015).
+  No principle changes, so the constitution stays at 5.0.0. Cost: a new connection to the host for
+  each push, one more look at GitHub after a refused or lost opening, and two renames for each
+  applied diff. Alternatives: remembering a session's pushes in the proxy and refusing a repeat (a
+  push that git sends after reading the host again is a new push, and the fix is not to send the
+  old one again); an idempotency key on the pull request route (GitHub's one open pull request
+  from a branch into a base is the key already, so looking again is enough); answering a push
+  whose answer was lost with an HTTP error (git prints no text for an error to a push, only `RPC
+  failed`, and the model would not know to look).
 
 ## 5. Relation to each bounded context
 

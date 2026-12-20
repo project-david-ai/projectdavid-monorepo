@@ -465,13 +465,20 @@ As built (research D77):
   Enter goes to the Run as a message (`runs.steer`), which the agent reads after its current
   step, and the CLI says when it did (`[the agent read your message]`). A line that Core did not
   take (eight wait already, say) is kept. In approve mode an answer other than `y`, `yes`, `n` or
-  `no` declines the call and goes to the Run as a message too. Lines that the Run did not read
+  `no` goes to the Run as a message and then declines the call, in that order, so that the Run,
+  which goes on once the call is declined, reads it after that step. Lines that the Run did not read
   before it ended (they came after its last step, or were kept) are shown at the end, and the CLI
   asks whether to send them now as the next request on the same thread: a new Run, after which
   the diff is offered as usual. Without a terminal nothing is read while the Run works.
 - A thread's diff holds every change since the workspace's import, so after `--continue` the part
   applied before is taken back first and put back if the new diff does not apply; a checkout whose
   files changed since refuses the new diff and stays as it is.
+- An apply is safe to repeat (task T082, research D87): the CLI writes the diff that it is about to
+  apply beside its record of the diff applied before, sets that record aside once the earlier diff
+  is taken back, and makes the new diff the record in one step once it is applied. A CLI stopped in
+  between (a crash, a kill) settles that apply before its next one, from what the checkout holds:
+  the diff that the checkout holds counts as applied, and when it holds neither, none does; it says
+  what it settled (`An earlier apply stopped half way: ...`).
 - `--push` takes the current branch's upstream remote (else `origin`), on GitHub, and the upstream
   branch as the base; it needs build or approve mode and a new thread. A remote on a host other than
   github.com is taken only when the owner's link is on that host (a GHE.com subdomain or a GitHub
@@ -506,6 +513,9 @@ stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent
 
 - No steering in the ACP mode (task T079 is the CLI's): a `session/prompt` while one runs in the
   session is refused, as since T046, so an editor sends its next prompt once the turn has ended.
+- An apply is safe to repeat as the CLI's is (task T082): one that the agent's process did not
+  finish is settled before the session's next apply, from what the checkout holds, and the agent
+  says what it settled.
 
 - Reach (research O16, O17): Zed and JetBrains IDEs natively, Neovim and Emacs through plugins, and
   VS Code, Cursor and Windsurf through the ACP client extensions on the Marketplace and Open VSX.

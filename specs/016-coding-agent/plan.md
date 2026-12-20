@@ -155,7 +155,13 @@ attempt that holds the Run, together with its event (III, X), the ledger records
 many messages a boundary took in, never their text (IV, X), and the harness still adds no queue:
 the waiting messages are the coding tool's own, in Redis, the harness package only writes the
 messages and their event, and the engine stays the one loop that executes the Run (X); PI-20 is
-catalogued as a process invariant of the context `coding`.*
+catalogued as a process invariant of the context `coding`. Re-checked on 2026-12-20 for safe
+repeats of the coding agent's outside calls (tasks T082, GAP-57, GAP-58) against v5.0.0: it passes
+as the constitution stands, with no amendment; a push reaches the host once and still only the
+session's own branch (IX), the record says failed, never rejected, for a push whose result is
+unknown and still holds no name (IV), the pull request route answers only the open pull request
+from the binding's branch into the base, with a token for the request alone (IX), and nothing new
+is stored (I).*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -311,6 +317,7 @@ green, never merged by its author.
 | Later | `fix(core)`: coding calls on every worker (found and fixed on 2026-12-20, in the same pull request; tasks T078) | the attempt puts its Run back in progress before each coding call, since every worker leaves a turn with calls waiting for their answers; the proofs' stand-in for the worker does as every worker does | INV-COD-05 restated, GAP-56 closed (coding) | phase 2a |
 | Later | `feat(core)`, `feat(sdk)`: approve mode (built on 2026-12-20, in the same pull request; tasks T045) | the third mode of the declaration: each call but a view waits, bounded, for its owner's decision, the Run waiting for its client and the owner's stream told what the call would do; the decision route, its ledger event and Core's admission refusing a call without the yes; coding calls kept out of the pending list and the owner's Action writes; the SDK's event and method, the CLI's `--approve` and the ACP mode's `approve` session mode. Steering (T079), coding Runs that go on when their stream closes (T080) and explorer sub-runs (T081) follow | INV-COD-27; INV-COD-01, INV-COD-05 and INV-COD-19 restated | phase 2a and T078 |
 | Later | `feat(core)`, `feat(sdk)`: steering (built on 2026-12-20, in the same pull request; tasks T079) | the owner's messages to a coding Run that works: an owner-only route with a bounded queue that expires, under the owner's key; the engine taking them in as `user` messages of the thread at a turn boundary, with the ledger's record, by the attempt that holds the Run; the owner's stream told which messages a boundary took in and which the Run did not; the condensation never taking one for the task; the SDK's `runs.steer` and event, and the CLI's lines typed while the agent works. Coding Runs that go on when their stream closes (T080) and explorer sub-runs (T081) follow | PI-20 | phases 2a and 3 |
+| Later | `fix(core)`, `fix(sdk)`: safe repeats of the outside calls (found and fixed on 2026-12-20, in the same pull request; tasks T082) | the git proxy sends a push once, on a connection of its own, and tells git at once when the host's answer is lost, recording the push as failed; the pull request route answers the open pull request after a race or a lost answer; the CLI and its ACP mode apply a diff to the user's checkout through a journal and settle one that a crash cut short | INV-COD-21, INV-COD-24 and INV-COD-25 restated, GAP-57 and GAP-58 closed (coding) | phase 2c, T074, T044 and T046 |
 
 ## Project Structure
 

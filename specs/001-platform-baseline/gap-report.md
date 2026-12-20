@@ -32,15 +32,17 @@ Responses API on the coding agent's route: INV-INF-15, no amendment, no gap regi
 2026-12-20 (Anthropic's Messages API on the coding agent's route: INV-INF-16, no amendment, no gap
 registered; coding calls on every worker: GAP-56 registered and closed with INV-COD-05 restated,
 no amendment; approve mode for coding Runs: INV-COD-27, no amendment, no gap registered;
-steering of coding Runs: PI-20, no amendment, no gap registered) |
+steering of coding Runs: PI-20, no amendment, no gap registered; safe repeats of the coding
+agent's outside calls: GAP-57 and GAP-58 registered and closed with INV-COD-21, INV-COD-24 and
+INV-COD-25 restated, no amendment) |
 **Constitution**: v5.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (163 invariants, 56 gaps: 1 open, 55 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (163 invariants, 58 gaps: 1 open, 57 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1159 of 1159 required mutants of those guards are killed by the suite. The
+enforced in code, and 1167 of 1167 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -69,9 +71,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54),
   and an admission that refused every command and edit of a coding Run on every worker, because
   each worker leaves a turn with calls waiting for their answers (GAP-56).
-- **27 medium** and **10 low**, all closed but one medium, GAP-53, open by decision since
+- **28 medium** and **11 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-57 and GAP-58 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -82,8 +84,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   hash chain, a run that completed although its model had said nothing, a default token
   cap that a thinking model spent before its first word, prompts that hid a run's tool calls
   and results from the model, a history that Ollama refused after every tool call, an erasure
-  that could delete the usage record of a call that had not ended, and a coding Run's rule for a
-  reply cut off by its budget that never fired on half the workers. The dropped
+  that could delete the usage record of a call that had not ended, a coding Run's rule for a
+  reply cut off by its budget that never fired on half the workers, a push whose answer was lost
+  that was sent to the host again and recorded as rejected although it had landed, and a pull
+  request that a race or a lost answer left open answered as a failure. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -160,9 +164,16 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   answers, the engine ran the calls without writing the Run's status again, and the admission says
   yes only to a Run in progress, so no coding Run could run a command or make an edit; the proofs'
   stand-in for the worker never wrote the Run's status (GAP-56, high, coding context, closed in the
-  same change).
+  same change). Checking, at the maintainer's request the same day, that every coding call that
+  reaches outside the sandbox is safe to repeat after a crash or a retry found that the git proxy
+  sent a push again when the connection that carried it dropped before the host's answer, and
+  that git's own HTTP client did the same when the proxy closed a push without an answer, so a
+  push that had landed was reported and recorded as rejected (GAP-57, medium, coding context),
+  and that the pull request route answered a request that another one beat to the opening with
+  409, and one whose opening's answer was lost with 503, for a pull request that was open
+  (GAP-58, low, coding context); both were closed in the same change.
 
-All 56 gaps are registered: 55 are closed, and GAP-53 is open by decision, encoded as a strict
+All 58 gaps are registered: 57 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -172,7 +183,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 55 closed ones keep their entries
+catalogue is updated. The 57 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -229,6 +240,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
 | GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
 | GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
+| GAP-57 | medium | closed 2026-12-20 | III, IV | INV-COD-21, INV-COD-24 | A push whose answer was lost was sent to the host again and recorded as rejected although it had landed |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -239,6 +251,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-41 | low | closed 2026-12-16 | XI | INV-AUT-13 | A tenant could declare a function with the name of a scratchpad or delegation tool |
 | GAP-42 | low | closed 2026-12-16 | XI | INV-AUT-22 | The dispatcher routed `delegate_engineer_task` to a handler that does not exist |
 | GAP-43 | low | closed 2026-12-16 | I, III | INV-AUT-06 | Two methods attached or detached a vector store with no owner check and no caller |
+| GAP-58 | low | closed 2026-12-20 | III | INV-COD-25 | A pull request opened by a concurrent request, or whose opening's answer was lost, was answered as a failure |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -1813,6 +1826,56 @@ the worker.
 - **Guard**: M-COD05-07 and M-COD05-08 (the write left out, or the Run marked as waiting for its
   client instead).
 
+### GAP-57: a push whose answer was lost was sent to the host again and recorded as rejected although it had landed (closed)
+
+- **Where it was**: `gitproxy/proxy.py`. `_send` sends a request once more when a connection that
+  the proxy kept from an earlier request drops before any byte of an answer, which is safe for a
+  read; `_receive` forwarded a push through it, on the connection kept from git's discovery; and
+  `_serve` closed git's connection without an answer when a request's time ran out.
+- **Impact**: when the host took a push and the connection dropped before its answer, the proxy
+  sent the same push again. The repeat said that the branch was where it had been before the
+  first one landed, so the host refused it as stale, git printed the branch as rejected by the
+  host, and Core recorded `rejected` for a push that had landed. When the answer did not come
+  within the request's time, git's own HTTP client sent the push again on a new connection, with
+  the same result. The host's compare-and-swap kept the repeat from changing anything; what the
+  model and the ledger were told was the opposite of what happened (INV-COD-21, INV-COD-24; 016
+  research E58).
+- **Resolution**: the proxy closes the kept connection before it forwards a push, so the push goes
+  on a connection opened for it and is never sent twice. A push that left whole without a whole
+  answer back is recorded as `failed` (its result unknown) and, while nothing of an answer has
+  gone to git, answered at once as git's own report (`the host's answer was lost, so the push may
+  have landed: fetch before pushing again`), which keeps git's HTTP client from sending it again.
+  git's next push reads the branch from what the host advertises: a push that landed shows as up
+  to date (016 research D87). INV-COD-21 and INV-COD-24 are restated.
+- **Regression tests**: `test_coding_git.py::test_a_push_reaches_the_host_once_even_when_its_answer_is_lost`
+  (the connection dropped after the host took the push, and an answer that comes after the
+  request's time), against the real git proxy, real git and a stand-in host.
+- **Guard**: M-COD21-12 (the push on the kept connection), M-COD21-13 (no answer to git),
+  M-COD21-14 (a push that left treated as one that did not) and M-COD24-10 (no record).
+
+### GAP-58: a pull request opened by a concurrent request, or whose opening's answer was lost, was answered as a failure (closed)
+
+- **Where it was**: `services/coding_git.py::open_pull_request`, which looked for an open pull
+  request from the workspace's branch into the base, opened one when there was none, and turned
+  GitHub's every refusal and failure of the opening into the route's error.
+- **Impact**: GitHub keeps one pull request open from a branch into a base, so no second one was
+  ever opened. But a request that another one beat to the opening got GitHub's refusal as 409,
+  and one whose opening's answer was lost (an error, a dropped connection, GitHub gone) got 503,
+  for a pull request that was open: a client told the owner of a failure for a request that had
+  done what it asked, and only asking again found the pull request (INV-COD-25; 016 research
+  E58).
+- **Resolution**: after GitHub refuses the opening because one is open, or its answer to the
+  opening is lost, Core looks again and answers the open pull request (`created` false); when the
+  second look finds none, the refusal or the failure stands, and `created` is true only when GitHub
+  answered this request's opening (016 research D87). INV-COD-25 is restated.
+- **Regression tests**: `test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one`
+  (a race, an error after the opening, a dropped connection, GitHub going away, and a failure
+  before the opening that the second look cannot settle), and the request asked again in
+  `test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order`,
+  which now checks that GitHub is not asked to open another.
+- **Guard**: M-COD25-18 to M-COD25-21 (the race refused, the lost answer kept as a failure, a
+  second look that finds none answering nothing, and the open pull request answered as created).
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1968,11 +2031,12 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1049 invariant test cases against the real production code (163 invariants,
-  16 contexts), 1159 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 9 minutes on 4 cores
-  (471 seconds as an unprivileged user for the 1660 after steering of coding Runs on
-  2026-12-20, while the kill list ran beside them, 495 seconds for the 1646 after approve mode
+- **Verified offline**: 1052 invariant test cases against the real production code (163 invariants,
+  16 contexts), 1167 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
+  (553 seconds as an unprivileged user for the 1665 after the safe repeats of the coding
+  agent's outside calls on 2026-12-20, while the kill list ran beside them, 471 seconds for the 1660 after steering of coding Runs the
+  same day, while the kill list ran beside them, 495 seconds for the 1646 after approve mode
   the same day, 497 seconds for the 1629 after coding calls on every worker the same day, while
   the kill list ran beside them, 487 seconds for the 1628 after the Anthropic
   Messages API the same day, 437 seconds for the 1581 after the Responses API on 2026-12-19,
@@ -1992,9 +2056,10 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 33 minutes (1960 seconds for the 1159
-  mutants after steering of coding Runs, all killed, as an unprivileged user with three
-  jobs; 1858 seconds for the 1133 mutants after approve mode, all killed, the same way; 1996
+  seconds for 931 on 2026-12-15) and the kill list 11 to 37 minutes (2224 seconds for the 1167
+  mutants after the safe repeats of the coding agent's outside calls, all killed, as an
+  unprivileged user with three jobs; 1960 seconds for the 1159 mutants after steering of coding
+  Runs, all killed, the same way; 1858 seconds for the 1133 mutants after approve mode, all killed, the same way; 1996
   seconds for the 1101
   mutants after coding calls on every worker, all killed, as an unprivileged user with three
   jobs while the suite and Core's unit tests shared the machine for part of the run; 1860
