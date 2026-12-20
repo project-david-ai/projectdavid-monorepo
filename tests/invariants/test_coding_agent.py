@@ -185,8 +185,11 @@ def _bundle(db, make, *, mode="build", agent_mode=True, declared=True):
     return _Bundle(owner=owner, thread=thread, assistant=assistant, run=run)
 
 
-def _play(db, bundle, script, *, agent_mode=True):
-    """Run the real engine over ``script``; returns (frames, run as stored, engine)."""
+def _play(db, bundle, script, *, agent_mode=True, on_frame=None):
+    """Run the real engine over ``script``; returns (frames, run as stored, engine).
+
+    ``on_frame`` sees each frame as the stream gives it, while the engine waits for the next.
+    """
     attrs = {"script": list(script), "played": []}
     engine = type("ScriptedEngine", (_engine_class(),), attrs)(
         assistant_id=bundle.assistant.id,
@@ -205,6 +208,8 @@ def _play(db, bundle, script, *, agent_mode=True):
             bundle.thread.id, None, bundle.run.id, bundle.assistant.id, "model-x"
         ):
             frames.append(json.loads(frame))
+            if on_frame is not None:
+                on_frame(frames[-1])
 
     asyncio.run(go())
     db.expire_all()
@@ -958,6 +963,507 @@ def test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answer
     told = [m.content for m in _tool_messages(db, bundle.thread.id)]
     assert told == ["hello\n[exit code: 0]", "     1\tprint('hi')\n"]
     assert _status(run) == "completed"
+
+
+# --- INV-COD-27: approve mode, each change waits for its owner's yes ------------------------------
+
+
+def _approve_play(db, bundle, script, decide, monkeypatch, *, seconds=30):
+    """Play ``script`` in approve mode, the owner deciding each call that waits.
+
+    ``decide(frame)`` returns ``approve``, ``decline`` or None (no decision: the wait runs out,
+    after ``seconds``). Before the decision, what Core holds of the waiting call is noted:
+    the Run's status, the Action's status and result, and Core's answer to a token for it.
+    """
+    from src.api.entities_api.services import coding_approval
+
+    monkeypatch.setattr(coding_approval, "approval_seconds", lambda environ=None: seconds)
+    waiting: list = []
+
+    def on_frame(frame):
+        if frame.get("type") != "coding_approval":
+            return
+        db.expire_all()
+        action = db.get(Action, frame["action_id"])
+        epoch = db.execute(
+            select(RunExecutionEpoch)
+            .where(RunExecutionEpoch.run_id == bundle.run.id)
+            .order_by(RunExecutionEpoch.epoch_number.desc())
+            .limit(1)
+        ).scalar_one()
+        waiting.append(
+            SimpleNamespace(
+                frame=frame,
+                run_status=_status(db.get(Run, bundle.run.id)),
+                action_status=action.status,
+                result=dict(action.result or {}),
+                admitted=_admit(_claims(bundle.run.id, epoch.id, action.id)),
+            )
+        )
+        decision = decide(frame)
+        if decision is not None:
+            told = coding_approval.decide(action.id, bundle.owner.id, decision)
+            waiting[-1].decided = told
+
+    frames, run, engine = _play(db, bundle, script, on_frame=on_frame)
+    return frames, run, waiting
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from src.api.entities_api.services import coding_approval
+
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+    command = f"rm -rf build/{COMMAND_CANARY}"
+    frames, run, waiting = _approve_play(
+        db,
+        bundle,
+        [
+            (
+                "calls",
+                [
+                    ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
+                    ("terminal", {"command": command}),
+                ],
+            ),
+            ("answer",),
+        ],
+        lambda frame: "approve",
+        monkeypatch,
+    )
+
+    # the view ran at once; the command waited, alone, for its owner's yes
+    (wait,) = waiting
+    assert [call.tool for call in double.calls] == ["file_editor", "terminal"]
+    view, shell = [db.get(Action, call.claims["action_id"]) for call in double.calls]
+    assert wait.frame["action_id"] == shell.id
+    coding = _coding_frames(frames)
+    kinds = [f["type"] for f in coding]
+    assert kinds.count("coding_approval") == 1
+    asked = kinds.index("coding_approval")
+    assert coding[asked - 1]["type"] == "coding_call"
+    assert coding[asked - 1]["action_id"] == shell.id
+    assert coding[asked - 1]["mode"] == "approve"
+    # the frame tells its owner what the call would do, and how long it waits
+    assert {
+        key: wait.frame[key]
+        for key in ("run_id", "action_id", "tool", "operation", "command", "seconds")
+    } == {
+        "run_id": run.id,
+        "action_id": shell.id,
+        "tool": "terminal",
+        "operation": "command",
+        "command": command,
+        "seconds": 30,
+    }
+    # while it waited, the Run waited for its client, the call was marked as waiting, and
+    # Core refused the call
+    assert wait.run_status == "action_required"
+    assert wait.action_status == "pending"
+    assert wait.result == {"operation": "command", "approval": "required"}
+    assert wait.admitted == ("denied", 403)
+    assert wait.decided == {"action_id": shell.id, "decision": "approved"}
+
+    # once approved, it ran in a build session, like the view
+    assert [call.admitted["mode"] for call in double.calls] == ["build", "build"]
+    assert view.status == shell.status == "completed"
+    assert "approval" not in view.result
+    assert shell.result == {
+        "operation": "command",
+        "outcome": "ok",
+        "exit_code": 0,
+        "output_chars": len("hello\n[exit code: 0]"),
+        "truncated": False,
+        "duration_ms": 7,
+        "approval": "approved",
+    }
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == ["     1\tprint('hi')\n", "hello\n[exit code: 0]"]
+    assert _status(run) == "completed"
+
+    # the ledger keeps the decision, before the call's end, and none of its content
+    events = _events(db, run.id)
+    decided = [e for e in events if e.event_type == v.CODING_CALL_DECIDED]
+    assert [e.details for e in decided] == [
+        {"tool_name": "terminal", "outcome": "approved", "operation": "command"}
+    ]
+    assert decided[0].action_id_snapshot == shell.id
+    finished = [e.id for e in events if e.event_type == v.CODING_CALL_FINISHED]
+    assert finished[0] < decided[0].id < finished[1]
+    assert COMMAND_CANARY not in _stored(db)
+    # a decision is taken once
+    assert answer(coding_approval.decide, shell.id, bundle.owner.id, "decline") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.parametrize("decision", ["decline", None])
+def test_a_call_that_is_declined_or_not_decided_in_time_never_runs(
+    db, make, sandbox, no_pause, monkeypatch, decision
+):
+    from projectdavid_common.validation import StatusEnum
+
+    from src.api.entities_api.services import coding_approval
+    from src.api.entities_api.services.runs_service import RunService
+
+    written: list = []
+    write = RunService.update_run_status
+
+    def recorded(self, run_id, new_status, **kwargs):
+        written.append(new_status)
+        return write(self, run_id, new_status, **kwargs)
+
+    monkeypatch.setattr(RunService, "update_run_status", recorded)
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+    path = f"/workspace/{PATH_CANARY}.py"
+    frames, run, waiting = _approve_play(
+        db,
+        bundle,
+        [
+            (
+                "call",
+                "file_editor",
+                {"command": "create", "path": path, "file_text": CONTENT_CANARY},
+            ),
+            ("answer",),
+        ],
+        lambda frame: decision,
+        monkeypatch,
+        seconds=0 if decision is None else 30,
+    )
+
+    outcome = "declined" if decision else "expired"
+    (wait,) = waiting
+    # the frame showed the change it would make
+    assert wait.frame["path"] == path and wait.frame["file_text"] == CONTENT_CANARY
+    # nothing reached the sandbox
+    assert double.calls == []
+    action = db.get(Action, wait.frame["action_id"])
+    assert action.status == ("cancelled" if decision else "expired")
+    assert action.result == {
+        "operation": "create",
+        "outcome": outcome,
+        "output_chars": 0,
+        "truncated": False,
+        "duration_ms": 0,
+        "approval": outcome,
+    }
+    # the model is told in fixed words, and the Run goes on
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == [
+        (
+            coding_approval.TEXT_DECLINED
+            if decision
+            else coding_approval.TEXT_NOT_DECIDED
+        )
+    ]
+    result = next(f for f in _coding_frames(frames) if f["type"] == "coding_result")
+    assert result["outcome"] == outcome and result["action_id"] == action.id
+    assert _status(run) == "completed"
+    # the Run waited for its client during the wait only (after the worker left it waiting
+    # for the turn's answers), and worked again after it
+    first = written.index(StatusEnum.pending_action.value)
+    assert written[first : first + 3] == [
+        StatusEnum.pending_action.value,
+        StatusEnum.pending_action.value,
+        StatusEnum.in_progress.value,
+    ]
+    assert written[-1] == StatusEnum.completed.value
+    events = _events(db, run.id)
+    assert [
+        e.details["outcome"]
+        for e in events
+        if e.event_type == v.CODING_CALL_FINISHED
+    ] == [outcome]
+    assert [
+        e.details for e in events if e.event_type == v.CODING_CALL_DECIDED
+    ] == (
+        [{"tool_name": "file_editor", "outcome": "declined", "operation": "create"}]
+        if decision
+        else []
+    )
+    stored = _stored(db)
+    assert CONTENT_CANARY not in stored and PATH_CANARY not in stored
+    # a decision after the end of the wait changes nothing
+    assert answer(
+        coding_approval.decide, action.id, bundle.owner.id, "approve"
+    ) == (409, coding_approval.TEXT_NOT_WAITING)
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services import coding_approval
+
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+
+    def cancel(frame):
+        _set(db, Run, bundle.run.id, status=StatusEnum.cancelled)
+        return None
+
+    started = time.monotonic()
+    with pytest.raises(asyncio.CancelledError):
+        _approve_play(
+            db,
+            bundle,
+            [("call", "terminal", {"command": "make"}), ("answer",)],
+            cancel,
+            monkeypatch,
+            seconds=5,
+        )
+    # the engine stopped at once, not when the wait ran out, and nothing ran
+    assert time.monotonic() - started < 4
+    assert double.calls == []
+    db.expire_all()
+    (action,) = db.execute(select(Action).where(Action.run_id == bundle.run.id)).scalars()
+    assert action.result == {"operation": "command", "approval": "required"}
+    assert _status(db.get(Run, bundle.run.id)) == "cancelled"
+    # and its call can no longer be approved
+    assert answer(coding_approval.decide, action.id, bundle.owner.id, "approve") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.invariant("INV-COD-05")
+def test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes(db, make):
+    from src.api.entities_api.services.actions_service import ActionService
+
+    bundle = _admission_bundle(db, make, mode="approve")
+    run, session, action = bundle.run, bundle.session, bundle.action
+    claims = _claims(run.id, session.epoch_id, action.id)
+    service = ActionService()
+
+    def approval(state):
+        service.update_action_status(
+            action.id,
+            validator.ActionUpdate(
+                status="pending",
+                result={"operation": "command", "approval": state},
+            ),
+            harness_epoch_id=session.epoch_id,
+        )
+
+    # a command without a yes, waiting, declined or expired, never reaches its session
+    assert _admit(claims) == ("denied", 403)
+    for state in ("required", "declined", "expired"):
+        approval(state)
+        assert _admit(claims) == ("denied", 403), state
+    # with its owner's yes, it runs in a build session: the sandbox knows plan and build only
+    approval("approved")
+    admitted = _admit(claims)
+    assert admitted["action_id"] == action.id and admitted["mode"] == "build"
+
+    # a view needs no yes
+    view = service.create_action(
+        validator.ActionCreate(
+            tool_name="file_editor",
+            run_id=run.id,
+            tool_call_id="call_view",
+            function_args={"operation": "view"},
+        ),
+        harness_epoch_id=session.epoch_id,
+    )
+    assert _admit(_claims(run.id, session.epoch_id, view.id))["mode"] == "build"
+
+    # and build mode asks for none
+    built = _admission_bundle(db, make)
+    assert _admit(
+        _claims(built.run.id, built.session.epoch_id, built.action.id)
+    )["mode"] == "build"
+
+
+def _waiting_call(db, make, *, mode="approve"):
+    """An approve-mode Run whose attempt waits for its owner's decision on a command."""
+    from src.api.entities_api.services.actions_service import ActionService
+
+    bundle = _admission_bundle(db, make, mode=mode)
+    ActionService().update_action_status(
+        bundle.action.id,
+        validator.ActionUpdate(
+            status="pending", result={"operation": "command", "approval": "required"}
+        ),
+        harness_epoch_id=bundle.session.epoch_id,
+    )
+    return bundle
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it(
+    db, make
+):
+    actions_router = importlib.import_module(
+        "src.api.entities_api.routers.actions_router"
+    )
+    from src.api.entities_api.services import coding_approval
+
+    def decide(action_id, caller, decision="approve"):
+        return answer(
+            actions_router.decide_coding_call,
+            action_id,
+            actions_router.CodingDecision(decision=decision),
+            auth_key=principal(caller.id),
+            asked=(action_id,),
+        )
+
+    bundle = _waiting_call(db, make)
+    action = bundle.action
+    not_found = (404, coding_approval.TEXT_NOT_FOUND)
+    # another tenant is told what a missing call tells
+    assert decide(action.id, make.user()) == not_found
+    assert decide("act_missing", bundle.owner) == not_found
+    # the owner decides, once
+    assert decide(action.id, bundle.owner) == (
+        None,
+        {"action_id": action.id, "decision": "approved"},
+    )
+    db.expire_all()
+    assert coding_approval.state(db.get(Action, action.id)) == "approved"
+    assert decide(action.id, bundle.owner, "decline") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+    events = [
+        e for e in _events(db, bundle.run.id) if e.event_type == v.CODING_CALL_DECIDED
+    ]
+    assert [(e.action_id_snapshot, e.details) for e in events] == [
+        (
+            action.id,
+            {"tool_name": "terminal", "outcome": "approved", "operation": "command"},
+        )
+    ]
+
+    # only a call that waits is decided: not one of a build-mode Run, not one that does not
+    # wait, not one of a Run that ended
+    forged = _waiting_call(db, make, mode="build")
+    assert decide(forged.action.id, forged.owner) == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+    idle = _admission_bundle(db, make, mode="approve")
+    assert decide(idle.action.id, idle.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    ended = _waiting_call(db, make)
+    from projectdavid_orm.enums import StatusEnum
+
+    _set(db, Run, ended.run.id, status=StatusEnum.cancelled)
+    assert decide(ended.action.id, ended.owner) == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+    # nor a call whose Action has ended, nor a function of the Run that is not a coding call,
+    # whatever their results say
+    over = _waiting_call(db, make)
+    _set(db, Action, over.action.id, status="failed")
+    assert decide(over.action.id, over.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    from src.api.entities_api.services.actions_service import ActionService
+
+    function = _open_action(over, over.session, "get_weather", "call_w")
+    ActionService().update_action_status(
+        function.id,
+        validator.ActionUpdate(status="pending", result={"approval": "required"}),
+        harness_epoch_id=over.session.epoch_id,
+    )
+    assert decide(function.id, over.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    # an owner under erasure decides nothing
+    erased = _waiting_call(db, make)
+    make.receipt(erased.owner, "pending")
+    assert decide(erased.action.id, erased.owner)[0] == 409
+    db.expire_all()
+    assert coding_approval.state(db.get(Action, erased.action.id)) == "required"
+
+    # the end of a wait that ran out and a decision cannot both win
+    late = _waiting_call(db, make)
+    assert coding_approval.close_wait(late.action.id) == "expired"
+    assert decide(late.action.id, late.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    early = _waiting_call(db, make)
+    assert decide(early.action.id, early.owner, "decline")[0] is None
+    assert coding_approval.close_wait(early.action.id) == "declined"
+    db.expire_all()
+    assert coding_approval.state(db.get(Action, early.action.id)) == "declined"
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_coding_call_is_never_a_clients_to_run_or_to_write(db, make):
+    actions_router = importlib.import_module(
+        "src.api.entities_api.routers.actions_router"
+    )
+    from src.api.entities_api.services import actions_service
+
+    bundle = _waiting_call(db, make)
+    owner = principal(bundle.owner.id)
+    # the call that waits is not handed to a client's tool runner
+    assert (
+        actions_service.ActionService().get_pending_actions(
+            bundle.run.id, user_id=bundle.owner.id
+        )
+        == []
+    )
+    assert answer(
+        actions_router.get_pending_actions, bundle.run.id, auth_key=owner
+    ) == (None, [])
+    # and its owner can neither write it nor delete it: approving takes the decision route
+    approved = validator.ActionUpdate(
+        status="pending", result={"operation": "command", "approval": "approved"}
+    )
+    refused = (409, actions_service.TEXT_CODING_CALL)
+    assert (
+        answer(
+            actions_router.update_action_status,
+            bundle.action.id,
+            approved,
+            auth_key=owner,
+        )
+        == refused
+    )
+    assert (
+        answer(actions_router.delete_action, bundle.action.id, auth_key=owner)
+        == refused
+    )
+    db.expire_all()
+    assert db.get(Action, bundle.action.id).result == {
+        "operation": "command",
+        "approval": "required",
+    }
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.invariant("INV-COD-09")
+def test_approve_mode_offers_builds_tools_and_says_each_change_waits(db, make):
+    from src.api.entities_api.services import coding_approval
+
+    bundle = _bundle(db, make, mode="approve")
+    coding = coding_tool.run_declaration(bundle.run)
+    assert coding["mode"] == "approve"
+    system = _context(db, bundle, coding=coding)[0]
+    offered = _offered(system)
+    assert offered["file_editor"]["parameters"]["properties"]["command"]["enum"] == [
+        "view",
+        "create",
+        "str_replace",
+        "insert",
+        "undo_edit",
+    ]
+    assert "approve mode" in system["content"]
+    assert "runs only after the user approves it" in system["content"]
+
+    # the wait is bounded: ten minutes unless the operator says otherwise, within its bounds
+    seconds = coding_approval.approval_seconds
+    assert seconds({}) == 600
+    assert seconds({"CODING_APPROVAL_SECONDS": "90"}) == 90
+    assert seconds({"CODING_APPROVAL_SECONDS": "1"}) == 10
+    assert seconds({"CODING_APPROVAL_SECONDS": "86400"}) == 3600
+    assert seconds({"CODING_APPROVAL_SECONDS": "soon"}) == 600
 
 
 # --- INV-COD-07: an unknown outcome is never executed again -------------------------------------

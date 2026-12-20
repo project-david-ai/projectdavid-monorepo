@@ -1977,11 +1977,11 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       The coding tool is offered and executed only for an Agent Mode Run whose own snapshot
-      declares it with an explicit mode, plan or build. The Assistant's routes refuse, in fixed
+      declares it with an explicit mode, plan, build or approve. The Assistant's routes refuse, in fixed
       words, a declaration without a mode, with a field or an environment that is unknown, with
       network that the deployment does not allow its owner (INV-COD-14) or with hosts that are not
       exact names, too many or denied, with git that the deployment does not allow its owner or
-      outside build mode (INV-COD-19), made twice, beside a function named terminal or
+      outside build and approve mode (INV-COD-19), made twice, beside a function named terminal or
       file_editor, or on an Assistant that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or
       change it. The two definitions, the instruction block and the dispatcher's authorisation of
       the two names come from the Run's snapshot alone, so a Run without the declaration is offered
@@ -2077,8 +2077,9 @@ invariants:
       A call is admitted only while its attempt is the Run's newest, its lease is held and its
       Run is in progress, checked under the Run's row lock with values from the Run, never from
       the request; since a worker leaves a turn with calls waiting for their answers, the attempt
-      puts its Run back in progress before each call, through the writer that refuses a
-      superseded attempt and a cancelled Run. The first call of a newer attempt closes the older
+      puts its Run back in progress before each call (after the owner's yes for a call that
+      waits for one, INV-COD-27), through the writer that refuses a superseded attempt and a
+      cancelled Run. The first call of a newer attempt closes the older
       attempt's session first, and a call of a superseded or ended attempt executes nothing and
       closes its session. An owner has at most the configured number of live sessions.
     status: enforced
@@ -2374,7 +2375,7 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       A session reaches a repository with a credential only when its Run's snapshot declares git
-      `fetch` or `push` in build mode, the operator's switch is on, the owner is permitted, the
+      `fetch` or `push` in build or approve mode, the operator's switch is on, the owner is permitted, the
       owner's account is linked, the thread is bound to a repository and the workspace is that
       repository's clone, all read at each admission; a session whose git has changed by its next
       call is closed before that call runs, and one that asked for git and has none says so after
@@ -2589,6 +2590,39 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/git.py::policy
       - apps/core/src/api/sandbox/services/coding/transfer_guest.py::do_clone
       - apps/core/src/api/sandbox/routers/coding.py::CloneRequest
+  - id: INV-COD-27
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A Run whose snapshot declares the coding tool in approve mode is offered build mode's tools
+      and works in a build session, and each of its calls but a view runs only after its owner said
+      yes: until then the call's Action is marked as waiting, the Run waits for its client, the
+      owner's stream is told what the call would do and for how long it waits, and Core's
+      admission refuses the call whatever the engine does. Only the owner of the call's Run
+      decides, once, while the call waits and the Run has not ended, and an owner under erasure
+      decides nothing; another tenant is told what a missing call tells; the decision is kept on
+      the call's Action and recorded in the Run's ledger with the call's tool and operation and
+      nothing of its content. The wait is bounded by the operator's setting, and a wait that runs
+      out and a decision cannot both win; a Run cancelled while its call waits stops waiting at
+      once. A call that is declined, or that nobody decided in time, never reaches the sandbox: its
+      Action ends cancelled or expired with that outcome, the model is told so in a fixed text, and
+      the Run works on. A coding call is never handed to a client's tool runner, and no owner
+      writes or deletes one through the Action routes.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_approval.py::needs_approval
+      - apps/core/src/api/entities_api/services/coding_approval.py::refused_at_admission
+      - apps/core/src/api/entities_api/services/coding_approval.py::decide
+      - apps/core/src/api/entities_api/services/coding_approval.py::close_wait
+      - apps/core/src/api/entities_api/services/coding_approval.py::approval_seconds
+      - apps/core/src/api/entities_api/services/coding_tool.py::session_mode
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_coding_decision
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_not_run
+      - apps/core/src/api/entities_api/routers/actions_router.py::decide_coding_call
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
   - id: PI-16
     kind: process
     context: coding

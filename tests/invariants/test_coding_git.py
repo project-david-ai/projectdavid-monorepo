@@ -2334,6 +2334,8 @@ def test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in
 
     assert refusal({"mode": "build", "git": "push"}) is None
     assert refusal({"mode": "build", "git": "fetch"}) is None
+    # approve mode's commands, a push among them, each wait for their owner's yes (INV-COD-27)
+    assert refusal({"mode": "approve", "git": "push"}) is None
     assert refusal({"mode": "plan", "git": "push"}) == coding_git.TEXT_BUILD
     assert refusal({"mode": "plan", "git": "fetch"}) == coding_git.TEXT_BUILD
     for level in ("admin", "write", "", None, True, ["push"]):
@@ -2369,6 +2371,12 @@ def test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in
     assert "git" not in coding_tool.declaration([{"type": "coding", "mode": "build"}])
     assert "git" not in coding_tool.declaration(
         [{"type": "coding", "mode": "plan", "git": "push"}]
+    )
+    assert (
+        coding_tool.declaration([{"type": "coding", "mode": "approve", "git": "push"}])[
+            "git"
+        ]
+        == "push"
     )
 
 

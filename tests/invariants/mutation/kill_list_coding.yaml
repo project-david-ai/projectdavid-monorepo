@@ -73,7 +73,7 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "    if entry.get(\"mode\") != \"build\":\n        return TEXT_BUILD\n"
+      - find: "    if entry.get(\"mode\") not in GIT_MODES:\n        return TEXT_BUILD\n"
         replace: ""
     tests: [test_coding_git.py::test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in_build_mode]
     rationale: "A plan-mode coding declaration may ask for git."
@@ -82,10 +82,19 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "    if not owner_permitted(config, owner_id):\n        return TEXT_NOT_ENABLED\n    if entry.get(\"mode\") != \"build\":"
-        replace: "    if entry.get(\"mode\") != \"build\":"
+      - find: "    if not owner_permitted(config, owner_id):\n        return TEXT_NOT_ENABLED\n    if entry.get(\"mode\") not in GIT_MODES:"
+        replace: "    if entry.get(\"mode\") not in GIT_MODES:"
     tests: [test_coding_git.py::test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in_build_mode]
     rationale: "A declaration asks for git where the operator does not permit its owner."
+
+  - id: M-COD01-10
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "GIT_MODES = (\"build\", \"approve\")\n"
+        replace: "GIT_MODES = (\"build\",)\n"
+    tests: [test_coding_git.py::test_a_declaration_asks_for_git_only_where_the_operator_permits_its_owner_in_build_mode]
+    rationale: "An approve-mode declaration may not ask for git, so its Run cannot push its branch."
 
   - id: M-COD02-01
     invariant: INV-COD-02
@@ -328,7 +337,7 @@ mutants:
     invariant: INV-COD-05
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)\n"
+      - find: "        await self._native_exec.update_run_status(\n            run_id,\n            StatusEnum.pending_action.value if waits else StatusEnum.in_progress.value,\n        )\n"
         replace: ""
     tests: [test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers]
     rationale: The attempt runs its coding calls with the Run left waiting for their answers, so Core's admission refuses every call on every worker (GAP-56).
@@ -337,8 +346,8 @@ mutants:
     invariant: INV-COD-05
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)\n"
-        replace: "        await self._native_exec.update_run_status(run_id, StatusEnum.pending_action.value)\n"
+      - find: "            StatusEnum.pending_action.value if waits else StatusEnum.in_progress.value,\n"
+        replace: "            StatusEnum.pending_action.value,\n"
     tests: [test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers]
     rationale: The attempt marks its Run as waiting for its client before each coding call, so Core's admission refuses the call (GAP-56).
 
@@ -445,7 +454,7 @@ mutants:
     invariant: INV-COD-09
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "    commands = EDITOR_COMMANDS[\"build\" if mode == \"build\" else \"plan\"]\n"
+      - find: "    commands = EDITOR_COMMANDS[session_mode(mode)]\n"
         replace: "    commands = EDITOR_COMMANDS[\"build\"]\n"
     tests: [test_coding_agent.py::test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode]
     rationale: A plan-mode Run is offered the editing commands.
@@ -2555,6 +2564,305 @@ mutants:
         replace: ""
     tests: [test_coding_git.py::test_a_session_whose_git_changes_is_closed_before_its_call_runs]
     rationale: "A session whose git host changed keeps running with its old git configuration."
+
+  - id: M-COD27-01
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        and coding.get(\"mode\") == APPROVE\n"
+        replace: "        and coding.get(\"mode\") == \"never\"\n"
+    tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
+    rationale: "No call of an approve-mode Run waits for its owner: each is sent to its session without a yes, and only Core's admission stands between it and the sandbox."
+
+  - id: M-COD27-02
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        and coding_tool.operation(tool, arguments) != \"view\"\n"
+        replace: "        and True\n"
+    tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
+    rationale: "A view waits for its owner's yes like a change, so reading a file needs a decision."
+
+  - id: M-COD27-03
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "    return operation != \"view\" and state(action) != APPROVED\n"
+        replace: "    return False\n"
+    tests:
+      - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+    rationale: "Core's admission lets an approve-mode call reach its session without its owner's yes, so an engine that does not wait runs every change."
+
+  - id: M-COD27-04
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "    return operation != \"view\" and state(action) != APPROVED\n"
+        replace: "    return state(action) != APPROVED\n"
+    tests:
+      - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+    rationale: "Core's admission refuses a view that nobody approved, so an approve-mode Run cannot read its workspace."
+
+  - id: M-COD27-05
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if coding_approval.refused_at_admission(coding, action):\n"
+        replace: "        if False:\n"
+    tests:
+      - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+    rationale: "Core's admission never asks whether an approve-mode call was approved, so a call reaches its session without its owner's yes."
+
+  - id: M-COD27-06
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "WRITE_MODES = (\"build\", APPROVE)\n"
+        replace: "WRITE_MODES = (\"build\",)\n"
+    tests:
+      - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
+      - test_coding_agent.py::test_approve_mode_offers_builds_tools_and_says_each_change_waits
+    rationale: "Approve mode works in a plan session with plan's tools, so no change is ever offered or made, approved or not."
+
+  - id: M-COD27-07
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        if run is None or action is None or run.user_id != user_id:\n"
+        replace: "        if run is None or action is None:\n"
+    tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
+    rationale: "Any tenant who learns a call's id approves or declines another tenant's waiting call."
+
+  - id: M-COD27-08
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            or state(action) != REQUIRED\n"
+        replace: "            or state(action) is None\n"
+    tests:
+      - test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+    rationale: "A call is decided again after its decision, or after its wait ran out, so a declined or expired call can still be approved."
+
+  - id: M-COD27-09
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            or coding.get(\"mode\") != APPROVE\n"
+        replace: "            or False\n"
+    tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
+    rationale: "A call of a Run that is not in approve mode, whose Action says it waits, is approved through the decision route."
+
+  - id: M-COD27-10
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            or recorder.status_text(run.status) in v.TERMINAL_RUN_STATUSES\n"
+        replace: ""
+    tests:
+      - test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it
+      - test_coding_agent.py::test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing
+    rationale: "A call of a Run that ended is still approved, and the ledger of an ended Run gains a decision."
+
+  - id: M-COD27-11
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            or action.tool_name not in coding_tool.CODING_TOOL_NAMES\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
+    rationale: "An Action that is not a coding call, whose result a client wrote, is decided through the coding call's route."
+
+  - id: M-COD27-12
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            or recorder.status_text(action.status) in v.TERMINAL_ACTION_STATUSES\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
+    rationale: "A call whose Action already ended is approved after its end."
+
+  - id: M-COD27-13
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        require_mutable_user(db, user_id)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
+    rationale: "An owner whose erasure has begun still decides calls, so a Run of an account being erased goes on changing its workspace."
+
+  - id: M-COD27-14
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        if epoch is not None:\n"
+        replace: "        if False:\n"
+    tests:
+      - test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+    rationale: "A decision leaves no trace in the Run's ledger, so nobody can say who let a change run."
+
+  - id: M-COD27-15
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "DECISIONS = {\"approve\": APPROVED, \"decline\": DECLINED}\n"
+        replace: "DECISIONS = {\"approve\": APPROVED, \"decline\": APPROVED}\n"
+    tests: [test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs]
+    rationale: "Declining a call approves it, so the change that its owner refused runs."
+
+  - id: M-COD27-16
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        if found in (APPROVED, DECLINED):\n            db.rollback()\n            return found\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
+    rationale: "A decision that came just before the wait ran out is overruled: the call is told expired although its owner decided."
+
+  - id: M-COD27-17
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            result[\"approval\"] = EXPIRED\n"
+        replace: "            result[\"approval\"] = REQUIRED\n"
+    tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
+    rationale: "A wait that ran out leaves its call waiting, so a decision after the end is accepted for a call that the model was told did not run."
+
+  - id: M-COD27-18
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "    return min(max(seconds, MIN_SECONDS), MAX_SECONDS)\n"
+        replace: "    return seconds\n"
+    tests: [test_coding_agent.py::test_approve_mode_offers_builds_tools_and_says_each_change_waits]
+    rationale: "The wait for a decision has no bounds: an operator's setting holds a Run and its session for days, or ends every wait at once."
+
+  - id: M-COD27-19
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                return await asyncio.to_thread(coding_approval.close_wait, action_id)\n"
+        replace: "                return coding_approval.APPROVED\n"
+    tests: [test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs]
+    rationale: "A call that nobody decided in time is taken as approved and runs."
+
+  - id: M-COD27-20
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            await self._native_exec.update_run_status(\n                run_id, StatusEnum.in_progress.value\n            )\n"
+        replace: ""
+    tests:
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+      - test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs
+    rationale: "The Run still waits for its client after the wait, so Core's admission refuses the approved call and the attempt cannot go on."
+
+  - id: M-COD27-21
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            StatusEnum.pending_action.value if waits else StatusEnum.in_progress.value,\n"
+        replace: "            StatusEnum.in_progress.value,\n"
+    tests:
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+      - test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs
+    rationale: "The Run shows as working while a call waits, so a client that watches the Run's status never learns that it waits for a decision."
+
+  - id: M-COD27-22
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    **self._proposed(tool, arguments, limit),\n"
+        replace: ""
+    tests:
+      - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
+      - test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs
+    rationale: "The owner is asked to decide without being shown the command or the change that would run."
+
+  - id: M-COD27-23
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                await self._native_exec.update_action_status(\n                    action_id,\n                    StatusEnum.pending.value,\n                    result={\"operation\": operation, \"approval\": approval},\n                )\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
+    rationale: "The call's Action never says that it waits, so its owner's decision is refused and every call of the Run ends expired."
+
+  - id: M-COD27-24
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            await self._native_exec.assert_execution_active(run_id)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing]
+    rationale: "A Run cancelled while its call waits holds its session until the wait runs out."
+
+  - id: M-COD27-25
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "    coding_approval.DECLINED: coding_approval.TEXT_DECLINED,\n"
+        replace: "    coding_approval.DECLINED: coding_approval.TEXT_NOT_DECIDED,\n"
+    tests: [test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs]
+    rationale: "The model is told that nobody decided a call that its owner declined, and asks again for what was refused."
+
+  - id: M-COD27-26
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    StatusEnum.cancelled.value\n"
+        replace: "                    StatusEnum.completed.value\n"
+    tests: [test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs]
+    rationale: "A declined call's Action says completed, as if the call had run."
+
+  - id: M-COD27-27
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            if approval != coding_approval.APPROVED:\n"
+        replace: "            if approval == coding_approval.DECLINED:\n"
+    tests: [test_coding_agent.py::test_a_call_that_is_declined_or_not_decided_in_time_never_runs]
+    rationale: "A call whose wait ran out goes on to run without its owner's yes."
+
+  - id: M-COD27-28
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if waits:\n            facts[\"approval\"] = coding_approval.APPROVED\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
+    rationale: "An approved call's Action does not say that it was approved, so its facts look like a build-mode call's."
+
+  - id: M-COD27-29
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                if action.tool_name not in harness_vocabulary.CODING_TOOL_NAMES\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_coding_call_is_never_a_clients_to_run_or_to_write]
+    rationale: "A waiting coding call is listed as a pending Action, so a client's tool runner picks it up and answers it as its own function."
+
+  - id: M-COD27-30
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            raise HTTPException(status_code=409, detail=TEXT_CODING_CALL)\n"
+        replace: "            return\n"
+    tests: [test_coding_agent.py::test_a_coding_call_is_never_a_clients_to_run_or_to_write]
+    rationale: "The owner writes a coding call's Action through the Actions route, approving it without the decision route and its ledger record."
+
+  - id: M-COD27-31
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    elif mode == APPROVE:\n"
+        replace: "    elif mode == \"never\":\n"
+    tests: [test_coding_agent.py::test_approve_mode_offers_builds_tools_and_says_each_change_waits]
+    rationale: "The model is not told that each change waits for the user's yes, and takes a declined call for a failure to retry."
 
   - id: M-PI16-01
     invariant: PI-16
