@@ -19,6 +19,7 @@ from src.api.entities_api.orchestration.tool_abi import (
     ToolCallEnvelope,
     ToolResultEnvelope,
 )
+from src.api.entities_api.services.agent_egress_client import agent_egress_run
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_registration_service import (
     McpRegistrationService,
@@ -334,14 +335,17 @@ class ConsumerToolHandlersMixin:
             getattr(self, "_batfish_owner_user_id", None) or f"run:{call.run_id}"
         )
 
-        task = asyncio.create_task(
-            self._mcp_run_session_manager().execute(
-                owner_scope=owner_scope,
-                executor=executor,
-                call=call,
-                progress_callback=progress_callback,
+        # The task, and the session it opens, carry the Run to the agent egress plane, which
+        # bounds a Run's connections (spec 017).
+        with agent_egress_run(call.run_id):
+            task = asyncio.create_task(
+                self._mcp_run_session_manager().execute(
+                    owner_scope=owner_scope,
+                    executor=executor,
+                    call=call,
+                    progress_callback=progress_callback,
+                )
             )
-        )
 
         try:
             while True:

@@ -67,6 +67,11 @@ class WebSessionCache:
         self.redis = redis
         self._tenant = tenant
 
+    @property
+    def tenant(self) -> Optional[str]:
+        """Whose view this is; None for the shared cache."""
+        return self._tenant
+
     def for_tenant(self, tenant: str) -> "WebSessionCache":
         """The same cache, seen by one tenant only (INV-AUT-16)."""
         if not isinstance(tenant, str) or not tenant:

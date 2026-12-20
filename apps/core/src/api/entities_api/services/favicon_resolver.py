@@ -1,4 +1,6 @@
-"""Optional, bounded retrieval of public website icons; never fetch page content."""
+"""Optional, bounded retrieval of public website icons; never fetch page content.
+
+Every connection is a tunnel of the agent egress plane (spec 017), as a web read's are."""
 
 import asyncio
 import base64
@@ -11,6 +13,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from PIL import Image
 
+from src.api.entities_api.services.agent_egress_client import httpx_transport
 from src.api.entities_api.services.outbound_network_policy import (
     public_address,
     resolve_addresses,
@@ -122,7 +125,7 @@ def _normalize_image(body: bytes) -> Optional[str]:
         return None
 
 
-async def _fetch_icon(url: httpx.URL) -> Optional[str]:
+async def _fetch_icon(url: httpx.URL, owner_id: Optional[str] = None) -> Optional[str]:
     address = await _resolve_public(url.host)
     if address is None:
         return None
@@ -131,9 +134,11 @@ async def _fetch_icon(url: httpx.URL) -> Optional[str]:
     # A fresh client prevents pooling across distinct hostnames sharing an IP.
     pinned = url.copy_with(host=address)
     async with httpx.AsyncClient(
+        transport=httpx_transport(
+            purpose="favicon", target=("https", url.host, 443), owner_id=owner_id
+        ),
         trust_env=False,
         follow_redirects=False,
-        verify=True,
         timeout=httpx.Timeout(DEADLINE_SECONDS),
     ) as client:
         async with client.stream(
@@ -167,7 +172,10 @@ async def _fetch_icon(url: httpx.URL) -> Optional[str]:
 
 
 async def resolve_favicon(
-    page_url: str, declared_icon: Optional[str] = None
+    page_url: str,
+    declared_icon: Optional[str] = None,
+    *,
+    owner_id: Optional[str] = None,
 ) -> Optional[str]:
     """Return inert PNG data, or None. Failure must never fail a web tool."""
     if not favicon_enabled():
@@ -176,7 +184,9 @@ async def resolve_favicon(
         url = favicon_candidate(page_url, declared_icon)
         if url is None:
             return None
-        return await asyncio.wait_for(_fetch_icon(url), timeout=DEADLINE_SECONDS)
+        return await asyncio.wait_for(
+            _fetch_icon(url, owner_id), timeout=DEADLINE_SECONDS
+        )
     except Exception:
         # No URLs or response bodies in logs; callers use the globe fallback.
         return None

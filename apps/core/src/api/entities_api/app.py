@@ -13,7 +13,7 @@ from src.api.entities_api.routers.anthropic_compat_router import (
 from src.api.entities_api.routers.openai_compat_router import (
     router as openai_compat_router,
 )
-from src.api.entities_api.services import coding_frames, coding_git
+from src.api.entities_api.services import agent_egress_client, coding_frames, coding_git
 from src.api.entities_api.services.anthropic_messages_service import anthropic_enabled
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
@@ -48,6 +48,10 @@ def create_app(init_db: bool = True) -> FastAPI:
     )
 
     app.add_middleware(RequestActivityMiddleware)
+
+    # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
+    # tenant or a model directs leave without the agent egress plane.
+    app.add_event_handler("startup", agent_egress_client.announce_mode)
 
     app.include_router(api_router, prefix="/v1")
 

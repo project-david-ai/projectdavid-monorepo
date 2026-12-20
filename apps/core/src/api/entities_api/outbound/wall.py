@@ -197,7 +197,9 @@ def refused(address: str) -> bool:
 
 
 def verify(
-    networks: tuple[str, ...] = REFUSED_NETWORKS, exceptions: tuple[str, ...] = ()
+    networks: tuple[str, ...] = REFUSED_NETWORKS,
+    exceptions: tuple[str, ...] = (),
+    own: tuple[str, ...] = (),
 ) -> None:
     """Each refused network refuses its first and last address outside the operator's private
     networks, and the addresses next to each of those still refuse, so no exception is wider
@@ -206,12 +208,18 @@ def verify(
     Whether a private network is reached also depends on a route to it, which the rules do not
     give (a rule that sends an address to the main table falls through to the refusing rules
     when that table has no route for it), so it is not checked here: an exception that does not
-    work refuses, it never opens more."""
+    work refuses, it never opens more.
+
+    ``own`` are the namespace's own addresses. The kernel's local table reaches them before any
+    rule, and no packet leaves for them, so they are not checked: one of them is the neighbour of
+    an exception when the operator's server sits beside the plane on one network (spec 017).
+    """
     allowed = [ipaddress.ip_network(network) for network in exceptions]
     refusing = [ipaddress.ip_network(network) for network in networks]
+    local = {ipaddress.ip_address(value) for value in own}
 
     def excepted(address) -> bool:
-        return any(address in network for network in allowed)
+        return address in local or any(address in network for network in allowed)
 
     for network in networks:
         net = ipaddress.ip_network(network)

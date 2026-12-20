@@ -57,6 +57,11 @@ async def _serve(app: Any) -> AsyncIterator[str]:
         sock.close()
 
 
+def _borrowed() -> Any:
+    """A client that the test never connects with: the SDK only keeps it."""
+    return object()
+
+
 def _test_server() -> MCPServer:
     server = MCPServer(name="transport-test", version="1.0.0")
 
@@ -74,7 +79,10 @@ def test_remote_streamable_http_connection_lists_and_calls_tools() -> None:
         app = server.streamable_http_app(json_response=True, stateless_http=True)
 
         async with _serve(app) as url:
-            client = RemoteMcpClient(url, read_timeout_seconds=2)
+            http_client = httpx2.AsyncClient()
+            client = RemoteMcpClient(
+                url, http_client=http_client, read_timeout_seconds=2
+            )
             assert client.connected is False
 
             async with client:
@@ -93,6 +101,7 @@ def test_remote_streamable_http_connection_lists_and_calls_tools() -> None:
                 assert result.content == [TextContent(type="text", text="hello")]
 
             assert client.connected is False
+            await http_client.aclose()
 
     asyncio.run(exercise())
 
@@ -126,10 +135,16 @@ def test_external_http_client_supplies_auth_and_remains_caller_owned() -> None:
 
 
 def test_operations_require_an_active_connection() -> None:
-    client = RemoteMcpClient("https://mcp.example.test/mcp")
+    client = RemoteMcpClient("https://mcp.example.test/mcp", http_client=_borrowed())
 
     with pytest.raises(McpClientStateError, match="not connected"):
         asyncio.run(client.list_tools())
+
+
+def test_the_client_is_always_borrowed_so_the_sdk_never_opens_its_own() -> None:
+    # Given no client, the SDK would open one of its own, around the agent egress plane.
+    with pytest.raises(TypeError):
+        RemoteMcpClient("https://mcp.example.test/mcp")  # type: ignore[call-arg]
 
 
 @pytest.mark.parametrize(
@@ -143,7 +158,7 @@ def test_operations_require_an_active_connection() -> None:
 )
 def test_remote_client_rejects_non_http_or_inline_credential_urls(url: str) -> None:
     with pytest.raises(ValueError):
-        RemoteMcpClient(url)
+        RemoteMcpClient(url, http_client=_borrowed())
 
 
 def test_sdk_timeout_and_caller_cancellation_are_not_swallowed(
@@ -180,7 +195,9 @@ def test_sdk_timeout_and_caller_cancellation_are_not_swallowed(
 
     async def exercise() -> None:
         client = RemoteMcpClient(
-            "https://mcp.example.test/mcp", read_timeout_seconds=1.25
+            "https://mcp.example.test/mcp",
+            http_client=_borrowed(),
+            read_timeout_seconds=1.25,
         )
         async with client:
             task = asyncio.create_task(client.list_tools(cursor="next"))

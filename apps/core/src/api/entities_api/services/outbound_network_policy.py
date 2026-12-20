@@ -92,16 +92,25 @@ def origin(value: str) -> tuple[str, str, int]:
         raise OutboundPolicyError("Invalid outbound endpoint") from None
 
 
-def _operator_networks(
-    target: tuple[str, str, int],
-) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
-    """Exact origin -> explicitly permitted CIDRs; never a tenant setting."""
+#: One of the operator's private MCP origins, with the networks listed for it.
+OperatorOrigin = tuple[
+    tuple[str, str, int], tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]
+]
+
+
+def operator_origins(raw: str | None = None) -> tuple[OperatorOrigin, ...]:
+    """The operator's private MCP origins, each with the networks listed for it, in the
+    setting's order; never a tenant setting. ``raw`` is the setting's value, read from the
+    environment when it is not given (Core's API, and the agent egress plane once at start).
+    """
+    if raw is None:
+        raw = os.environ.get("PROJECT_DAVID_MCP_PRIVATE_ORIGINS", "{}")
     try:
-        raw = json.loads(os.environ.get("PROJECT_DAVID_MCP_PRIVATE_ORIGINS", "{}"))
-        if not isinstance(raw, dict):
+        listed = json.loads(raw)
+        if not isinstance(listed, dict):
             raise ValueError
-        matches: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
-        for key, values in raw.items():
+        found = []
+        for key, values in listed.items():
             parsed = urlsplit(key)
             if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
                 raise ValueError
@@ -115,11 +124,41 @@ def _operator_networks(
             networks = tuple(ipaddress.ip_network(v, strict=True) for v in values)
             if any(n.prefixlen == 0 for n in networks):
                 raise ValueError
-            if configured == target:
-                matches = networks
-        return matches
+            found.append((configured, networks))
+        return tuple(found)
     except (ValueError, TypeError, OutboundPolicyError):
         raise OutboundPolicyError("Invalid operator MCP network policy") from None
+
+
+def _operator_networks(
+    target: tuple[str, str, int],
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """Exact origin -> explicitly permitted CIDRs; never a tenant setting."""
+    matches: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+    for configured, networks in operator_origins():
+        if configured == target:
+            matches = networks
+    return matches
+
+
+def wire_host(host: str) -> str:
+    """An origin's host as the agent egress plane's tunnel head names it (spec 017): ASCII,
+    with a name that is not ASCII in its IDNA form, and an IPv6 address in brackets."""
+    try:
+        host.encode("ascii")
+        ascii_host = host
+    except UnicodeEncodeError:
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise OutboundPolicyError("Invalid outbound endpoint") from None
+    return f"[{ascii_host}]" if ":" in ascii_host else ascii_host
+
+
+def wire_origin(target: tuple[str, str, int]) -> str:
+    """``scheme://host:port`` of an origin as ``origin`` normalised it, in its wire form."""
+    scheme, host, port = target
+    return f"{scheme}://{wire_host(host)}:{port}"
 
 
 def operator_address(
