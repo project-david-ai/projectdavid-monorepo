@@ -34,6 +34,14 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.84.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.83.1...common-v0.84.0) (2026-12-20)
+
+
+### Features
+
+* **common:** add the coding tool to the platform tool types ([b723e85](https://github.com/project-david-ai/projectdavid-monorepo/commit/b723e8523829034cad581b04623eb1cf87cdf3bb))
+* **core:** coding tools for Agent Mode Runs in gVisor sessions, with allow-listed downloads (coding agent phase 2) ([d06c25e](https://github.com/project-david-ai/projectdavid-monorepo/commit/d06c25ef767661b9f2817ecd53a5be1e9f12d91d))
+
 ## [0.83.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.83.0...common-v0.83.1) (2026-12-18)
 
 
