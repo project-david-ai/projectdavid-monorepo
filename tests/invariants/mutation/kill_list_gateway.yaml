@@ -1,0 +1,733 @@
+# Required mutation kill list, part 3: the outbound gateway (spec 017): the context `gateway`,
+# INV-ARC-04, and the restated rules of other contexts that spec 017 proved. Same schema as
+# kill_list.yaml, whose header describes it; read after it and kill_list_coding.yaml.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-GWY-01
+  - id: M-GWY01-01
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "            except (core.ConnectError, core.ConnectTimeout):\n                _unreachable()\n                raise\n"
+        replace: "            except (core.ConnectError, core.ConnectTimeout):\n                _unreachable()\n                return await self.inner.connect_tcp(host, port, timeout=timeout)\n"
+    tests: [test_outbound_gateway.py::test_without_the_plane_each_call_fails_as_an_unreachable_destination_and_never_connects_directly]
+    rationale: "Without the plane, Core connects to the pinned address itself: a missing or stopped plane turns the gateway off in silence."
+
+  - id: M-GWY01-02
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/favicon_resolver.py
+    edits:
+      - find: "    async with httpx.AsyncClient(\n        transport=httpx_transport(\n            purpose=\"favicon\", target=(\"https\", url.host, 443), owner_id=owner_id\n        ),\n        trust_env=False,\n"
+        replace: "    async with httpx.AsyncClient(\n        trust_env=False,\n"
+    tests:
+      - test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address
+      - test_outbound_gateway.py::test_without_the_plane_each_call_fails_as_an_unreachable_destination_and_never_connects_directly
+      - test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane
+    rationale: "The favicon resolver's client connects directly, around the plane."
+
+  - id: M-GWY01-03
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "    return (environ.get(UNSAFE_SETTING) or \"\").strip() == \"true\"\n"
+        replace: "    return (environ.get(UNSAFE_SETTING) or \"\").strip().lower() in {\"true\", \"1\", \"yes\", \"on\"}\n"
+    tests: [test_outbound_gateway.py::test_only_the_exact_unsafe_setting_connects_directly_and_core_says_so]
+    rationale: "Any value that reads as yes turns the plane off, so a setting meant for something else connects directly."
+
+  - id: M-GWY01-04
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "    if direct_mode(environ):\n        log.warning(TEXT_DIRECT)\n"
+        replace: "    if direct_mode(environ):\n        pass\n"
+    tests: [test_outbound_gateway.py::test_only_the_exact_unsafe_setting_connects_directly_and_core_says_so]
+    rationale: "Core starts with the plane off and says nothing."
+
+  - id: M-GWY01-05
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "            log.warning(\n                \"agent egress: a %s connection to %s leaves without the plane (%s)\",\n                self.purpose,\n                self.origin,\n                UNSAFE_SETTING,\n            )\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_only_the_exact_unsafe_setting_connects_directly_and_core_says_so]
+    rationale: "A direct connection leaves without its line in the log."
+
+  - id: M-GWY01-06
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "            if self.owner is None:\n                log.error(\"agent egress: a connection without an owner is refused\")\n                raise OutboundPolicyError(REFUSED_TEXT[self.purpose])\n"
+        replace: "            if self.owner is None:\n                self.owner = owner_pseudonym(\"\")\n"
+    tests: [test_outbound_gateway.py::test_a_connection_without_an_owner_or_to_a_name_is_refused_before_the_plane]
+    rationale: "A connection without an owner goes through the plane under one shared owner, outside any owner's bound."
+
+  - id: M-GWY01-07
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "            try:\n                address = str(ipaddress.ip_address(host))\n            except ValueError:\n                # The pool connects to the address that Core's policy pinned, never a name.\n                raise OutboundPolicyError(REFUSED_TEXT[self.purpose]) from None\n"
+        replace: "            address = host\n"
+    tests: [test_outbound_gateway.py::test_a_connection_without_an_owner_or_to_a_name_is_refused_before_the_plane]
+    rationale: "Core hands the plane a name to connect to, not the address that its policy pinned."
+
+  - id: M-GWY01-08
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "            run=run_id if run_id is not None else current_run(),\n"
+        replace: "            run=run_id,\n"
+    tests: [test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address]
+    rationale: "MCP and favicon tunnels carry no Run, so the plane cannot bound them per Run."
+
+  - id: M-GWY01-09
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "            if code in (b\"400\", b\"403\"):\n"
+        replace: "            if code == b\"403\":\n"
+    tests: [test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text]
+    rationale: "A head that the plane refuses as malformed reaches the caller as an unreachable destination, not as today's refusal."
+
+  - id: M-GWY01-10
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "    if core is None or not hasattr(pool, \"_network_backend\"):\n        raise OutboundPolicyError(REFUSED_TEXT[purpose])\n"
+        replace: "    if core is None or not hasattr(pool, \"_network_backend\"):\n        return transport\n"
+    tests: [test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane]
+    rationale: "A transport whose pool cannot take the plane's backend keeps its own and connects directly."
+
+  - id: M-GWY01-11
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "        http_client: AsyncClient,\n"
+        replace: "        http_client: AsyncClient | None = None,\n"
+    tests: [test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane]
+    rationale: "A remote MCP client can be built without the platform's client, and then the MCP SDK opens one of its own, around the plane."
+
+  - id: M-GWY01-12
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "def public_text(exc: BaseException, fixed: str) -> str:\n"
+        replace: "def _probe(url: str) -> Any:\n    import httpx\n\n    return httpx.AsyncClient().get(url)\n\n\ndef public_text(exc: BaseException, fixed: str) -> str:\n"
+    tests: [test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane]
+    rationale: "A module that is not on the closed list opens an HTTP client of its own."
+
+  # ---------------------------------------------------------------- INV-GWY-02
+  - id: M-GWY02-01
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    try:\n        address = ipaddress.ip_address(text)\n    except ValueError:\n        return None\n    if str(address) != text:\n        return None\n    return text, int(port)\n"
+        replace: "    return text, int(port)\n"
+    tests: [test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached]
+    rationale: "The plane takes a name, or any text, as the head's address."
+
+  - id: M-GWY02-02
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if str(address) != text:\n        return None\n    return text, int(port)\n"
+        replace: "    return str(address), int(port)\n"
+    tests: [test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached]
+    rationale: "An address in another form than Core's canonical one is accepted, so the head is not the one that Core wrote."
+
+  - id: M-GWY02-03
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    return PUBLIC if public_address(head.address) else None\n"
+        replace: "    return PUBLIC if head.purpose == \"favicon\" or public_address(head.address) else None\n"
+    tests: [test_outbound_gateway.py::test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose]
+    rationale: "A favicon tunnel reaches any address: private, loopback and the metadata service included."
+
+  - id: M-GWY02-04
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if head.scheme != \"https\":\n            return None\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte]
+    rationale: "An MCP tunnel reaches a public address over plain HTTP."
+
+  - id: M-GWY02-05
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        networks = settings.networks_of(head.origin)\n"
+        replace: "        networks = settings.mcp_networks()\n"
+    tests: [test_outbound_gateway.py::test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else]
+    rationale: "Every MCP origin reaches the networks that the operator listed for any one of them."
+
+  - id: M-GWY02-06
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if head.port != head.origin_port:\n        return None\n"
+        replace: ""
+    tests:
+      - test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte
+      - test_outbound_gateway.py::test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else
+    rationale: "A tunnel reaches another port of the address than its origin's."
+
+  - id: M-GWY02-07
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if ipaddress.ip_address(head.address).is_loopback:\n        return None  # the plane's own loopback holds nothing of any destination's\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_loopback_is_refused_even_for_an_origin_whose_listed_networks_hold_it]
+    rationale: "A listed network that holds loopback opens the plane's own loopback to MCP tunnels."
+
+  - id: M-GWY02-08
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "            writer.write(ESTABLISHED)\n"
+        replace: "            writer.write(ESTABLISHED)\n            upstream_writer.write(b\"X-Gateway: agent\\r\\n\")\n"
+    tests: [test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte]
+    rationale: "The plane adds bytes of its own to what the client sends."
+
+  - id: M-GWY02-09
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if len(names) != len(set(names)) or set(names) != CORE_HEADERS:\n        return None\n"
+        replace: "    if not CORE_HEADERS <= set(names):\n        return None\n"
+    tests: [test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached]
+    rationale: "A head with a field twice, or with a field of its own, is taken."
+
+  - id: M-GWY02-10
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if request is not None and conn.trailing_data[0]:\n            return None  # the client waits for the answer before it speaks\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached]
+    rationale: "Bytes that the client sent before the plane answered are taken with the head."
+
+  - id: M-GWY02-11
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if pinned is None or fields[b\"host\"] != where:\n"
+        replace: "    if pinned is None:\n"
+    tests: [test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached]
+    rationale: "A head whose Host names another address than its target is taken."
+
+  - id: M-GWY02-12
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if written != fields[b\"gateway-origin\"]:\n        # Only Core's own normalised form: no path, no default port left out.\n        return None\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached]
+    rationale: "An origin with a path, user information or a port left out is taken for Core's own."
+
+  - id: M-GWY02-13
+    invariant: INV-GWY-02
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if not OWNER.fullmatch(owner) or not (run == NONE or RUN.fullmatch(run)):\n"
+        replace: "    if not owner or not (run == NONE or RUN.fullmatch(run)):\n"
+    tests: [test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached]
+    rationale: "A head that names an owner by its id, not its pseudonym, is taken, and the id reaches the record."
+
+  # ---------------------------------------------------------------- INV-GWY-03
+  - id: M-GWY03-01
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/agentegress/__main__.py
+    edits:
+      - find: "        install(exceptions=exceptions)\n        verify(exceptions=exceptions, own=addresses)\n"
+        replace: "        install(exceptions=exceptions)\n"
+    tests: [test_outbound_gateway.py::test_the_plane_serves_only_after_its_rules_are_in_place_checked_and_root_given_up]
+    rationale: "The plane serves without checking that its rules refuse."
+
+  - id: M-GWY03-02
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/agentegress/__main__.py
+    edits:
+      - find: "        drop_privileges(*UNPRIVILEGED)\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_the_plane_serves_only_after_its_rules_are_in_place_checked_and_root_given_up]
+    rationale: "The plane serves as root, with NET_ADMIN, so a flaw in it can change its own rules."
+
+  - id: M-GWY03-03
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/agentegress/__main__.py
+    edits:
+      - find: "            refuse_own_addresses(settings, addresses)\n"
+        replace: "            pass\n"
+    tests: [test_outbound_gateway.py::test_the_plane_does_not_start_with_a_network_its_rules_cannot_let_through_or_its_own]
+    rationale: "A listed network that holds the plane's own address opens its loopback or its network to MCP tunnels."
+
+  - id: M-GWY03-04
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/agentegress/__main__.py
+    edits:
+      - find: "        return exception_networks(needed)\n"
+        replace: "        return needed\n"
+    tests: [test_outbound_gateway.py::test_the_plane_does_not_start_with_a_network_its_rules_cannot_let_through_or_its_own]
+    rationale: "A listed network outside the private ranges (link-local, the metadata service) becomes an exception to the rules."
+
+  - id: M-GWY03-05
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    os.chmod(directory, 0o711)  # nosec B103 - traversal only, see above\n"
+        replace: "    os.chmod(directory, 0o755)  # nosec B103 - traversal only, see above\n"
+    tests: [test_outbound_gateway.py::test_the_plane_serves_only_on_its_two_unix_sockets_which_its_clients_may_use_but_not_list]
+    rationale: "The sockets' directory can be listed by anyone who mounts it."
+
+  - id: M-GWY03-06
+    invariant: INV-GWY-03
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    networks:\n      - agent_egress_network\n"
+        replace: "    networks:\n      - agent_egress_network\n      - my_custom_network\n"
+    tests: [test_outbound_gateway.py::test_every_compose_file_runs_the_plane_alone_on_its_own_network_with_its_own_settings]
+    rationale: "The plane joins the platform's network, where the stores are."
+
+  - id: M-GWY03-07
+    invariant: INV-GWY-03
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    read_only: true\n    tmpfs:\n      - /tmp\n    volumes:\n      - agent_egress:/run/agent-egress\n"
+        replace: "    read_only: false\n    tmpfs:\n      - /tmp\n    volumes:\n      - agent_egress:/run/agent-egress\n"
+    tests: [test_outbound_gateway.py::test_every_compose_file_runs_the_plane_alone_on_its_own_network_with_its_own_settings]
+    rationale: "The plane's file system is writable."
+
+  - id: M-GWY03-08
+    invariant: INV-GWY-03
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - PROJECT_DAVID_MCP_PRIVATE_ORIGINS\n    # Public resolvers"
+        replace: "      - PROJECT_DAVID_MCP_PRIVATE_ORIGINS\n      - DEFAULT_SECRET_KEY\n    # Public resolvers"
+    tests: [test_outbound_gateway.py::test_every_compose_file_runs_the_plane_alone_on_its_own_network_with_its_own_settings]
+    rationale: "The plane receives one of Core's credentials."
+
+  - id: M-GWY03-09
+    invariant: INV-GWY-03
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    volumes:\n      - agent_egress_search:/run/agent-egress-search\n    environment:\n      - AGENT_EGRESS_SEARCH_DIR\n"
+        replace: "    volumes:\n      - agent_egress_search:/run/agent-egress-search\n      - agent_egress:/run/agent-egress\n    environment:\n      - AGENT_EGRESS_SEARCH_DIR\n"
+    tests: [test_outbound_gateway.py::test_every_compose_file_runs_the_plane_alone_on_its_own_network_with_its_own_settings]
+    rationale: "SearxNG's relay mounts Core's socket and can open tunnels as Core."
+
+  - id: M-GWY03-10
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/agentegress/settings.py
+    edits:
+      - find: "    if _within(run_dir, search_dir) or _within(search_dir, run_dir):\n"
+        replace: "    if False:\n"
+    tests: [test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted]
+    rationale: "Core's socket can sit inside the volume that SearxNG's relay mounts."
+
+  - id: M-GWY03-11
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    networks:\n      - agent_egress_network\n"
+        replace: "    networks:\n      - agent_egress_network\n      - my_custom_network\n"
+    tests: [test_outbound_gateway.py::test_every_compose_file_runs_the_plane_alone_on_its_own_network_with_its_own_settings]
+    rationale: "A generated stack puts the plane on the platform's network."
+
+  - id: M-GWY03-12
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/outbound/wall.py
+    edits:
+      - find: "        return address in local or any(address in network for network in allowed)\n"
+        replace: "        return any(address in network for network in allowed)\n"
+    tests: [test_outbound_gateway.py::test_the_check_after_the_rules_passes_over_the_planes_own_addresses_and_nothing_else]
+    rationale: "The plane does not start when the operator's server sits beside it on one network: its own address, a neighbour of the exception, is taken for a way out."
+
+  - id: M-GWY03-13
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/outbound/wall.py
+    edits:
+      - find: "        return address in local or any(address in network for network in allowed)\n"
+        replace: "        return any(\n            address in ipaddress.ip_network(f\"{value}/16\", strict=False)\n            for value in own\n        ) or any(address in network for network in allowed)\n"
+    tests: [test_outbound_gateway.py::test_the_check_after_the_rules_passes_over_the_planes_own_addresses_and_nothing_else]
+    rationale: "The plane's own addresses excuse their whole network from the check, so an exception wider than the operator's server goes unseen."
+
+  - id: M-GWY03-14
+    invariant: INV-GWY-03
+    file: apps/core/src/api/entities_api/agentegress/__main__.py
+    edits:
+      - find: "        verify(exceptions=exceptions, own=addresses)\n"
+        replace: "        verify(exceptions=exceptions)\n"
+    tests: [test_outbound_gateway.py::test_the_plane_serves_only_after_its_rules_are_in_place_checked_and_root_given_up]
+    rationale: "The plane checks its rules without its own addresses, so it does not start beside the operator's server."
+
+  # ---------------------------------------------------------------- INV-GWY-04
+  - id: M-GWY04-01
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if self.by_owner[owner] >= bounds.owner_tunnels:\n            return False\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open]
+    rationale: "One owner opens as many tunnels at once as the plane allows in all."
+
+  - id: M-GWY04-02
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if run != NONE and self.by_run[run] >= bounds.run_tunnels:\n            return False\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open]
+    rationale: "One Run opens as many tunnels at once as its owners allow."
+
+  - id: M-GWY04-03
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if self.open >= bounds.tunnels:\n            return False\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open]
+    rationale: "The plane opens tunnels without a bound in all."
+
+  - id: M-GWY04-04
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if not self._fits(times, bounds.owner_tunnels_per_minute):\n            return False\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_an_owners_tunnels_per_minute_are_bounded]
+    rationale: "An owner opens tunnels as fast as they close, with no bound per minute."
+
+  - id: M-GWY04-05
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        self.by_owner[owner] += 1\n"
+        replace: "        self.by_owner[NONE] += 1\n"
+    tests: [test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open]
+    rationale: "Tunnels are counted for the plane, not per owner, so no owner's bound is ever reached."
+
+  - id: M-GWY04-06
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "            self.counts.release(head.owner, head.run)\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open]
+    rationale: "A tunnel that ends keeps its place, so an owner is refused for good after a while."
+
+  - id: M-GWY04-07
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or int(value) <= 0:\n"
+        replace: "    if not value.isdecimal():\n"
+    tests: [test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted]
+    rationale: "A bound of 0 is accepted."
+
+  - id: M-GWY04-08
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "                    if counted[key] > limit:\n                        over.set()\n                        return\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut]
+    rationale: "A tunnel carries any number of bytes either way."
+
+  - id: M-GWY04-09
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "                if now >= started + limits.lifetime:\n                    outcome = CUT\n                    break\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut]
+    rationale: "A tunnel lasts as long as it is not idle, past its purpose's lifetime."
+
+  - id: M-GWY04-10
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "                    outcome = FORWARDED if ended else CUT\n"
+        replace: "                    outcome = FORWARDED\n"
+    tests: [test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut]
+    rationale: "A tunnel cut for its idle time with both sides open is recorded as forwarded."
+
+  - id: M-GWY04-11
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "                    counted[key] += len(data)\n"
+        replace: "                    counted[key] += len(data)\n                    log.info(data[:200].decode(\"latin-1\"))\n"
+    tests:
+      - test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried
+      - test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte
+    rationale: "The plane's log shows what a tunnel carried: a path, a query, a header or a body."
+
+  - id: M-GWY04-12
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "                \"run\": head.run if head else NONE,\n"
+        replace: "                \"run\": NONE,\n"
+    tests: [test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried]
+    rationale: "The record leaves out the tunnel's Run."
+
+  - id: M-GWY04-13
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if count != 1:\n            line[\"count\"] = count\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_refusals_over_a_bound_keep_one_line_a_second_with_their_count]
+    rationale: "Refusals over a bound that the log summarises are lost: the line does not count them."
+
+  - id: M-GWY04-14
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "            if code == b\"429\":\n                raise OutboundPolicyError(TEXT_BOUND)\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text]
+    rationale: "A reached bound reaches the caller as an unreachable destination, not as its fixed text."
+
+  # ---------------------------------------------------------------- INV-GWY-05
+  - id: M-GWY05-01
+    invariant: INV-GWY-05
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        if outcome is None and name not in self.settings.search_hosts:\n"
+        replace: "        if outcome is None and not name:\n"
+    tests: [test_outbound_gateway.py::test_the_search_socket_forwards_only_connect_to_port_443_of_a_listed_name_it_resolves_itself]
+    rationale: "The search socket forwards to any host name, listed or not."
+
+  - id: M-GWY05-02
+    invariant: INV-GWY-05
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if not sep or port != \"443\":\n"
+        replace: "    if not sep:\n"
+    tests: [test_outbound_gateway.py::test_the_search_socket_forwards_only_connect_to_port_443_of_a_listed_name_it_resolves_itself]
+    rationale: "The search socket takes a listed name on any port."
+
+  - id: M-GWY05-03
+    invariant: INV-GWY-05
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    if request.method != b\"CONNECT\":\n        return None, NOT_PERMITTED  # a plain http:// engine asks the proxy for a URL\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_the_search_socket_forwards_only_connect_to_port_443_of_a_listed_name_it_resolves_itself]
+    rationale: "The search socket takes a request that is not CONNECT."
+
+  - id: M-GWY05-04
+    invariant: INV-GWY-05
+    file: apps/core/src/api/entities_api/outbound/destinations.py
+    edits:
+      - find: "        return await asyncio.wait_for(\n            resolve_public_destination((\"https\", host, 443)), RESOLVE_SECONDS\n        )\n"
+        replace: "        from src.api.entities_api.services.outbound_network_policy import (\n            resolve_addresses,\n        )\n\n        return (await resolve_addresses(host, 443))[0]\n"
+    tests: [test_outbound_gateway.py::test_the_search_socket_is_bounded_and_resolves_with_principle_vi]
+    rationale: "A listed name is resolved without principle VI: a private answer is pinned."
+
+  - id: M-GWY05-05
+    invariant: INV-GWY-05
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "    def admit_search(self) -> bool:\n        if self.search_open >= self.bounds.search_tunnels:\n            return False\n"
+        replace: "    def admit_search(self) -> bool:\n"
+    tests: [test_outbound_gateway.py::test_the_search_socket_is_bounded_and_resolves_with_principle_vi]
+    rationale: "SearxNG's tunnels have no bound in all."
+
+  - id: M-GWY05-06
+    invariant: INV-GWY-05
+    file: apps/core/src/api/entities_api/agentegress/relay.py
+    edits:
+      - find: "LISTEN_HOST = \"127.0.0.1\"\n"
+        replace: "LISTEN_HOST = \"0.0.0.0\"  # nosec B104\n"
+    tests:
+      - test_outbound_gateway.py::test_the_relay_passes_searxngs_bytes_to_the_search_socket_and_nothing_else
+      - test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores
+    rationale: "The relay listens on SearxNG's network too, so Core's API or any member of it can use the search socket."
+
+  - id: M-GWY05-07
+    invariant: INV-GWY-05
+    file: apps/core/src/api/entities_api/agentegress/relay.py
+    edits:
+      - find: "    if os.geteuid() == 0:\n        log.error(\"The relay does not start: it runs as an unprivileged user only.\")\n        return 2\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_the_relay_passes_searxngs_bytes_to_the_search_socket_and_nothing_else]
+    rationale: "The relay runs as root in SearxNG's namespace."
+
+  - id: M-GWY05-08
+    invariant: INV-GWY-05
+    file: packages/platform/projectdavid_platform/docker/searxng/settings.yml
+    edits:
+      - find: "  # Every request to an engine, through the relay to the agent egress plane.\n  proxies:\n    all://:\n      - http://127.0.0.1:3128\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores]
+    rationale: "SearxNG's engines connect without the relay."
+
+  # ---------------------------------------------------------------- INV-GWY-06
+  - id: M-GWY06-01
+    invariant: INV-GWY-06
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    networks:\n      - web_render_network\n\n  searxng:\n"
+        replace: "    networks:\n      - web_render_network\n      - my_custom_network\n\n  searxng:\n"
+    tests: [test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only]
+    rationale: "The browser joins the platform's network again, beside its stores and with a way out."
+
+  - id: M-GWY06-02
+    invariant: INV-GWY-06
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "  web_render_network:\n    driver: bridge\n    internal: true\n"
+        replace: "  web_render_network:\n    driver: bridge\n"
+    tests: [test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only]
+    rationale: "The browser's network has a way out to the internet."
+
+  - id: M-GWY06-03
+    invariant: INV-GWY-06
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    networks:\n      - search_network\n\n"
+        replace: "    networks:\n      - search_network\n      - my_custom_network\n\n"
+    tests: [test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only]
+    rationale: "SearxNG joins the platform's network again."
+
+  - id: M-GWY06-04
+    invariant: INV-GWY-06
+    file: packages/platform/projectdavid_platform/docker/searxng/settings.yml
+    edits:
+      - find: "valkey:\n  url: false\n"
+        replace: "valkey:\n  url: valkey://redis:6379/0\n"
+    tests: [test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores]
+    rationale: "SearxNG keeps its state in the platform's Redis."
+
+  - id: M-GWY06-05
+    invariant: INV-GWY-06
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    network_mode: \"service:searxng\"\n"
+        replace: "    networks:\n      - search_network\n"
+    tests: [test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only]
+    rationale: "SearxNG's relay is a member of SearxNG's network instead of living in its namespace."
+
+  - id: M-GWY06-06
+    invariant: INV-GWY-06
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    networks:\n      - web_render_network\n"
+        replace: "    networks:\n      - web_render_network\n      - my_custom_network\n"
+    tests: [test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only]
+    rationale: "A generated stack puts the browser on the platform's network."
+
+  - id: M-GWY06-07
+    invariant: INV-GWY-06
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    container_name: browserless_chromium\n"
+        replace: "    container_name: browserless_chromium\n    ports:\n      - \"3000:3000\"\n"
+    tests: [test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only]
+    rationale: "The browser publishes a port on the host."
+
+  - id: M-GWY06-08
+    invariant: INV-GWY-06
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "  search_network:\n    driver: bridge\n    internal: true\n    driver_opts:\n      com.docker.network.bridge.gateway_mode_ipv4: isolated\n"
+        replace: "  search_network:\n    driver: bridge\n    internal: true\n    driver_opts:\n      com.docker.network.bridge.gateway_mode_ipv4: nat\n"
+    tests: [test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only]
+    rationale: "SearxNG's network has a gateway address on the host."
+
+  - id: M-GWY06-09
+    invariant: INV-GWY-06
+    file: apps/core/docker/searxng/settings.yml
+    edits:
+      - find: "  # Every request to an engine, through the relay to the agent egress plane.\n  proxies:\n    all://:\n      - http://127.0.0.1:3128\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores]
+    rationale: "The SearxNG settings beside Core's compose files let the engines connect without the relay."
+
+  # ---------------------------------------------------------------- PI-06
+  - id: M-TOL-23
+    invariant: PI-06
+    file: apps/core/src/api/entities_api/services/web_egress.py
+    edits:
+      - find: "            client = httpx.AsyncClient(\n                transport=httpx_transport(\n                    purpose=\"web\",\n                    target=target,\n                    owner_id=self._owner_id,\n                    run_id=self._run_id,\n                ),\n                trust_env=False,\n"
+        replace: "            client = httpx.AsyncClient(\n                trust_env=False,\n"
+    tests: [test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane]
+    rationale: "A web read's requests leave Core directly, around the plane."
+
+  - id: M-TOL-24
+    invariant: INV-TOL-05
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "        route(self, purpose=\"mcp\", target=self._allowed_origin, owner_id=owner_id)\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane]
+    rationale: "An MCP connection is pinned but leaves Core directly, around the plane."
+
+  # ---------------------------------------------------------------- INV-AUT-18
+  - id: M-AUT18-03
+    invariant: INV-AUT-18
+    file: packages/platform/projectdavid_platform/docker/searxng/settings.yml
+    edits:
+      - find: "server:\n  bind_address:"
+        replace: "server:\n  secret_key: \"a-key-for-every-deployment\"\n  bind_address:"
+    tests: [test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file]
+    rationale: "The shipped settings carry SearxNG's secret key, the same for every deployment."
+
+  - id: M-AUT18-04
+    invariant: INV-AUT-18
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - SEARXNG_SECRET=${SEARXNG_SECRET_KEY:?Generate the SearxNG key (SEARXNG_SECRET_KEY)}\n"
+        replace: "      - SEARXNG_SECRET_KEY=${SEARXNG_SECRET_KEY}\n"
+    tests: [test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file]
+    rationale: "The generated key reaches SearxNG under a name that it does not read."
+
+  - id: M-AUT18-05
+    invariant: INV-AUT-18
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "        \"SEARXNG_SECRET_KEY\": (lambda: secrets.token_hex(32)),\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file]
+    rationale: "Core's setup tool stops generating SearxNG's key for a new deployment."
+
+  # ---------------------------------------------------------------- INV-ARC-04
+  - id: M-ARC04-01
+    invariant: INV-ARC-04
+    file: apps/core/src/api/entities_api/gitproxy/__main__.py
+    edits:
+      - find: "from src.api.entities_api.outbound.wall import (\n"
+        replace: "from src.api.entities_api.egress import rules as _egress_rules  # noqa: F401\nfrom src.api.entities_api.outbound.wall import (\n"
+    tests: [test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another]
+    rationale: "The git proxy imports the coding egress proxy again."
+
+  - id: M-ARC04-02
+    invariant: INV-ARC-04
+    file: apps/core/src/api/entities_api/outbound/record.py
+    edits:
+      - find: "def shown_method(value: str) -> str:\n"
+        replace: "def shown_method(value: str) -> str:\n    from src.api.entities_api.agentegress import settings as _plane  # noqa: F401\n\n"
+    tests: [test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another]
+    rationale: "The shared core imports a plane."
+
+  - id: M-ARC04-03
+    invariant: INV-ARC-04
+    file: apps/core/src/api/entities_api/agentegress/relay.py
+    edits:
+      - find: "import signal\nimport sys\nimport time\n"
+        replace: "import signal\nimport sys\nimport time\n\nimport httpx  # noqa: F401\n"
+    tests: [test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another]
+    rationale: "A plane takes in an HTTP client library."
+
+  - id: M-ARC04-04
+    invariant: INV-ARC-04
+    file: apps/core/src/api/entities_api/services/outbound_network_policy.py
+    edits:
+      - find: "import socket\nfrom urllib.parse import urlsplit\n"
+        replace: "import socket\nfrom urllib.parse import urlsplit\n\nimport httpx  # noqa: F401\n"
+    tests: [test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another]
+    rationale: "Principle VI's rules module, which every plane imports, takes in a third-party library."

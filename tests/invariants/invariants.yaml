@@ -85,6 +85,10 @@ contexts:
     name: Coding agent (workspaces and sessions)
     aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential]
     spec: specs/016-coding-agent
+  gateway:
+    name: Outbound gateway (the agent egress plane, and where the browser and SearxNG sit)
+    aggregates: [EgressPlane, EgressTunnel, NetworkPlacement]
+    spec: specs/017-outbound-gateway
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -1051,20 +1055,25 @@ invariants:
     aggregate: McpServerRegistration
     rule: >-
       An MCP destination must use HTTPS and resolve only to public addresses, unless an
-      operator allow-list names its exact origin and networks.
+      operator allow-list names its exact origin and networks. The agent egress plane checks the
+      pinned address again under the same rule (INV-GWY-02).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_mcp_destination
+      - apps/core/src/api/entities_api/agentegress/plane.py::address_class
   - id: INV-TOL-05
     kind: aggregate
     context: tooling
     aggregate: McpConnection
     rule: >-
       An MCP connection is pinned to one authorised origin and one resolved address for its
-      lifetime (one lookup, original Host and SNI kept, cross-origin requests blocked).
+      lifetime (one lookup, original Host and SNI kept, cross-origin requests blocked). In gateway
+      mode the pinned connection is a tunnel of the agent egress plane; the lookup, the Host and
+      the TLS name are unchanged.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::route
   - id: PI-06
     kind: process
     context: tooling
@@ -1075,10 +1084,14 @@ invariants:
       public addresses, each origin over connections pinned for the whole read to the address
       that was checked, and never internal, loopback or metadata addresses. The browser that
       renders the page has no network of its own and no UDP of its own either: the page gets
-      neither WebRTC nor a window in which to find it, and no other page gets anything.
+      neither WebRTC nor a window in which to find it, and no other page gets anything. In
+      gateway mode each of those requests leaves through the agent egress plane (INV-GWY-01), and
+      the browser shares a network only with Core's API (INV-GWY-06).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::route
+      - packages/platform/projectdavid_platform/docker-compose.yml
       - apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress
       - apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination
   # ------------------------------------------------------------------ training
@@ -1909,10 +1922,14 @@ invariants:
       inside a connection URL (a placeholder that a person replaces, a value read from the
       environment and a name that says it is an example are not passwords), and the platform's
       constants hold no database URL: it is read from the environment and is empty when the
-      environment sets none.
+      environment sets none. A shipped service's settings hold no secret key either: SearxNG's
+      key is generated for each deployment and reaches SearxNG from the deployment's settings,
+      under the name that SearxNG reads.
     status: enforced
     code:
       - packages/common/src/projectdavid_common/constants/platform.py::DIRECT_DATABASE_URL
+      - packages/platform/projectdavid_platform/docker/searxng/settings.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
       - apps/core/src/api/entities_api/constants/platform.py
       - apps/core/alembic.ini
   - id: INV-AUT-19
@@ -2933,6 +2950,157 @@ invariants:
       - apps/core/src/api/entities_api/routers/runs_router.py::follow_run_stream
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
       - apps/core/src/api/entities_api/app.py::create_app
+  # ------------------------------------------------------------------ outbound gateway
+  - id: INV-GWY-01
+    kind: aggregate
+    context: gateway
+    aggregate: EgressTunnel
+    rule: >-
+      In gateway mode, which holds when nothing is set, every connection of Core whose destination
+      a tenant or a model can influence (an MCP call or discovery, a web read with its redirects
+      and every request of its page, the results page that a web search reads, a favicon) is
+      opened as a tunnel of the agent egress plane to the address that Core's policy pinned, with
+      its purpose, its origin, its owner's pseudonym and its Run; Core never hands the plane a
+      name, and a connection without an owner is refused before it. The modules of Core that open
+      outbound clients are a closed list, each naming the class of its destinations, and the MCP
+      SDK's transport is always given the client that Core built. Without the plane such a call
+      fails as an unreachable destination fails, never by connecting directly, and a refusal of
+      the plane keeps today's class and text (a reached bound has its own fixed text). Direct
+      connections exist only under AGENT_EGRESS_UNSAFE_DIRECT set to exactly true, which no
+      shipped or generated configuration contains, and Core says so when it starts and for each
+      connection.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::route
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::httpx_transport
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::_backend_class
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::direct_mode
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::announce_mode
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::agent_egress_run
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::run_field
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport
+      - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::RemoteMcpClient
+      - apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress
+      - apps/core/src/api/entities_api/services/favicon_resolver.py::_fetch_icon
+      - apps/core/src/api/entities_api/outbound/tunnel.py::head
+      - apps/core/src/api/entities_api/app.py
+  - id: INV-GWY-02
+    kind: aggregate
+    context: gateway
+    aggregate: EgressTunnel
+    rule: >-
+      The agent egress plane forwards a tunnel of Core only to the numeric address and port of its
+      head, after checking them again for its purpose: for a web read or a favicon a public
+      address at the origin's port; for MCP a public address over HTTPS or, for an origin that the
+      operator listed, an address inside that exact origin's networks; loopback never. A head that
+      is not Core's own form (a name, an address not in its canonical form, a field missing,
+      repeated or added, a path or a default port in the origin, an owner that is not a
+      pseudonym, bytes before the answer, a head that does not end in time) is refused before
+      anything is resolved or reached. The plane never resolves a name for Core, adds nothing to a
+      tunnel and reads nothing inside it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/agentegress/plane.py::parse_target
+      - apps/core/src/api/entities_api/agentegress/plane.py::parse_core_head
+      - apps/core/src/api/entities_api/agentegress/plane.py::address_class
+      - apps/core/src/api/entities_api/agentegress/plane.py::open_destination
+      - apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane
+      - apps/core/src/api/entities_api/agentegress/settings.py::PlaneSettings
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py::public_address
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py::operator_address
+  - id: INV-GWY-03
+    kind: aggregate
+    context: gateway
+    aggregate: EgressPlane
+    rule: >-
+      The agent egress plane serves only on two Unix sockets, each in a volume that only the plane
+      and its one client mount (Core's socket: Core's API; the search socket: SearxNG's relay),
+      which the client may pass through but not list; it runs from the API's image, on a network
+      that no other service joins. Before it serves, as root in its own container, it puts routing
+      rules in place that refuse private, shared, link-local, multicast and reserved destinations,
+      with an exception only for each private network that the operator listed for an MCP origin
+      and never for one that holds one of its own addresses, and checks that they refuse (its own
+      addresses, which the kernel reaches before any rule, are not a way out and are passed over,
+      and nothing else is); then it gives its volumes to an unprivileged user and gives up root,
+      every capability and any way back. A setting or a rule that is not right stops it before it
+      serves. It runs read-only and receives only its own settings, and no credential.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/agentegress/__main__.py::main
+      - apps/core/src/api/entities_api/agentegress/__main__.py::wall_exceptions
+      - apps/core/src/api/entities_api/agentegress/__main__.py::own_addresses
+      - apps/core/src/api/entities_api/agentegress/__main__.py::refuse_own_addresses
+      - apps/core/src/api/entities_api/agentegress/__main__.py::prepare_dir
+      - apps/core/src/api/entities_api/agentegress/plane.py::listen
+      - apps/core/src/api/entities_api/agentegress/settings.py::plane_settings_from_env
+      - apps/core/src/api/entities_api/outbound/wall.py::install
+      - apps/core/src/api/entities_api/outbound/wall.py::verify
+      - apps/core/src/api/entities_api/outbound/wall.py::drop_privileges
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-GWY-04
+    kind: aggregate
+    context: gateway
+    aggregate: EgressTunnel
+    rule: >-
+      Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per minute) are
+      checked before a tunnel opens, and its purpose's bounds (bytes each way, lifetime, idle time
+      with both sides open) while it lasts: a tunnel beyond one is refused with a fixed reason,
+      which Core reports in a fixed text, or cut. The operator can set only other positive bounds.
+      Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner
+      pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with
+      a path, a query, a header or a body; refusals over a bound keep one line a second, with
+      their count.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/agentegress/plane.py::Counts
+      - apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane
+      - apps/core/src/api/entities_api/agentegress/settings.py::PlaneBounds
+      - apps/core/src/api/entities_api/agentegress/settings.py::TunnelLimits
+      - apps/core/src/api/entities_api/agentegress/settings.py::_positive
+      - apps/core/src/api/entities_api/outbound/record.py::shown_host
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::_backend_class
+  - id: INV-GWY-05
+    kind: aggregate
+    context: gateway
+    aggregate: EgressTunnel
+    rule: >-
+      The plane's search socket forwards only CONNECT to port 443 of a name on the operator's
+      search host list (by default the hosts that the shipped SearxNG settings' engines reach),
+      which the plane resolves itself under principle VI, every answer public, and pins; it is
+      bounded in all and recorded as Core's tunnels are. SearxNG's only way out is its relay,
+      which runs in SearxNG's own network namespace as an unprivileged user, listens on
+      SearxNG's loopback only and passes bytes to that socket and nowhere else.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/agentegress/plane.py::search_name
+      - apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane
+      - apps/core/src/api/entities_api/agentegress/settings.py::search_hosts_from_env
+      - apps/core/src/api/entities_api/agentegress/relay.py::Relay
+      - apps/core/src/api/entities_api/agentegress/relay.py::main
+      - apps/core/src/api/entities_api/outbound/destinations.py::public_destination
+      - packages/platform/projectdavid_platform/docker/searxng/settings.yml
+  - id: INV-GWY-06
+    kind: aggregate
+    context: gateway
+    aggregate: NetworkPlacement
+    rule: >-
+      In every compose file and generator that the repository ships, found by the suite itself,
+      the web reader's browser joins only an internal network with no way out through its
+      gateway, whose only other member is Core's API, and SearxNG only another such network; no
+      service shares their namespaces but SearxNG's relay, and neither publishes a port.
+      SearxNG's settings send every connection to its relay and keep nothing in the platform's
+      stores, and the shipped copies are one file; a compose file that starts either also runs
+      the agent egress plane.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - packages/platform/projectdavid_platform/docker/searxng/settings.yml
+      - packages/platform/docker/searxng/settings.yml
+      - apps/core/docker/searxng/settings.yml
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture
@@ -2972,6 +3140,22 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result
       - apps/core/src/api/entities_api/services/ingestion/lifecycle.py
       - packages/services/src/projectdavid_services/services/file_service.py
+  - id: INV-ARC-04
+    kind: architecture
+    context: platform
+    rule: >-
+      The outbound planes (the coding egress proxy, the git proxy and the agent egress plane)
+      share one core package and principle VI's rules module, and import nothing of one another
+      or of the rest of Core; the shared core imports no plane, and the rules module only the
+      standard library. Each plane's third-party imports are its own short list: h11, and
+      cryptography for the coding egress proxy's CA; the shared core's are certifi alone.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/outbound
+      - apps/core/src/api/entities_api/egress
+      - apps/core/src/api/entities_api/gitproxy
+      - apps/core/src/api/entities_api/agentegress
+      - apps/core/src/api/entities_api/services/outbound_network_policy.py
 
 gaps:
   - id: GAP-01
@@ -4705,3 +4889,162 @@ gaps:
     regression_tests:
       - test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one
       - test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order
+  - id: GAP-59
+    severity: medium
+    status: closed
+    title: Core's tenant- and model-directed connections had one wall, Core's own in-process policy
+    invariants: [INV-GWY-01, INV-GWY-02, INV-GWY-03]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport
+      - apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress
+      - apps/core/src/api/entities_api/services/favicon_resolver.py::_fetch_icon
+    impact: >-
+      Each connection whose destination a model or a tenant chooses (an MCP call or discovery, a
+      web read and its page's requests, a favicon) left Core's API container directly once Core's
+      policy had checked and pinned its address. A mistake in that policy, or a new client that
+      skipped it, would reach the platform's own services (its database, Redis, the sandbox, the
+      cloud's metadata service) from the container that holds Core's credentials, with no second
+      check.
+    remediation: >-
+      Open those connections as tunnels of a plane of their own that checks each pinned address
+      again, behind network rules of its own, holds no credential and fails closed.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 017): Core's MCP transport, web egress and favicon resolver keep
+      their policy, pinning, Host and TLS name, and open every connection as a tunnel of the
+      agent egress plane (a network backend of their pool, over a Unix socket). The plane checks
+      the pinned address again for the tunnel's purpose and origin, in a container whose routing
+      rules refuse every private, shared, link-local, multicast and reserved destination but the
+      operator's listed MCP networks, as an unprivileged user with no capability and no
+      credential. Without the plane each call fails as an unreachable destination does; only
+      AGENT_EGRESS_UNSAFE_DIRECT=true connects directly, and Core says so.
+    regression_tests:
+      - test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address
+      - test_outbound_gateway.py::test_without_the_plane_each_call_fails_as_an_unreachable_destination_and_never_connects_directly
+      - test_outbound_gateway.py::test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose
+      - test_outbound_gateway.py::test_the_plane_serves_only_after_its_rules_are_in_place_checked_and_root_given_up
+  - id: GAP-60
+    severity: medium
+    status: closed
+    title: The web reader's browser shared the platform's network with its stores and had a route to the internet
+    invariants: [INV-GWY-06, PI-06]
+    observed:
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    impact: >-
+      The browser that renders a model-chosen page sat on the platform's shared network, beside
+      the database, Redis and the sandbox, with the network's way out to the internet. Only the
+      browser's own settings and Core's request interception kept a page's requests in Core's
+      hands: a flaw in either would let a page reach the platform's stores or the internet
+      without Core's checks.
+    remediation: >-
+      Give the browser an internal network of its own with no way out through its gateway, whose
+      only other member is Core's API.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 017): in every shipped compose file and generator the browser joins
+      only web_render_network, internal with the isolated gateway modes, whose only other member
+      is Core's API; it publishes no port. Its page's requests still pass Core's policy, and leave
+      through the agent egress plane.
+    regression_tests:
+      - test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only
+      - test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address
+  - id: GAP-61
+    severity: medium
+    status: closed
+    title: SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis
+    invariants: [INV-GWY-05, INV-GWY-06]
+    observed:
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker/searxng/settings.yml
+    impact: >-
+      SearxNG, whose queries a model writes, sat on the platform's shared network beside its
+      stores, connected to any host on the internet itself, and used the platform's Redis, which
+      has no password, for its own state: a flaw in SearxNG or one of its engines reached the
+      platform's services and the internet with nothing between them.
+    remediation: >-
+      Put SearxNG on an internal network shared only with Core's API, send its connections to
+      the plane's search socket through a relay in its own namespace, and keep its state out of
+      the platform's stores.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 017): SearxNG joins only search_network (internal, isolated, Core's
+      API its only other member); its settings send every connection to a relay that listens on
+      its loopback in its namespace and passes bytes to the plane's search socket, which forwards
+      only CONNECT to port 443 of a listed name that the plane resolves itself, every answer
+      public. Its settings turn Redis off and it no longer waits for the platform's.
+    regression_tests:
+      - test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores
+      - test_outbound_gateway.py::test_the_search_socket_forwards_only_connect_to_port_443_of_a_listed_name_it_resolves_itself
+      - test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only
+  - id: GAP-62
+    severity: low
+    status: closed
+    title: Outside coding sessions no bound per owner or per Run limited what a tenant's tools fetched, and no record named the connections
+    invariants: [INV-GWY-04]
+    observed:
+      - apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport
+    impact: >-
+      A Run's tools could open as many connections as their own limits allowed, for any number
+      of Runs of one owner at once, and nothing recorded which owner's connection went where:
+      one tenant could take the platform's outbound capacity, and an operator could not tell
+      afterwards whose tools had reached a host.
+    remediation: >-
+      Bound tunnels per owner, per Run and in all, and each tunnel's bytes, life and idle time;
+      record each tunnel once, with no content.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 017): the plane checks the bounds per owner, per Run and in all
+      before a tunnel opens and its purpose's bounds while it lasts, refuses or cuts beyond them
+      with a fixed reason, and writes one record line per tunnel with the owner's pseudonym and
+      no path, query, header or body. The operator can only set other positive bounds.
+    regression_tests:
+      - test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open
+      - test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried
+      - test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut
+  - id: GAP-63
+    severity: low
+    status: closed
+    title: The git proxy imported the coding egress proxy's modules for its wall, privileges, destinations and private networks
+    invariants: [INV-ARC-04]
+    observed:
+      - apps/core/src/api/entities_api/gitproxy/__main__.py::main
+      - apps/core/src/api/entities_api/outbound/wall.py::install
+    impact: >-
+      Two planes with different credentials shared code by importing each other's modules: a
+      change made for one plane changed the other's wall or destinations, and nothing showed
+      which code a plane really ran.
+    remediation: >-
+      Move what the planes share into one core package that imports no plane, and let no plane
+      import another.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 017): the wall, the private networks, the host names, the
+      destinations and the record's helpers live in the shared core package ``outbound``, which
+      the three planes import and which imports none of them; an import check over the planes,
+      the core and principle VI's rules module keeps it so.
+    regression_tests:
+      - test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another
+  - id: GAP-64
+    severity: low
+    status: closed
+    title: SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read
+    invariants: [INV-AUT-18]
+    observed:
+      - packages/platform/projectdavid_platform/docker/searxng/settings.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+    impact: >-
+      Every deployment ran SearxNG with the same secret key, published with its settings: the
+      key that each deployment generated was passed to SearxNG under a name that SearxNG does
+      not read, so it never replaced the fixed one.
+    remediation: >-
+      Take the key out of the shipped settings and pass the generated one under the name that
+      SearxNG reads.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 017): the shipped settings hold no secret key; compose passes the
+      deployment's generated key (SEARXNG_SECRET_KEY in its settings, required) to SearxNG as
+      SEARXNG_SECRET, and no container receives a variable named SEARXNG_SECRET_KEY.
+    regression_tests:
+      - test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file

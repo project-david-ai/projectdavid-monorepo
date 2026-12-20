@@ -62,6 +62,8 @@ CODE_TREES = (
     "apps/core/docker/training",
     # what the sandbox image installs and runs: gVisor by default (INV-SBX-09)
     "apps/core/docker/sandbox",
+    # SearxNG's settings beside Core's compose files: its only way out (INV-GWY-06)
+    "apps/core/docker/searxng",
 )
 # The pre-flight also proves that the copy, not the checkout, is what the suite imports.
 PREFLIGHT_TESTS = (

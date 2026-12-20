@@ -60,6 +60,10 @@ for _name in (
     "PROJECT_DAVID_CREDENTIAL_KEY",
     "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
     "PROJECT_DAVID_MCP_PRIVATE_ORIGINS",
+    # The agent egress plane (spec 017): gateway mode, at its default socket, unless a test
+    # says otherwise.
+    "AGENT_EGRESS_UNSAFE_DIRECT",
+    "AGENT_EGRESS_SOCKET",
     "PDAVID_PUBLIC_KEY_B64",
     "PDAVID_LICENSE_PATH",
 ):

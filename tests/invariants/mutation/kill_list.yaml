@@ -19,7 +19,8 @@
 # The list is split in files so that each stays under the 500 KB that the repository's
 # pre-commit check allows: this one, then `kill_list_*.yaml` in name order, each with the same
 # schema and a section of mutants (`kill_list_coding.yaml`: the coding agent's, spec 016 from
-# phase 2a). Ids are unique across the files; the runner and the registry read them all.
+# phase 2a; `kill_list_gateway.yaml`: the outbound gateway's, spec 017). Ids are unique across
+# the files; the runner and the registry read them all.
 version: 1
 mutants:
   # ---------------------------------------------------------------- identity and access
@@ -4185,8 +4186,8 @@ mutants:
     invariant: INV-SBX-11
     file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
     edits:
-      - find: "    driver: bridge\n    internal: true\n"
-        replace: "    driver: bridge\n"
+      - find: "  sandbox_network:\n    driver: bridge\n    internal: true\n"
+        replace: "  sandbox_network:\n    driver: bridge\n"
     tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
     rationale: The sandbox's network gets a route to the host's network and the internet.
 
@@ -4221,8 +4222,8 @@ mutants:
     invariant: INV-SBX-11
     file: packages/platform/projectdavid_platform/docker-compose.yml
     edits:
-      - find: "    driver: bridge\n    internal: true\n"
-        replace: "    driver: bridge\n"
+      - find: "  sandbox_network:\n    driver: bridge\n    internal: true\n"
+        replace: "  sandbox_network:\n    driver: bridge\n"
     tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
     rationale: The compose file that the orchestration tooling starts gives the sandbox's network a route out.
 
@@ -4239,8 +4240,8 @@ mutants:
     invariant: INV-SBX-11
     file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
     edits:
-      - find: "      com.docker.network.bridge.gateway_mode_ipv4: isolated\n"
-        replace: ""
+      - find: "  sandbox_network:\n    driver: bridge\n    internal: true\n    driver_opts:\n      com.docker.network.bridge.gateway_mode_ipv4: isolated\n"
+        replace: "  sandbox_network:\n    driver: bridge\n    internal: true\n    driver_opts:\n"
     tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
     rationale: The generated compose file gives the sandbox's bridge an address on the host, so the sandbox reaches every host service that listens on all addresses.
 
@@ -4248,8 +4249,8 @@ mutants:
     invariant: INV-SBX-11
     file: packages/platform/projectdavid_platform/docker-compose.yml
     edits:
-      - find: "      com.docker.network.bridge.gateway_mode_ipv6: isolated\n"
-        replace: "      com.docker.network.bridge.gateway_mode_ipv6: nat\n"
+      - find: "  sandbox_network:\n    driver: bridge\n    internal: true\n    driver_opts:\n      com.docker.network.bridge.gateway_mode_ipv4: isolated\n      com.docker.network.bridge.gateway_mode_ipv6: isolated\n"
+        replace: "  sandbox_network:\n    driver: bridge\n    internal: true\n    driver_opts:\n      com.docker.network.bridge.gateway_mode_ipv4: isolated\n      com.docker.network.bridge.gateway_mode_ipv6: nat\n"
     tests: [test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out]
     rationale: Where Docker turns IPv6 on for new networks, the sandbox's bridge gets an IPv6 address on the host.
 
