@@ -3704,3 +3704,238 @@ mutants:
         replace: "    effort_hint: bool = True\n"
     tests: [test_openai_compat.py::test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name]
     rationale: Every dialect's effort becomes a hint, so a Chat Completions or Responses request whose effort the model cannot take is answered without it instead of refused by name.
+
+  # ---------------------------------------------------------------- steering of coding Runs (spec 016 T079)
+  - id: M-PI20-01
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "        if run is None or run.user_id != user_id:\n            raise HTTPException(status_code=404, detail=TEXT_NOT_FOUND)\n"
+        replace: "        if run is None:\n            raise HTTPException(status_code=404, detail=TEXT_NOT_FOUND)\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "Anyone who knows a coding Run's id queues messages that its model takes in as its owner's."
+
+  - id: M-PI20-02
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "            coding_tool.run_declaration(run) is None\n            or recorder.status_text(run.status) in v.TERMINAL_RUN_STATUSES\n"
+        replace: "            recorder.status_text(run.status) in v.TERMINAL_RUN_STATUSES\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "A Run without the coding tool takes messages that nothing ever takes in."
+
+  - id: M-PI20-03
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "            coding_tool.run_declaration(run) is None\n            or recorder.status_text(run.status) in v.TERMINAL_RUN_STATUSES\n"
+        replace: "            coding_tool.run_declaration(run) is None\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages, test_coding_agent.py::test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropped]
+    rationale: "A Run that has ended takes messages, which wait for nothing."
+
+  - id: M-PI20-04
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "        require_mutable_user(db, user_id)\n        run = db.execute(\n"
+        replace: "        run = db.execute(\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "An owner under erasure queues new text of theirs while their data is being removed."
+
+  - id: M-PI20-05
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "            if waiting >= MAX_WAITING:\n                raise HTTPException(status_code=409, detail=TEXT_FULL)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "A Run's queue has no bound, so one owner fills the platform's Redis."
+
+  - id: M-PI20-06
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "            pipe.expire(key, TTL_SECONDS)\n            pipe.execute()\n        except RedisError:\n"
+        replace: "            pipe.execute()\n        except RedisError:\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "A message that no boundary takes in never expires, and the owner's text stays in Redis."
+
+  - id: M-PI20-07
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "TTL_SECONDS = 3600\n"
+        replace: "TTL_SECONDS = 30 * 86400\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "A message waits a month instead of an hour."
+
+  - id: M-PI20-08
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "    content: str = Field(min_length=1, max_length=coding_steering.MAX_CHARS)\n"
+        replace: "    content: str = Field(min_length=1)\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "A message of any length is queued and taken into the model's context."
+
+  - id: M-PI20-09
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "        if not value.strip():\n            raise ValueError(\"content must not be blank\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages]
+    rationale: "A blank message is queued and taken in as a user message of the thread."
+
+  - id: M-PI20-10
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "    pipe.lrange(key, 0, -1)\n    pipe.delete(key)\n    raw, _ = pipe.execute()\n"
+        replace: "    pipe.lrange(key, 0, -1)\n    pipe.lrange(key, 0, 0)\n    raw, _ = pipe.execute()\n"
+    tests: [test_coding_agent.py::test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_before_its_next_call]
+    rationale: "A message taken in stays in the queue and is taken in again at the next boundary."
+
+  - id: M-PI20-11
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)"
+        replace: "await run_tracked_sync(coding_steering.requeue, owner, run_id, [])"
+    tests: [test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
+    rationale: "A superseded attempt that took the messages loses them, and the attempt that holds the Run never sees them."
+
+  - id: M-PI20-12
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "    for message in reversed(messages):\n        pipe.lpush("
+        replace: "    for message in messages:\n        pipe.lpush("
+    tests: [test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
+    rationale: "Messages put back after a superseded attempt come back in the wrong order."
+
+  - id: M-PI20-13
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            epoch = self._mine(db)\n            if epoch is None:\n                return False\n"
+        replace: "            epoch = recorder.lock_epoch(db, self.epoch_id)\n            if epoch is None:\n                return False\n"
+    tests: [test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
+    rationale: "A superseded attempt writes the owner's messages into the thread beside the attempt that holds the Run."
+
+  - id: M-PI20-14
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "            recorder.record(\n                db,\n                epoch.id,\n                v.CODING_STEERING_TAKEN,\n                details={\"turn\": turn, \"steering_messages\": len(messages)},\n            )\n            return True\n"
+        replace: "            return True\n"
+    tests: [test_coding_agent.py::test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_before_its_next_call, test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
+    rationale: "Messages that change what the model sees reach the thread with no record in the Run's ledger."
+
+  - id: M-PI20-15
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "        for message in messages\n    ]\n"
+        replace: "        for message in reversed(messages)\n    ]\n"
+    tests: [test_coding_agent.py::test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_before_its_next_call]
+    rationale: "The owner's messages reach the thread in the reverse of the order they were sent."
+
+  - id: M-PI20-16
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "            \"run_id\": run_id,\n            \"thread_id\": thread_id,\n"
+        replace: "            \"run_id\": None,\n            \"thread_id\": thread_id,\n"
+    tests: [test_coding_agent.py::test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_before_its_next_call]
+    rationale: "A message taken in does not name its Run, so the condensation takes it for the Run's request."
+
+  - id: M-PI20-17
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "        and isinstance(run_id, str)\n        and bool(run_id)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_message_taken_in_is_never_the_task_or_the_runs_request]
+    rationale: "A client's message that carries the marker passes for one that a Run took in, and stops being the Run's request."
+
+  - id: M-PI20-18
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            if item.role == \"user\" and index not in self.hidden and not item.steering\n"
+        replace: "            if item.role == \"user\" and index not in self.hidden\n"
+    tests: [test_coding_agent.py::test_a_message_taken_in_is_never_the_task_or_the_runs_request]
+    rationale: "The newest message that a Run took in becomes its request to the condensation, and the Run's own request may be summarised away."
+
+  - id: M-PI20-19
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if self._coding and harness is not None:\n                    # A coding Run takes in its owner's waiting messages here, after every\n"
+        replace: "                if False:\n                    # A coding Run takes in its owner's waiting messages here, after every\n"
+    tests: [test_coding_agent.py::test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_before_its_next_call]
+    rationale: "The engine never takes the owner's messages in, so they wait until the Run ends."
+
+  - id: M-PI20-20
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            left = await self._steering_left(harness, run_id)\n                            if left is not None:\n                                yield left\n"
+        replace: "                            await self._steering_left(harness, run_id)\n"
+    tests: [test_coding_agent.py::test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropped]
+    rationale: "Messages that no boundary took in are dropped without a word to the owner."
+
+  - id: M-PI20-21
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                await self._discard_steering(harness, run_id)\n"
+        replace: "                pass\n"
+    tests: [test_coding_agent.py::test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropped]
+    rationale: "What waits for a Run that has ended stays in Redis until it expires."
+
+  - id: M-PI20-22
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "    if ended:\n        redis_client().delete(queue_key(user_id, run_id))\n"
+        replace: "    if False:\n        redis_client().delete(queue_key(user_id, run_id))\n"
+    tests: [test_coding_agent.py::test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropped]
+    rationale: "The queue of a Run that has ended is never dropped."
+
+  - id: M-PI20-23
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        await self._native_exec.assert_execution_active(run_id)\n        try:\n            messages = await run_tracked_sync(coding_steering.take, owner, run_id)\n"
+        replace: "        try:\n            messages = await run_tracked_sync(coding_steering.take, owner, run_id)\n"
+    tests: [test_coding_agent.py::test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropped]
+    rationale: "A Run that was cancelled takes the owner's messages into its thread before it stops."
+
+  - id: M-PI20-24
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "            keys += list(cache.scan_iter(match=steering_pattern(user_id), count=100))\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs]
+    rationale: "An erased owner's messages stay in Redis after the erasure completed."
+
+  - id: M-PI20-25
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "    return f\"coding:steering:{escaped}:*\"\n"
+        replace: "    return \"coding:steering:*\"\n"
+    tests: [test_coding_agent.py::test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs]
+    rationale: "One owner's erasure removes the messages that wait for every other owner's Runs."
+
+  - id: M-PI20-26
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "    return f\"coding:steering:{user_id}:{run_id}\"\n"
+        replace: "    return f\"coding:steering:{run_id}\"\n"
+    tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages, test_coding_agent.py::test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs]
+    rationale: "A queue's key does not name its owner, so the owner's erasure cannot find it."

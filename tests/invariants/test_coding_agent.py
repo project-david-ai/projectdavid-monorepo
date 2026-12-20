@@ -98,6 +98,8 @@ def _engine_class():
         _batfish_owner_user_id = None
         # The Assistant's cached config (``_AssistantConfig``), in place of Redis.
         stub_config = None
+        # Called at each model call, before the scripted turn plays (``_play(on_turn=...)``).
+        on_turn = None
 
         @property
         def assistant_cache(self):
@@ -112,6 +114,8 @@ def _engine_class():
             n = len(self.played)
             turn = self.script[n] if n < len(self.script) else ("answer",)
             self.played.append(turn)
+            if self.on_turn is not None:
+                self.on_turn(n + 1)
             kind = turn[0]
             if kind == "answer":
                 yield json.dumps(
@@ -185,12 +189,17 @@ def _bundle(db, make, *, mode="build", agent_mode=True, declared=True):
     return _Bundle(owner=owner, thread=thread, assistant=assistant, run=run)
 
 
-def _play(db, bundle, script, *, agent_mode=True, on_frame=None):
+def _play(db, bundle, script, *, agent_mode=True, on_frame=None, on_turn=None):
     """Run the real engine over ``script``; returns (frames, run as stored, engine).
 
-    ``on_frame`` sees each frame as the stream gives it, while the engine waits for the next.
+    ``on_frame`` sees each frame as the stream gives it, while the engine waits for the next;
+    ``on_turn(n)`` is called at the n-th model call, before its turn plays.
     """
-    attrs = {"script": list(script), "played": []}
+    attrs = {
+        "script": list(script),
+        "played": [],
+        "on_turn": staticmethod(on_turn) if on_turn is not None else None,
+    }
     engine = type("ScriptedEngine", (_engine_class(),), attrs)(
         assistant_id=bundle.assistant.id,
         thread_id=bundle.thread.id,
@@ -1464,6 +1473,496 @@ def test_approve_mode_offers_builds_tools_and_says_each_change_waits(db, make):
     assert seconds({"CODING_APPROVAL_SECONDS": "1"}) == 10
     assert seconds({"CODING_APPROVAL_SECONDS": "86400"}) == 3600
     assert seconds({"CODING_APPROVAL_SECONDS": "soon"}) == 600
+
+
+# --- PI-20: the owner's messages to a coding Run that works (steering) ----------------------------
+
+STEER_CANARY = "canary-steer-3c7e"
+
+
+class _Queue:
+    """Redis as the steering queue uses it: lists under keys, with their expiry."""
+
+    def __init__(self):
+        self.lists: dict = {}
+        self.ttl: dict = {}
+        self.down = False
+
+    def check(self):
+        if self.down:
+            from redis.exceptions import ConnectionError as RedisConnectionError
+
+            raise RedisConnectionError("the queue is down")
+
+    def llen(self, key):
+        self.check()
+        return len(self.lists.get(key, []))
+
+    def delete(self, *keys):
+        self.check()
+        for key in keys:
+            self.lists.pop(key, None)
+            self.ttl.pop(key, None)
+
+    def pipeline(self, transaction=True):
+        assert transaction
+        return _QueuePipe(self)
+
+
+class _QueuePipe:
+    def __init__(self, store):
+        self.store = store
+        self.ops: list = []
+
+    def __getattr__(self, name):
+        def queued(*args):
+            self.ops.append((name, args))
+            return self
+
+        return queued
+
+    def execute(self):
+        self.store.check()
+        lists, results = self.store.lists, []
+        for name, (key, *rest) in self.ops:
+            if name == "rpush":
+                lists.setdefault(key, []).extend(rest)
+                results.append(len(lists[key]))
+            elif name == "lpush":
+                for value in rest:
+                    lists.setdefault(key, []).insert(0, value)
+                results.append(len(lists[key]))
+            elif name == "expire":
+                self.store.ttl[key] = rest[0]
+                results.append(True)
+            elif name == "lrange":
+                results.append([value.encode() for value in lists.get(key, [])])
+            elif name == "delete":
+                results.append(int(lists.pop(key, None) is not None))
+                self.store.ttl.pop(key, None)
+            else:
+                raise AssertionError(name)
+        return results
+
+
+@pytest.fixture
+def steering_queue(monkeypatch):
+    """The steering queue in memory, in place of Redis."""
+    from src.api.entities_api.services import coding_steering
+
+    queue = _Queue()
+    monkeypatch.setattr(coding_steering, "redis_client", lambda: queue)
+    return queue
+
+
+def _thread_messages(db, thread_id):
+    db.expire_all()
+    return (
+        db.query(Message)
+        .filter(Message.thread_id == thread_id)
+        .order_by(Message.sequence_no)
+        .all()
+    )
+
+
+def _waiting(queue, owner_id, run_id):
+    from src.api.entities_api.services import coding_steering
+
+    key = coding_steering.queue_key(owner_id, run_id)
+    return [json.loads(value)["content"] for value in queue.lists.get(key, [])]
+
+
+@pytest.mark.invariant("PI-20")
+def test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_before_its_next_call(
+    db, make, sandbox, no_pause, steering_queue
+):
+    from src.api.entities_api.services import coding_steering
+
+    sandbox()
+    bundle = _bundle(db, make)
+    sent: list = []
+    seen: dict = {}
+
+    def on_frame(frame):
+        # while the turn's first call runs, the owner sends two messages
+        if frame.get("type") == "coding_call" and not sent:
+            for text in (f"use pytest {STEER_CANARY}", "and keep the old API"):
+                sent.append(coding_steering.send(bundle.owner.id, bundle.run.id, text))
+
+    def on_turn(n):
+        seen[n] = [
+            (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
+        ]
+
+    frames, run, _ = _play(
+        db,
+        bundle,
+        [
+            (
+                "calls",
+                [
+                    ("terminal", {"command": "echo hi"}),
+                    ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
+                ],
+            ),
+            ("answer",),
+        ],
+        on_frame=on_frame,
+        on_turn=on_turn,
+    )
+
+    assert [(s["run_id"], s["waiting"]) for s in sent] == [(run.id, 1), (run.id, 2)]
+    ids = [s["id"] for s in sent]
+    assert all(i.startswith("steer_") for i in ids) and len(set(ids)) == 2
+    # the first model call saw nothing of them; the next saw them after every tool result of
+    # the turn, in the order they were sent
+    assert seen[1] == []
+    assert seen[2] == [
+        ("tool", "hello\n[exit code: 0]"),
+        ("tool", "     1\tprint('hi')\n"),
+        ("user", f"use pytest {STEER_CANARY}"),
+        ("user", "and keep the old API"),
+    ]
+    taken = [m for m in _thread_messages(db, bundle.thread.id) if m.role == "user"]
+    assert [(m.run_id, m.meta_data) for m in taken] == [
+        (run.id, {coding_steering.METADATA_KEY: {"id": ids[0]}}),
+        (run.id, {coding_steering.METADATA_KEY: {"id": ids[1]}}),
+    ]
+    # the owner's stream says which messages were taken in, between the turn's results and the
+    # next turn's reply
+    kinds = [f["type"] for f in frames]
+    (steering,) = [f for f in frames if f["type"] == "coding_steering"]
+    assert steering == {
+        "type": "coding_steering",
+        "run_id": run.id,
+        "action_id": None,
+        "status": "taken",
+        "ids": ids,
+    }
+    at = frames.index(steering)
+    assert max(i for i, k in enumerate(kinds) if k == "coding_result") < at
+    assert at < kinds.index("content")
+    # the ledger records the turn and how many, between the turn's checkpoint and the next
+    # turn, never their text; nothing waits any more
+    events = _events(db, run.id)
+    (record,) = [e for e in events if e.event_type == v.CODING_STEERING_TAKEN]
+    assert record.details == {"turn": 1, "steering_messages": 2}
+    order = [e.event_type for e in events]
+    position = order.index(v.CODING_STEERING_TAKEN)
+    assert order[position - 1] == v.CHECKPOINT
+    assert v.TURN_STARTED in order[position + 1 :]
+    assert STEER_CANARY not in repr([(e.event_type, e.details) for e in events])
+    assert steering_queue.lists == {}
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("PI-20")
+def test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropped(
+    db, make, sandbox, no_pause, steering_queue
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services import coding_steering
+
+    sandbox()
+    bundle = _bundle(db, make)
+    sent: list = []
+
+    def on_frame(frame):
+        # the owner writes while the model writes its last answer: no boundary follows
+        if frame.get("type") == "content" and not sent:
+            sent.append(
+                coding_steering.send(
+                    bundle.owner.id, bundle.run.id, f"one more thing {STEER_CANARY}"
+                )
+            )
+
+    frames, run, _ = _play(
+        db,
+        bundle,
+        [("call", "terminal", {"command": "echo hi"}), ("answer",)],
+        on_frame=on_frame,
+    )
+    assert _status(run) == "completed"
+    assert [f for f in frames if f["type"] == "coding_steering"] == [
+        {
+            "type": "coding_steering",
+            "run_id": run.id,
+            "action_id": None,
+            "status": "left",
+            "ids": [sent[0]["id"]],
+        }
+    ]
+    # it never reached the thread or the ledger, nothing waits, and a Run that ended takes
+    # no more
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == ["tool"]
+    assert v.CODING_STEERING_TAKEN not in [e.event_type for e in _events(db, run.id)]
+    assert steering_queue.lists == {}
+    assert answer(coding_steering.send, bundle.owner.id, run.id, "late") == (
+        409,
+        coding_steering.TEXT_NOT_WORKING,
+    )
+
+    # a Run that is cancelled while a message waits takes it nowhere and drops it
+    other = _bundle(db, make)
+
+    def cancel(frame):
+        if frame.get("type") == "coding_result":
+            coding_steering.send(other.owner.id, other.run.id, "stop there")
+            _set(db, Run, other.run.id, status=StatusEnum.cancelled)
+
+    with pytest.raises(asyncio.CancelledError):
+        _play(
+            db,
+            other,
+            [("call", "terminal", {"command": "echo hi"}), ("answer",)],
+            on_frame=cancel,
+        )
+    assert [m.role for m in _thread_messages(db, other.thread.id)] == ["tool"]
+    assert steering_queue.lists == {}
+
+
+@pytest.mark.invariant("PI-20")
+def test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages(
+    db, make, steering_queue
+):
+    from projectdavid_orm.enums import StatusEnum
+    from pydantic import ValidationError
+
+    from src.api.entities_api.services import coding_steering
+
+    runs_router = importlib.import_module("src.api.entities_api.routers.runs_router")
+
+    def steer(run_id, caller, content="look at the tests first"):
+        return answer(
+            runs_router.steer_run,
+            run_id,
+            runs_router.SteeringMessage(content=content),
+            auth_key=principal(caller.id),
+            asked=(run_id,),
+        )
+
+    bundle = _bundle(db, make)
+    run = bundle.run
+    not_found = (404, coding_steering.TEXT_NOT_FOUND)
+    # another tenant is told what a missing Run tells
+    assert steer(run.id, make.user()) == not_found
+    assert steer("run_missing", bundle.owner) == not_found
+    assert steering_queue.lists == {}
+    # the owner's message waits under the owner's key, for an hour at most
+    told, sent = steer(run.id, bundle.owner)
+    assert told is None
+    assert sent["run_id"] == run.id and sent["waiting"] == 1
+    key = coding_steering.queue_key(bundle.owner.id, run.id)
+    assert list(steering_queue.lists) == [key]
+    assert key.startswith(f"coding:steering:{bundle.owner.id}:")
+    assert steering_queue.ttl[key] == 3600
+    # eight wait at most
+    for n in range(2, 9):
+        assert steer(run.id, bundle.owner)[1]["waiting"] == n
+    assert steer(run.id, bundle.owner) == (409, coding_steering.TEXT_FULL)
+    assert len(steering_queue.lists[key]) == 8
+    # a Run that does not declare the coding tool, or that has ended, takes none
+    plain = _bundle(db, make, declared=False)
+    assert steer(plain.run.id, plain.owner) == (409, coding_steering.TEXT_NOT_WORKING)
+    for status in (StatusEnum.completed, StatusEnum.failed, StatusEnum.cancelled):
+        ended = _bundle(db, make)
+        _set(db, Run, ended.run.id, status=status)
+        assert steer(ended.run.id, ended.owner) == (
+            409,
+            coding_steering.TEXT_NOT_WORKING,
+        )
+    # an owner under erasure sends nothing
+    erased = _bundle(db, make)
+    make.receipt(erased.owner, "pending")
+    assert steer(erased.run.id, erased.owner)[0] == 409
+    assert list(steering_queue.lists) == [key]
+    # a queue that cannot be reached is said to be unavailable
+    steering_queue.down = True
+    reachable = _bundle(db, make)
+    assert steer(reachable.run.id, reachable.owner) == (
+        503,
+        coding_steering.TEXT_UNAVAILABLE,
+    )
+    # the body is a message of text alone, not blank and not longer than 8192 characters
+    for body in (
+        {"content": ""},
+        {"content": "  \n "},
+        {"content": "x" * 8193},
+        {"content": "x", "role": "system"},
+    ):
+        with pytest.raises(ValidationError):
+            runs_router.SteeringMessage(**body)
+    assert runs_router.SteeringMessage(content="x" * 8192).content == "x" * 8192
+
+
+@pytest.mark.invariant("PI-20")
+def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one(
+    db, make, steering_queue
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.harness.errors import HarnessFenced
+    from src.api.entities_api.services import coding_steering
+
+    bundle = _admission_bundle(db, make)
+    lost = bundle.session
+    _set(
+        db,
+        RunExecutionEpoch,
+        lost.epoch_id,
+        last_seen_at=int(time.time()) - lease.stall_seconds() - 5,
+    )
+    current = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _set(db, Run, bundle.run.id, status=StatusEnum.in_progress)
+    first = coding_steering.send(bundle.owner.id, bundle.run.id, "first")
+    second = coding_steering.send(bundle.owner.id, bundle.run.id, "second")
+    engine = type("ScriptedEngine", (_engine_class(),), {"script": [], "played": []})(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+
+    # the lost worker's boundary writes nothing and leaves both, in order, for the current one
+    with pytest.raises(HarnessFenced):
+        asyncio.run(
+            engine._take_in_steering(lost, bundle.run.id, bundle.thread.id, 3)
+        )
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
+    assert v.CODING_STEERING_TAKEN not in [
+        e.event_type for e in _events(db, bundle.run.id)
+    ]
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == [
+        "first",
+        "second",
+    ]
+    # the attempt that holds the Run takes them in
+    frame = asyncio.run(
+        engine._take_in_steering(current, bundle.run.id, bundle.thread.id, 3)
+    )
+    assert json.loads(frame) == {
+        "type": "coding_steering",
+        "run_id": bundle.run.id,
+        "action_id": None,
+        "status": "taken",
+        "ids": [first["id"], second["id"]],
+    }
+    assert [
+        (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
+    ] == [("user", "first"), ("user", "second")]
+    (record,) = [
+        e for e in _events(db, bundle.run.id) if e.event_type == v.CODING_STEERING_TAKEN
+    ]
+    assert record.epoch_id == current.epoch_id
+    assert record.details == {"turn": 3, "steering_messages": 2}
+
+
+@pytest.mark.invariant("PI-20")
+@pytest.mark.invariant("INV-COD-12")
+def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
+    from src.api.entities_api.services import coding_condensation as condensation
+    from src.api.entities_api.services import coding_steering
+    from src.api.entities_api.services.message_service import MessageService
+
+    bundle = _bundle(db, make)
+    thread, run = bundle.thread, bundle.run
+    marker = {coding_steering.METADATA_KEY: {"id": "steer_x"}}
+
+    def stored(role, content, *, run_id=None, meta=None, **extra):
+        message = Message(
+            id=f"message_{len(_thread_messages(db, thread.id))}_{role}",
+            thread_id=thread.id,
+            role=role,
+            content=content,
+            created_at=int(time.time()),
+            object="thread.message",
+            run_id=run_id,
+            meta_data=meta or {},
+            **extra,
+        )
+        db.add(message)
+        db.commit()
+        return message.id
+
+    task = stored("user", "write the parser")
+    stored("assistant", "Done.")
+    # a client's message cannot pass for one that a Run took in, whatever its metadata says
+    request = stored("user", "now add tests", meta=marker)
+    stored(
+        "assistant",
+        "",
+        tool_calls=[
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "terminal", "arguments": '{"command": "ls"}'},
+            }
+        ],
+    )
+    stored("tool", "a.py", tool_call_id="call_1")
+    steered = stored("user", "use pytest", run_id=run.id, meta=marker)
+
+    rows = MessageService().get_identified_messages_internal(thread.id)
+    flags = {message_id: steering for message_id, _, _, steering in rows}
+    assert [flags[message_id] for message_id in (task, request, steered)] == [
+        False,
+        False,
+        True,
+    ]
+    items = [
+        condensation.Item(message_id, role, payload, steering=steering)
+        for message_id, role, payload, steering in rows
+    ]
+    conversation = condensation.Conversation(items, condensation.State())
+    ids = [item.id for item in items]
+    # the task and the Run's request stay what they were; the message that the Run took in
+    # is an ordinary message of the conversation
+    assert ids[conversation.first] == task
+    assert ids[conversation.request] == request
+    assert [ids[p] for p in conversation.head] == [task, request]
+
+
+@pytest.mark.invariant("PI-20")
+def test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs(
+    db, make, monkeypatch
+):
+    from src.api.entities_api.services import account_erasure, coding_steering
+
+    owner, other = make.user(), make.user()
+    keys = {
+        coding_steering.queue_key(owner.id, "run_a"): ["a"],
+        coding_steering.queue_key(owner.id, "run_b"): ["b"],
+        coding_steering.queue_key(other.id, "run_c"): ["c"],
+    }
+
+    class _Keys:
+        """Redis as account erasure uses it, holding the queues above."""
+
+        def scan_iter(self, match, count):
+            import fnmatch
+
+            return iter([key for key in list(keys) if fnmatch.fnmatchcase(key, match)])
+
+        def delete(self, *names):
+            for name in names:
+                keys.pop(name, None)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        account_erasure,
+        "Redis",
+        SimpleNamespace(from_url=lambda *args, **kwargs: _Keys()),
+    )
+    monkeypatch.setattr(account_erasure, "require_sandbox_drain", lambda user_id: None)
+    from unittest.mock import Mock
+
+    account_erasure.erase_user(Mock(), owner.id)
+    assert list(keys) == [coding_steering.queue_key(other.id, "run_c")]
+
 
 
 # --- INV-COD-07: an unknown outcome is never executed again -------------------------------------

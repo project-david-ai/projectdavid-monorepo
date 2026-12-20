@@ -2641,6 +2641,39 @@ invariants:
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
       - apps/core/src/api/sandbox/services/coding/service.py::close_run
       - apps/core/src/api/sandbox/services/coding/helper.py::default_signals
+  - id: PI-20
+    kind: process
+    context: coding
+    spans: [coding, runs, harness, ledger, identity]
+    rule: >-
+      The owner of a coding Run that has not ended may send it messages while it works, and
+      nobody else may: another tenant is told what a missing Run tells, an owner under erasure
+      sends nothing, and a Run that does not declare the coding tool or that has ended takes
+      none. At most eight messages wait for a Run, each of at most 8,192 characters, for at
+      most an hour, under a key of the owner's that the owner's erasure removes; a message is
+      queued under the Run's row lock. The engine takes the waiting messages in at a turn
+      boundary only, after every tool result of the turn and before the next model call, as
+      user messages of the Run's thread in the order they were sent, written together with the
+      ledger's record of them (the turn and how many, never their text) by the attempt that
+      holds the Run: a superseded attempt writes none and leaves them for the attempt that
+      holds the Run, and a Run that has ended takes none in. The owner's stream is told which
+      messages a boundary took in and, when the Run ended first, which it did not; those are
+      dropped. A message that a Run took in is never the task or the Run's own request to the
+      condensation (INV-COD-12).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_steering.py::send
+      - apps/core/src/api/entities_api/services/coding_steering.py::take
+      - apps/core/src/api/entities_api/services/coding_steering.py::requeue
+      - apps/core/src/api/entities_api/services/coding_steering.py::discard_if_ended
+      - apps/core/src/api/entities_api/services/coding_steering.py::is_steering
+      - apps/core/src/api/entities_api/routers/runs_router.py::steer_run
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_take_in_steering
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_steering_left
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture
