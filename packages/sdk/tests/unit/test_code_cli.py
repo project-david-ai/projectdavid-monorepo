@@ -1,5 +1,6 @@
 """``projectdavid-code`` against a scripted deployment (spec 016 T044; contracts section 5)."""
 
+import asyncio
 import io
 import json
 import os
@@ -7,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -23,7 +25,7 @@ from scripted_deployment import (
     make_repo,
 )
 
-from projectdavid import CodingApprovalEvent
+from projectdavid import CodingApprovalEvent, CodingSteeringEvent
 from projectdavid.cli import code
 
 SDK = Path(__file__).resolve().parents[2]
@@ -381,6 +383,76 @@ def test_a_line_typed_while_the_run_works_reaches_it_and_a_late_one_is_the_next_
     # The workspace's diff is still offered once, after the last Run, and applied on a yes.
     assert cli.err.count("Apply them to") == 1
     assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+class _Lines:
+    """The terminal as ``Steering`` meets it: lines typed, and the notes it writes."""
+
+    def __init__(self, *typed: str) -> None:
+        self.notes: list = []
+        self._typed = list(typed)
+
+    def note(self, text: str) -> None:
+        self.notes.append(text)
+
+    def typed(self) -> list:
+        found, self._typed = self._typed, []
+        return found
+
+
+@pytest.mark.parametrize("status", ["taken", "left"])
+def test_a_message_the_run_names_before_its_send_returns_is_counted_once(status):
+    """The Run can take a message in, and its frame be read, before the send's answer arrives."""
+    lines = _Lines()
+    steering: Optional[code.Steering] = None
+
+    class Agent:
+        def steer(self, run_id: str, text: str) -> str:
+            assert steering is not None
+            steering.seen(
+                CodingSteeringEvent(run_id=run_id, status=status, ids=["steer_1"])
+            )
+            return "steer_1"
+
+    steering = code.Steering(Agent(), "run_1", lines)
+    steering.send("use pytest -x")
+
+    if status == "taken":
+        assert lines.notes[-1] == "[the agent read your message]"
+        assert steering.left() == []
+    else:
+        assert "[the agent read your message]" not in lines.notes
+        assert steering.left() == ["use pytest -x"]
+    assert steering.early == {}
+
+
+def test_lines_typed_as_the_stream_ends_are_sent_whole_or_left_for_later():
+    """Stopping the sends waits for the one in flight; the lines not sent yet are left."""
+    started, release = threading.Event(), threading.Event()
+    sent = []
+
+    class Agent:
+        def steer(self, run_id: str, text: str) -> str:
+            started.set()
+            assert release.wait(5)
+            sent.append(text)
+            return f"steer_{len(sent)}"
+
+    async def scenario() -> list:
+        steering = code.Steering(Agent(), "run_1", _Lines("first", "second"))
+        pump = asyncio.ensure_future(steering.pump())
+        assert await asyncio.to_thread(started.wait, 5)
+        pump.cancel()
+        await asyncio.sleep(0.05)
+        assert not pump.done(), "the stop did not wait for the send in flight"
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await pump
+        return steering.left()
+
+    # The first was sent and never taken in; the second was never sent.
+    assert asyncio.run(scenario()) == ["first", "second"]
+    assert sent == ["first"]
 
 
 def test_a_message_the_platform_does_not_take_is_kept_and_offered_after_the_run(

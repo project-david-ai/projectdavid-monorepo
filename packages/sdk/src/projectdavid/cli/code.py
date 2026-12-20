@@ -1107,6 +1107,13 @@ class Steering:
         #: The messages sent and not yet taken in, by their ids, in the order sent.
         self.sent: Dict[str, str] = {}
         self.kept: List[str] = []
+        #: Lines taken from the terminal and not sent yet.
+        self.unsent: List[str] = []
+        #: What the Run said of an id before its send returned: the Run can take a message in
+        #: before the platform's answer to the send reaches this side.
+        self.early: Dict[str, str] = {}
+        #: Sends run in a thread of their own while the stream is read: both touch ``sent``.
+        self._lock = threading.Lock()
 
     def send(self, text: str) -> None:
         """Send one message; one that the platform does not take is kept for later."""
@@ -1124,24 +1131,51 @@ class Steering:
                 f"Not sent ({str(exc) or type(exc).__name__}): kept for later."
             )
             return
-        self.sent[message_id] = text
+        with self._lock:
+            named = self.early.pop(message_id, None)
+            if named is None:
+                self.sent[message_id] = text
         self.ui.note("[sent: the agent reads it after its current step]")
+        if named is not None:
+            self._named(named, [text])
 
     def flush(self) -> None:
         """Send what was typed so far."""
-        for text in self.ui.typed():
-            self.send(text)
+        self.unsent.extend(self.ui.typed())
+        while self.unsent:
+            self.send(self.unsent.pop(0))
 
     async def pump(self) -> None:
-        """Send what is typed while the Run streams, until cancelled."""
+        """Send what is typed while the Run streams, until cancelled.
+
+        A cancel lets the send in flight end, so that its line is sent or kept; the lines not sent
+        yet stay in ``unsent`` for ``left``.
+        """
         while True:
-            for text in self.ui.typed():
-                await asyncio.to_thread(self.send, text)
+            self.unsent.extend(self.ui.typed())
+            while self.unsent:
+                sending = asyncio.ensure_future(
+                    asyncio.to_thread(self.send, self.unsent.pop(0))
+                )
+                try:
+                    await asyncio.shield(sending)
+                except asyncio.CancelledError:
+                    await sending
+                    raise
             await asyncio.sleep(TYPED_POLL)
 
     def seen(self, event: CodingSteeringEvent) -> None:
-        texts = [self.sent.pop(i) for i in event.ids if i in self.sent]
-        if event.status == "taken" and texts:
+        texts: List[str] = []
+        with self._lock:
+            for message_id in event.ids:
+                if message_id in self.sent:
+                    texts.append(self.sent.pop(message_id))
+                else:
+                    self.early[message_id] = event.status
+        self._named(event.status, texts)
+
+    def _named(self, status: str, texts: List[str]) -> None:
+        if status == "taken" and texts:
             count = (
                 "your message" if len(texts) == 1 else f"{len(texts)} of your messages"
             )
@@ -1151,7 +1185,7 @@ class Steering:
 
     def left(self) -> List[str]:
         """What the Run did not read: kept, sent and never taken in, or typed too late."""
-        return self.kept + list(self.sent.values()) + self.ui.typed()
+        return self.kept + list(self.sent.values()) + self.unsent + self.ui.typed()
 
 
 # -- the command ----------------------------------------------------------------------------------
