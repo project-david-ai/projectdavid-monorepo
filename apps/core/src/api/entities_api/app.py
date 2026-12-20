@@ -13,7 +13,7 @@ from src.api.entities_api.routers.anthropic_compat_router import (
 from src.api.entities_api.routers.openai_compat_router import (
     router as openai_compat_router,
 )
-from src.api.entities_api.services import coding_git
+from src.api.entities_api.services import coding_frames, coding_git
 from src.api.entities_api.services.anthropic_messages_service import anthropic_enabled
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
@@ -82,6 +82,10 @@ def create_app(init_db: bool = True) -> FastAPI:
             threading.Thread(target=coding_git.close_all_when_off, daemon=True).start()
 
         app.add_event_handler("startup", close_git_sockets_when_off)
+
+    # A stop of the process cancels the coding Runs that keep running in it, as it cancels a
+    # Run whose stream is open, and ends their buffers (spec 016 T080).
+    app.add_event_handler("shutdown", coding_frames.stop_all)
 
     @app.get("/")
     def read_root():

@@ -175,6 +175,34 @@ def create_tracked_task(
     return task
 
 
+def create_account_task(
+    user_id: str, factory: Callable[[], Coroutine[Any, Any, _T]]
+) -> asyncio.Task[_T]:
+    """Run work that outlives the request that starts it, counted as its account's activity.
+
+    A coding Run that keeps running when its stream closes runs in such a task (spec 016 T080,
+    PI-21). The request's own activity closes with the request, so the task runs outside it:
+    the work it offloads is not counted against that closed activity, and the account counts
+    as active, for erasure, until the task is done (PI-18). Process-local, like every count
+    here.
+    """
+    release = request_activity.retain_account(user_id)
+    context = copy_context()
+    context.run(_current_request.set, None)
+    coroutine = None
+    try:
+        coroutine = factory()
+        # The task copies the context it is created in: this one, without the request.
+        task = context.run(asyncio.get_running_loop().create_task, coroutine)
+    except BaseException:
+        if coroutine is not None:
+            coroutine.close()
+        release()
+        raise
+    task.add_done_callback(lambda _: release())
+    return task
+
+
 def start_tracked_thread(target: Callable[[], None], *, daemon: bool = True) -> Thread:
     """Retain the current account activity for the full thread target lifetime.
 

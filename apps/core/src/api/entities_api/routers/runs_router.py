@@ -3,7 +3,7 @@ import asyncio
 import json
 from typing import Any, Dict, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.schemas.enums import StatusEnum
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
@@ -23,11 +23,12 @@ from src.api.entities_api.harness.progress import build_progress
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run
 from src.api.entities_api.models.models import User as UserModel
-from src.api.entities_api.services import coding_steering
+from src.api.entities_api.services import coding_frames, coding_steering
 from src.api.entities_api.services.actions_service import ActionService
 from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
 )
+from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.utilities.safe_errors import internal_error
 
@@ -222,6 +223,39 @@ def steer_run(
     it took in, and names those it did not take in before it ended.
     """
     return coding_steering.send(auth_key.user_id, run_id, body.content)
+
+
+@router.get("/runs/{run_id}/stream", summary="Follow a coding Run's stream (SSE)")
+async def follow_run_stream(
+    run_id: str,
+    after: Optional[str] = Query(default=None, max_length=48),
+    last_event_id: Optional[str] = Header(
+        default=None, alias="Last-Event-ID", max_length=48
+    ),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    """Follow the stream of a coding Run that keeps running when its stream closes (PI-21).
+
+    Only the Run's owner follows it: any other caller is told what a missing Run is told (404).
+    The frames come after the frame ``after`` (or the ``Last-Event-ID`` header), each with its
+    id, or from the start of the buffer; 404 when the Run has no buffer (it was not streamed to
+    keep running, or its buffer expired), 422 for an ``after`` that is no frame id. A
+    ``coding_stream`` frame says how many of the frames asked for are gone, and why a stream
+    that stopped without its end stopped.
+    """
+    from src.api.entities_api.routers.inference_router import (
+        SSE_HEADERS,
+        _ExecutionStreamingResponse,
+    )
+
+    owner_id = auth_key.user_id
+    await run_tracked_sync(RunService().retrieve_run, run_id, user_id=owner_id)
+    frames = await coding_frames.follow(
+        owner_id, run_id, after if after is not None else last_event_id
+    )
+    return _ExecutionStreamingResponse(
+        frames, media_type="text/event-stream", headers=SSE_HEADERS
+    )
 
 
 @router.get(
