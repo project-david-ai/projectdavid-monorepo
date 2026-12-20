@@ -17,6 +17,7 @@ An Assistant declares the coding tool in its `tools`:
 {"type": "coding", "mode": "build"}
 {"type": "coding", "mode": "plan", "environment": "standard"}
 {"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"]}
+{"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"], "credentials": ["pkgs.example.org"]}
 {"type": "coding", "mode": "build", "git": "push"}
 {"type": "coding", "mode": "approve"}
 {"type": "coding", "mode": "build", "explore": true}
@@ -28,6 +29,7 @@ An Assistant declares the coding tool in its `tools`:
 | `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
 | `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact host names of the owner |
+| `credentials` | optional, tasks T047, only with `allowlist`: at most 8 exact host names, each on the session's list and none denied, whose requests carry the owner's stored credential (network-credentials.md, section 3) |
 | `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` or `approve` (git-push.md, section 3) |
 | `explore` | optional, tasks T081: `true` or `false` (default), whether a Run is also offered `explore`, which sends read-only explorers (section 10); any mode |
 
@@ -44,6 +46,9 @@ and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order)
 | a host in `allowed_hosts` that is not an exact name (lower case, a dot, no wildcard, IP literal, port or user information), or `allowed_hosts` that is not a list | `A host in allowed_hosts is not a valid host name.` |
 | more distinct hosts than `CODING_EGRESS_MAX_OWNER_HOSTS` | `Too many hosts in allowed_hosts.` |
 | a host on the operator's deny list | `A host in allowed_hosts is not allowed.` |
+| (T047) `credentials` while the operator's `CODING_EGRESS_CREDENTIALS` is 0 | `Network credentials for coding sessions are not enabled.` |
+| (T047) a name in `credentials` that is not an exact host name, that is not on the session's list or that is denied, or `credentials` that is not a list | `A host in credentials is not a valid host name, is not allowed or is not on the session's allow-list.` |
+| (T047) more than 8 distinct hosts in `credentials` | `Too many hosts in credentials.` |
 | (phase 2c) `git` other than `none`, `fetch` or `push`; `fetch` or `push` while the operator's git switch is off or the owner is not permitted | `Git for coding sessions is not enabled.` |
 | (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build or approve mode.` |
 | (T081) `explore` that is not `true` or `false` | `The coding tool's explore field must be true or false.` |
@@ -102,7 +107,11 @@ the session may fetch or push, and that a push may only create or fast-forward t
 
 `{network}` is `There is no network.` for a session without network, and, for a session with the
 allow-list (phase 2b), `Downloads over HTTPS from the allowed hosts work through the configured
-proxy; nothing else on the network does.`
+proxy; nothing else on the network does.` Since T047, for each host of the Run's `credentials` that
+the owner has stored a credential for (read from the rows, never decrypted), the line adds that the
+proxy adds the owner's own credential to requests for it and that the model should not look for,
+ask for or put in a URL a credential; it names no value, kind or header (network-credentials.md,
+section 7).
 
 ### `file_editor`
 

@@ -195,7 +195,15 @@ of the same owner in plan mode with no network and no git, bound to the Run by t
 metadata and run through Core's route, which Core admits only on that Run's workspace, read-only,
 while the call is open, and the Run is told their reports (INV-COD-28, with INV-COD-01,
 INV-COD-05, INV-COD-10 and INV-AUT-03 restated, T128). It needs no amendment, and no gap was
-registered.
+registered. Network credentials, after it, let an owner store a credential for one exact host (a
+bearer token, a username with a secret, or one header) and let the egress proxy add it to the
+downloads of their sessions from that host, for the Runs whose snapshot names the host: the
+credential is encrypted at rest, write-only and never returned, logged or put in a refusal, Core
+reads it after the admission's transaction and hands it to the proxy alone, and the proxy adds one
+header to the tunnel's own host after every check and to no redirect, while the session itself
+still holds no credential (INV-COD-29 and INV-COD-30, with INV-COD-01, INV-COD-14 and INV-COD-16
+restated, T130). Principles V and IX say so since v6.0.0, a MAJOR version, because a proxy that
+holds and adds a secret is a weaker guarantee than one that adds none. No gap was registered.
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/016-coding-agent`, that narrows this baseline to one context with its own plan and
@@ -272,7 +280,10 @@ part of the run, and after coding Runs that keep running when their stream close
 seconds for the 1678 tests and 1958 seconds for the whole kill list of 1209 mutants while
 the suite, then Core's unit tests, shared the machine for part of the run, and after explorer
 sub-runs 472 seconds for the 1713 tests and 2189 seconds for the whole kill list of 1314
-mutants, all with three jobs
+mutants, and after network credentials 540 seconds for the 1877 tests and 2386 seconds
+for the whole kill list of 1411 mutants, run beside each other while Core's and the SDK's unit
+tests shared the machine for part of it (one mutant timed out under that load and was killed on
+its own in 6 seconds), all with three jobs
 (M-SBX07-02
 survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
@@ -288,24 +299,24 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 16 contexts, 165 invariants, 1080 invariant test cases (3027 with the registry, harness and kill-list cases), 1314 mutants, 58 gaps (1 open, 57 closed)
+**Scale/Scope**: 16 contexts, 167 invariants, 1210 invariant test cases (3288 with the registry, harness and kill-list cases), 1411 mutants, 58 gaps (1 open, 57 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v5.0.0.*
+v6.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter did not separate tenants) closed 2026-12-14: they run generated code only behind an acknowledgement and gVisor is the default; GAP-32 (high, the user a worker acted as was read from a field that a client writes) and GAP-34 (low, an Assistant update read a foreign vector store back) closed 2026-12-16, and INV-IAM-08 is now proved over every route of the table (INV-AUT-04, INV-AUT-06); GAP-38 (a message named an Assistant nobody checked), GAP-40 (a web cache that two tenants shared) and GAP-43 (two unguarded vector-store methods), all low, closed 2026-12-16 (INV-AUT-15, INV-AUT-16, INV-AUT-06); GAP-45 (medium, a fine-tuned model resolved for any owner who had its id) closed 2026-12-17 (INV-TRN-03); since v4.0.0 a coding session's account link and repository binding answer another owner like missing ones (INV-COD-22); GAP-54 (high, the usage ledger, which verifies a call's lineage against its owner's live rows, refused every managed call of an Agent Mode Run) closed 2026-12-19 (INV-INF-02 restated) |
-| II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12; GAP-44 (medium, the training application skipped the erasure fence) closed 2026-12-16 (INV-AUT-21); PI-18 enforced and GAP-50 (medium, erasure could delete the usage record of a call that had not ended) closed 2026-12-18 |
+| I Tenant isolation | Passes | GAP-01 (critical) closed 2026-12-11, GAP-02, GAP-03 and GAP-06 (high) and GAP-10 (medium) closed 2026-12-12; GAP-22 and GAP-23 (high, the `none` and Firejail runtimes of the Code Interpreter did not separate tenants) closed 2026-12-14: they run generated code only behind an acknowledgement and gVisor is the default; GAP-32 (high, the user a worker acted as was read from a field that a client writes) and GAP-34 (low, an Assistant update read a foreign vector store back) closed 2026-12-16, and INV-IAM-08 is now proved over every route of the table (INV-AUT-04, INV-AUT-06); GAP-38 (a message named an Assistant nobody checked), GAP-40 (a web cache that two tenants shared) and GAP-43 (two unguarded vector-store methods), all low, closed 2026-12-16 (INV-AUT-15, INV-AUT-16, INV-AUT-06); GAP-45 (medium, a fine-tuned model resolved for any owner who had its id) closed 2026-12-17 (INV-TRN-03); since v4.0.0 a coding session's account link and repository binding answer another owner like missing ones (INV-COD-22); GAP-54 (high, the usage ledger, which verifies a call's lineage against its owner's live rows, refused every managed call of an Agent Mode Run) closed 2026-12-19 (INV-INF-02 restated); since v6.0.0 an owner's network credential answers another owner like a missing one, whatever the host (INV-COD-29) |
+| II Erasure fenced and durable | Passes | PI-01, PI-02, PI-03, INV-LED-08 enforced; GAP-03 (erasure reaching a forged sender) closed 2026-12-12; GAP-44 (medium, the training application skipped the erasure fence) closed 2026-12-16 (INV-AUT-21); PI-18 enforced and GAP-50 (medium, erasure could delete the usage record of a call that had not ended) closed 2026-12-18; since v6.0.0 an owner's erasure has the egress proxy forget their network credentials at once and deletes their rows with their other credentials (INV-COD-29) |
 | III Aggregates own their invariants | Passes with a gap | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13; INV-AGT-05 enforced and GAP-26 (medium, the Playground assistant was created with a 2048-token cap that its owner never chose) closed 2026-12-14; INV-AUT-03 enforced and GAP-32 closed 2026-12-16 (the engine's bookkeeping keys in a Run's metadata cannot be written by a client); INV-AUT-14 enforced and GAP-39 (low) closed 2026-12-16 (nor can the turn counter); PI-17 enforced and GAP-46 and GAP-47 (medium, a prompt that Core writes itself lost a run's tool exchanges, and back-to-back calls were lost) closed 2026-12-18; PI-19 partial since 2026-12-19: a coding Run's context keeps its task, its request and whole tool exchanges (INV-COD-12), and an ordinary Run's, cut by the legacy truncation, does not yet: GAP-53 (medium) open by decision until the maintainer decides 016 research M11, encoded as a strict expected failure |
 | IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12; INV-HRN-03 and INV-HRN-04 enforced and GAP-27 (high, an agent run left no durable, ordered, verifiable record of its steps) closed 2026-12-15 |
-| V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18); since v4.0.0 the credential of a coding session's pushes is minted for that session, held by the git proxy alone and never stored or logged (INV-COD-23) |
+| V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18); since v4.0.0 the credential of a coding session's pushes is minted for that session, held by the git proxy alone and never stored or logged (INV-COD-23); since v6.0.0 a network credential that an owner stores for a host is encrypted, write-only, never returned, logged or put in a refusal, and released only to the egress proxy of the owner's session (INV-COD-29, INV-COD-30) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05); since v3.0.0 a coding session's requests through the egress proxy pass this policy and its allow-list (INV-COD-15), and since v4.0.0 the git proxy's requests for a session go only to the git host, over HTTPS, and pass it too (INV-COD-20); since v5.0.0 an origin that the operator listed with its own private networks is reached through the egress proxy only at addresses inside those networks, never because an owner named it (INV-COD-15); since 016 T072 a GitHub Enterprise Server that the operator listed with its own networks is reached by the git proxy only at addresses inside them (INV-COD-26) |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 1314 of 1314 mutants killed; registry checks green |
-| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)); INV-COD-02, INV-COD-05 and PI-16 enforced 2026-12-19: a coding session is created for one attempt, under gVisor only, and its workspace is never mounted for another owner; INV-COD-14, INV-COD-16 and INV-COD-17 enforced the same day: a session's network, when its Run turns it on, is downloads through the egress proxy only, and the sandbox's container reaches nothing but the proxy's sockets; INV-COD-19, INV-COD-21 and INV-COD-24 enforced the same day: a session's pushes go through the git proxy only, to its own branch of its workspace's repository, created or fast-forwarded, with a credential that it never sees; since v5.0.0 the egress proxy's sockets may also reach the operator's private origins, at addresses inside the networks listed for them only, and the proxy's rules let through exactly those networks (INV-COD-15; see [016 plan](../016-coding-agent/plan.md)) |
+| VIII Invariants are executable | Passes | every invariant has a test; 1411 of 1411 mutants killed; registry checks green |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)); INV-COD-02, INV-COD-05 and PI-16 enforced 2026-12-19: a coding session is created for one attempt, under gVisor only, and its workspace is never mounted for another owner; INV-COD-14, INV-COD-16 and INV-COD-17 enforced the same day: a session's network, when its Run turns it on, is downloads through the egress proxy only, and the sandbox's container reaches nothing but the proxy's sockets; INV-COD-19, INV-COD-21 and INV-COD-24 enforced the same day: a session's pushes go through the git proxy only, to its own branch of its workspace's repository, created or fast-forwarded, with a credential that it never sees; since v5.0.0 the egress proxy's sockets may also reach the operator's private origins, at addresses inside the networks listed for them only, and the proxy's rules let through exactly those networks (INV-COD-15); since v6.0.0 the proxy may also add the one credential that the session's owner stored for the exact host of a tunnel, after every check, while the session never holds it and nothing it sends can carry its own (INV-COD-30; see [016 plan](../016-coding-agent/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
 
@@ -350,7 +361,9 @@ coding Runs that keep running when their stream closes (the same day) need no am
 either: PI-21 passes v5.0.0 as it stands, with INV-HRN-06 and INV-COD-18 restated and no gap
 registered (T126), and nor do explorer sub-runs (the same day): INV-COD-28 passes v5.0.0 as it
 stands, with INV-COD-01, INV-COD-05, INV-COD-10 and INV-AUT-03 restated and no gap registered
-(T128).
+(T128). Version 6.0.0 (the same day) changes principles V and IX for the owner's network
+credentials that the egress proxy adds, which pass the same way (INV-COD-29 and INV-COD-30, with
+INV-COD-01, INV-COD-14 and INV-COD-16 restated), with no gap registered (T130).
 
 ## Project Structure
 
@@ -395,7 +408,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # the required mutants: 1314 with the next file
+    ├── kill_list.yaml           # the required mutants: 1411 with the next file
     ├── kill_list_coding.yaml    # the coding agent's (spec 016), read after it
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform

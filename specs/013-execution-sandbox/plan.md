@@ -74,8 +74,10 @@ which adds a rule to the development workflow for controls that live in deployme
 against v2.0.0 (2026-12-19), which names the coding session of spec 016 in principle IX, and
 against v3.0.0 (the same day), which gives that session the egress proxy's socket and names the
 sandbox container's one way out, against v4.0.0 (the same day), which gives a session the git
-proxy's socket and names the container's second way out, and against v5.0.0 (the same day), which
-lets the egress proxy's sockets reach the operator's private origins too.*
+proxy's socket and names the container's second way out, against v5.0.0 (the same day), which
+lets the egress proxy's sockets reach the operator's private origins too, and against v6.0.0
+(2026-12-20), which lets the egress proxy add the owner's own credential to a download from the
+host that it was stored for.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -147,6 +149,14 @@ Core's admission answer and clone request to the session's git configuration and
 exact host name, checked again by the service), and the git proxy's own rules let through exactly
 the networks that the operator listed for a GitHub Enterprise Server, ahead of the rules that
 refuse every other private range (INV-COD-26 in the context `coding`). This context's invariants
+and mutants are unchanged.
+
+Version 6.0.0 changes IX's sentence on the egress proxy for the owner's network credentials (016
+T047): the proxy may add the one credential that a session's owner stored for the exact host of a
+tunnel, after every check. The sandbox container, its mounts and its network do not change, and the
+credential never reaches it: Core hands the credential to the proxy on the proxy's own control
+socket, which the container never mounts, and the answer that Core gives the sandbox service names
+no host that has one (INV-COD-29 and INV-COD-30 in the context `coding`). This context's invariants
 and mutants are unchanged.
 
 Principle IX is new with this work and was widened when the gaps were closed (constitution

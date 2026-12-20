@@ -97,6 +97,10 @@ section 8.
 
 - [X] T045 Reserve the key `coding_explorer` of a Run's metadata, which binds an explorer to the coding Run whose workspace it reads and to the call that started it: a client's create, replacement or patch that names it is refused (422, naming it) and the engine writes it through its trusted entry point; INV-AUT-03 restated, proved by `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` with the required mutant M-AUT03-12 (016: T081; INV-COD-28) [done 2026-12-20]
 
+## The coding agent's network credentials (spec 016 T047)
+
+- [X] T046 Record that the owner's network-credential routes are ordinary routes of the key dependency: a read-only key's `PUT` and `DELETE` answer the same 403 before anything changes, which the route walk of INV-AUT-11 proves without a change, and `host` joins the path parameters that INV-IAM-08's tenant walk leaves to the aggregate that proves them, INV-COD-29, since a credential has no identifier to guess (016: T047; INV-AUT-11, INV-IAM-08) [done 2026-12-20: `tests/invariants/test_iam.py`; no invariant of this context changes]
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task

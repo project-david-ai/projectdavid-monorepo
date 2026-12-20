@@ -270,6 +270,41 @@ internet, `cd apps/core && python tests/sandbox_isolation/coding_network.py` onc
 exists, never on a host where the stack serves
 ([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8).
 
+### Let the session use a private registry (tasks T047)
+
+A package registry or a repository that wants a token cannot be used anonymously. The operator sets
+`CODING_EGRESS_CREDENTIALS` to the most credentials that one owner may store (0, off, by default) and
+restarts the API. The owner then stores a credential for the registry's exact host name with their
+own key; its value is never shown again:
+
+```python
+client.network_credentials.put_credential(
+    "pkgs.example.org", kind="bearer", value="<a read-only token>"
+)
+print(client.network_credentials.list_credentials())  # hosts, kinds and times, never a value
+```
+
+and the Assistant names the host in its declaration, beside the allow-list that holds it (the host
+must be on the session's list: the default list, the operator's private origins or `allowed_hosts`):
+
+```json
+{"type": "coding", "mode": "build", "network": "allowlist",
+ "allowed_hosts": ["pkgs.example.org"], "credentials": ["pkgs.example.org"]}
+```
+
+In the session, `pip install --index-url https://pkgs.example.org/simple <package>` works with no
+token in the URL, a file or the environment: the egress proxy adds the owner's credential to the
+requests for that host, after they have left the session, and to no other. A token in a URL is
+refused like any credential of the session's own. The kinds are `bearer` (`value`), `basic`
+(`username` and `value`) and `header` (`header` and `value`); a token that a tool sends as a basic
+user name with no password is stored as kind `header` with `header="Authorization"` and `value`
+the word `Basic`, a space and the base64 of the token and a colon. The owner replaces a credential
+by storing it again and removes it with `delete_credential`; the live sessions drop the old value at
+once. The CLI declares the hosts, never a secret: `projectdavid-code --allow-host pkgs.example.org
+--credential pkgs.example.org "..."`. The proofs: `cd tests/invariants && python -m pytest
+test_coding_credentials.py`
+([contracts/network-credentials.md](contracts/network-credentials.md), section 9).
+
 ### Phase 2c: let the session push its branch
 
 The operator registers a GitHub App for the deployment (Contents read and write, nothing else, no
@@ -467,7 +502,9 @@ diff (a crash, a kill), its next apply first settles the checkout from what it h
 what it found. The Run keeps running when the connection is lost, and the CLI follows it again
 from the last frame it showed, saying what it could not show; Ctrl-C cancels the Run (T080).
 With `--explore`, the agent may send read-only explorers to search the code in parallel, and the CLI
-shows each of their steps (T081).
+shows each of their steps (T081). `--allow-host HOST` adds an exact host to the session's
+allow-list and `--credential HOST` has the platform's proxy add your stored credential for that
+host to the session's requests for it, both turning `--network` on (T047).
 
 Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
 through an ACP client extension) start its ACP mode (T046) as their agent: install it with

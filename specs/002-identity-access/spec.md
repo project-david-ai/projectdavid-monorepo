@@ -173,6 +173,12 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   the buffers of the owner's Runs' frames (the Redis keys `coding:frames:{owner}:*`) with the
   owner's other cached keys, and an owner under erasure starts and follows no such Run, as with
   every request of such an owner (016: PI-21).
+- Erasure and the coding agent's network credentials (016 T047): the quarantine tells the egress
+  proxy to forget every network credential that it holds for the owner's live sessions (nothing
+  waits for it), an owner under erasure stores no new one (409, as with every write of such an
+  owner), and the erasure's later step deletes the owner's credentials with the rest of their
+  rows in the credentials table, so nothing of a secret that the owner chose outlives the
+  account (016: INV-COD-29).
 - Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own

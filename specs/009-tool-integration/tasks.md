@@ -82,3 +82,7 @@ metadata and public addresses put no UDP or TCP on the wire through the producti
 ## Phase 9: The operator's git host for coding sessions (spec 016, T072)
 
 - [X] T017 Record the git proxy's use of the operator's allow-list per exact origin for a GitHub Enterprise Server on the operator's network: `resolve_operator_destination` resolves the server's name with the networks that the operator listed for it, and without them `resolve_public_destination` as before; no function of this context changes (016: T072, research D81; INV-COD-26) [done 2026-12-19: spec.md; no invariant of this context changes]
+
+## Phase 10: The egress proxy adds an owner's credential (spec 016, T047)
+
+- [X] T018 Record that the egress proxy of coding sessions adds the credential that the session's owner stored for a host only after the outbound policy has passed for that request: `resolve_public_destination` and `resolve_operator_destination` are called as before, with the same arguments, and a refused request, a redirect's next host and a name other than the tunnel's own never carry a credential; no function of this context changes (016: T047, research D90; INV-COD-30) [done 2026-12-20: spec.md; no invariant of this context changes]

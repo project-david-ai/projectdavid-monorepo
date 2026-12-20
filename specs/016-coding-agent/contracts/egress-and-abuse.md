@@ -11,7 +11,9 @@ Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md]
 Pushes do not pass this proxy, in phase 2c either (built on 2026-12-19): a session
 pushes only its own branch of its workspace's repository, through a separate git proxy that holds
 the credential ([git-push.md](git-push.md)), and this proxy still refuses every push and every
-credential.
+credential of the guest's; since task T047 it also adds the owner's own credential to a download
+from the exact host that the owner stored it for, and to nothing else
+([network-credentials.md](network-credentials.md)).
 
 ## 1. Levels and the declaration
 
@@ -131,10 +133,14 @@ that repeats a refused request slows itself down (research D47).
    (`/git-receive-pack`, also as a query) and every other request body are refused. Git over SSH
    is not offered. A push leaves a session only through the git proxy of phase 2c, to the
    session's own branch (git-push.md).
-4. **No credential.** A request that carries `Authorization` or `Proxy-Authorization` is refused; a
-   `Cookie` header is removed, and so is `Set-Cookie` from responses, with every hop-by-hop
-   header. The proxy adds no credential, and the guest holds none, so a token pasted into a prompt
-   or planted in a file cannot authorise an upload or a push.
+4. **No credential from the guest.** A request that carries `Authorization` or `Proxy-Authorization`
+   is refused; a `Cookie` header is removed, and so is `Set-Cookie` from responses, with every
+   hop-by-hop header. The guest holds no credential, so a token pasted into a prompt or planted in
+   a file cannot authorise an upload or a push, and the proxy adds none of its own. Since task T047
+   it adds one thing, only after every check of this section has passed and only for the host of the
+   tunnel that the request arrived in: the owner's stored credential for that exact host, as one
+   header, when the Run's snapshot names the host (network-credentials.md, section 5). The log
+   line says that a request carried one, never what it was.
 5. **The address.** The proxy resolves the name itself; every answer must pass principle VI's policy
    (`resolve_public_destination`): public only, never loopback, private, link-local (cloud metadata
    included), shared or reserved, and one bad answer refuses the name. The checked address is pinned
@@ -164,7 +170,8 @@ that repeats a refused request slows itself down (research D47).
    own CA certificates (`CODING_EGRESS_PRIVATE_CA_FILE`, a PEM file mounted into the proxy's
    container and read once while it is still root), so that CA vouches for no other host. It hands
    redirects to the client, whose next request is checked from step 1, so a redirect to a host off
-   the list is refused.
+   the list is refused; a redirect carries no credential, and the next request gets the credential
+   of the host that it names, if the session has one (T047).
 7. **Bounds.** The bytes sent are checked before a request is forwarded, the bytes received are
    counted while a response streams and cut when the budget is spent, and each request has its time
    (section 4).
@@ -192,7 +199,8 @@ without its bounds.
 the session, the owner as the SHA-256 of the owner's id, the host, the method, the status, the
 outcome (`forwarded`, or the refusal's code), the bytes each way and the duration; never a path, a
 query, a header value or a body, and a host that is not a host name is shown as `(not a host
-name)`. Over the request bound the log keeps one line a second, with the count of the requests it
+name)`. A request that was written to its host with the owner's credential (T047) has
+`"credential": true` too, never the credential's value, header or kind. Over the request bound the log keeps one line a second, with the count of the requests it
 stands for. The session's opening and closing are lines too, the closing one with its totals. The
 session's `coding_session_opened` event gains `network` (`none`, `allowlist` or `unavailable`) and
 its `coding_session_closed` event gains `network`, `egress_requests`, `egress_refused`,
@@ -212,6 +220,7 @@ whose CPU time is high while its Run makes few calls is visible there.
 | `CODING_EGRESS_CONTROL_DIR` | `/run/coding-egress-control` | where Core's control socket is, as the proxy and Core's API mount it; never in or under the run directory (the proxy refuses to start) |
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, created in its volume | an operator's own CA instead; both or neither |
 | `CODING_EGRESS_PRIVATE_ORIGINS` | empty (none) | the operator's private origins with their networks, as JSON (section 3, step 5); Core's API and the proxy both read it, and a value that is not valid turns network off for every session (Core) and stops the proxy |
+| `CODING_EGRESS_CREDENTIALS` | 0 | (T047) the network credentials that one owner may store, 0 to 50: 0 turns them off, so that no declaration names one and the proxy is handed none; only Core's API reads it, and the proxy gets each session's credentials from Core (network-credentials.md) |
 | `CODING_EGRESS_PRIVATE_CA_FILE` | empty (public roots only) | the operator's own CA certificates for its private origins only, as a path inside the proxy's container; a file that is not one stops the proxy |
 
 Core reads the switches, the lists, the private origins and the control directory (the API
@@ -242,7 +251,7 @@ Left out on purpose: hosts and wildcards on which anyone can create a site or a 
 access logs (cloud storage such as `*.amazonaws.com` and `*.googleapis.com`, which Claude Code's
 default list has, research O13; site-hosting platforms), because there a download's URL becomes a
 channel out (research R8); container registries, because a session runs no containers; and API
-hosts that are only useful with a credential. An operator who adds a `*.` entry sends DNS queries
+hosts that are only useful with a credential (since T047 an owner who has one adds the host and names it in `credentials`). An operator who adds a `*.` entry sends DNS queries
 for any name under it, so only domains the operator trusts belong there.
 
 ## 6. Threats and what stops them
@@ -254,8 +263,9 @@ for any name under it, so only domains the operator trusts belong there.
 | **Reaching the platform** (metadata service, databases, Core, other sessions) | The guest has no interface; the proxy applies principle VI to every address, refuses IP literals and pins what it checked; its own namespace refuses private, link-local and metadata ranges again; the proxy's own network has no route to the platform's services; a session's socket is its own, and its mounts hold no other socket. | A sandbox escape, which spec 013 already names; network adds no path into the platform. |
 | **Reaching an internal host** (an operator's private origin, T058) | Only the operator opens one, per exact HTTPS origin and per network inside the private and shared ranges; an owner's name is never resolved with those networks; every answer of the name must lie inside them; the operator's CA vouches for those hosts only; the proxy's rules let through exactly those networks and check that their neighbours still refuse. | Downloads from those hosts, as from any listed host, within the session's bounds; an operator who lists a network wider than the host's own lets the name resolve anywhere inside it. |
 | **A sandbox escape into the sandbox service's container** | The container's network still reaches only the API; its one way out is the proxy's sockets, through which only HTTPS downloads from public addresses, or from the operator's private origins at their networks, pass, within each session's bounds, each logged. It cannot open a socket: only Core opens one, for the list of a Run's admission, on a control socket in a volume that the container does not mount, and the sandbox service's own control socket refuses to (T059, research D76). | The sockets of the sessions that are live in that container, with the lists that their owners and the operator chose: data placed in download URLs to those hosts (R8), within the sessions' bounds. |
+| **A credential used against its owner** (T047) | Exact names only (a subdomain that anyone can create gets none); the Run names its hosts, the owner stores the secret and the operator's switch is off by default; one header on downloads only, so nothing is uploaded or pushed with it; the session cannot set `Authorization`; a redirect carries none; it exists in the proxy's memory for the session's life and in no log; a replacement or deletion reaches live sessions at once. | A host that reflects the request's headers shows the credential to the session; a `GET` that a host treats as a change acts with the owner's rights; a compromise of the proxy exposes the live sessions' credentials (research R22). |
 | **Theft of the platform's or another tenant's data** | No credential of the platform in the guest; only the owner's workspace is mounted; nothing internal is reachable (row above). | Nothing of the platform's is reachable to take. |
-| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials refused, so an attacker's token cannot authorise an upload; git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
+| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials from the guest refused, so an attacker's token cannot authorise an upload (the owner's own credential, T047, is added to downloads only); git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
 | **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review, or, with git (phase 2c), as commits on the session's own branch, which the owner reviews before merging. | The owner's review of the diff or the branch (research R5). |
 | **Cost** (bandwidth and compute paid by the operator) | Byte bounds, the CPU budget, sessions per owner, the record, and billing (M14). | Until compute is billed, the budgets are the bound (M14). |
 | **The proxy as a target** | Its own container and network, the CA key only in its own volume, no capability and no root once it serves, rules in its own namespace, per-session sockets, no content logged or stored, fail closed (research R9). | A compromise of the CA key lets an attacker impersonate hosts to the platform's own guests only; the key is rotated by removing the `coding_egress_ca` volume (or replacing the operator's files) and restarting the proxy. |
@@ -270,7 +280,7 @@ the model sees what its tool prints):
 | host not on the list, an IP literal or plain HTTP | 403 | `This host is not on the coding session's allow-list.` |
 | an address that principle VI refuses | 403 | `This destination is not permitted.` |
 | a method, a push or a body that is not a download | 403 | `Only downloads are allowed from a coding session.` |
-| a credential header | 403 | `Credentials cannot be sent from a coding session.` |
+| a credential header from the guest | 403 | `Credentials cannot be sent from a coding session.` |
 | a `Host` that differs from the tunnel's name, or an upgrade | 403 | `This request is not allowed from a coding session.` |
 | too many requests or connections | 429 | `Too many requests from this coding session; wait and retry.` |
 | bytes spent | 403 | `The coding session's network budget is spent.` |
@@ -336,6 +346,7 @@ declaration are listed in coding-tools.md, section 1.
   totals; the proxy runs as an unprivileged user with no capability, cannot reach private,
   link-local or metadata addresses nor resolve a name of the stack; its log lines name the host and
   never a path, a query or a header's value.
+- For the owner's credentials (T047): network-credentials.md, section 9.
 - Measured in the same job, not checked: a `pip download` of three common packages and a full
   `git clone`, their requests, their pace and their bytes against the default bounds (research
   P5).

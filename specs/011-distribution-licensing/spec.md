@@ -151,4 +151,8 @@ Full model: [data-model.md](data-model.md).
   CA file (`CODING_GIT_GITHUB_NETWORKS`, `CODING_GIT_GITHUB_CA_FILE`); all three are empty by
   default, and the CA file's mount and any internal name (`extra_hosts`) go in the operator's own
   compose override, never in a shipped file.
+  Since 016 T047 the owner's network credentials add one setting, `CODING_EGRESS_CREDENTIALS` (the
+  most that an owner may store, 0 by default, which turns them off), which only the API reads and
+  which the `.env` examples list; no service, volume, network or mount of the stack changes, since
+  Core hands a credential to the egress proxy over the control socket that already exists.
   None of this is licensed separately; the license checks of this context are unchanged.

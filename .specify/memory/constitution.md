@@ -1,4 +1,52 @@
 <!--
+Sync Impact Report (6.0.0)
+- Version change: 5.0.0 -> 6.0.0 (MAJOR: principle IX relaxed in one more point, a credential that
+  the egress proxy adds to a download; principle V's release of a credential extended; nothing
+  removed). It takes effect when the pull request that carries it merges: tasks T047 of the coding
+  agent (spec 016), in the pull request of phases 2c and 3. This is step 5 of the amendment in the
+  plan of 016, in the words it gives.
+- Principle modified: IX's sentence on the egress proxy: "with no credential" becomes "with no
+  credential of the session's own", to which the proxy MAY add, after every check and for the exact
+  host of the request's tunnel only, the one credential that the session's owner stored for that
+  host and the Run's snapshot named, which the session never holds. Why: a coding session that
+  cannot download from its owner's private package registry, or from any host that wants a token,
+  cannot build most of its owner's own projects, and a secret placed in the session would belong to
+  everything that runs there (spec 016, research D90). A proxy that holds and adds a secret is a
+  weaker guarantee than one that adds none: a host can reflect the credential, and a compromised
+  proxy would expose the credentials of the sessions that are live in it, so the change is MAJOR,
+  as steps 1 to 4 were (spec 016, research M7, M21, R22).
+- Principle modified: V's sentence on credentials: "released only to the owner's active, matching
+  key" gains, for a network credential that the owner stored for a host, "or to the egress proxy of
+  the owner's session (principle IX)". Such a credential is encrypted at rest, write-only and shown
+  to its owner by host, kind and times only. The invariants lines of V and IX gain INV-COD-29 and
+  INV-COD-30.
+- Invariants: INV-COD-29 (a new aggregate, NetworkCredential: an owner's credential for an exact
+  host is stored encrypted, never returned by a route, a client, a log line or a refusal, read only
+  by Core for the hosts that the Run's snapshot names and handed only to the egress proxy, answered
+  to another owner like a missing one, bounded by the operator's number, dropped from live sessions
+  at once when it is replaced, deleted or erased, and deleted with the account) and INV-COD-30 (the
+  egress proxy adds only Core's credential: one header, for the tunnel's own host, after every
+  check, never to a refused request, a redirect's next host or another name, with the session's own
+  header of that name removed, its credential headers still refused and nothing uploadable with it;
+  the log says that one was carried and never what it was) are catalogued, with 130 proofs in 41
+  test functions and 91 required mutants (M-COD29-01 to M-COD29-62 and M-COD30-01 to M-COD30-29).
+  INV-COD-01 is restated (the declaration's `credentials` among its refusals, and in the snapshot
+  only when it names a host), INV-COD-14 (Core's open request carries the credentials, and a kept
+  socket takes those of the call) and INV-COD-16 (no credential from the guest; the proxy's own
+  only under INV-COD-30), with 6 more required mutants (M-COD01-15 to M-COD01-19 and M-COD14-30).
+  No gap is registered or closed (58 gaps, GAP-53 still open).
+- Sections unchanged: principles I to IV, VI to VIII, X and XI; Domain model and invariant
+  catalogue; Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013 and 016 and the gap report of 001 name the version;
+  spec 016 carries the credentials (tasks T047, contracts/network-credentials.md), spec 009 the
+  egress proxy as a caller of the outbound policy that also adds a credential, spec 011 the one
+  setting of the self-host stack, spec 012 the client, and spec 013 the container, which does not
+  change.
+-->
+
+<!--
 Sync Impact Report (5.0.0)
 - Version change: 4.0.0 -> 5.0.0 (MAJOR: principle IX relaxed in one more point, the egress
   proxy's private origins; principle VI's sentence on coding sessions extended; nothing removed).
@@ -547,14 +595,15 @@ PI-12.
 ### V. Secrets never leave and errors say nothing
 
 API keys are stored only as salted slow hashes; provider secrets and credentials are encrypted at
-rest, write-only and released only to the owner's active, matching key; keyed fingerprints and
-signers fail closed when their key is missing or malformed (no fallback secrets). Signed links
-are minted by the owner, unalterable and short-lived. Errors that reach a client or a persisted
-public field are fixed messages: no raw exception text, hosts, credentials or other tenants'
-identifiers. Rationale: a leak through a log line, an error message or a default secret is
-still a leak.
+rest, write-only and released only to the owner's active, matching key (or, for a network
+credential that the owner stored for a host, to the egress proxy of the owner's session, principle
+IX); keyed fingerprints and signers fail closed when their key is missing or malformed (no fallback
+secrets). Signed links are minted by the owner, unalterable and short-lived. Errors that reach a
+client or a persisted public field are fixed messages: no raw exception text, hosts, credentials
+or other tenants' identifiers. Rationale: a leak through a log line, an error message or a default
+secret is still a leak.
 Invariants: INV-IAM-01, INV-IAM-03, INV-INF-04, INV-INF-06, INV-INF-07, PI-09, PI-10, INV-ARC-03,
-INV-DST-01, INV-DST-02, INV-AUT-07, INV-AUT-18, INV-COD-23.
+INV-DST-01, INV-DST-02, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30.
 
 ### VI. Outbound access is policy-gated
 
@@ -606,12 +655,15 @@ processes, disk, output) by default, whichever runtime is selected; and MUST be 
 bypassed, when it cannot start: there is no fallback to a weaker runtime. A coding session whose
 Run's snapshot turns it on MAY reach the outside through the platform's egress proxy only, by a
 socket made for that session: HTTPS downloads from allow-listed host names, each request passing
-principle VI, with no credential and within bounds; when the proxy stops, the session has no
-network at all. A coding session whose Run's snapshot asks for it, and whose workspace its owner
-bound to a repository, MAY also fetch from and push to that one repository through the platform's
-git proxy only, by a socket that the platform opened for that session: the proxy, never the
-session, holds the credential, which the platform mints for that session, narrowed to that
-repository and to its contents, for at most an hour; the proxy forwards only fetches, and pushes
+principle VI, with no credential of the session's own and within bounds, to which the proxy MAY
+add, after every check and for the exact host of the request's tunnel only, the one credential that
+the session's owner stored for that host and the Run's snapshot named, which the session never
+holds; when the proxy stops, the session has no network at all. A coding session whose Run's
+snapshot asks for it, and whose workspace its owner bound to a repository, MAY also fetch from and
+push to that one repository through the platform's git proxy only, by a socket that the platform
+opened for that session: the proxy, never the session, holds the credential, which the platform
+mints for that session, narrowed to that repository and to its contents, for at most an hour; the
+proxy forwards only fetches, and pushes
 that create or fast-forward the one branch that the platform named for the workspace, never a
 deletion, a tag or another ref; when the proxy stops, the session cannot push. A runtime states
 what it guarantees and never claims more. The default runtime, and the one that the configuration that
@@ -633,7 +685,7 @@ operator listed with its own private networks at addresses inside those networks
 bounds, and the sockets of the git proxy, which forward only each session's git traffic with its
 own repository, within bounds; it is the second wall, for when the first one fails.
 Invariants: INV-SBX-01 to 11, PI-14, INV-COD-02, INV-COD-05, PI-16, INV-COD-14, INV-COD-16,
-INV-COD-17, INV-COD-19, INV-COD-21, INV-COD-24.
+INV-COD-17, INV-COD-19, INV-COD-21, INV-COD-24, INV-COD-29, INV-COD-30.
 
 ### X. Agent execution is explicit, bounded and durable
 
@@ -748,4 +800,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 5.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-19
+**Version**: 6.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-20

@@ -98,7 +98,10 @@ A session is opened by the first coding call of an attempt, after that call is a
   T059); the sandbox service mounts that socket's directory alone at `/run/egress` (read-only) and
   starts the session with gVisor's `--host-uds=open`; it asks the proxy, on its own control socket,
   to close the socket when the session closes, which ends its tunnels at once, and can never ask it
-  to open one. If the deployment has no proxy, Core cannot reach its control socket, the
+  to open one. When the Run names hosts for the owner's credentials (tasks T047), Core's open
+  request also carries the owner's credentials for those that are still on the list, which only the
+  proxy receives; the admission's answer names no credential and no host that has one
+  (network-credentials.md, section 4). If the deployment has no proxy, Core cannot reach its control socket, the
   environment has no `/run/egress`, or the named socket is gone, the session opens without
   network, and the fact line of each `terminal` result says `[network: not available]`; nothing is
   sent another way. The session's opening event says which (`network`: `none`, `allowlist` or

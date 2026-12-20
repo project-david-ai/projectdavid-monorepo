@@ -60,6 +60,18 @@ The callback page that receives the code belongs to the client (a page of a UI, 
 CLI on the user's own machine) and is the address that the operator registered for the app; the
 client completes the link with the owner's own key, never with another's.
 
+Task T047 adds the owner's network credentials (network-credentials.md, section 2); the client is
+synchronous, like `client.git` and `client.workspaces`, which have no asynchronous form either:
+
+| Method | What it does | Returns |
+|---|---|---|
+| `client.network_credentials.put_credential(host, *, kind, value, username=None, header=None)` | `PUT /v1/coding/network-credentials/{host}` with the fields that the kind uses; a host or a value that is not text, and a kind that is not `bearer`, `basic` or `header`, are refused before any request, in words that never repeat the value; the rest is Core's to refuse | the credential as it is shown (never its value) |
+| `client.network_credentials.retrieve_credential(host)` | `GET .../{host}` | the credential as it is shown, or `None` |
+| `client.network_credentials.list_credentials()` | `GET /v1/coding/network-credentials` | the owner's credentials as they are shown, oldest first |
+| `client.network_credentials.delete_credential(host)` | `DELETE .../{host}` | `True`, or `False` when there was none |
+
+Core's 403, 409 and 503 reach the caller as the SDK's HTTP errors, with Core's fixed texts.
+
 Task T045 adds the decision on a call of an approve-mode Run that waits (coding-tools.md,
 section 7):
 
@@ -174,6 +186,11 @@ server must hold the model's window itself, because Core sends it none (research
   off; the sandbox service gains the named volume `coding_workspaces` for the workspaces, in every
   compose file that the platform ships and in no other service (research D42), and needs nothing
   else beyond gVisor, which is already its default.
+- Task T047: the env examples document `CODING_EGRESS_CREDENTIALS` (0, off); only the API reads it,
+  from its own configuration, so no compose file changes and the proxy gets no new setting: Core
+  hands it each session's credentials in its open request (network-credentials.md, section 4). An
+  upgraded stack whose API lacks the proxy's control-socket mount has no proxy to hand them to, so its
+  sessions have no network, and with it no credential.
 - Phase 2b: every compose file that the platform ships (the root file, its packaged copy, the
   generated one and the development example) gains the service `coding-egress`, which runs the
   proxy from Core's API image on a network of its own (`coding_egress_network`), not the one network
@@ -485,6 +502,14 @@ As built (research D77):
   before it ended (they came after its last step, or were kept) are shown at the end, and the CLI
   asks whether to send them now as the next request on the same thread: a new Run, after which
   the diff is offered as usual. Without a terminal nothing is read while the Run works.
+- `--allow-host HOST` and `--credential HOST` (task T047), each repeatable and each turning `--network`
+  on: the first adds an exact host to the session's allow-list (`allowed_hosts`), the second names a
+  host whose requests carry the owner's stored credential (`credentials`; the host must be on the
+  list, so a private registry takes both). A value that is not an exact host name is refused before
+  any request, in words that do not repeat it. The credential itself is stored with the SDK
+  (`client.network_credentials`), never typed here, so no secret is on a command line or in a
+  shell's history; the Assistant that the CLI reuses is the one whose declaration matches, and one
+  that does not is made again.
 - `--explore` (task T081) declares explorers, where the deployment allows them: the agent may send
   read-only explorers to search the workspace in parallel (coding-tools.md, section 10), and the
   CLI shows a line for each of their steps (`[explore: 2 explorer(s) read the workspace]`, `[explorer

@@ -426,6 +426,28 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - The ledger takes only scalar facts under the keys of its allow-list, so the explore call's event
     holds counts; the explorers' Run ids stay in the call's Action, which its owner reads.
   `git grep -n 'asyncio.shield(starting)\|asyncio.shield(creating)' -- $C/services/coding_explore.py`.
+- **E61** (found while T047's network credentials were designed and built, 2026-12-20) Five facts.
+  - h11, which the egress proxy writes requests with, refuses a header value that HTTP/1.1 cannot
+    carry (a control character, a line break) with an exception whose text holds the whole value
+    (`Illegal header value b'...'`), and an exception text is what a log line or an answer would
+    print. So the owner's value is checked when it is stored and again by the proxy before the
+    header is made, and no error that Core or the proxy raises for a credential holds a value
+    (`CredentialFailure` carries a fixed text).
+  - FastAPI answers a body that fails validation with a 422 that repeats the input of each field
+    that failed, so a route that took the secret as a model would answer a bad value with the value.
+    The route reads the body itself and answers with fixed texts.
+  - `HostList.without` keeps an exact name that an operator's `*.` entry covers, since a deny list
+    cannot cut one name out of a wildcard. A declaration or a policy that trusted it would let a
+    denied name carry a credential, so both test the deny list for each name themselves.
+  - A session's socket is kept for the same attempt, list and marks, so a credential that changed
+    would not have reached a kept socket: the `open` request of a kept socket replaces its
+    credentials in place, and a replacement or a deletion tells the proxy to forget the host.
+  - The credentials table's ids are free text and the table also holds provider keys and git links.
+    A derived id (`ncr_` and the owner's and host's digest) makes one row for an owner and a host
+    with no unique constraint, and the cap counts the kind `network` only.
+  `git grep -n 'print it in an error' -- $C/egress/credentials.py` (the module's own words);
+  `git grep -n 'def _body' -- $C/routers/coding_credentials_router.py`;
+  `git grep -n 'config.denied_hosts' -- $C/egress/policy.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -809,6 +831,19 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   or `anthropic`, that a gateway should send `ping` events while it waits, and that the context
   window of a model whose id does not start with `claude-` is `CLAUDE_CODE_MAX_CONTEXT_TOKENS`.
   Anthropic does not support Claude Code with models other than Claude through a gateway.
+- **O38** (read 2026-12-20 while T047 was designed: `docs/html/topics/authentication.md` of
+  pypa/pip and `docs/lib/content/configuring-npm/npmrc.md` of npm/cli, on raw.githubusercontent.com)
+  How the package tools in use authenticate to a registry. pip "supports basic HTTP-based
+  authentication credentials", given as a user name and an optional password in an index's URL; for
+  "indexes that only require single-part authentication tokens" the token is the user name, with no
+  password; it also reads the user's `.netrc`. npm's `_auth` (a base64 authentication string),
+  `_authToken` (an authentication token), `username` and `_password` "must all be scoped to a
+  specific registry", which "ensures that `npm` will never send credentials to the wrong host".
+  Cargo's pages were tried and answered 404, so nothing is claimed of it. Claude Code's network
+  secret has the shape built here: stored outside the VM and added by the proxy to requests for
+  the hosts listed (O13). A registry therefore takes its token as an `Authorization` header (basic
+  or bearer) or one of its own, which the three kinds of D90 write; a token that a tool sends as a
+  basic user name with no password is the word `Basic` and the base64 of the token and a colon.
 
 ## 4. Decisions
 
@@ -1771,24 +1806,69 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   write (two writers on one workspace, and the Run's diff would no longer be its own alone); and
   explorers that answer with their whole conversation (the Run's context would pay for every search
   that they made).
+- **D90 Network credentials: an owner's secret for one host, added by the egress proxy (T047,
+  2026-12-20).** A session with network reaches the listed hosts anonymously, so it cannot use a
+  private package registry, a private repository other than its workspace's own or any API that
+  wants a token. A secret in the session (an environment variable, a `.netrc`, a registry's
+  settings) would belong to everything that runs there: a package's install script, a tool, an
+  injected instruction. Claude Code's cloud sessions keep such a secret outside the VM and add it to
+  requests for the hosts listed, after each request leaves (O13), and D90 does the same, made
+  narrower for a service that any owner with credit can use. The owner stores one secret for each
+  exact host name with `PUT /v1/coding/network-credentials/{host}` (and reads, lists and deletes
+  them), as a bearer token, as basic credentials or as one header of their naming, at most
+  `CODING_EGRESS_CREDENTIALS` of them (0 to 50; 0, the default, switches the feature off, and the
+  owner must be permitted for network). It is a row of the credentials table (kind `network`, an id
+  derived from the owner and the host, encrypted with the platform's key), never returned by a
+  route, a client, a log line or a refusal (E61). The Assistant's declaration names hosts, never
+  secrets: `"credentials": [hosts]`, at most 8 exact names, only with an allow-list, each on the
+  session's list and none denied; the Run's snapshot carries it only when it names a host, so no
+  other Run changes, and the session's policy names the hosts that are still on the list. Core's
+  admission, after its transaction, reads and decrypts the owner's rows for those hosts (at most
+  8), builds each one's header and hands them to the egress proxy in its `open` request, and to
+  nobody else: the answer to the sandbox service is what it was. The proxy checks each entry again,
+  holds it in memory for the session's life and, for a request that passed every check and arrived
+  in the tunnel of that exact host, drops the session's own header of that name and adds the
+  credential's, never to a refused request, a redirect's next host or another name; the session's
+  own `Authorization` and `Proxy-Authorization` are refused as before, and a request is as
+  read-only as before (downloads and a git fetch negotiation), so nothing can be uploaded or pushed
+  with it. A replacement or a deletion tells the proxy to forget the host at once, the erasure's
+  quarantine tells it to forget the owner, and the erasure's later step deletes the rows. The model
+  is told which hosts carry the owner's credential, from the rows alone. Rules: INV-COD-29
+  (`coding`, a new aggregate NetworkCredential) and INV-COD-30 (WorkspaceSession); INV-COD-01,
+  INV-COD-14 and INV-COD-16 restated. Principle IX said that the proxy forwards "with no
+  credential", so this relaxes it and is a MAJOR version, 6.0.0, as steps 1 to 4 were (M7, M21); V
+  gains that the credential is released only to the egress proxy of the owner's session. Cost: per
+  coding call with credentials, one query for at most 8 rows and at most 8 decryptions, and an
+  `open` request of at most 8 entries (each header under 6 KB); per request, one comparison. The
+  residual risks are R22. Alternatives: the secret in the session (rejected above); a secret
+  that the operator holds for every owner (it
+  crosses owners, so it is the operator's choice outside this design, and an operator's own private
+  registry needs none in its own network, D79); the git proxy (it serves the session's own bound
+  repository with a token minted for the session, D51, and holds no secret of an owner's); a secret
+  in the Assistant's declaration (it would be read back by the Assistant's routes, snapshotted into
+  every Run and listed); a wildcard host (a subdomain that anyone can create on a shared platform
+  would get the secret: exact names only); tokens minted for each session as phase 2c does for
+  GitHub (each host has its own way to mint one, so it is not general; an owner who wants a
+  short-lived token stores a new one when it changes); and a credential that may write (the proxy
+  does not upload, and a push has the git proxy's credential, D49).
 
 ## 5. Relation to each bounded context
 
 | Context (spec) | What the design uses | What changes when it is built |
 |---|---|---|
-| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), removes the owner's waiting steering messages (T079), and the buffers of the owner's coding Runs that keep running (T080), which hold the owner as active until they end |
+| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), removes the owner's waiting steering messages (T079), and the buffers of the owner's coding Runs that keep running (T080), which hold the owner as active until they end; the quarantine tells the egress proxy to forget the owner's network credentials, and the later step deletes them with the owner's other credentials (T047) |
 | conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a working coding Run takes in are `user` messages of its thread, marked with the Run (T079) |
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2); a third mode, `approve` (T045) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045); the steering route, whose messages a coding Run takes in at its turn boundaries (T079); a coding Run that keeps running when its stream closes, and the route that follows its stream (T080); explorers, Runs of the same owner that an explore call starts and binds by metadata that only the engine writes, and explore calls kept out of the pending list and the owner's Action writes (T081) |
 | ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c); `coding_call_decided` (T045); `coding_steering_taken` (T079); `coding_explore_finished` (T081) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048); INV-INF-16, the Anthropic Messages API on the route (T076) |
-| tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
+| tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) and adds the owner's credential for a listed host's requests (T047), and the git proxy applies it to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
-| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream and cancelling the Run themselves (T080); `CodingExploreEvent`, and explorers in the CLI and its ACP mode (T081) |
-| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c); an explorer's read-only session of its own on its Run's workspace, counted under that Run (T081) |
+| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c); `CODING_EGRESS_CREDENTIALS` in the env example (T047) |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream and cancelling the Run themselves (T080); `CodingExploreEvent`, and explorers in the CLI and its ACP mode (T081); `network_credentials`, and `--allow-host` and `--credential` in the CLI and its ACP mode (T047) |
+| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c); an explorer's read-only session of its own on its Run's workspace, counted under that Run (T081); no change for network credentials, which the admission's answer never names (T047) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2); the owner's messages written by the attempt that holds the Run, with their record; PI-20 (T079); a coding Run streamed to keep running is not cancelled when its stream closes (INV-HRN-06 restated, PI-21, T080) |
-| authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions; the engine-owned metadata key `coding_explorer` (INV-AUT-03 restated, T081) |
+| authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions; the engine-owned metadata key `coding_explorer` (INV-AUT-03 restated, T081); the routes of network credentials refuse a read-only key (INV-AUT-11, T047) |
 
 ## 6. Assumptions made (no sign-off was waited for)
 
@@ -1813,6 +1893,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the `workflows` permission (O25); git honours the push advertisement that the git proxy rewrites
   (O26); and a session can hold its git socket beside its egress socket. Phase 2c measures them with
   a test app and a test repository before git is offered (tasks T071).
+- For T047, read and not run (2026-12-20): pip, npm and git send the credentials of their own
+  settings to a registry as a header on each request (O38), so a proxy that adds the header gives
+  them the answer that they would have had; a registry that wants a form that bearer and basic do
+  not write takes kind `header`. No private registry was at hand, so the proxy is proven against a
+  local upstream over TLS, and the first use on a real private registry is the owner's.
 
 - The order of the later phases (M13) was chosen without a sign-off, on 2026-12-20: approve mode
   first (T045, built), then steering (T079, built), coding Runs that go on when their stream
@@ -1825,8 +1910,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 The review of this design on 2026-12-17 approved it and its phased plan. It accepted M2, M3, the
 open parts of M4, M7, M10 and M14 as proposed, the maintainer took on the data of M8, and it
 confirmed M15 and M16. M1, M5, M6, M9 and M11 to M13 stay open, each with its proposal,
-M17 was added while phase 1 was built, M18 and M19 with the design of phase 2c on 2026-12-19, and
-M20 while the operator's git host was built the same day (T072).
+M17 was added while phase 1 was built, M18 and M19 with the design of phase 2c on 2026-12-19,
+M20 while the operator's git host was built the same day (T072), and M21 while the network
+credentials were built on 2026-12-20 (T047).
 
 - **M1** Whether tenant provider keys may use the route on the hosted platform (proposed: no; for
   self-hosted deployments, see M15).
@@ -1924,6 +2010,14 @@ M20 while the operator's git host was built the same day (T072).
   with a personal access token that can do far more), or the owner's own OAuth token (two hours,
   refreshed, every project the owner can reach). Either needs principle IX amended (MAJOR), a link and tokens of each host's
   own, and the git proxy's checks for each host's paths.
+- **M21** The credential that the egress proxy adds (tasks T047). Proposed, and built on 2026-12-20: the
+  owner stores one secret for each exact host, encrypted and write-only; the operator's setting is
+  off by default; the proxy adds one header to the downloads of the tunnel's own host; and principle
+  IX says so, a MAJOR version (6.0.0). Alternatives: no secret in the platform, so that a private
+  registry is served only through the operator's private origins (T058), which need no secret in the
+  operator's own network, or by uploading what the session needs with the workspace; or secrets that
+  the operator holds for all owners, as a service account. Built as proposed by the pull request on
+  2026-12-20; the maintainer may still choose another.
 
 ## 8. Risks
 
@@ -1965,8 +2059,8 @@ M20 while the operator's git host was built the same day (T072).
 - **R10 Shared addresses.** Every session leaves from the platform's addresses, so an upstream's
   limits for anonymous clients are shared by all sessions, and one owner's abuse touches the
   reputation of all. Mitigations: per-session bounds, sessions per owner, the log for abuse reports,
-  the owner gates; later, a caching mirror in front of the registries and credentials added by the
-  proxy (tasks.md, later phases).
+  the owner gates; since T047 the proxy adds the owner's credentials (D90), and later a caching
+  mirror in front of the registries (tasks T083).
 - **R11 Compute abuse.** A session can spend its CPU budget on work that is not the task, mining
   among it, with or without network. Mitigations: the bounds of D28, sessions only inside admitted
   Runs, CPU seconds recorded and visible beside the Run's calls, the owner gates, and charging for
@@ -2028,6 +2122,22 @@ M20 while the operator's git host was built the same day (T072).
   expires, the completion needs that owner's own key, and the code is exchanged with that state's
   PKCE verifier, which a code issued for another sign-in does not match (contracts/git-push.md,
   section 2). What remains: an owner who completes a link in a client that someone else controls.
+- **R22 A credential used against its owner (T047).** The proxy adds the owner's credential to every
+  download from its host, so whatever that host does with an authenticated request, the session can
+  cause. A host that reflects the request's headers in a response shows the credential to the
+  session, and so to the model, and an injected instruction could carry it to a listed host in a
+  URL (R8). A `GET` that the host treats as a change acts with the owner's rights. A compromise of
+  the proxy exposes the credentials of the sessions that are live in it. A replacement or deletion
+  that races an admission lets the old value reach the proxy for one more call. Mitigations: exact
+  names only (no credential for a wildcard, so a subdomain that anyone can create gets none), the
+  Run names its hosts, the owner stores the secret and the operator's switch is off by default; one
+  header on downloads only, with nothing uploaded or pushed; the session cannot set `Authorization`;
+  a redirect carries none; the log says that a request carried a credential and never what it was;
+  the credentials exist in the proxy's memory only, for a session's life (at most four hours), and
+  the proxy has no route to Core's database or its key; and a replacement or deletion reaches live
+  sessions at once. What remains: the host's own behaviour. The owner stores a token that opens
+  what the session needs and no more (read-only, one project), names only hosts that they trust
+  with it and rotates it by storing a new one.
 
 ## 9. Alternatives considered
 
@@ -2079,7 +2189,12 @@ M20 while the operator's git host was built the same day (T072).
 - **Pushing through the egress proxy, with a credential that it adds for the git host** (like
   Claude Code's network secrets, O13): one proxy instead of two, but the egress proxy would hold a
   credential beside every session's traffic, and its rule that no credential passes (INV-COD-16)
-  would end. Rejected for D50.
+  would end. Rejected for D50. Since T047 the proxy does add the owner's own credential to downloads
+  (D90), which are read-only by protocol; a push still has only the git proxy's credential.
+- **The secret in the session's own settings** (a `.netrc`, a registry's configuration, an
+  environment variable): the tools would need no proxy support, but everything that runs in the
+  session would hold the secret, and an injected instruction could read it and carry it out in a
+  URL to a listed host (R8). Rejected for D90.
 - **The owner's user access token** (M18): the owner's own identity on GitHub, as GitHub advises for
   actions taken for a user (O25), but a token that cannot be narrowed to one repository and a
   refresh token that Core would keep for months. Not chosen (D51).

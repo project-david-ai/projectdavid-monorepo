@@ -179,3 +179,13 @@ Full model: [data-model.md](data-model.md).
   shows one line for each step of an explorer, and the ACP mode's `--acp --explore` shows each
   explore call as one tool call of kind `search`. No status is added, and PI-11 is unchanged; an
   older SDK skips the new frame.
+- Network credentials (016 T047, 2026-12-20): `client.network_credentials` (the client
+  `NetworkCredentialsClient`, synchronous like the workspaces and git clients) stores, reads,
+  lists and deletes an owner's credentials for hosts (`put_credential(host, kind=..., value=...)`,
+  `retrieve_credential`, `list_credentials`, `delete_credential`); it never reads a value back,
+  since Core never returns one, and it checks only what it can without a Core (a host name, a
+  known kind, a value). An Assistant's coding tool names the hosts that carry a credential with
+  `"credentials"`. The CLI's `--allow-host HOST` adds a host to the session's list and
+  `--credential HOST` names a host whose stored credential the session's requests carry, each
+  implying the network level; the value of a credential is never on a command line. No status is
+  added, and PI-11 is unchanged.

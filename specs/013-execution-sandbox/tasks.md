@@ -120,6 +120,10 @@ make the check part of the upgrade and of the doctor.
 
 - [X] T039 Record that a coding session may be an explorer's: the sandbox service keys it by the explorer's own Run beside the workspace's session, mounts the workspace read-only, gives it no network and no git whatever the admission's answer says, counts it under the Run that it explores for in its owner's session limit (at most 8 for one Run), and treats the workspace as in use while any session mounts it (`services/coding/service.py`, `services/coding/session.py`); the sandbox container, its mounts and its network are unchanged (016: T081; INV-COD-28) [done 2026-12-20: no invariant of this context changes]
 
+## The owner's network credentials (spec 016 T047)
+
+- [X] T040 Record that the egress proxy may add the owner's credential to a download (constitution 6.0.0): the sandbox container, its mounts and its network are unchanged; Core hands the credential to the proxy on the proxy's control socket, which the container never mounts, and the admission answer to the sandbox service (`network`, `hosts`, `socket`) names no host that has a credential and no value, so the session cannot hold or read one (016: T047; INV-COD-29, INV-COD-30) [done 2026-12-20: spec.md and plan.md; no invariant of this context changes]
+
 ## The operator's git host (spec 016 T072)
 
 - [X] T038 Record that a coding session's git may name the deployment's git host when it is a GHE.com subdomain or a GitHub Enterprise Server: the admission answer and the clone request carry the host, which the sandbox service checks as an exact host name before the session's git configuration and the clone use it (`services/coding/git.py::valid_host`, `routers/coding.py`, `services/coding/service.py`, `services/coding/transfer_guest.py`); the sandbox container, its mounts and its network are unchanged, and the git proxy's rules let through exactly a server's listed networks (016: T072; INV-COD-26) [done 2026-12-19: spec.md, plan.md and migration-plan.md section 11; no invariant of this context changes]

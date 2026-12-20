@@ -194,7 +194,11 @@ Full model: [data-model.md](data-model.md).
   resolves its name with `resolve_operator_destination`, every address inside the networks that the
   operator listed for that exact origin (`CODING_GIT_GITHUB_NETWORKS`), and its own rules let
   through exactly those networks; without them every address must be public, as before
-  (INV-COD-26, in the context `coding`).
+  (INV-COD-26, in the context `coding`). Since constitution v6.0.0 (2026-12-20) the egress proxy
+  may also add the credential that the session's owner stored for the exact host of a tunnel
+  (016 T047): it does so after the outbound policy has passed, so the policy's answer never
+  depends on a credential and no function of this context changes (INV-COD-30, in the context
+  `coding`).
 - The agent harness ([014](../014-agent-harness/spec.md)) changes no tool rule: the opt-in gate of
   platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
   ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent

@@ -10,27 +10,30 @@ the platform's egress proxy) are built by one pull request, which carries consti
 3.0.0 and was merged into `dev` on 2026-12-19; phase 2c (pushes from sessions through a git proxy of
 the platform, decided on 2026-12-19) is built by the next pull request, which carries constitution
 4.0.0, and phase 3 (condensation for coding Runs) and phase 4's tooling (the SWE-bench comparison,
-whose runs are the operator's) joined that pull request the same day and need no amendment, as did
-the operator's private origins for the egress proxy (tasks T058), which carry 5.0.0, and pull
-requests from a session's branch that Core opens at the owner's request (tasks T074), the
+whose runs are the operator's) joined that pull request the same day and need no amendment, as do
+pull requests from a session's branch that Core opens at the owner's request (tasks T074), the
 deployment's own GitHub host (tasks T072), OpenAI's Responses API on the route (tasks T048) and
-Anthropic's Messages API on it (tasks T076), which need none; the later phases are design. The design changes themselves added no code,
-route, setting or image. The rules that the design needs are written as proposed invariants and two
+Anthropic's Messages API on it (tasks T076); the operator's private origins for the egress proxy
+(tasks T058) carry 5.0.0 and the owner's network credentials that the egress proxy adds (tasks
+T047) carry 6.0.0; what remains of the later phases (tasks.md) is design. The design changes
+themselves added no code, route, setting or image. The rules that the design needs are written as proposed invariants and two
 proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
 a catalogued invariant, with its tests and required mutants, in the change that builds its phase
 (principle VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2's in
 the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
 amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
 phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0, and step 4 (the
-operator's private origins, T058) version 5.0.0. The decisions that belong to the maintainer are M1 to M20 in
+operator's private origins, T058) version 5.0.0 and step 5 (the owner's credentials that the egress
+proxy adds, T047) version 6.0.0. The decisions that belong to the maintainer are M1 to M21 in
 [research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
 (research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
 and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
 review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
 parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
 M6, M9, M11 and M12 stay open (research, section 7; M13's later phases were all built on
-2026-12-20), and M17 to M20, added since, are open too:
-phase 2c is built with the proposed answers of M18 and M19, which the maintainer may still change,
+2026-12-20), and M17 to M21, added since, are open too:
+phase 2c is built with the proposed answers of M18 and M19, and the network credentials of T047 with
+that of M21, which the maintainer may still change,
 phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided, and
 GitLab and Bitbucket are not served until M20 is.
 
@@ -353,8 +356,10 @@ operator's first step of T043.
 An owner turns on network for a coding Assistant (`"network": "allowlist"`). Its sessions install
 the project's dependencies from the package registries and clone public repositories from the git
 hosts of the operator's default list, plus the few hosts the owner adds. They cannot reach any other
-host, upload, push, send a credential or go past their bounds. Without the declaration a session has
-no network at all.
+host, upload, push, send a credential of their own or go past their bounds. Where the owner stored
+a credential for a listed host and the Run names it (tasks T047), the egress proxy adds it to the
+requests for that host, so that a private registry works and the session never holds the secret.
+Without the declaration a session has no network at all.
 
 **Why this priority**: most projects cannot run their tests without installing their dependencies,
 and an operator cannot prepare an environment for every project; but a session with open network
@@ -390,6 +395,14 @@ and clones a repository through the stack's proxy while every probe of
 7. **Given** a declaration without `network`, or the operator's switch off, **When** a session
    starts, **Then** it has no socket and no proxy variables, and nothing in the Run can turn network
    on (INV-COD-14).
+8. **Given** an owner who stored a credential for a listed host (`PUT
+   /v1/coding/network-credentials/{host}`), the operator's `CODING_EGRESS_CREDENTIALS` above 0 and a
+   Run whose declaration names the host in `credentials` (tasks T047), **When** the session
+   downloads from that host, for example from a private package registry, **Then** the proxy adds the
+   owner's credential to the request after every check and the session never holds it; a request for
+   any other host, a refused request and a redirect's next host get none, a push is refused as
+   before, and the owner reads, replaces and deletes the credential without ever seeing its value
+   (INV-COD-29, INV-COD-30).
 
 ---
 
@@ -673,6 +686,27 @@ the sandbox service, the logs, the ledger or the frames.
   session of its own beside the Run's, counted under the Run in its owner's limit, at most 8 for one
   Run; the workspace counts as in use while any of them is live, so it is not replaced, exported or
   deleted under them.
+- An owner replaces or deletes a credential while a Run that names its host works (T047): the proxy
+  drops the old value at once, and the Run's next call hands it the new one or none. A call whose
+  admission read the old row just before the change can hand the proxy the old value until the
+  Run's next call (research R22).
+- A host that a Run names in `credentials` has no stored credential, or its credential cannot be read
+  because the operator replaced the platform's credential key (T047): the session's requests to it
+  go without a credential and the log says so in a fixed text; the instruction block names a host
+  only when a row exists.
+- The operator sets `CODING_EGRESS_CREDENTIALS` to 0, withdraws the owner's permission or denies a
+  host while a Run that names it works (T047): from the next call the proxy is handed no credential
+  for it, and a declaration that names one is refused; what the owner stored stays and can be read
+  and deleted.
+- A host that received the owner's credential redirects to another host, or answers with the
+  request's headers (T047): a redirect goes back to the session, whose next request gets the
+  credential of the host it names, if it has one, never the first host's; a host that reflects
+  headers shows the credential to the session, so the owner names only hosts they trust with it
+  (research R22).
+- The model or a file sets an `Authorization` header, or a header named like the stored credential's
+  (T047): `Authorization` and `Proxy-Authorization` are refused as before, and a header of the
+  session's with the credential's name is replaced by the credential for that host and left as it
+  is for every other (INV-COD-30).
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
@@ -875,11 +909,12 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   origins that policy is the operator's allow-list for that exact origin, its networks inside the
   private and shared ranges, and the operator's own CA may vouch for that host and no other (T058).
   Proposed invariant: INV-COD-15.
-- **FR-026** (downloads only, no credential): The proxy MUST allow only `GET`, `HEAD` and a git fetch
-  negotiation with a bounded body; it MUST refuse a push, any other method or body, a protocol
-  upgrade, a `Host` that differs from the tunnel's name and any credential header from the guest;
-  it MUST add no credential. A push leaves a session only through the git proxy of phase 2c
-  (FR-042). Proposed invariant: INV-COD-16.
+- **FR-026** (downloads only, no credential from the guest): The proxy MUST allow only `GET`, `HEAD`
+  and a git fetch negotiation with a bounded body; it MUST refuse a push, any other method or body,
+  a protocol upgrade, a `Host` that differs from the tunnel's name and any credential header from
+  the guest; it MUST add no credential of its own, and since T047 only the owner's, for the tunnel's
+  own host, under FR-057. A push leaves a session only through the git proxy of phase 2c (FR-042).
+  Proposed invariant: INV-COD-16.
 - **FR-027** (bounds and record): A session's requests per minute, open connections, bytes each way
   and time per request MUST be bounded by default; every proxied request MUST be logged with its
   session, owner hash, host, method, status and sizes, and never a path, query, header value or
@@ -1025,6 +1060,28 @@ Every phase:
   `coding_explore` frames to a typed event, and the CLI and its ACP mode MUST offer explorers and show
   what each does. Contract: contracts/coding-tools.md, section 10. Invariant: INV-COD-28; INV-COD-01,
   INV-COD-05, INV-COD-10 and INV-AUT-03 restated.
+- **FR-057** (network credentials; tasks T047, built on 2026-12-20): An owner MUST be able to store,
+  with their own key, one secret for each exact host name, as a bearer token, as basic credentials
+  or as one header of their choosing, up to the operator's number (`CODING_EGRESS_CREDENTIALS`, 0 to
+  50, default 0, which is off), to see what they stored and to delete it; no route and no client
+  MUST ever return a secret. It MUST be stored encrypted, shown by its host, kind and times only,
+  answered to another owner like a missing one, and deleted with the account. An Assistant MUST be
+  able to declare the hosts whose requests carry the owner's credential (`credentials`: at most 8
+  exact names, only with an allow-list, each on the session's list and none denied), which the
+  Assistant's routes MUST refuse otherwise and where the setting is 0; the Run's snapshot MUST carry
+  it only when it names a host, and the session's policy MUST name only the hosts that are still on
+  the list. Core, and only Core, MUST hand the credentials to the egress proxy with its request to
+  open the session's socket, after the admission's transaction, and MUST name no credential and no
+  host that has one to the sandbox service. The proxy MUST check each entry again, hold it in
+  memory for the session's life only and add exactly one header, the credential's, to a request for
+  the tunnel's own host after every check of FR-025 and FR-026 has passed, dropping the session's
+  own header of that name; it MUST add none to a refused request, a redirect's next host or another
+  name, MUST log that a request carried one and never what it was, and MUST drop a credential at
+  once when its owner replaces or deletes it or is erased. The model MUST be told which hosts carry
+  the owner's credential and nothing else about it. The SDK MUST offer the owner's routes, and the
+  CLI and its ACP mode MUST declare hosts and credentials, with no secret on a command line.
+  Contract: contracts/network-credentials.md. Invariants: INV-COD-29, INV-COD-30; INV-COD-01,
+  INV-COD-14 and INV-COD-16 restated; constitution 6.0.0 (principle IX).
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -1079,6 +1136,11 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   by the host's sign-in: the host, the account's id and its login, and no token. Through it and a
   workspace's binding the owner asks Core for a pull request from the session's branch (T074). A
   link and a binding count only on the host they were made on, the deployment's (T072).
+- **NetworkCredential** (aggregate, T047): an owner's secret for one exact host name, which the
+  egress proxy adds to a session's requests for that host: the host, its kind (`bearer`, `basic` or
+  `header`), the user name or header name that the kind uses and the secret, encrypted and never
+  returned; at most one for an owner and a host, deleted with the account. It is a row of the
+  platform's credentials table of kind `network`.
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
 - Value objects: **PermissionMode** (`plan`, `build` and, since T045, `approve`),
@@ -1093,13 +1155,15 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   frames of a coding Run that keeps running when its stream closes, which only its owner follows)
   and **Explorer** (T081: a Run of the same owner that an `explore` call starts on a thread of its
   own, bound by engine-owned metadata to the Run and the call, which reads the Run's workspace in a
-  read-only session of its own and answers with a report).
+  read-only session of its own and answers with a report) and **SessionCredential** (T047: the one
+  header that the proxy holds in memory for a session's requests to one host).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
 
 Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
-state, their lease is the attempt, and their record is ledger events. Phase 2c adds two tables, an
+state, their lease is the attempt, and their record is ledger events. The network credentials of
+T047 add none either: they are rows of the platform's credentials table. Phase 2c adds two tables, an
 owner's link and a workspace's binding, because both must be facts that Core holds and that neither
 the sandbox service nor a client can change (research D52). Full model:
 [data-model.md](data-model.md).
@@ -1201,6 +1265,17 @@ the sandbox service nor a client can change (research D52). Full model:
   while a Run still works. The sandbox service gives an explorer a read-only session of its own
   beside the Run's, counted under the Run. The SDK, the CLI and the ACP mode show what each
   explorer does.
+- **SC-021** (tasks T047): Against Core's real routes, service, admission and cipher, and the real
+  egress proxy on real Unix sockets with a local TLS upstream, an owner stores, lists, reads and
+  deletes credentials of each kind and never gets a value back, in an answer, a row, a log line or
+  a refusal; another owner finds nothing; the cap, the formats and every refusal hold at their
+  limits; a Run that names a host gets exactly one header, the credential's, on that host's
+  requests after every check, and none on a refused request, on a redirect's next host, on another
+  name or beside the session's own `Authorization`, and the session's own header of the
+  credential's name is replaced; the answer to the sandbox service names no credential; a replaced
+  or deleted credential is dropped from the live sessions at once; and the owner's erasure removes
+  the rows and the proxy's copies. The SDK, the CLI and the ACP mode declare the hosts and the
+  credentials.
 
 ## Assumptions
 
@@ -1224,6 +1299,13 @@ the sandbox service nor a client can change (research D52). Full model:
   Python's own client).
 - A self-hosted deployment runs the same Core and sandbox images as the hosted platform; what
   differs is its configuration and which model providers it has.
+- A package registry or a git host that wants a token takes it as an HTTP header on each request
+  (a bearer or basic `Authorization` header, or one of its own), so that a proxy that adds the
+  header gives the tool the answer that it would have got with the token in its own settings and the
+  tool never sees a request for credentials; pip and npm document that they send such credentials
+  to their registry (research O38). This was read in their documentation, not run against a
+  private registry; each tool's own settings stay empty, and an owner whose host wants another
+  form stores the header it wants (kind `header`).
 - GitHub's installation tokens can be narrowed to one repository and to the `contents` permission,
   last at most an hour and can be revoked, git over HTTPS takes them as `x-access-token`, and a push
   that changes a workflow file without the `workflows` permission is refused (research O25); git
@@ -1255,10 +1337,11 @@ the sandbox service nor a client can change (research D52). Full model:
   request, T074, FR-048); git hosts other than GitHub's (GitLab and Bitbucket, M20, tasks T075;
   GitHub Enterprise Server and GHE.com are served, T072, FR-049) and pushes with an owner's own token
   (research D58).
-- Credentials for private registries, and for repositories other than a workspace's own (phase
-  2c), added by the egress proxy to requests for the hosts they belong to (like Claude Code's
-  network secrets, research O13), and a caching mirror in front of the default registries (research
-  R10).
+- A caching mirror in front of the default registries (research R10, tasks T083). Credentials for
+  private registries, and for repositories other than a workspace's own (phase 2c), which the egress
+  proxy adds to requests for the hosts they belong to (like Claude Code's network secrets, research
+  O13), are built (T047, FR-057); a credential that writes, and pushes with an owner's own
+  credential, stay out (research D58, D90).
 - Provider keys on the route, on the hosted platform and on self-hosted deployments (M1, M15,
   tasks T077); OpenAI's Responses API (T048, FR-050) and Anthropic's Messages API (T076, FR-051)
   are built.

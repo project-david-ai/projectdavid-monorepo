@@ -335,7 +335,9 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   sockets, mounted read-only from a volume that only the proxy and the sandbox mount, through which
   only HTTPS downloads from public addresses pass (016, INV-COD-14), and since v5.0.0 downloads from
   an origin that the operator listed with its own private networks, at addresses inside those
-  networks only (016, INV-COD-15). Since v4.0.0 its second way
+  networks only (016, INV-COD-15). Since v6.0.0 the proxy may add to a download the one credential
+  that the session's owner stored for the exact host of its tunnel; the container never holds,
+  mounts or is told it (016, INV-COD-30). Since v4.0.0 its second way
   out is the git proxy's sockets, mounted read-only from a volume that only the git proxy and the
   sandbox mount, through which only each session's git traffic with its own repository passes
   (016, INV-COD-19), on the operator's git host, which since 016 T072 may also be a GHE.com

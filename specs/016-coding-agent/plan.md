@@ -191,7 +191,23 @@ Run's snapshot authorises, and its binding is never a client's or the model's (X
 still adds no table, no status, no queue and no process: an explorer is an ordinary Run that the
 same engine runs through Core's own route, with an attempt and a lease of its own, and a cancel from
 any process stops it (X); INV-COD-28 is catalogued as an invariant of the aggregate
-WorkspaceSession.*
+WorkspaceSession. Re-checked on 2026-12-20 for network credentials (tasks T047) against v5.0.0: it
+does not pass as the constitution stands, since principle IX lets the egress proxy forward
+downloads only "with no credential" and the proxy now adds the owner's own; step 5 is applied, so
+principles V and IX pass for it against v6.0.0, which the same pull request carries. A credential
+is the owner's own, written and read with their key, answered to another owner like a missing one
+and added only to the requests of a session of the owner's Run (I); the quarantine tells the proxy
+to forget the owner's credentials, the erasure's later step deletes the rows, and a write is refused
+for an account that is being erased (II); the rows are written only through the credential service,
+with the cap and the write one step under the owner's row (III); the log says that a request
+carried a credential and never what it was, and no event, answer or refusal holds a value (IV); the
+secret is encrypted at rest, write-only and released only to the egress proxy of the owner's
+session, and every refusal is a fixed text that repeats no field (V); every request still passes
+the outbound policy and the list before any credential is added, and a credential goes only to the
+exact host of its tunnel (VI); the session, the sandbox service and the model never hold it, and
+nothing can be uploaded or pushed with it (IX); the declaration names hosts, never secrets, and only
+the Run's own snapshot names them (XI); INV-COD-29 and INV-COD-30 are catalogued under the
+aggregates NetworkCredential and WorkspaceSession.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -199,15 +215,15 @@ WorkspaceSession.*
 | II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step; in 2c, erasure closes the owner's git sockets, which revokes their tokens, and deletes the link and the bindings in its later step (INV-COD-04, INV-COD-22, INV-COD-23, PI-16) |
 | III Aggregates own their invariants | Passes | usage only through the inference usage service; Run and Action statuses only through their services; workspaces only through their service; the `condensation` key of a message's metadata is reserved for the engine (INV-INF-09, INV-COD-13) |
 | IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body; the coding frames of the stream are never stored, so the record stays what INV-COD-10 allows; in 2c, a push's event holds commit ids and sizes, never a name, a message or a token (INV-COD-10, INV-COD-13, INV-COD-17, INV-COD-18, INV-COD-24) |
-| V Secrets never leave, errors say nothing | Passes | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none; in 2c, the app's key stays in the API and the token minted for a session goes only to the git proxy, is never stored or logged and is revoked at close (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16, INV-COD-23) |
+| V Secrets never leave, errors say nothing | Passes (the owner's network credentials since v6.0.0, step 5) | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none of its own; in 2c, the app's key stays in the API and the token minted for a session goes only to the git proxy, is never stored or logged and is revoked at close; since T047 an owner's network credential is encrypted, write-only and released only to the egress proxy of the owner's session, which holds it in memory and adds it to requests for its host (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16, INV-COD-23, INV-COD-29, INV-COD-30) |
 | VI Outbound access policy-gated | Passes (2b since v3.0.0, step 2; 2c since v4.0.0, step 3; private origins since v5.0.0, step 4) | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it, and refuses every private address but those of the operator's private origins, each inside the networks that the operator listed for that exact origin, never for an owner's name (INV-COD-15, research D17, D79, task T058); in 2c the git proxy's requests go only to the git host, over HTTPS, and each passes the policy too (INV-COD-20) |
 | VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes; the four coding frames are new stream types that the SDK maps to typed events, and an older SDK skips them (INV-COD-13, INV-COD-18) |
 | VIII Invariants are executable | Passes as a plan | every proposed rule names its test and its required mutant (contracts/proposed-invariants.md); each is catalogued by the phase that builds it (tasks.md) |
-| IX Untrusted code in a disposable, least-privilege sandbox | Passes (2a since v2.0.0, step 1; 2b since v3.0.0, step 2; 2c since v4.0.0, step 3; private origins since v5.0.0, step 4) | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy, and the sandbox's container reaches nothing but the proxy's sockets (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16); 2c: a session may push its own branch of its workspace's repository through the git proxy, which holds the credential (INV-COD-19, INV-COD-21, INV-COD-24) |
+| IX Untrusted code in a disposable, least-privilege sandbox | Passes (2a since v2.0.0, step 1; 2b since v3.0.0, step 2; 2c since v4.0.0, step 3; private origins since v5.0.0, step 4; network credentials since v6.0.0, step 5) | 2a: a coding session keeps one sandbox for one attempt instead of one execution (research D15); 2b: a session may download from allow-listed hosts through the egress proxy, and the sandbox's container reaches nothing but the proxy's sockets (research D17); every other clause holds: gVisor only, no network of its own, no credential, bounded, refused when it cannot start (INV-COD-02, INV-COD-05, INV-COD-06, INV-COD-14, PI-16); 2c: a session may push its own branch of its workspace's repository through the git proxy, which holds the credential (INV-COD-19, INV-COD-21, INV-COD-24); T047: the egress proxy may add the owner's own credential to a download from the exact host of its tunnel after every check, and the session, the sandbox service and the model never hold it (INV-COD-29, INV-COD-30) |
 | X Agent execution explicit, bounded and durable | Passes | coding needs Agent Mode and a declared mode in the Run's snapshot; the engine stays the one loop; a session dies with its attempt, which X says since v2.0.0; nothing is replayed (INV-COD-01, INV-COD-05, INV-COD-07, PI-16) |
 | XI Authority decided by the platform | Passes | the coding tools are routed names that only a coding Run's snapshot authorises (INV-AUT-01, INV-AUT-02); in 2c, the repository and the branch come from the owner's binding through Core, never from the model or a field that a client writes to a Run, and what the token may do is fixed when Core mints it (INV-COD-21, INV-COD-22, INV-COD-23) |
 
-### The amendment (step 1 applied in v2.0.0 by phase 2a; step 2 in v3.0.0 by phase 2b; step 3 in v4.0.0 by phase 2c; step 4 in v5.0.0 by tasks T058)
+### The amendment (step 1 applied in v2.0.0 by phase 2a; step 2 in v3.0.0 by phase 2b; step 3 in v4.0.0 by phase 2c; step 4 in v5.0.0 by tasks T058; step 5 in v6.0.0 by tasks T047)
 
 **Step 1, with phase 2a.** Principle IX, first sentence, today: "Code that a model wrote or a tenant supplied (the Code
 Interpreter and any runtime of the same kind) MUST run in a sandbox that is created for that one
@@ -301,6 +317,28 @@ proxy may reach private addresses that the operator chose), so it is a MAJOR ver
 steps 1 to 3 were (research M7, D79). Applied on 2026-12-19 as version 5.0.0 by the pull request of
 phases 2c and 3, in the words above.
 
+**Step 5, with tasks T047 (the owner's credentials that the egress proxy adds).** Principle IX's
+sentence on the egress proxy, after step 2: "A coding session whose Run's snapshot turns it on MAY
+reach the outside through the platform's egress proxy only, by a socket made for that session:
+HTTPS downloads from allow-listed host names, each request passing principle VI, with no credential
+and within bounds; when the proxy stops, the session has no network at all." It becomes: "... HTTPS
+downloads from allow-listed host names, each request passing principle VI, with no credential of
+the session's own and within bounds, to which the proxy MAY add, after every check and for the
+exact host of the request's tunnel only, the one credential that the session's owner stored for
+that host and the Run's snapshot named, which the session never holds; when the proxy stops, the
+session has no network at all."
+
+Principle V's first sentence, "... provider secrets and credentials are encrypted at rest,
+write-only and released only to the owner's active, matching key; ...", gains after "matching key":
+"or, for a network credential that the owner stored for a host, to the egress proxy of the owner's
+session (principle IX)". The invariants lines of V and IX gain `INV-COD-29` and `INV-COD-30`.
+
+This step relaxes IX again (the egress proxy holds, for a session's life, a secret of the owner's
+that a host can reflect and that a compromised proxy would expose), so this plan treats it as a
+MAJOR version (6.0.0), as steps 1 to 4 were (research M7, D90, M21, R22); the Sync Impact Report,
+the catalogue, the tests and the kill list change in the same pull request. Applied on 2026-12-20
+as version 6.0.0 by the pull request of phases 2c and 3, in the words above.
+
 Since version 1.6.0 (2026-12-18) principle IX also says that the commands a model sends to the
 computer tool's shell run in the same sandbox with no network, and that the sandbox's container
 holds only what its service reads and shares a network only with its caller. The three steps leave
@@ -350,6 +388,7 @@ green, never merged by its author.
 | Later | `fix(core)`, `fix(sdk)`: safe repeats of the outside calls (found and fixed on 2026-12-20, in the same pull request; tasks T082) | the git proxy sends a push once, on a connection of its own, and tells git at once when the host's answer is lost, recording the push as failed; the pull request route answers the open pull request after a race or a lost answer; the CLI and its ACP mode apply a diff to the user's checkout through a journal and settle one that a crash cut short | INV-COD-21, INV-COD-24 and INV-COD-25 restated, GAP-57 and GAP-58 closed (coding) | phase 2c, T074, T044 and T046 |
 | Later | `feat(core)`, `feat(sdk)`: coding Runs that keep running when their stream closes (built on 2026-12-20, in the same pull request; tasks T080) | a streamed coding Run that asks to keep running: its attempt in a task of the API process that counts its owner as active, its frames numbered and kept in a bounded buffer under the owner's key that expires, the response reading that buffer; an owner-only route that follows the Run's stream again after the last frame read, with notes for frames lost, left out or not read, a worker that stopped and the stream's end; ordinary Runs still cancelled when their stream closes; the process's stop cancelling the Runs it keeps; the SDK's `keep_running` and `follow_run_stream`, which follow a lost connection again after the last frame read, and the CLI and its ACP mode, which cancel the Run themselves when the user stops it. Explorer sub-runs (T081) follow | PI-21; INV-HRN-06 and INV-COD-18 restated | phase 2a, T045 and T079 |
 | Later | `feat(core)`, `feat(sdk)`: explorer sub-runs (built on 2026-12-20, in the same pull request; tasks T081) | a coding Run that declares explorers sends read-only explorers to search its workspace in parallel: one explore call with one Action and, for each task, a Run of the same owner in plan mode with no network and no git, bound to the Run by metadata that only the engine writes and run through Core's own route; Core's admission giving each a read-only session of its own on the Run's workspace while the call is open, counted under the Run; their reports, cut to a share of the call's output, as the call's answer, with the ledger's record of counts and outcomes; their Runs cancelled when the call ends or the Run's stream closes, and their threads and Assistant deleted once their Runs have ended; the call kept from a client's tool runner and the owner's writes; the SDK's `CodingExploreEvent`, the CLI's `--explore` and the ACP mode's `search` tool call. Every later phase of M13 is built | INV-COD-28; INV-COD-01, INV-COD-05, INV-COD-10 and INV-AUT-03 restated | phase 2a, T045 and T080 |
+| Later | `feat(core)`, `feat(sdk)`: network credentials that the egress proxy adds (built on 2026-12-20, in the same pull request; tasks T047) | the owner's secret for one exact host, as a bearer token, basic credentials or one header: owner-only routes under the owner's own key that never return the value, a row of the credentials table of kind `network`, the operator's `CODING_EGRESS_CREDENTIALS` (off by default), the declaration's `credentials`, Core's admission handing the owner's credentials for the Run's hosts to the egress proxy alone in its open request, the proxy adding exactly one header to a request for the tunnel's own host after every check and forgetting a credential when it is replaced, deleted or erased, and the instruction block naming the hosts; the SDK's `network_credentials` client, the CLI's and the ACP mode's `--allow-host` and `--credential`. The caching mirror (T083) follows | INV-COD-29 and INV-COD-30; INV-COD-01, INV-COD-14 and INV-COD-16 restated; constitution 6.0.0 | phase 2b |
 
 ## Project Structure
 
@@ -425,15 +464,18 @@ apps/core/src/api/sandbox/
 └── routers/coding.py                        # 2a: POST /ws/coding/call and Core's internal workspace and close routes
 apps/core/src/api/entities_api/egress/      # phase 2b, as built (no image of its own, research D44)
 ├── hosts.py                                 # exact names, the default list, the operator's `*.` entries
-├── policy.py                                # Core's side: switches, owner gates, the declaration's refusals, the session's EgressPolicy
+├── credentials.py                           # T047: what an owner's credential may hold, the header it becomes, and the proxy's check of each entry that Core hands it
+├── policy.py                                # Core's side: switches, owner gates, the declaration's refusals, the session's EgressPolicy; T047: the credentials setting, the declaration's `credentials`, the hosts that carry one
 ├── rules.py                                 # the pure decision for a tunnel and for each request in it, the fixed texts, the fact line
 ├── settings.py                              # the proxy's bounds, run and control directories (never one in the other) and CA paths
 ├── ca.py                                    # the deployment's egress CA: created once in the proxy's volume, leaf certificates per name
 ├── wall.py                                  # the rules in the proxy's own network namespace, their check, giving up root
-├── proxy.py                                 # Core's control socket (opens, T059), the sandbox's (reads, closes), per-session sockets, TLS, principle VI's policy and pinning, bounds, forwarding, the log
+├── proxy.py                                 # Core's control socket (opens, T059; T047: and forgets), the sandbox's (reads, closes), per-session sockets, TLS, principle VI's policy and pinning, bounds, forwarding, the log; T047: a session's credentials, the one header added after every check
 └── __main__.py                              # `python -m src.api.entities_api.egress`: settings, CA, wall, then serve
 apps/core/src/api/sandbox/services/coding/egress.py  # 2b: the sandbox service's client of the proxy (refusals and closing only, T059), the guest's variables, the fact line
-apps/core/src/api/entities_api/services/coding_egress.py  # T059: Core opens, keeps and closes an attempt's egress socket on the proxy's control socket for Core
+apps/core/src/api/entities_api/services/coding_egress.py  # T059: Core opens, keeps and closes an attempt's egress socket on the proxy's control socket for Core; T047: and hands it the credentials, and tells it to forget
+apps/core/src/api/entities_api/services/coding_credentials.py  # T047: the owner's network credentials: storage, the routes' service, the entries of a session, forgetting
+apps/core/src/api/entities_api/routers/coding_credentials_router.py  # T047: PUT, GET, DELETE /v1/coding/network-credentials[/{host}]
 apps/core/src/api/entities_api/gitproxy/     # phase 2c, as built: the git proxy (`python -m src.api.entities_api.gitproxy`, no image of its own)
 ├── rules.py                                 # the repository, the service, the advertisement rewrite, the push's commands, the fixed texts and `ng` reasons
 ├── pack.py                                  # the bounded pack reader and the fast-forward proof (standard library only)
@@ -456,7 +498,8 @@ packages/sdk/src/projectdavid/
 ├── clients/inference_client.py              # T080: keep_running, following a lost connection again after the last frame read, follow_run_stream
 ├── clients/actions_client.py                # T045: decide_coding_call
 ├── clients/runs.py                          # T079: steer
-└── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py); T081: `--explore`
+├── clients/network_credentials_client.py    # T047: put_credential, retrieve_credential, list_credentials, delete_credential
+└── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py); T081: `--explore`; T047: `--allow-host`, `--credential`
 packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
@@ -465,6 +508,7 @@ tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Re
 tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27; T079: PI-20; T080: PI-21; T081: INV-COD-28
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b
+tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host
 apps/core/tests/sandbox_isolation/coding_network.py       # 2b: the CI job `image`'s check with the real internet, and the measurement
 apps/core/tests/unit/test_coding_tool.py, test_sandbox_coding_route.py  # 2a: unit tests of Core's coding tool and the sandbox's route
@@ -493,10 +537,11 @@ layer over it, so that no client reaches Core in a way the SDK cannot.
 | Proposed ids written in a spec | the catalogue owns ids; every proposal says that the next free number is taken when it is catalogued |
 | A sandbox that lives for one attempt instead of one execution | a persistent shell is what coding needs (research D15); the amendment is proposed above and the alternative is kept as a fallback (research, section 9) |
 | A new container, the egress proxy (phase 2b) | a session's only path out must apply principle VI and must itself reach nothing of the platform; neither Core's API container, which is on the platform's networks, nor the sandbox image, which lacks the policy module, fits (research D26). As built it is a new service of Core's API image, not a new image (research D44) |
-| A second proxy container, the git proxy (phase 2c) | a push needs a credential, which must not sit in the egress proxy (credential-free, and the parser of every session's traffic), in Core's API (on the platform's networks, and the holder of the app's key) or in the sandbox (beside untrusted code) (research D50, D53) |
+| A second proxy container, the git proxy (phase 2c) | a push needs a credential, which must not sit in the egress proxy (which holds no write credential and parses every session's traffic), in Core's API (on the platform's networks, and the holder of the app's key) or in the sandbox (beside untrusted code) (research D50, D53) |
 | A credential that the platform holds for an owner's repository (phase 2c) | a push needs one; it is the narrowest that GitHub issues (one repository, its contents, one hour, per session), it never reaches a session, and the only long-lived secret is the operator's app key, which stays in the API (research D51, M18) |
 | Two tables, where phases 1 to 2b add none (phase 2c) | a link and a binding must be facts that Core holds and that neither the sandbox service nor a client can change (research D52) |
 | A pack reader in the git proxy (phase 2c) | refusing forced updates needs the pushed commits' ancestry, which the pack shows, with one question to the host where the pack's chain of parents leaves it; it is bounded, and M19 records the alternative that needs none (research D54) |
+| A secret that the egress proxy holds for an owner's host (T047) | a private registry needs a secret in the request, and the proxy is the one place that sees the request after it has left the session; the secret is the owner's, one header for one exact host, read-only by protocol (nothing is uploaded or pushed with it) and in the proxy's memory for the session's life, where the alternative, a secret in the session, would give it to everything that runs there (research D90, R22) |
 | A deployment CA that guests trust | without ending TLS the proxy cannot hold requests to downloads, refuse credentials or check `Host` (research D25); the CA is trusted by guests only and its key stays in the proxy (research R9) |
 | A second request header for keys | OpenAI clients send `Authorization: Bearer`; it is accepted on the two route groups only, through the one key check (research D5) |
 | OpenAI's vocabulary at the edge of the route | it is the client's protocol; inside, the attempt, its statuses and its accounting are Core's (research D3) |

@@ -25,7 +25,7 @@ published request and response language), `apps/core` (the services that enforce
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
-| Coding | CodingWorkspace; WorkspaceSession; GitAccountLink (phase 2c); ContextCondensation (phase 3) (a directory tree of the sandbox service and sandbox state whose lease is the Run's attempt; since phase 2c two tables, an owner's linked account and a workspace's repository) | `services/coding_tool.py`, `orchestration/mixins/coding_mixin.py`, `routers/workspaces_router.py`, `services/coding_workspaces.py`, the admission in `routers/sandbox_auth_router.py`, the egress proxy `egress/*` (phase 2b), Core's opening of its sockets `services/coding_egress.py` (T059) and the operator's private origins `egress/private.py` (T058), the git proxy `gitproxy/*`, `services/coding_git.py`, `services/github_app.py` and `routers/git_links_router.py` (phase 2c), `services/coding_condensation.py` and `orchestration/mixins/condensation_mixin.py` (phase 3), and the sandbox's `services/coding/*` and `routers/coding.py` | Customer of the harness (a session's lease is the Run's attempt), of the execution sandbox (gVisor only), of the outbound policy (the egress proxy's and the git proxy's every address) and of the operator's GitHub App (phase 2c); supplier of runs (two tools of an Agent Mode Run) | [016](../016-coding-agent/spec.md) |
+| Coding | CodingWorkspace; WorkspaceSession; GitAccountLink (phase 2c); ContextCondensation (phase 3); NetworkCredential (T047, rows of the credentials table that already exists) (a directory tree of the sandbox service and sandbox state whose lease is the Run's attempt; since phase 2c two tables, an owner's linked account and a workspace's repository) | `services/coding_tool.py`, `orchestration/mixins/coding_mixin.py`, `routers/workspaces_router.py`, `services/coding_workspaces.py`, the admission in `routers/sandbox_auth_router.py`, the egress proxy `egress/*` (phase 2b), Core's opening of its sockets `services/coding_egress.py` (T059), the operator's private origins `egress/private.py` (T058) and the owner's network credentials `services/coding_credentials.py`, `routers/coding_credentials_router.py` and `egress/credentials.py` (T047), the git proxy `gitproxy/*`, `services/coding_git.py`, `services/github_app.py` and `routers/git_links_router.py` (phase 2c), `services/coding_condensation.py` and `orchestration/mixins/condensation_mixin.py` (phase 3), and the sandbox's `services/coding/*` and `routers/coding.py` | Customer of the harness (a session's lease is the Run's attempt), of the execution sandbox (gVisor only), of the outbound policy (the egress proxy's and the git proxy's every address), of the operator's GitHub App (phase 2c) and of the credentials service (encryption of an owner's network credentials); supplier of runs (two tools of an Agent Mode Run) | [016](../016-coding-agent/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
 The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) entered the catalogue and
@@ -36,7 +36,8 @@ of runs, which every Run's context must keep, and with the pull requests from a 
 the same day: INV-COD-25, and with the operator's git host the same day: INV-COD-26, and with
 approve mode on 2026-12-20: INV-COD-27, and with steering the same day: PI-20, and with Runs
 that keep running when their stream closes the same day: PI-21, and with explorer sub-runs the
-same day: INV-COD-28. Its phase 1
+same day: INV-COD-28, and with the owner's network credentials the same day: INV-COD-29 and
+INV-COD-30. Its phase 1
 added rules to
 existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
@@ -219,8 +220,11 @@ several contexts at once.
   snapshot turns the allow-list on and
   the operator permits its owner, is one socket of the platform's egress proxy, which forwards
   HTTPS downloads from the session's listed hosts only, each address checked by principle VI's
-  policy, with no credential and within bounds, and from the operator's private origins only at
-  addresses inside the networks that the operator listed for them (INV-COD-14 to INV-COD-17). Its git, when the Run's
+  policy, with no credential of its own and within bounds, and from the operator's private origins
+  only at addresses inside the networks that the operator listed for them (INV-COD-14 to
+  INV-COD-17); for a listed host that the Run's snapshot names and whose credential its owner
+  stored, the proxy adds that credential to the request after every check, and the session never
+  holds it (INV-COD-30, since 2026-12-20). Its git, when the Run's
   snapshot asks for it, the operator permits its owner and the owner bound its workspace to a
   repository, is one socket of the platform's git proxy, which holds a token that Core minted for
   that session alone, narrowed to that repository's contents for at most an hour, and forwards
@@ -251,6 +255,14 @@ several contexts at once.
   the same thread and owner records its digest (INV-COD-12, INV-COD-13). No table: the thread's
   messages and the ledger's events hold it. Every other Run keeps the legacy truncation (PI-19,
   GAP-53 open).
+- **NetworkCredential** (root, T047, since 2026-12-20): an owner's secret for one exact host name,
+  a bearer token, basic credentials or one header, stored with the owner's own key (a read-only
+  key stores none), encrypted in the credentials table (kind `network`, an id derived from the
+  owner and the host: no new table), shown to its owner as the host, the kind and the times and
+  never its value, answered to another owner like a missing one, bounded by the operator's
+  number, and deleted with the account (INV-COD-29). Core reads it only for the hosts that a
+  Run's snapshot names and hands it to the egress proxy alone, which adds one header for the
+  tunnel's own host and forgets it when it is replaced, deleted or erased (INV-COD-30).
 
 ### Training, distribution, SDK
 

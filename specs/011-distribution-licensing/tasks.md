@@ -49,6 +49,7 @@ period: an offline check cannot prevent that.
 - [X] T010 Record the egress proxy's control socket for Core in the self-host stack: the volume `coding_egress_control`, mounted by the API and the proxy alone, where Core opens each coding session's egress socket (016 T059), and the API's mount that an upgraded stack's reconciliation leaves to the operator (016 research E45) [done 2026-12-19: spec.md]
 - [X] T011 Record the egress proxy's two settings for the operator's private origins in the self-host stack: `CODING_EGRESS_PRIVATE_ORIGINS` and `CODING_EGRESS_PRIVATE_CA_FILE` in the proxy's environment list and the `.env` example, empty by default, with the CA file and any internal name in the operator's own compose override (016 T058) [done 2026-12-19: spec.md]
 - [X] T012 Record the git proxy's three settings for the operator's git host in the self-host stack: `CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS` and `CODING_GIT_GITHUB_CA_FILE` in the proxy's environment list and the `.env` examples, empty by default, with the CA file and any internal name in the operator's own compose override (016 T072) [done 2026-12-19: spec.md]
+- [X] T013 Record the one setting that the owner's network credentials add to the self-host stack: `CODING_EGRESS_CREDENTIALS`, read by the API alone, off (0) by default, in the three `.env` examples; no compose file, volume, network or service changes (016 T047) [done 2026-12-20: spec.md]
 
 ## Dependencies and execution order
 
