@@ -105,6 +105,20 @@ class CallAdmission:
     git_socket: str = ""
     git_author_name: str = ""
     git_author_email: str = ""
+    #: An explorer's (tasks T081): the Run whose workspace it reads, in plan mode only.
+    parent_run_id: str = ""
+
+    @property
+    def key(self) -> tuple[str, ...]:
+        """The key of the call's session: its workspace's, or an explorer's own beside it."""
+        if self.parent_run_id:
+            return (self.owner_id, self.thread_id, self.run_id)
+        return (self.owner_id, self.thread_id)
+
+
+#: The most explorer sessions that one Run's explorers hold at once (``CODING_EXPLORERS`` is
+#: at most this in Core): the service's own bound, whatever an admission says.
+EXPLORERS_PER_RUN = 8
 
 
 def egress_policy(admission: CallAdmission) -> tuple:
@@ -163,9 +177,9 @@ class CodingService:
         self.egress = egress
         self.git = git
         self.store = WorkspaceStore(settings) if settings is not None else None
-        self.sessions: dict[tuple[str, str], CodingSession] = {}
+        self.sessions: dict[tuple[str, ...], CodingSession] = {}
         self.busy: set[tuple[str, str]] = set()
-        self._locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._locks: dict[tuple[str, ...], asyncio.Lock] = {}
 
     # -- start-up ---------------------------------------------------------------------------
 
@@ -265,11 +279,18 @@ class CodingService:
     def live_count(self, owner_id: str) -> int:
         return sum(1 for s in self.live_sessions() if s.owner_id == owner_id)
 
-    def session_live(self, owner_id: str, thread_id: str) -> bool:
-        session = self.sessions.get((owner_id, thread_id))
-        return session is not None and session.closed_reason is None
+    def live_groups(self, owner_id: str) -> set[str]:
+        """The Runs whose sessions an owner holds: a Run's explorers count under it."""
+        return {s.group for s in self.live_sessions() if s.owner_id == owner_id}
 
-    def _lock(self, key: tuple[str, str]) -> asyncio.Lock:
+    def session_live(self, owner_id: str, thread_id: str) -> bool:
+        """Whether a session mounts the workspace: its Run's own or an explorer's."""
+        return any(
+            s.owner_id == owner_id and s.thread_id == thread_id
+            for s in self.live_sessions()
+        )
+
+    def _lock(self, key: tuple[str, ...]) -> asyncio.Lock:
         lock = self._locks.get(key)
         if lock is None:
             lock = self._locks[key] = asyncio.Lock()
@@ -359,6 +380,7 @@ class CodingService:
             git=git,
             git_socket=admission.git_socket if git_dir is not None else None,
             git_policy=session_git.policy(admission),
+            parent_run_id=admission.parent_run_id,
         )
         try:
             await session.channel.start(
@@ -480,8 +502,8 @@ class CodingService:
         await session.kill()
         # The session's network ends with it: its socket, its tunnels and their counts.
         closed = await self._close_network(session.egress_id)
-        if self.sessions.get((session.owner_id, session.thread_id)) is session:
-            del self.sessions[(session.owner_id, session.thread_id)]
+        if self.sessions.get(session.key) is session:
+            del self.sessions[session.key]
         if self.store is not None:
             try:
                 self.store.touch(session.owner_id, session.thread_id)
@@ -578,11 +600,18 @@ class CodingService:
         environment = self.environments.get(admission.environment)
         if environment is None or admission.mode not in ("plan", "build"):
             return refused(TEXT_UNAVAILABLE, operation, "failed")
+        if admission.parent_run_id and (
+            admission.mode != "plan"
+            or admission.network != "none"
+            or admission.git != "none"
+        ):
+            # An explorer reads its parent's workspace and nothing more (INV-COD-28).
+            return refused(TEXT_UNAVAILABLE, operation, "failed")
         request = self._request(tool, arguments, admission)
         if "text" in request:  # refused before the guest is involved
             return request
-        key = (admission.owner_id, admission.thread_id)
-        if key in self.busy:
+        key = admission.key
+        if (admission.owner_id, admission.thread_id) in self.busy:
             return refused(TEXT_IN_USE, operation)
         async with self._lock(key):
             session = self.sessions.get(key)
@@ -608,9 +637,22 @@ class CodingService:
                 session = None
             opened = False
             if session is None:
+                # The owner's limit counts Runs: a Run's explorers count under it, and a Run
+                # holds at most EXPLORERS_PER_RUN of them (T081).
+                group = admission.parent_run_id or admission.run_id
+                groups = self.live_groups(admission.owner_id)
                 if (
-                    self.live_count(admission.owner_id)
-                    >= self.settings.sessions_per_owner
+                    group not in groups
+                    and len(groups) >= self.settings.sessions_per_owner
+                ):
+                    return refused(TEXT_TOO_MANY, operation)
+                if admission.parent_run_id and (
+                    sum(
+                        1
+                        for live in self.live_sessions()
+                        if live.parent_run_id == admission.parent_run_id
+                    )
+                    >= EXPLORERS_PER_RUN
                 ):
                     return refused(TEXT_TOO_MANY, operation)
                 try:

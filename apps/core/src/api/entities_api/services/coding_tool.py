@@ -2,9 +2,10 @@
 
 An Assistant declares ``{"type": "coding", "mode": "plan" | "build" | "approve"}`` (and optionally
 an ``environment``). A Run snapshots its tools when it is created, and that snapshot alone decides
-what the Run is offered (INV-COD-01): the two tools ``terminal`` and ``file_editor``, the
-instruction block, and the mode. Nothing in a request switches them on or widens the mode, and
-a Run without the declaration is offered nothing new.
+what the Run is offered (INV-COD-01): the two tools ``terminal`` and ``file_editor`` (and
+``explore`` when it declares explorers, ``coding_explore``), the instruction block, and the mode.
+Nothing in a request switches them on or widens the mode, and a Run without the declaration is
+offered nothing new.
 
 This module holds the parts that do not depend on the engine: the declaration's rules and fixed
 texts, the definitions the model sees, the short-lived token of each call, Core's admission of a
@@ -26,7 +27,7 @@ import jwt
 
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
-from src.api.entities_api.services import coding_egress, coding_git
+from src.api.entities_api.services import coding_egress, coding_explore, coding_git
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ EDITOR_COMMANDS = {
     "plan": ["view"],
 }
 DECLARATION_FIELDS = frozenset(
-    {"type", "mode", "environment", "network", "allowed_hosts", "git"}
+    {"type", "mode", "environment", "network", "allowed_hosts", "git", "explore"}
 )
 TOKEN_SECONDS = 60
 TOKEN_TYPE = "coding"  # nosec B105 - a token type, not a secret
@@ -190,6 +191,10 @@ def declaration_refusal(
     )
     if refusal is not None:
         return refusal
+    # Explorer sub-runs (tasks T081): a boolean, the operator's number and the name.
+    refusal = coding_explore.declaration_refusal(entry, function_names(tools), environ)
+    if refusal is not None:
+        return refusal
     if CODING_TOOL_NAMES & set(function_names(tools)):
         return TEXT_NAME_TAKEN
     if not is_agent_mode(agent_mode):
@@ -239,6 +244,9 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
     if git != coding_git.NONE:
         # Only a Run that asks for git carries the field: nothing changes for the others.
         result["git"] = git
+    if entry.get(coding_explore.FIELD) is True:
+        # The same for explorers (tasks T081).
+        result[coding_explore.FIELD] = True
     return result
 
 
@@ -328,7 +336,14 @@ def session_mode(mode: Any) -> str:
     return "build" if mode in WRITE_MODES else "plan"
 
 
-def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]]:
+def explorer_count(coding: Optional[Mapping[str, Any]]) -> int:
+    """How many explorers a call of the Run may start: 0 when it is offered no ``explore``."""
+    return coding_explore.explorers() if coding_explore.declared(coding) else 0
+
+
+def tool_definitions(
+    mode: str, *, network: bool = False, explorers: int = 0
+) -> list[dict[str, Any]]:
     commands = EDITOR_COMMANDS[session_mode(mode)]
     terminal = {
         "type": "function",
@@ -385,6 +400,15 @@ def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]
             },
         },
     }
+    if explorers > 0:
+        # Explorer sub-runs (tasks T081): only for a Run that declares them.
+        return [
+            terminal,
+            editor,
+            coding_explore.tool_definition(
+                explorers, coding_explore.explorer_seconds()
+            ),
+        ]
     return [terminal, editor]
 
 
@@ -464,12 +488,14 @@ def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") 
             "write files."
         )
     git = git_line(coding)
+    explorers = explorer_count(coding)
     return "\n".join(
         [
             "### CODING WORKSPACE",
             f"The workspace is at {workspace_path}. {network_line(coding)}",
             *([git] if git else []),
             mode_line,
+            *([coding_explore.instruction_line(explorers)] if explorers else []),
             (
                 "The environment has bash, the core utilities, git, rg (ripgrep), diff, "
                 "patch, Python 3 and build tools."
@@ -487,11 +513,14 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
     """A system message with the coding tool's definitions and its instruction block.
 
     The builders end the message with ``tools:`` and a JSON list on one line (the workers that
-    call tools natively take the list from there). The two definitions join that list, in place
-    of any entry with the same names, and the instruction block goes before it.
+    call tools natively take the list from there). The two definitions (and ``explore`` for a
+    Run that declares explorers, tasks T081) join that list, in place of any entry with the same
+    names, and the instruction block goes before it.
     """
     marker = "tools:\n"
     at = content.rfind(marker)
+    explorers = explorer_count(coding)
+    names = CODING_TOOL_NAMES | ({coding_explore.TOOL} if explorers else set())
     tools: list[Any] = []
     tail = ""
     head = content
@@ -508,11 +537,15 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
             if not (
                 isinstance(tool, dict)
                 and isinstance(tool.get("function"), dict)
-                and tool["function"].get("name") in CODING_TOOL_NAMES
+                and tool["function"].get("name") in names
             )
         ]
     tools.extend(
-        tool_definitions(coding.get("mode", "plan"), network=has_network(coding))
+        tool_definitions(
+            coding.get("mode", "plan"),
+            network=has_network(coding),
+            explorers=explorers,
+        )
     )
     block = instructions(coding)
     head = head.rstrip()

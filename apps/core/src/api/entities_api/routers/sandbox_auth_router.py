@@ -20,6 +20,7 @@ from src.api.entities_api.models.models import Run, Thread, User
 from src.api.entities_api.services import (
     coding_approval,
     coding_egress,
+    coding_explore,
     coding_git,
     coding_tool,
 )
@@ -292,6 +293,11 @@ def _admit_coding_call(claims: dict):
     values come from the Run, never from the token or the request; its mode is the one that the
     session enforces (approve mode's approved calls run in build mode). A refusal executes
     nothing; when the attempt is over, it also closes that attempt's session.
+
+    An explorer (tasks T081, INV-COD-28) works in plan mode on its parent's workspace: its
+    calls are admitted only while its parent is in progress and the parent's ``explore`` call
+    is open, and the answer names the parent's thread and the parent Run, which gives the
+    session a key of its own beside the parent's.
     """
     if claims.get("type") != coding_tool.TOKEN_TYPE or claims.get("scopes") != [
         coding_tool.TOKEN_SCOPE
@@ -318,6 +324,15 @@ def _admit_coding_call(claims: dict):
             _deny_sandbox()
         coding = coding_tool.run_declaration(run)
         if coding is None:
+            _deny_sandbox()
+        explorer = coding_explore.binding(run)
+        if explorer is not None and (
+            coding["mode"] != "plan"
+            or coding.get("network") != "none"
+            or coding.get("git")
+            or coding_explore.declared(coding)
+        ):
+            # An explorer reads, nothing more, and starts no explorers of its own.
             _deny_sandbox()
         status = recorder.status_text(run.status)
         if status in ("cancelled", "cancelling"):
@@ -362,9 +377,42 @@ def _admit_coding_call(claims: dict):
         thread = db.get(Thread, run.thread_id)
         if thread is None or thread.owner_id != run.user_id:
             _deny_sandbox()
+        workspace_thread = run.thread_id
+        if explorer is not None:
+            parent = (
+                db.get(Run, explorer["parent_run_id"])
+                if explorer["parent_run_id"]
+                else None
+            )
+            parent_coding = coding_tool.run_declaration(parent)
+            if (
+                parent is None
+                or parent.id == run.id
+                or parent.user_id != run.user_id
+                or not coding_explore.declared(parent_coding)
+                or parent_coding.get("environment") != coding["environment"]
+            ):
+                _deny_sandbox()
+            call = (
+                db.get(Action, explorer["action_id"]) if explorer["action_id"] else None
+            )
+            if (
+                recorder.status_text(parent.status) != "in_progress"
+                or call is None
+                or call.run_id != parent.id
+                or call.tool_name != coding_explore.TOOL
+                or recorder.status_text(call.status)
+                in harness_vocabulary.TERMINAL_ACTION_STATUSES
+            ):
+                # The parent's call is over: the explorer's session ends with it.
+                return _close_session(run.id, attempt_id, "cancelled")
+            workspace = db.get(Thread, parent.thread_id)
+            if workspace is None or workspace.owner_id != run.user_id:
+                _deny_sandbox()
+            workspace_thread = parent.thread_id
         answer = {
             "owner_id": run.user_id,
-            "thread_id": run.thread_id,
+            "thread_id": workspace_thread,
             "run_id": run.id,
             "attempt_id": newest.id,
             "action_id": action.id,
@@ -374,6 +422,9 @@ def _admit_coding_call(claims: dict):
             # switch, owner gates and deny list, as they are now (INV-COD-14).
             "egress": coding_tool.egress(coding, run.user_id),
         }
+        if explorer is not None:
+            # The session's key beside its parent's, and the parent it counts under.
+            answer["explorer"] = {"parent_run_id": explorer["parent_run_id"]}
         # The session's git (phase 2c): what the snapshot asks for, and the binding and the
         # link it rests on, read under the same lock (INV-COD-19).
         git_config = coding_git.git_config()

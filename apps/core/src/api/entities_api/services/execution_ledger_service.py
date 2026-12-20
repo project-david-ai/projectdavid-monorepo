@@ -192,6 +192,10 @@ class ExecutionLedgerService:
             # The owner's messages that a coding Run took in (spec 016 T079, PI-20): how
             # many, never their text.
             "steering_messages",
+            # An explore call (spec 016 T081, INV-COD-28): how many explorers it started and
+            # how many completed, never a task or a report.
+            "explorers",
+            "explorers_completed",
         }
     )
 

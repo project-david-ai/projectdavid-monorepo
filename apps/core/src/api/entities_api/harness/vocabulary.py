@@ -100,6 +100,16 @@ CODING_GIT_STATES = frozenset({"none", "fetch", "push", "unavailable"})
 # A push that the session made during a call (phase 2c), written by Core at the call's end.
 CODING_PUSH_FINISHED = "coding_push_finished"
 CODING_PUSH_OUTCOMES = frozenset({"pushed", "refused", "rejected", "failed"})
+# An ``explore`` call (tasks T081, INV-COD-28), written at its end: its outcome, how many
+# explorers it started and how many of them completed, never a task or a report.
+CODING_EXPLORE = "explore"
+CODING_EXPLORE_FINISHED = "coding_explore_finished"
+CODING_EXPLORE_OUTCOMES = frozenset({"ok", "refused", "failed"})
+CODING_EXPLORER_OUTCOMES = frozenset(
+    {"completed", "failed", "timed_out", "cancelled", "unavailable"}
+)
+#: The most explorers that one call starts (``CODING_EXPLORERS`` is at most this).
+CODING_EXPLORERS_MAX = 8
 # Condensation of a coding Run's context (phase 3, INV-COD-12, INV-COD-13): a mask boundary
 # moved, old whole exchanges were left out, or a summary was stored. No detail holds a text: the
 # boundary and summary are message ids, the sizes are token counts, and a summary's digest is the

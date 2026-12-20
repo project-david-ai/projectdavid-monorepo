@@ -23,12 +23,18 @@ nobody decides in time, is not run, and the model gets a fixed text (INV-COD-27)
 
 The owner's messages to a working Run (steering, tasks T079) are taken in by the engine at a turn
 boundary, after the turn's tool results and before its next model call (PI-20).
+
+A Run that declares explorers (tasks T081) is also offered ``explore``: its tasks become
+explorers, Runs of the same owner that read the Run's workspace in plan mode, in parallel, and
+whose reports are the call's answer (``coding_explore``, INV-COD-28).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import os
 import time
 from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
 
@@ -40,6 +46,7 @@ from redis.exceptions import RedisError
 from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.services import (
     coding_approval,
+    coding_explore,
     coding_git,
     coding_steering,
     coding_tool,
@@ -428,6 +435,251 @@ class CodingMixin:
                 StatusEnum.failed.value if failed else StatusEnum.completed.value,
                 result=facts,
             )
+
+    async def handle_explore(
+        self,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        arguments_dict: Any,
+        tool_call_id: Optional[str] = None,
+        decision: Optional[Dict] = None,
+        *,
+        model: Optional[str] = None,
+        api_key: Optional[str] = None,
+        provider_key_id: Optional[str] = None,
+        project_david_api_key: Optional[str] = None,
+    ) -> AsyncGenerator[str, None]:
+        """An ``explore`` call: its tasks become explorers, whose reports are its answer.
+
+        The call is one Action whose stored arguments hold the number of tasks only, never a
+        task (INV-COD-10). Each explorer is a Run of the Run's owner, with the Run's model and
+        provider credential, run through Core's own completions route with the owner's key: it
+        is admitted, billed and recorded like any other Run, and Core's admission gives its
+        calls a read-only session on this Run's workspace while this call is open
+        (INV-COD-28). The client of the request sees ``coding_explore`` frames: the call's
+        start, each explorer's start, calls and end, and the call's end. A call needs no
+        approval in approve mode: its explorers change nothing.
+        """
+        arguments = self._coding_arguments(arguments_dict)
+        coding = getattr(self, "_coding", None)
+        harness = getattr(self._native_exec, "harness", None)
+        count = coding_tool.explorer_count(coding)
+        tasks = coding_explore.tasks_of(arguments, count) if count else None
+        stored = {"operation": coding_explore.TOOL, "tasks": len(tasks or ())}
+
+        if harness is None or count == 0:
+            # The dispatcher routes the name only for a Run that declares explorers; a
+            # deployment that switched them off since the Run began gets the fixed text.
+            await self._native_exec.submit_failed_tool_execution(
+                tool_name=coding_explore.TOOL,
+                run_id=run_id,
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                error_message=coding_explore.TEXT_UNAVAILABLE,
+                function_args=stored,
+                decision=decision,
+            )
+            return
+
+        # Like a coding call, the call has its Action only once the Run is in progress again
+        # (GAP-56): an explorer's admission reads both.
+        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)
+        action = await self._native_exec.create_action(
+            tool_name=coding_explore.TOOL,
+            run_id=run_id,
+            tool_call_id=tool_call_id,
+            function_args=stored,
+            decision=decision,
+        )
+        action_id = getattr(action, "id", None)
+        started = time.monotonic()
+
+        def frame(event: str, **fields: Any) -> str:
+            return self._coding_frame(
+                "coding_explore", run_id, action_id, event=event, **fields
+            )
+
+        if tasks is None:
+            yield frame("refused")
+            await self._native_exec.submit_tool_output(
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                content=coding_explore.TEXT_TASKS.format(count=count),
+                action_id=action_id,
+                is_error=True,
+            )
+            if action_id:
+                await self._native_exec.update_action_status(
+                    action_id,
+                    StatusEnum.completed.value,
+                    result=coding_explore.facts([], "refused", 0),
+                )
+            return
+
+        explorers = [
+            coding_explore.Explorer(index=index, task=task)
+            for index, task in enumerate(tasks, 1)
+        ]
+        seconds = coding_explore.explorer_seconds()
+        yield frame("started", tasks=len(explorers))
+        # Closed with the call: a stream that closes stops the explorers at once (E31).
+        async with contextlib.aclosing(
+            self._explore(
+                run_id,
+                action_id,
+                explorers,
+                seconds=seconds,
+                model=model,
+                api_key=api_key,
+                provider_key_id=provider_key_id,
+                project_david_api_key=project_david_api_key,
+                frame=frame,
+            )
+        ) as exploring:
+            async for chunk in exploring:
+                yield chunk
+
+        outcome = (
+            "ok"
+            if any(
+                explorer.outcome == coding_explore.COMPLETED and explorer.report
+                for explorer in explorers
+            )
+            else "failed"
+        )
+        yield frame(
+            "finished",
+            outcome=outcome,
+            explorers=[
+                {"explorer": explorer.index, "outcome": explorer.outcome}
+                for explorer in explorers
+            ],
+        )
+        await self._native_exec.submit_tool_output(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            content=coding_explore.answer(
+                explorers, seconds, coding_tool.max_output_chars()
+            ),
+            action_id=action_id,
+            is_error=outcome != "ok",
+        )
+        if action_id:
+            await self._native_exec.update_action_status(
+                action_id,
+                (
+                    StatusEnum.completed.value
+                    if outcome == "ok"
+                    else StatusEnum.failed.value
+                ),
+                result=coding_explore.facts(
+                    explorers, outcome, int((time.monotonic() - started) * 1000)
+                ),
+            )
+
+    async def _explore(
+        self,
+        run_id: str,
+        action_id: Optional[str],
+        explorers: List[Any],
+        *,
+        seconds: int,
+        model: Optional[str],
+        api_key: Optional[str],
+        provider_key_id: Optional[str],
+        project_david_api_key: Optional[str],
+        frame: Any,
+    ) -> AsyncGenerator[str, None]:
+        """Run the explorers in parallel, passing on their frames as they come: with this
+        request's model, which the route stored on the Run before it began."""
+        base_url = os.getenv("ASSISTANTS_BASE_URL")
+        if not action_id or not project_david_api_key or not base_url:
+            # Nothing to run them with: each says that it could not start.
+            return
+        try:
+            run = await self._native_exec.retrieve_run(run_id)
+            model = (
+                model.strip()
+                if isinstance(model, str) and model.strip()
+                else str(run.model or "").strip()
+            )
+            owner_id = run.user_id
+            if not model or not owner_id:
+                raise ValueError("The Run has no model or no owner.")
+            assistant = await coding_explore.create_assistant(
+                self._native_exec,
+                owner_id=owner_id,
+                model=model,
+                environment=self._coding.get(
+                    "environment", coding_tool.DEFAULT_ENVIRONMENT
+                ),
+            )
+        except Exception as exc:
+            LOG.warning(
+                "CODING ▸ [Run: %s] explorers not started: %s",
+                run_id,
+                type(exc).__name__,
+            )
+            return
+        parent = coding_explore.Parent(
+            owner_id=owner_id,
+            run_id=run_id,
+            action_id=action_id,
+            model=model,
+            core_key=project_david_api_key,
+            base_url=base_url.rstrip("/"),
+            credential=coding_explore.credential(
+                model, api_key=api_key, provider_key_id=provider_key_id
+            ),
+        )
+        events: asyncio.Queue = asyncio.Queue()
+        workers = [
+            asyncio.ensure_future(
+                coding_explore.run_explorer(
+                    self._native_exec,
+                    parent,
+                    explorer,
+                    assistant_id=assistant.id,
+                    seconds=seconds,
+                    on_event=events.put_nowait,
+                )
+            )
+            for explorer in explorers
+        ]
+        try:
+            while True:
+                while not events.empty():
+                    event = events.get_nowait()
+                    yield frame(event.pop("event"), **event)
+                waiting = [worker for worker in workers if not worker.done()]
+                if not waiting:
+                    break
+                getter = asyncio.ensure_future(events.get())
+                done, _ = await asyncio.wait(
+                    [getter, *waiting], return_when=asyncio.FIRST_COMPLETED
+                )
+                if getter in done:
+                    event = getter.result()
+                    yield frame(event.pop("event"), **event)
+                else:
+                    getter.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await getter
+        finally:
+            for worker in workers:
+                if not worker.done():
+                    worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            if all(explorer.ended for explorer in explorers):
+                # Every explorer's Run has ended, also when the stream closed: their
+                # Assistant goes too.
+                await coding_explore.delete_assistant(
+                    self._native_exec, owner_id, assistant.id
+                )
 
     @staticmethod
     def _proposed(

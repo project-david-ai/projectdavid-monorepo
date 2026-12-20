@@ -204,6 +204,24 @@ async def admit_coding_call(token: str) -> dict | CodingRefusal:
     answer.update(_egress_policy(result.get("egress")))
     # The session's GitPolicy (phase 2c): names and a socket, never a token.
     answer.update(admission_git(result.get("git")))
+    explorer = result.get("explorer")
+    if explorer is not None:
+        # An explorer of another Run (T081): plan mode only, its own session on that Run's
+        # workspace, no network and no git, whatever else the answer says.
+        parent = explorer.get("parent_run_id") if isinstance(explorer, dict) else None
+        if (
+            not isinstance(parent, str)
+            or not 0 < len(parent) <= 64
+            or not parent.isprintable()
+            or answer["mode"] != "plan"
+        ):
+            raise RuntimeError("Invalid coding admission.")
+        answer = {
+            key: value
+            for key, value in answer.items()
+            if key != "egress_socket" and not key.startswith("git_")
+        }
+        answer.update(parent_run_id=parent, network="none", hosts=(), git="none")
     return answer
 
 

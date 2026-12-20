@@ -242,6 +242,21 @@ class CodingSession:
     closed_reason: str | None = None
     watchdog: Any = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: For an explorer of another Run (spec 016 T081): that Run, whose workspace the session
+    #: mounts read-only beside the Run's own session, and under which it counts.
+    parent_run_id: str = ""
+
+    @property
+    def key(self) -> tuple[str, ...]:
+        """The session's place among the service's: the workspace's, or an explorer's own."""
+        if self.parent_run_id:
+            return (self.owner_id, self.thread_id, self.run_id)
+        return (self.owner_id, self.thread_id)
+
+    @property
+    def group(self) -> str:
+        """The Run that the session counts under in its owner's limit."""
+        return self.parent_run_id or self.run_id
 
     @property
     def alive(self) -> bool:

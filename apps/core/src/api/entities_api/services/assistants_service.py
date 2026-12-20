@@ -141,7 +141,9 @@ def research_inventory_exclusion():
 
     Legacy supervisors were created without role metadata. Match the exact
     historical factory signature, not the worker_ prefix alone. Keep this
-    compatibility clause until those records have been retired.
+    compatibility clause until those records have been retired. A coding Run's
+    explorers' Assistant (spec 016 T081) lives only for one call and is left out
+    the same way.
     """
     metadata = Assistant.meta_data
     marked = or_(
@@ -151,6 +153,7 @@ def research_inventory_exclusion():
                 "is_research_ephemeral",
                 "is_research_worker",
                 "research_worker_calling",
+                "is_coding_explorer",
             )
         )
     )

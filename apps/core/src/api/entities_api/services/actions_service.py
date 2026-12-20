@@ -13,6 +13,7 @@ from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Action, Run
+from src.api.entities_api.services import coding_explore
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
 from src.api.entities_api.utilities.safe_errors import internal_error
 
@@ -40,12 +41,15 @@ class ActionService:
 
     @staticmethod
     def _refuse_an_owners_coding_call(action: Action, user_id: Optional[str]) -> None:
-        """An owner's write through the API (``user_id`` given) never reaches a coding call."""
+        """An owner's write through the API (``user_id`` given) never reaches a coding call,
+        nor an explore call of a Run that declares explorers (tasks T081)."""
         if (
             user_id is not None
             and action.tool_name in harness_vocabulary.CODING_TOOL_NAMES
         ):
             raise HTTPException(status_code=409, detail=TEXT_CODING_CALL)
+        if user_id is not None and coding_explore.is_explore_call(action, action.run):
+            raise HTTPException(status_code=409, detail=coding_explore.TEXT_ENGINE_ONLY)
 
     @staticmethod
     def _get_action_or_404(db, action_id: str, user_id: Optional[str] = None) -> Action:
@@ -337,11 +341,12 @@ class ActionService:
                 query = query.filter(Action.run_id == run_id)
 
             # A coding call is never a client's to run, not even one that waits for its
-            # owner's decision (approve mode, INV-COD-27).
+            # owner's decision (approve mode, INV-COD-27), nor an explore call (T081).
             actions = [
                 action
                 for action in query.all()
                 if action.tool_name not in harness_vocabulary.CODING_TOOL_NAMES
+                if not coding_explore.is_explore_call(action, action.run)
             ]
 
             # 3. Convert to Dictionary
