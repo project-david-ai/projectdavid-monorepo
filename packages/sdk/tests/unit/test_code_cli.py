@@ -25,8 +25,9 @@ from scripted_deployment import (
     make_repo,
 )
 
-from projectdavid import CodingApprovalEvent, CodingSteeringEvent
+from projectdavid import CodingApprovalEvent, CodingSteeringEvent, CodingStreamEvent
 from projectdavid.cli import code
+from projectdavid.clients import inference_client
 
 SDK = Path(__file__).resolve().parents[2]
 
@@ -833,6 +834,76 @@ def test_a_failed_run_says_so_and_still_offers_its_changes(repo, deployment, cli
     assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
 
 
+def test_a_lost_connection_is_followed_again_after_the_last_frame_read(
+    repo, deployment, cli, monkeypatch
+):
+    """The Run keeps running when its stream closes (tasks T080): the CLI follows its stream
+    again after the last frame it read, so each frame shows once, and the Run goes on.
+    """
+    monkeypatch.setattr(inference_client, "FOLLOW_WAITS", (0.0,) * 5)
+    deployment.frames = (
+        FRAMES[:2]
+        + [{"cut": True}]
+        + FRAMES[2:5]
+        + [{"type": "coding_stream", "status": "lost", "frames": 2}, {"cut": True}]
+        + FRAMES[5:]
+    )
+
+    assert cli("fix it", "--model", "m", cwd=repo, answers=Typed("y\n")) == 0, cli.err
+
+    (stream,) = deployment.stream_requests
+    assert stream["keep_running"] is True
+    (kept,) = deployment.kept.values()
+    assert deployment.follows == [f"{kept.base}-2", f"{kept.base}-6"]
+    assert cli.out.count("Let me run the tests.") == 1
+    assert cli.out.count("$ python -m pytest -q") == 1
+    assert "$ python -m pytest -q\n1 failed\n[exit 1]" in cli.out
+    assert cli.out.count("Fixed the sign in add().") == 1
+    # What the platform says of the stream is shown; the Run was not cancelled.
+    assert "[2 parts of the Run's output were lost]" in cli.err
+    assert deployment.calls("POST", r"/v1/runs/[^/]+/cancel") == []
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+def test_a_stream_that_cannot_be_followed_again_leaves_the_run_going(
+    repo, deployment, cli, monkeypatch
+):
+    monkeypatch.setattr(inference_client, "FOLLOW_WAITS", (0.0, 0.0))
+    deployment.frames = FRAMES[:2] + [{"cut": True}] + FRAMES[2:]
+    for _ in range(2):
+        deployment.refuse("GET", r"/v1/runs/[^/]+/stream", 503, "Not available now.")
+
+    assert cli("fix it", "--model", "m", "-y", cwd=repo) == code.EXIT_FAILED
+
+    (run_id,) = deployment.runs
+    assert len(deployment.calls("GET", rf"/v1/runs/{run_id}/stream")) == 2
+    assert "could not be followed again" in cli.err
+    assert f"Run {run_id} may go on without this terminal" in cli.err
+    assert "nothing was applied" in cli.err
+    assert deployment.calls("POST", r"/v1/runs/[^/]+/cancel") == []
+    assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a - b\n"
+
+
+@pytest.mark.parametrize(
+    "status, frames, size, said",
+    [
+        ("lost", 1, None, "1 part of the Run's output was lost"),
+        ("lost", 3, None, "3 parts of the Run's output were lost"),
+        ("lost", None, None, "some of the Run's output was lost"),
+        ("omitted", None, 2_000_000, "(2000000 bytes) was too long to keep"),
+        ("worker_lost", None, None, "the platform lost the worker that ran the Run"),
+        ("ended", None, None, "the Run's stream stopped before its end"),
+        ("gone", None, None, "it expired, or a newer one replaced it"),
+        ("behind", None, None, None),
+    ],
+)
+def test_what_the_stream_says_of_itself_is_put_in_words(status, frames, size, said):
+    event = CodingStreamEvent(run_id="run_1", status=status, frames=frames, size=size)
+    shown = code.stream_note(event)
+    assert shown == said if said is None else said in shown
+
+
 def test_a_workspace_still_closing_is_waited_for(repo, deployment, cli, monkeypatch):
     monkeypatch.setattr(code, "SETTLE_STEP", 0.01)
     deployment.refuse(
@@ -1057,8 +1128,9 @@ def test_the_package_installs_the_command():
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="SIGINT to a child process")
-def test_ctrl_c_closes_the_stream_and_applies_nothing(repo, deployment, tmp_path):
-    """The Run's stream stalls; Ctrl-C closes it (which cancels the Run) and exits 130."""
+def test_ctrl_c_cancels_the_run_and_applies_nothing(repo, deployment, tmp_path):
+    """The Run's stream stalls; Ctrl-C cancels the Run, which keeps running when its stream
+    closes (tasks T080), closes the stream and exits 130."""
     deployment.frames = [FRAMES[0], {"stall": 30}]
     environ = dict(
         os.environ,
@@ -1085,7 +1157,13 @@ def test_ctrl_c_closes_the_stream_and_applies_nothing(repo, deployment, tmp_path
             child.kill()
     assert child.returncode == code.EXIT_INTERRUPTED, err
     assert deployment.stream_closed.wait(10), "the stream was not closed"
-    assert "Interrupted: closing the stream cancelled the Run" in err
+    (stream,) = deployment.stream_requests
+    assert stream["keep_running"] is True
+    # Closing the stream does not cancel such a Run: the CLI cancels it, once.
+    (run_id,) = deployment.runs
+    assert len(deployment.calls("POST", rf"/v1/runs/{run_id}/cancel")) == 1
+    assert deployment.runs[run_id]["status"] == "cancelled"
+    assert "Interrupted: the Run was cancelled, and nothing was applied" in err
     assert "Let me run the tests." in out
     assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
     assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a - b\n"

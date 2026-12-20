@@ -17,6 +17,7 @@ from projectdavid.events import (
     CodingOutputEvent,
     CodingResultEvent,
     CodingSteeringEvent,
+    CodingStreamEvent,
     ComputerExecutionOutputEvent,
     ComputerGeneratedFileEvent,
     ContentEvent,
@@ -48,6 +49,7 @@ _CODING_FRAMES = frozenset(
         "coding_result",
         "coding_approval",
         "coding_steering",
+        "coding_stream",
     }
 )
 # The fields of one push in a coding result (phase 2c); an entry of another shape is skipped.
@@ -181,18 +183,26 @@ class SynchronousInferenceStream:
         meta_data: Optional[Dict[str, Any]] = None,
         timeout_per_chunk: float = 600.0,
         suppress_fc: bool = True,
+        keep_running: bool = False,
     ) -> Generator[dict, None, None]:
+        """The Run's stream, chunk by chunk. ``keep_running`` (a coding Run only, spec 016 T080):
+        the Run goes on when the stream closes, and a lost connection is followed again; see
+        ``InferenceClient.stream_inference_response``."""
         resolved_api_key = api_key or self.api_key
         resolved_meta_data = meta_data or self.meta_data
         if resolved_api_key is not None and self.provider_key_id is not None:
             raise ValueError("Provide api_key or provider_key_id, not both")
 
         # Preserve the transport contract for callers that do not use BYOK IDs.
-        credential_kwargs = (
+        credential_kwargs: Dict[str, Any] = (
             {"provider_key_id": self.provider_key_id}
             if self.provider_key_id is not None
             else {}
         )
+
+        # Only a request that asks for it carries it, as before.
+        if keep_running:
+            credential_kwargs["keep_running"] = True
 
         thread_id = self.thread_id
         message_id = self.message_id
@@ -210,7 +220,45 @@ class SynchronousInferenceStream:
             timeout=timeout_per_chunk,
             **credential_kwargs,
         ).__aiter__()
+        yield from self._drive(agen, run_id, timeout_per_chunk, suppress_fc)
 
+    def follow_chunks(
+        self,
+        *,
+        after: Optional[str] = None,
+        timeout_per_chunk: float = 600.0,
+        suppress_fc: bool = True,
+    ) -> Generator[dict, None, None]:
+        """Follow the stream of this coding Run, which keeps running when its stream closes (spec
+        016 T080), after the frame ``after`` or from its start; see
+        ``InferenceClient.follow_run_stream``."""
+        agen = self.inference_client.follow_run_stream(
+            self.run_id, after=after, timeout=timeout_per_chunk
+        ).__aiter__()
+        yield from self._drive(agen, self.run_id, timeout_per_chunk, suppress_fc)
+
+    def follow_events(
+        self,
+        *,
+        after: Optional[str] = None,
+        timeout_per_chunk: float = 280.0,
+    ) -> Generator[StreamEvent, None, None]:
+        """``follow_chunks`` as the typed events of ``stream_events``."""
+        for chunk in self.follow_chunks(
+            after=after, timeout_per_chunk=timeout_per_chunk, suppress_fc=True
+        ):
+            event = self._map_chunk_to_event(chunk)
+            if event is not None:
+                yield event
+
+    def _drive(
+        self,
+        agen: Any,
+        run_id: Optional[str],
+        timeout_per_chunk: float,
+        suppress_fc: bool,
+    ) -> Generator[dict, None, None]:
+        """Read an asynchronous stream of chunks from synchronous code."""
         active_loop = None
         is_new_loop = False
 
@@ -272,6 +320,7 @@ class SynchronousInferenceStream:
         meta_data: Optional[Dict[str, Any]] = None,
         timeout_per_chunk: float = 280.0,
         max_turns: int = 10,
+        keep_running: bool = False,
     ) -> Generator[Union[StreamEvent, Any], None, None]:
 
         schemas_unavailable = False
@@ -301,6 +350,7 @@ class SynchronousInferenceStream:
                 meta_data=meta_data or self.meta_data,
                 timeout_per_chunk=timeout_per_chunk,
                 suppress_fc=True,
+                keep_running=keep_running,
             ):
                 event = self._map_chunk_to_event(chunk)
                 if not event:
@@ -683,6 +733,13 @@ class SynchronousInferenceStream:
                 old_str=text("old_str"),
                 new_str=text("new_str"),
                 insert_line=number("insert_line"),
+            )
+        if c_type == "coding_stream":
+            return CodingStreamEvent(
+                run_id=run_id,
+                status=text("status") or "",
+                frames=number("frames"),
+                size=number("bytes"),
             )
         if c_type == "coding_steering":
             ids = chunk.get("ids")

@@ -6,6 +6,12 @@ answers a Run's stream and a workspace's diff from the test's script. A Run's st
 keepalive comment every 50 ms while it stalls, as Core does every 15 seconds, so that it sees at
 once when the client closes it. The owner's messages to a working Run (steering, tasks T079) wait
 for the script's turn boundaries, as Core keeps them.
+
+A Run streamed with ``keep_running`` (tasks T080) runs its script in a thread of its own, as Core
+runs it apart from the request: its frames, numbered ``<base>-<n>``, go to a buffer whose readers
+are the request and ``GET /v1/runs/{id}/stream``, and only the owner's cancel stops it. Its
+responses are chunked (HTTP/1.1), so that a connection cut in the middle of a frame is seen as
+lost.
 """
 
 from __future__ import annotations
@@ -15,6 +21,8 @@ import io
 import itertools
 import json
 import re
+import select
+import socket
 import subprocess
 import tarfile
 import threading
@@ -23,9 +31,13 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Generator, Iterator, List, Optional, Set, Tuple, Union
 
 NOW = 1_766_000_000
+DONE = b"data: [DONE]\n\n"
+#: In a Run's frames: where the connection of the stream that reads them is lost (``{"cut": True}``).
+CUT = object()
+ENDED_STATUSES = ("completed", "failed", "cancelled", "expired")
 
 # -- a repository and a Run that the tests share --------------------------------------------
 
@@ -253,8 +265,9 @@ class ScriptedDeployment:
         #: The ids of the uploads and exports that were deleted, in turn.
         self.deleted_files: List[str] = []
         #: The frames of every Run's stream: dicts, or {"stall": seconds}, {"await": ...},
-        #: {"until_steered": n} (wait until n messages were sent) or {"take": True} (a turn
-        #: boundary, which takes in the messages that wait).
+        #: {"until_steered": n} (wait until n messages were sent), {"take": True} (a turn
+        #: boundary, which takes in the messages that wait) or {"cut": True} (a Run that keeps
+        #: running: the connection that reads its stream is lost there, once).
         self.frames: List[Dict[str, Any]] = []
         #: The frames of the second stream, the third, and so on (then ``frames`` again).
         self.later_frames: List[List[Dict[str, Any]]] = []
@@ -281,6 +294,11 @@ class ScriptedDeployment:
         self.steered: List[str] = []
         self.steering: Dict[str, List[Dict[str, str]]] = {}
         self.taken: List[str] = []
+        #: Runs that keep running when their stream closes (tasks T080): each one's buffer, and
+        #: the Last-Event-ID of each follow of a Run's stream, in turn.
+        self.kept: Dict[str, Kept] = {}
+        self.follows: List[Optional[str]] = []
+        self._stopping = threading.Event()
         self._ids = itertools.count(1)
         self._exports = 0
         self._lock = threading.Lock()
@@ -300,6 +318,7 @@ class ScriptedDeployment:
         return self
 
     def __exit__(self, *_exc: Any) -> None:
+        self._stopping.set()
         self._server.shutdown()
         self._server.server_close()
 
@@ -470,6 +489,8 @@ class ScriptedDeployment:
         found = re.fullmatch(r"/v1/runs/([^/]+)/cancel", path)
         if method == "POST" and found and found.group(1) in self.runs:
             run = self.runs[found.group(1)]
+            if run["status"] in ENDED_STATUSES:
+                return 400, {"detail": "Run is already finished"}
             run["status"] = "cancelled"
             return 200, dict(run)
         found = re.fullmatch(r"/v1/runs/([^/]+)", path)
@@ -552,7 +573,7 @@ class ScriptedDeployment:
         run = self.runs.get(run_id)
         if run is None:
             return 404, {"detail": "Run not found."}
-        if run["status"] in ("completed", "failed", "cancelled", "expired"):
+        if run["status"] in ENDED_STATUSES:
             return 409, {
                 "detail": "Only a coding Run that has not ended takes messages."
             }
@@ -583,17 +604,16 @@ class ScriptedDeployment:
             "ids": ids,
         }
 
-    def _until_steered(self, handler: BaseHTTPRequestHandler, count: int) -> None:
+    def _until_steered(self, count: int) -> Iterator[None]:
         ends = time.monotonic() + 10
         while len(self.steered) < count and time.monotonic() < ends:
-            handler.wfile.write(b": keepalive\n\n")
-            handler.wfile.flush()
+            yield None
             time.sleep(0.05)
 
     def _await_decision(
-        self, handler: BaseHTTPRequestHandler, frame: Dict[str, Any]
-    ) -> List[Dict[str, Any]]:
-        """Wait, with keepalives, for the decision on a call; the frames of its end."""
+        self, frame: Dict[str, Any]
+    ) -> Generator[None, None, List[Dict[str, Any]]]:
+        """Wait, with keepalives (None), for the decision on a call; the frames of its end."""
         action_id = frame["await"]
         ends = time.monotonic() + frame.get("seconds", 5)
         while True:
@@ -605,66 +625,197 @@ class ScriptedDeployment:
                     self.expired_calls.append(action_id)
             if decision is not None:
                 return list(frame.get(decision, []))
-            handler.wfile.write(b": keepalive\n\n")
-            handler.wfile.flush()
+            yield None
             time.sleep(0.05)
+
+    def _frames(
+        self, body: Dict[str, Any], script: List[Dict[str, Any]]
+    ) -> Iterator[Union[bytes, None, object]]:
+        """A Run's stream from the test's script: each frame's text, None for a keepalive while
+        the Run waits, ``CUT`` where the connection that reads it is lost."""
+        run_id = str(body.get("run_id"))
+        pending = list(script)
+        # What still waits when the Run ends is named as left, as Core does.
+        pending.append({"left": True})
+        while pending:
+            frame = pending.pop(0)
+            if "until_steered" in frame:
+                yield from self._until_steered(frame["until_steered"])
+                continue
+            if "take" in frame or "left" in frame:
+                named = self._steering_frame(
+                    run_id, "taken" if "take" in frame else "left"
+                )
+                if named is not None:
+                    pending.insert(0, named)
+                continue
+            if "stall" in frame:
+                ends = time.monotonic() + frame["stall"]
+                while time.monotonic() < ends:
+                    yield None
+                    time.sleep(0.05)
+                continue
+            if "await" in frame:
+                pending[:0] = yield from self._await_decision(frame)
+                continue
+            if "cut" in frame:
+                yield CUT
+                continue
+            if frame.get("type") == "coding_approval":
+                with self._lock:
+                    self.waiting.add(frame["action_id"])
+            data = dict(frame, run_id=body.get("run_id"))
+            yield f"data: {json.dumps(data)}\n\n".encode("utf-8")
+        yield DONE
 
     def _stream(self, handler: BaseHTTPRequestHandler, body: Dict[str, Any]) -> None:
         self.stream_requests.append(body)
         run = self.runs.get(body.get("run_id"))
-        handler.send_response(200)
-        handler.send_header("Content-Type", "text/event-stream")
-        handler.end_headers()
-        self.stream_started.set()
         later = len(self.stream_requests) - 2
         script = (
             self.later_frames[later]
             if 0 <= later < len(self.later_frames)
             else self.frames
         )
-        run_id = str(body.get("run_id"))
+        frames = self._frames(body, script)
+        if body.get("keep_running"):
+            self._keep_running(handler, body, run, frames)
+            return
+        out = Body.start(handler, chunked=False)
+        self.stream_started.set()
         try:
-            pending = list(script)
-            # What still waits when the Run ends is named as left, as Core does.
-            pending.append({"left": True})
-            while pending:
-                frame = pending.pop(0)
-                if "until_steered" in frame:
-                    self._until_steered(handler, frame["until_steered"])
-                    continue
-                if "take" in frame or "left" in frame:
-                    named = self._steering_frame(
-                        run_id, "taken" if "take" in frame else "left"
-                    )
-                    if named is not None:
-                        pending.insert(0, named)
-                    continue
-                if "stall" in frame:
-                    ends = time.monotonic() + frame["stall"]
-                    while time.monotonic() < ends:
-                        handler.wfile.write(b": keepalive\n\n")
-                        handler.wfile.flush()
-                        time.sleep(0.05)
-                    continue
-                if "await" in frame:
-                    pending[:0] = self._await_decision(handler, frame)
-                    continue
-                if frame.get("type") == "coding_approval":
-                    with self._lock:
-                        self.waiting.add(frame["action_id"])
-                data = dict(frame, run_id=body.get("run_id"))
-                handler.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
-                handler.wfile.flush()
-            handler.wfile.write(b"data: [DONE]\n\n")
-            handler.wfile.flush()
+            for text in frames:
+                if text is not CUT:
+                    out.write(b": keepalive\n\n" if text is None else text)
         except (BrokenPipeError, ConnectionResetError):
+            # Closing the stream cancels the Run (research E31).
             self.stream_closed.set()
             if run is not None:
                 run["status"] = "cancelled"
             return
+        finally:
+            frames.close()
         if run is not None:
             run["status"] = self.run_status
             run["last_error"] = self.run_error
+
+    def _keep_running(
+        self,
+        handler: BaseHTTPRequestHandler,
+        body: Dict[str, Any],
+        run: Optional[Dict[str, Any]],
+        frames: Iterator[Union[bytes, None, object]],
+    ) -> None:
+        """A Run that keeps running when its stream closes (tasks T080): its script runs in a
+        thread of its own, and this request reads its buffer, as Core's does."""
+        kept = Kept(base=NOW * 1000 + len(self.stream_requests))
+        with self._lock:
+            self.kept[str(body.get("run_id"))] = kept
+        threading.Thread(
+            target=self._attempt, args=(run, kept, frames), daemon=True
+        ).start()
+        out = Body.start(handler, chunked=True)
+        self.stream_started.set()
+        try:
+            self._read(out, kept, 0)
+        except (BrokenPipeError, ConnectionResetError):
+            self.stream_closed.set()  # the Run goes on
+
+    def _attempt(
+        self,
+        run: Optional[Dict[str, Any]],
+        kept: "Kept",
+        frames: Iterator[Union[bytes, None, object]],
+    ) -> None:
+        """The script of a Run that keeps running, into its buffer, until it ends, its owner
+        cancels it or the deployment stops."""
+        try:
+            for text in frames:
+                if self._stopping.is_set() or (
+                    run is not None and run["status"] == "cancelled"
+                ):
+                    return
+                if text is CUT:
+                    kept.cut()
+                elif isinstance(text, bytes):
+                    if text == DONE and run is not None:
+                        # The Run's end is recorded before its stream's last frame.
+                        run["status"] = self.run_status
+                        run["last_error"] = self.run_error
+                    kept.hold(text)
+        finally:
+            frames.close()  # type: ignore[attr-defined]
+            kept.end()
+
+    def _read(self, out: "Body", kept: "Kept", number: int) -> None:
+        """The frames of a Run that keeps running after frame ``number``, each with its id, until
+        its end, and a keepalive while none comes; a cut loses the connection. A client that
+        closed the connection is seen at once (BrokenPipeError), as Core sees it."""
+        while True:
+            with kept.changed:
+                if (
+                    len(kept.frames) <= number
+                    and not kept.ended
+                    and number not in kept.cuts
+                ):
+                    kept.changed.wait(0.05)
+                ready, ended, cuts = kept.frames[number:], kept.ended, set(kept.cuts)
+            if out.closed():
+                raise BrokenPipeError("the client closed the stream")
+            if number in cuts and kept.take_cut(number):
+                out.cut()
+                return
+            if not ready:
+                if ended:
+                    out.end()
+                    return
+                out.write(b": keepalive\n\n")
+                continue
+            for text in ready:
+                number += 1
+                out.write(b"id: %d-%d\n%s" % (kept.base, number, text))
+                if number in cuts and kept.take_cut(number):
+                    out.cut()
+                    return
+
+    def _follow(
+        self, handler: BaseHTTPRequestHandler, run_id: str
+    ) -> Optional[Tuple[int, Dict[str, Any]]]:
+        """Core's follow of a Run that keeps running (``GET /v1/runs/{id}/stream``): its frames
+        after the one read last (``Last-Event-ID``), or a refusal to answer."""
+        after = handler.headers.get("Last-Event-ID")
+        with self._lock:
+            self.follows.append(after)
+            kept = self.kept.get(run_id)
+        if kept is None:
+            return 404, {"detail": "This Run has no stream to follow."}
+        number, lost = 0, False
+        if after:
+            found = re.fullmatch(r"(\d{1,20})-(\d{1,20})", after)
+            if found is None:
+                return 422, {
+                    "detail": "after must be the id of a frame of this Run's stream."
+                }
+            if int(found.group(1)) == kept.base:
+                number = int(found.group(2))
+            else:
+                lost = True  # a frame of another stream of the Run: how many are gone is not known
+        out = Body.start(handler, chunked=True)
+        try:
+            if lost:
+                note = {"type": "coding_stream", "run_id": run_id, "status": "lost"}
+                out.write(f"data: {json.dumps(note)}\n\n".encode("utf-8"))
+            self._read(out, kept, number)
+        except (BrokenPipeError, ConnectionResetError):
+            self.stream_closed.set()
+        return None
+
+    def _refused(self, method: str, path: str) -> bool:
+        """Whether a refusal waits for this request."""
+        return any(
+            answers and refused_method == method and re.fullmatch(pattern, path)
+            for (refused_method, pattern), answers in self.refusals.items()
+        )
 
     def _handler(self):
         deployment = self
@@ -688,8 +839,19 @@ class ScriptedDeployment:
                     if not refused:
                         deployment._stream(self, body)
                         return
-                with deployment._lock:
-                    status, answer = deployment._route(method, path, body, raw, ctype)
+                found = re.fullmatch(r"/v1/runs/([^/]+)/stream", path)
+                answered = None
+                if method == "GET" and found and not deployment._refused(method, path):
+                    answered = deployment._follow(self, found.group(1))
+                    if answered is None:
+                        return
+                if answered is not None:
+                    status, answer = answered
+                else:
+                    with deployment._lock:
+                        status, answer = deployment._route(
+                            method, path, body, raw, ctype
+                        )
                 payload = json.dumps(answer).encode("utf-8")
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -710,6 +872,89 @@ class ScriptedDeployment:
                 self._serve("DELETE")
 
         return Handler
+
+
+class Kept:
+    """The buffer of a Run that keeps running when its stream closes (tasks T080), as Core keeps
+    it: its frames in turn (frame n is ``frames[n - 1]``, its id ``<base>-<n>``), whether it
+    ended, and after which frames a reader's connection is lost (each once)."""
+
+    def __init__(self, base: int) -> None:
+        self.base = base
+        self.frames: List[bytes] = []
+        self.cuts: Set[int] = set()
+        self.ended = False
+        self.changed = threading.Condition()
+
+    def hold(self, text: bytes) -> None:
+        with self.changed:
+            self.frames.append(text)
+            self.changed.notify_all()
+
+    def cut(self) -> None:
+        with self.changed:
+            self.cuts.add(len(self.frames))
+            self.changed.notify_all()
+
+    def end(self) -> None:
+        with self.changed:
+            self.ended = True
+            self.changed.notify_all()
+
+    def take_cut(self, number: int) -> bool:
+        """Whether the reader that read frame ``number`` loses its connection (once)."""
+        with self.changed:
+            if number not in self.cuts:
+                return False
+            self.cuts.discard(number)
+            return True
+
+
+class Body:
+    """The body of a Run's stream: close-delimited (HTTP/1.0), or chunked (HTTP/1.1) for a Run
+    that keeps running, so that a connection lost in its middle is seen as lost."""
+
+    def __init__(self, handler: BaseHTTPRequestHandler, chunked: bool) -> None:
+        self.handler, self.chunked = handler, chunked
+
+    @classmethod
+    def start(cls, handler: BaseHTTPRequestHandler, *, chunked: bool) -> "Body":
+        if chunked:
+            handler.protocol_version = "HTTP/1.1"
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        if chunked:
+            handler.send_header("Transfer-Encoding", "chunked")
+            handler.send_header("Connection", "close")
+        handler.end_headers()
+        return cls(handler, chunked)
+
+    def write(self, data: bytes) -> None:
+        if self.chunked:
+            data = b"%x\r\n%s\r\n" % (len(data), data)
+        self.handler.wfile.write(data)
+        self.handler.wfile.flush()
+
+    def end(self) -> None:
+        if self.chunked:
+            self.handler.wfile.write(b"0\r\n\r\n")
+            self.handler.wfile.flush()
+
+    def closed(self) -> bool:
+        """Whether the client closed the connection."""
+        connection = self.handler.connection
+        if not select.select([connection], [], [], 0)[0]:
+            return False
+        try:
+            return connection.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
+
+    def cut(self) -> None:
+        """Lose the connection in the middle of a frame."""
+        self.handler.wfile.write(b"40\r\ndata: {")
+        self.handler.wfile.flush()
+        self.handler.connection.shutdown(socket.SHUT_RDWR)
 
 
 def _multipart_file(ctype: str, raw: bytes) -> bytes:

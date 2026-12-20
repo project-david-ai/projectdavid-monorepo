@@ -14,7 +14,8 @@ SDK, ``agent-client-protocol``, Apache 2.0, the ``acp`` extra):
   as ``session/update`` notifications: the model's text as message chunks, each terminal command
   as an ``execute`` tool call with its output, each file_editor call as a ``read`` or ``edit``
   tool call with its diff;
-* ``session/cancel`` closes the Run's stream, which cancels the Run (research E31);
+* ``session/cancel`` cancels the Run and closes its stream; a Run otherwise keeps running when its
+  stream closes, and a lost connection is followed again (tasks T080);
 * in build and approve mode a prompt ends with the workspace's changes, shown file by file as
   one ``edit`` tool call that asks for the editor's permission (``session/request_permission``);
   only once the user allows it does ``git apply`` change the files here, all of them or none.
@@ -97,6 +98,7 @@ from projectdavid.cli.code import (
     preview_diff,
     result_facts,
     settle_apply,
+    stream_note,
     write_private,
 )
 from projectdavid.clients.workspaces_client import WorkspaceTooLarge
@@ -107,6 +109,7 @@ from projectdavid.events import (
     CodingEditEvent,
     CodingOutputEvent,
     CodingResultEvent,
+    CodingStreamEvent,
     ContentEvent,
     StreamEvent,
     WebStatusEvent,
@@ -415,15 +418,19 @@ class CodingAcpAgent:
         try:
             await stream
         except asyncio.CancelledError:
+            # The Run keeps running when its stream closes (tasks T080): cancel it.
             if not session.cancelled:  # the request itself was cancelled
                 stream.cancel()
+                await asyncio.to_thread(self.coding.cancel, run_id)
                 raise
+            await asyncio.to_thread(self.coding.cancel, run_id)
             return PromptResponse(stop_reason="cancelled")
         except httpx.TransportError as exc:
             raise RequestError(
                 INTERNAL_ERROR,
-                f"The Run's stream was lost ({str(exc) or type(exc).__name__}): that ends the "
-                "Run. The workspace keeps what the Run changed so far.",
+                f"The Run's stream was lost ({str(exc) or type(exc).__name__}) and could not "
+                "be followed again: the Run may go on. The workspace keeps what the Run "
+                "changed so far.",
             ) from None
 
         status, error = await asyncio.to_thread(self.coding.outcome, run_id)
@@ -524,6 +531,10 @@ class CodingAcpAgent:
             await self._approval(session, event)
         elif isinstance(event, CodingResultEvent):
             await self._result(session, event)
+        elif isinstance(event, CodingStreamEvent):
+            said = stream_note(event)
+            if said:
+                await self._say(session, f"[{said}]")
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
             await self._say(session, f"Error: {event.message}")
 

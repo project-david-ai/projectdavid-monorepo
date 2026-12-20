@@ -45,6 +45,7 @@ class StreamEvent:
             "CodingResultEvent": "coding_result",
             "CodingApprovalEvent": "coding_approval",
             "CodingSteeringEvent": "coding_steering",
+            "CodingStreamEvent": "coding_stream",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -440,6 +441,25 @@ class CodingSteeringEvent(StreamEvent):
 
     def __str__(self):
         return f"{self.status}: {', '.join(self.ids)}"
+
+
+@dataclass
+class CodingStreamEvent(StreamEvent):
+    """What the stream of a coding Run that keeps running says of itself (tasks T080).
+
+    ``status`` is ``lost`` where frames of the Run are gone (``frames``: how many, when that is
+    known), ``omitted`` in place of a frame too long to keep (``size``: its bytes), or why a
+    followed stream brings nothing more: ``worker_lost`` (the worker that executed the Run was
+    lost), ``ended`` (the Run's attempt ended without the stream's end) or ``gone`` (the Run's
+    stream expired, or a newer stream of the Run replaced it).
+    """
+
+    status: str = ""
+    frames: Optional[int] = None
+    size: Optional[int] = None
+
+    def __str__(self):
+        return self.status
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────

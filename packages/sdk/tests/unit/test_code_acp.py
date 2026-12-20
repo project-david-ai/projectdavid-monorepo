@@ -473,7 +473,7 @@ def test_a_change_answered_too_late_is_not_made_and_the_editor_is_told(
     assert (repo / "calc.py").read_text() == BEFORE
 
 
-def test_cancel_closes_the_stream_which_cancels_the_run(repo, deployment, agent):
+def test_cancel_cancels_the_run_and_closes_its_stream(repo, deployment, agent):
     deployment.frames = [
         {"type": "content", "content": "Working on it."},
         {"stall": 30},
@@ -500,10 +500,49 @@ def test_cancel_closes_the_stream_which_cancels_the_run(repo, deployment, agent)
     assert deployment.stream_closed.wait(10)
     (run_row,) = deployment.runs.values()
     assert run_row["status"] == "cancelled"
+    # The Run keeps running when its stream closes (tasks T080): the agent cancels it, once.
+    (stream,) = deployment.stream_requests
+    assert stream["keep_running"] is True
+    assert len(deployment.calls("POST", r"/v1/runs/[^/]+/cancel")) == 1
     assert "never sent" not in editor.text()
     assert editor.permissions == []
     assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
     assert (repo / "calc.py").read_text() == BEFORE
+
+
+def test_a_lost_connection_is_followed_again_and_each_frame_shows_once(
+    repo, deployment, agent
+):
+    """The Run keeps running when its stream closes (tasks T080): a lost connection is followed
+    again after the last frame read, and what the platform says of the stream is shown.
+    """
+    deployment.frames = (
+        FRAMES[:1]
+        + [{"type": "coding_stream", "status": "lost", "frames": 1}, {"cut": True}]
+        + FRAMES[1:]
+    )
+    editor = Editor(answers=["apply"])
+
+    async def scenario():
+        async with agent.connected(editor) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            return await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="fix it")]
+            )
+
+    reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn", agent.stderr()
+    (stream,) = deployment.stream_requests
+    assert stream["keep_running"] is True
+    (kept,) = deployment.kept.values()
+    assert deployment.follows == [f"{kept.base}-2"]
+    assert editor.text().count("Let me run the tests.") == 1
+    assert "[1 part of the Run's output was lost]" in editor.text()
+    assert editor.start("act_1").kind == "execute"  # once
+    assert editor.progress("act_1")[-1].status == "failed"
+    assert deployment.calls("POST", r"/v1/runs/[^/]+/cancel") == []
+    assert (repo / "calc.py").read_text() == AFTER
 
 
 def test_an_unsaved_buffer_keeps_its_file_unchanged(repo, deployment, agent):

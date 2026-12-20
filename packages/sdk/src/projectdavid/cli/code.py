@@ -68,6 +68,7 @@ from projectdavid.events import (
     CodingOutputEvent,
     CodingResultEvent,
     CodingSteeringEvent,
+    CodingStreamEvent,
     ContentEvent,
     StreamEvent,
     WebStatusEvent,
@@ -773,8 +774,9 @@ class CodingAgent:
     ) -> AsyncGenerator[StreamEvent, None]:
         """The Run's stream as the SDK's typed events (those of ``stream_events``).
 
-        Closing this generator, or cancelling the task that reads it, closes the stream, which
-        cancels the Run (research E31).
+        The Run keeps running when its stream closes (tasks T080): a lost connection is followed
+        again after the last frame read, and closing this generator leaves the Run going. Only
+        ``cancel`` stops it.
         """
         mapper = SynchronousInferenceStream(self.client.inference)
         mapper.setup(
@@ -790,6 +792,7 @@ class CodingAgent:
             run_id=run_id,
             assistant_id=assistant_id,
             timeout=STREAM_TIMEOUT,
+            keep_running=True,
         )
         try:
             async for chunk in chunks:
@@ -804,10 +807,16 @@ class CodingAgent:
         finally:
             await chunks.aclose()
 
-    def cancel(self, run_id: str) -> None:
-        """Cancel a Run whose stream was never opened (best effort)."""
-        with contextlib.suppress(httpx.HTTPError):
+    def cancel(self, run_id: str) -> bool:
+        """Cancel the Run (best effort): False when the platform could not be told."""
+        try:
             self.client.runs.cancel_run(run_id)
+        except httpx.HTTPStatusError as exc:
+            # A Run that has ended already is not cancelled again (400).
+            return exc.response.status_code == 400
+        except httpx.HTTPError:
+            return False
+        return True
 
     def outcome(self, run_id: str) -> Tuple[str, Optional[str]]:
         """The Run's final status and its error, once Core has recorded them."""
@@ -917,6 +926,27 @@ def result_facts(event: CodingResultEvent) -> List[str]:
             f"{_short(push.get('old_commit'))}..{_short(push.get('new_commit'))}"
         )
     return facts
+
+
+def stream_note(event: CodingStreamEvent) -> Optional[str]:
+    """What the stream of a Run that keeps running says of itself (tasks T080), in words."""
+    if event.status == "lost":
+        if event.frames is None:
+            return "some of the Run's output was lost"
+        return (
+            "1 part of the Run's output was lost"
+            if event.frames == 1
+            else f"{event.frames} parts of the Run's output were lost"
+        )
+    if event.status == "omitted":
+        return f"a part of the Run's output ({event.size or '?'} bytes) was too long to keep"
+    if event.status == "worker_lost":
+        return "the platform lost the worker that ran the Run"
+    if event.status == "ended":
+        return "the Run's stream stopped before its end"
+    if event.status == "gone":
+        return "the Run's stream is gone: it expired, or a newer one replaced it"
+    return None
 
 
 def _marked(text: Optional[str], mark: str, limit: int) -> List[str]:
@@ -1066,6 +1096,10 @@ class Terminal:
                 self.line(line)
         elif isinstance(event, CodingResultEvent):
             self._result(event)
+        elif isinstance(event, CodingStreamEvent):
+            said = stream_note(event)
+            if said:
+                self.note(f"[{said}]")
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
             self.note(f"error: {event.message}")
 
@@ -1464,15 +1498,23 @@ class CodeCommand:
                     )
                 )
             except KeyboardInterrupt:
-                ui.note(
-                    "Interrupted: closing the stream cancelled the Run, and nothing was "
-                    "applied. " + carry_on
-                )
+                # The Run keeps running when its stream closes (tasks T080): cancel it.
+                if agent.cancel(run_id):
+                    ui.note(
+                        "Interrupted: the Run was cancelled, and nothing was applied. "
+                        + carry_on
+                    )
+                else:
+                    ui.note(
+                        f"Interrupted, but the platform could not be told to cancel Run "
+                        f"{run_id}: it may go on. Nothing was applied."
+                    )
                 return EXIT_INTERRUPTED
             except httpx.TransportError as exc:
                 ui.note(
-                    f"The Run's stream was lost ({str(exc) or type(exc).__name__}): that "
-                    "ends the Run, and nothing was applied. " + carry_on
+                    f"The Run's stream was lost ({str(exc) or type(exc).__name__}) and could "
+                    f"not be followed again: Run {run_id} may go on without this terminal, "
+                    "and nothing was applied. " + carry_on
                 )
                 return EXIT_FAILED
             status_text, error = agent.outcome(run_id)
