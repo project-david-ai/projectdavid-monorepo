@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 import pytest
 from scripted_deployment import (
@@ -29,10 +30,42 @@ SDK = Path(__file__).resolve().parents[2]
 
 
 class Typed(io.StringIO):
-    """Answers typed at a terminal."""
+    """A user at a terminal, who answers each question once it is on the screen.
+
+    In a terminal the CLI reads the user's lines in a thread of its own while a Run works, and a
+    line typed while no question waits is a message to the agent (steering, tasks T079), so an
+    answer comes only once its question was asked. ``messages`` are lines typed while the Run
+    works, each once its condition holds.
+    """
+
+    def __init__(self, text: str = "", *, messages=()) -> None:
+        super().__init__()
+        self.answers = text.splitlines()
+        self.messages = list(messages)
+        self.given = 0
+        #: The CLI's standard error, where its questions are asked (set by ``Cli``).
+        self.err: Optional[io.StringIO] = None
 
     def isatty(self) -> bool:
         return True
+
+    def ready(self, answer: int) -> bool:
+        """Whether the user can give their ``answer``-th answer (counted from 1)."""
+        asked = self.err.getvalue().count("[y/N]") if self.err is not None else 0
+        return asked >= answer
+
+    def readline(self, *_args) -> str:  # type: ignore[override]
+        ends = time.monotonic() + 10
+        while time.monotonic() < ends:
+            if self.messages and self.messages[0][1]():
+                return self.messages.pop(0)[0] + "\n"
+            if self.given < len(self.answers) and self.ready(self.given + 1):
+                self.given += 1
+                return self.answers[self.given - 1] + "\n"
+            if self.given >= len(self.answers) and not self.messages:
+                return ""  # the user types nothing more
+            time.sleep(0.01)
+        return ""
 
 
 @pytest.fixture
@@ -60,6 +93,8 @@ class Cli:
 
     def __call__(self, *argv: str, cwd: Path, answers=None) -> int:
         out, err = io.StringIO(), io.StringIO()
+        if isinstance(answers, Typed):
+            answers.err = err
         status = code.run(
             list(argv),
             environ=self.environ,
@@ -211,24 +246,15 @@ def test_plan_mode_declares_plan_and_exports_nothing(repo, deployment, cli):
     assert "Plan mode changes no file" in cli.err
 
 
-class Late(io.StringIO):
+class Late(Typed):
     """Answers typed at a terminal, each only once the platform stopped waiting for its call."""
 
     def __init__(self, text: str, deployment: ScriptedDeployment) -> None:
         super().__init__(text)
         self.deployment = deployment
-        self.asked = 0
 
-    def isatty(self) -> bool:
-        return True
-
-    def readline(self, *args) -> str:  # type: ignore[override]
-        self.asked += 1
-        ends = time.monotonic() + 10
-        while len(self.deployment.expired_calls) < self.asked:
-            assert time.monotonic() < ends, "the call never stopped waiting"
-            time.sleep(0.01)
-        return super().readline(*args)
+    def ready(self, answer: int) -> bool:
+        return super().ready(answer) and len(self.deployment.expired_calls) >= answer
 
 
 def test_approve_mode_asks_before_each_command_and_change_and_runs_only_a_yes(
@@ -300,6 +326,132 @@ def test_approve_mode_needs_a_terminal_and_is_not_plan_mode(repo, deployment, cl
     assert cli("x", "--approve", "--model", "m", "-y", cwd=repo) == code.EXIT_USAGE
     assert "--approve asks you before each command and change" in cli.err
     assert deployment.requests == []
+
+
+def _steered_frames():
+    """A Run with one turn boundary: a command, then the boundary, then a last answer."""
+    return [
+        {"type": "content", "content": "Let me run the tests."},
+        FRAMES[1],
+        {"until_steered": 1},
+        FRAMES[2],
+        FRAMES[3],
+        {"take": True},
+        {"type": "content", "content": "Running only the first failure, as you asked."},
+        {"until_steered": 2},
+        {"type": "content", "content": "Fixed the sign in add()."},
+    ]
+
+
+def test_a_line_typed_while_the_run_works_reaches_it_and_a_late_one_is_the_next_request(
+    repo, deployment, cli
+):
+    """Steering (tasks T079): what the user types while the Run works is sent to it."""
+    deployment.frames = _steered_frames()
+    deployment.later_frames = [[{"type": "content", "content": "Updated the docs."}]]
+    keyboard = Typed(
+        # Send the late message now, then apply the workspace's diff.
+        "y\ny\n",
+        messages=[
+            ("use pytest -x", deployment.stream_started.is_set),
+            ("also update the docs", lambda: bool(deployment.taken)),
+        ],
+    )
+    status = cli("fix it", "--model", "m", cwd=repo, answers=keyboard)
+
+    assert status == code.EXIT_OK, cli.err
+    assert code.TEXT_STEERING in cli.err
+    # Both lines reached the platform for the Run; the first at a boundary of the Run.
+    (run_id,) = [body["run_id"] for body in deployment.stream_requests[:1]]
+    assert deployment.calls("POST", rf"/v1/runs/{run_id}/steering") == [
+        {"content": "use pytest -x"},
+        {"content": "also update the docs"},
+    ]
+    assert len(deployment.taken) == 1
+    assert "[the agent read your message]" in cli.err
+    # The second came after the Run's last step: named, offered, and sent as the next request
+    # on the same thread and workspace.
+    assert "The Run ended before it read:\n  also update the docs\n" in cli.err
+    assert "Send them to the agent now? [y/N]" in cli.err
+    prompts = [body["content"] for body in deployment.calls("POST", "/v1/messages")]
+    assert prompts == ["fix it", "also update the docs"]
+    assert len(deployment.stream_requests) == 2
+    assert len({body["thread_id"] for body in deployment.stream_requests}) == 1
+    assert "Updated the docs." in cli.out
+    # The workspace's diff is still offered once, after the last Run, and applied on a yes.
+    assert cli.err.count("Apply them to") == 1
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+def test_a_message_the_platform_does_not_take_is_kept_and_offered_after_the_run(
+    repo, deployment, cli
+):
+    deployment.frames = [
+        {"type": "content", "content": "Let me run the tests."},
+        FRAMES[1],
+        {"stall": 0.5},
+        FRAMES[2],
+        FRAMES[3],
+        {"take": True},
+        {"type": "content", "content": "Fixed the sign in add()."},
+    ]
+    deployment.refuse(
+        "POST",
+        r"/v1/runs/[^/]+/steering",
+        409,
+        "This Run has 8 messages waiting already: send more once it took them in.",
+    )
+    keyboard = Typed(
+        # Do not send it now; apply the diff.
+        "n\ny\n",
+        messages=[("use pytest -x", deployment.stream_started.is_set)],
+    )
+    status = cli("fix it", "--model", "m", cwd=repo, answers=keyboard)
+
+    assert status == code.EXIT_OK, cli.err
+    assert (
+        "Not sent (This Run has 8 messages waiting already: send more once it took them "
+        "in.): kept for later." in cli.err
+    )
+    assert "The Run ended before it read:\n  use pytest -x\n" in cli.err
+    assert "Not sent; `projectdavid-code --continue` can send them later." in cli.err
+    assert [body["content"] for body in deployment.calls("POST", "/v1/messages")] == [
+        "fix it"
+    ]
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+
+
+def test_in_approve_mode_an_answer_other_than_yes_or_no_declines_and_reaches_the_agent(
+    repo, deployment, cli
+):
+    frames = approve_frames()
+    # A turn boundary after the command's wait takes the answer in, as Core's engine would.
+    boundary = next(i for i, frame in enumerate(frames) if "await" in frame) + 1
+    deployment.frames = frames[:boundary] + [{"take": True}] + frames[boundary:]
+    status = cli(
+        "fix it",
+        "--approve",
+        "--model",
+        "m",
+        cwd=repo,
+        answers=Typed("leave build alone, just fix calc.py\ny\ny\n"),
+    )
+
+    assert status == code.EXIT_OK, cli.err
+    assert code.TEXT_STEERING_APPROVE in cli.err
+    assert deployment.decisions == {"act_2": "declined", "act_3": "approved"}
+    assert deployment.steered == ["leave build alone, just fix calc.py"]
+    assert len(deployment.taken) == 1
+    assert "REMOVED" not in cli.out
+    assert "The Run ended before it read" not in cli.err
+
+
+def test_without_a_terminal_nothing_is_read_while_the_run_works(repo, deployment, cli):
+    status = cli("fix it", "--model", "m", "-y", cwd=repo)
+
+    assert status == code.EXIT_OK, cli.err
+    assert code.TEXT_STEERING not in cli.err
+    assert deployment.calls("POST", r"/v1/runs/[^/]+/steering") == []
 
 
 @pytest.mark.parametrize(

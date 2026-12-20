@@ -4,7 +4,8 @@ It serves on 127.0.0.1 from a thread, records every request, keeps the Assistant
 workspaces (the files of each imported archive), messages and Runs that it was asked for, and
 answers a Run's stream and a workspace's diff from the test's script. A Run's stream sends a
 keepalive comment every 50 ms while it stalls, as Core does every 15 seconds, so that it sees at
-once when the client closes it.
+once when the client closes it. The owner's messages to a working Run (steering, tasks T079) wait
+for the script's turn boundaries, as Core keeps them.
 """
 
 from __future__ import annotations
@@ -251,8 +252,12 @@ class ScriptedDeployment:
         self.files: Dict[str, bytes] = {}
         #: The ids of the uploads and exports that were deleted, in turn.
         self.deleted_files: List[str] = []
-        #: The frames of every Run's stream: dicts, or {"stall": seconds}.
+        #: The frames of every Run's stream: dicts, or {"stall": seconds}, {"await": ...},
+        #: {"until_steered": n} (wait until n messages were sent) or {"take": True} (a turn
+        #: boundary, which takes in the messages that wait).
         self.frames: List[Dict[str, Any]] = []
+        #: The frames of the second stream, the third, and so on (then ``frames`` again).
+        self.later_frames: List[List[Dict[str, Any]]] = []
         #: The diffs that the exports answer, in turn; the last one repeats.
         self.diffs: List[bytes] = [b""]
         #: The pull requests opened from the workspaces' branches, by thread.
@@ -272,6 +277,10 @@ class ScriptedDeployment:
         self.decisions: Dict[str, str] = {}
         #: The calls whose wait ended without a decision, in turn.
         self.expired_calls: List[str] = []
+        #: Steering: the texts sent, in turn; the messages that wait, by Run; the ids taken in.
+        self.steered: List[str] = []
+        self.steering: Dict[str, List[Dict[str, str]]] = {}
+        self.taken: List[str] = []
         self._ids = itertools.count(1)
         self._exports = 0
         self._lock = threading.Lock()
@@ -455,6 +464,9 @@ class ScriptedDeployment:
         found = re.fullmatch(r"/v1/actions/([^/]+)/decision", path)
         if method == "POST" and found:
             return self._decide(found.group(1), body)
+        found = re.fullmatch(r"/v1/runs/([^/]+)/steering", path)
+        if method == "POST" and found:
+            return self._steer(found.group(1), body)
         found = re.fullmatch(r"/v1/runs/([^/]+)/cancel", path)
         if method == "POST" and found and found.group(1) in self.runs:
             run = self.runs[found.group(1)]
@@ -535,6 +547,49 @@ class ScriptedDeployment:
         self.decisions[action_id] = decision
         return 200, {"action_id": action_id, "decision": decision}
 
+    def _steer(self, run_id: str, body: Dict[str, Any]):
+        """Core's steering route as a client meets it: a message for a Run that works."""
+        run = self.runs.get(run_id)
+        if run is None:
+            return 404, {"detail": "Run not found."}
+        if run["status"] in ("completed", "failed", "cancelled", "expired"):
+            return 409, {
+                "detail": "Only a coding Run that has not ended takes messages."
+            }
+        waiting = self.steering.setdefault(run_id, [])
+        if len(waiting) >= 8:
+            return 409, {
+                "detail": "This Run has 8 messages waiting already: send more once it "
+                "took them in."
+            }
+        message = {"id": self.new_id("steer"), "content": body["content"]}
+        waiting.append(message)
+        self.steered.append(body["content"])
+        return 202, {"id": message["id"], "run_id": run_id, "waiting": len(waiting)}
+
+    def _steering_frame(self, run_id: str, status: str) -> Optional[Dict[str, Any]]:
+        """The frame that names the messages that wait, which leave the queue; None if none."""
+        with self._lock:
+            waiting = self.steering.pop(run_id, [])
+            ids = [message["id"] for message in waiting]
+            if status == "taken":
+                self.taken.extend(ids)
+        if not ids:
+            return None
+        return {
+            "type": "coding_steering",
+            "action_id": None,
+            "status": status,
+            "ids": ids,
+        }
+
+    def _until_steered(self, handler: BaseHTTPRequestHandler, count: int) -> None:
+        ends = time.monotonic() + 10
+        while len(self.steered) < count and time.monotonic() < ends:
+            handler.wfile.write(b": keepalive\n\n")
+            handler.wfile.flush()
+            time.sleep(0.05)
+
     def _await_decision(
         self, handler: BaseHTTPRequestHandler, frame: Dict[str, Any]
     ) -> List[Dict[str, Any]]:
@@ -561,10 +616,29 @@ class ScriptedDeployment:
         handler.send_header("Content-Type", "text/event-stream")
         handler.end_headers()
         self.stream_started.set()
+        later = len(self.stream_requests) - 2
+        script = (
+            self.later_frames[later]
+            if 0 <= later < len(self.later_frames)
+            else self.frames
+        )
+        run_id = str(body.get("run_id"))
         try:
-            pending = list(self.frames)
+            pending = list(script)
+            # What still waits when the Run ends is named as left, as Core does.
+            pending.append({"left": True})
             while pending:
                 frame = pending.pop(0)
+                if "until_steered" in frame:
+                    self._until_steered(handler, frame["until_steered"])
+                    continue
+                if "take" in frame or "left" in frame:
+                    named = self._steering_frame(
+                        run_id, "taken" if "take" in frame else "left"
+                    )
+                    if named is not None:
+                        pending.insert(0, named)
+                    continue
                 if "stall" in frame:
                     ends = time.monotonic() + frame["stall"]
                     while time.monotonic() < ends:

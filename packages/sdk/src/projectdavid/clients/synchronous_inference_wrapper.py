@@ -16,6 +16,7 @@ from projectdavid.events import (
     CodingEditEvent,
     CodingOutputEvent,
     CodingResultEvent,
+    CodingSteeringEvent,
     ComputerExecutionOutputEvent,
     ComputerGeneratedFileEvent,
     ContentEvent,
@@ -40,7 +41,14 @@ LOG = UtilsInterface.LoggingUtility()
 
 # The frames of the coding tool's calls (spec 016, INV-COD-18).
 _CODING_FRAMES = frozenset(
-    {"coding_call", "coding_output", "coding_edit", "coding_result", "coding_approval"}
+    {
+        "coding_call",
+        "coding_output",
+        "coding_edit",
+        "coding_result",
+        "coding_approval",
+        "coding_steering",
+    }
 )
 # The fields of one push in a coding result (phase 2c); an entry of another shape is skipped.
 _PUSH_FIELDS = ("branch", "outcome", "old_commit", "new_commit")
@@ -675,6 +683,17 @@ class SynchronousInferenceStream:
                 old_str=text("old_str"),
                 new_str=text("new_str"),
                 insert_line=number("insert_line"),
+            )
+        if c_type == "coding_steering":
+            ids = chunk.get("ids")
+            return CodingSteeringEvent(
+                run_id=run_id,
+                status=text("status") or "",
+                ids=[
+                    value
+                    for value in (ids if isinstance(ids, list) else [])
+                    if isinstance(value, str)
+                ],
             )
         hosts = chunk.get("refused_hosts")
         return CodingResultEvent(

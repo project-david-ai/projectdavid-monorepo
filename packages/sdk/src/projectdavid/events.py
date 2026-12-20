@@ -44,6 +44,7 @@ class StreamEvent:
             "CodingEditEvent": "coding_edit",
             "CodingResultEvent": "coding_result",
             "CodingApprovalEvent": "coding_approval",
+            "CodingSteeringEvent": "coding_steering",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -422,6 +423,23 @@ class CodingApprovalEvent(StreamEvent):
 
     def __str__(self):
         return self.command if self.command is not None else (self.path or "")
+
+
+@dataclass
+class CodingSteeringEvent(StreamEvent):
+    """The owner's messages to a working coding Run (steering, tasks T079).
+
+    ``ids`` are the ids that ``client.runs.steer`` returned. ``status`` is ``taken`` when a turn
+    boundary took those messages in, as ``user`` messages of the Run's thread that the model reads
+    before its next call, or ``left`` when the Run ended before it took them in: those are
+    dropped, and a client that still wants them sends them as a new Run's prompt.
+    """
+
+    status: str = ""
+    ids: List[str] = field(default_factory=list)
+
+    def __str__(self):
+        return f"{self.status}: {', '.join(self.ids)}"
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────

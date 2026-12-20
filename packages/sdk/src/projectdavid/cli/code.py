@@ -9,7 +9,9 @@ confirms. It never commits or pushes. With ``--push`` the session itself pushes 
 GitHub (phase 2c), and the CLI prints that branch instead of applying a diff; with
 ``--pull-request`` as well, it then asks the platform to open a pull request from that branch
 (tasks T074). With ``--approve`` the Run waits before each command and each change: the CLI
-shows what the call would do, asks, and tells the platform the answer (tasks T045).
+shows what the call would do, asks, and tells the platform the answer (tasks T045). In a terminal,
+a line typed while the Run works is a message to the agent, which reads it after its current step
+(steering, tasks T079); messages that came too late for the Run are offered as the next request.
 
 The work runs in Core's session sandbox, never on this machine. The same command works against
 the hosted platform and a self-hosted Core: the base URL and the key are the SDK's settings
@@ -26,6 +28,7 @@ import io
 import json
 import logging
 import os
+import queue
 import re
 import shutil
 import signal
@@ -64,6 +67,7 @@ from projectdavid.events import (
     CodingEditEvent,
     CodingOutputEvent,
     CodingResultEvent,
+    CodingSteeringEvent,
     ContentEvent,
     StreamEvent,
     WebStatusEvent,
@@ -101,6 +105,16 @@ WORKSPACE = "/workspace"
 #: The lines of a proposed change that approve mode shows before it asks (tasks T045).
 SHOWN_LINES = 40
 TEXT_ONE_MODE = "Choose one of --approve and --plan."
+#: How often the lines typed while a Run works are looked for and sent (steering, tasks T079).
+TYPED_POLL = 0.1
+TEXT_STEERING = (
+    "Type a line and press Enter to send it to the agent while it works: it reads it after its "
+    "current step."
+)
+TEXT_STEERING_APPROVE = (
+    "At a question, y runs the call; any other answer declines it, and an answer other than n "
+    "is also sent to the agent."
+)
 
 _RUNNING = frozenset({"queued", "pending", "in_progress", "processing", "retrying"})
 _BUSY = "The workspace is in use."
@@ -746,6 +760,10 @@ class CodingAgent:
             raise
         return True
 
+    def steer(self, run_id: str, text: str) -> str:
+        """Send the user's message to the Run while it works (tasks T079): its id."""
+        return str(self.client.runs.steer(run_id, text)["id"])
+
     def linked_host(self) -> Optional[str]:
         """The git host of the owner's linked account, which is the deployment's; None without
         a link or when Core cannot say."""
@@ -846,6 +864,58 @@ class Terminal:
         self.pushes: List[Dict[str, Optional[str]]] = []
         self._fresh = True
         self._tools: Dict[str, str] = {}
+        #: The lines read by ``listen``'s thread, and whether the input has ended.
+        self._lines: Optional["queue.Queue[str]"] = None
+        self._ended = False
+
+    def listen(self) -> None:
+        """Read the terminal's lines from now on in a thread of their own (steering, T079).
+
+        A line typed while no question waits is the user's message to the Run, which ``typed``
+        hands over; a question takes the next line (``read_line``). Without a terminal nothing is
+        read.
+        """
+        if self._lines is not None or not self.interactive:
+            return
+        self._lines = queue.Queue()
+        threading.Thread(target=self._read, name=f"{PROG}-input", daemon=True).start()
+
+    def _read(self) -> None:
+        lines = self._lines
+        assert lines is not None  # nosec B101 - set before the thread starts
+        while True:
+            try:
+                line = self.stdin.readline()
+            except (OSError, ValueError):  # the input was closed
+                line = ""
+            lines.put(line)
+            if not line:
+                return
+
+    def typed(self) -> List[str]:
+        """The lines typed since the last look, without waiting; blank lines are left out."""
+        found: List[str] = []
+        while self._lines is not None and not self._ended:
+            try:
+                line = self._lines.get_nowait()
+            except queue.Empty:
+                break
+            if not line:
+                self._ended = True
+            elif line.strip():
+                found.append(line.strip())
+        return found
+
+    def read_line(self) -> str:
+        """The next line, waiting for it; empty once the input has ended."""
+        if self._lines is None:
+            return self.stdin.readline()
+        if self._ended:
+            return ""
+        line = self._lines.get()
+        if not line:
+            self._ended = True
+        return line
 
     def write(self, text: str) -> None:
         if text:
@@ -909,12 +979,77 @@ class Terminal:
             return True
         if not self.interactive:
             return None
+        return self.ask(question).lower() in ("y", "yes")
+
+    def ask(self, question: str) -> str:
+        """The user's answer to a yes-or-no question, as typed (empty once the input ended)."""
         if not self._fresh:
             self.write("\n")
         self.err.write(f"{question} [y/N] ")
         self.err.flush()
-        answer = self.stdin.readline()
-        return answer.strip().lower() in ("y", "yes")
+        return self.read_line().strip()
+
+
+class Steering:
+    """The user's messages to a working Run (steering, tasks T079).
+
+    Lines typed while the Run streams go to the platform, which hands them to the Run at its next
+    turn boundary; the Run's ``CodingSteeringEvent`` says which it took in. Those that it did not
+    take in before it ended, and those that the platform no longer took, are ``left``.
+    """
+
+    def __init__(self, agent: "CodingAgent", run_id: str, ui: Terminal) -> None:
+        self.agent = agent
+        self.run_id = run_id
+        self.ui = ui
+        #: The messages sent and not yet taken in, by their ids, in the order sent.
+        self.sent: Dict[str, str] = {}
+        self.kept: List[str] = []
+
+    def send(self, text: str) -> None:
+        """Send one message; one that the platform does not take is kept for later."""
+        try:
+            message_id = self.agent.steer(self.run_id, text)
+        except httpx.HTTPStatusError as exc:
+            status, detail = _status_of(exc.response)
+            self.kept.append(text)
+            if status != 409 or "has not ended" not in detail:
+                self.ui.note(f"Not sent ({detail or status}): kept for later.")
+            return
+        except httpx.HTTPError as exc:
+            self.kept.append(text)
+            self.ui.note(
+                f"Not sent ({str(exc) or type(exc).__name__}): kept for later."
+            )
+            return
+        self.sent[message_id] = text
+        self.ui.note("[sent: the agent reads it after its current step]")
+
+    def flush(self) -> None:
+        """Send what was typed so far."""
+        for text in self.ui.typed():
+            self.send(text)
+
+    async def pump(self) -> None:
+        """Send what is typed while the Run streams, until cancelled."""
+        while True:
+            for text in self.ui.typed():
+                await asyncio.to_thread(self.send, text)
+            await asyncio.sleep(TYPED_POLL)
+
+    def seen(self, event: CodingSteeringEvent) -> None:
+        texts = [self.sent.pop(i) for i in event.ids if i in self.sent]
+        if event.status == "taken" and texts:
+            count = (
+                "your message" if len(texts) == 1 else f"{len(texts)} of your messages"
+            )
+            self.ui.note(f"[the agent read {count}]")
+        elif texts:
+            self.kept.extend(texts)
+
+    def left(self) -> List[str]:
+        """What the Run did not read: kept, sent and never taken in, or typed too late."""
+        return self.kept + list(self.sent.values()) + self.ui.typed()
 
 
 # -- the command ----------------------------------------------------------------------------------
@@ -1174,37 +1309,55 @@ class CodeCommand:
                 described += f", branch {status['branch']}"
             ui.note(f"Thread {thread_id}: workspace ready ({described}); {model}.")
 
-        message_id, run_id = agent.start_run(
-            thread_id, assistant_id, options.prompt, model
-        )
         carry_on = (
             "The workspace keeps what the Run changed so far; "
             f"`{PROG} --continue` carries on from there."
         )
-        try:
-            asyncio.run(
-                self._stream(agent, thread_id, assistant_id, message_id, run_id, model)
-            )
-        except KeyboardInterrupt:
-            ui.note(
-                "Interrupted: closing the stream cancelled the Run, and nothing was applied. "
-                + carry_on
-            )
-            return EXIT_INTERRUPTED
-        except httpx.TransportError as exc:
-            ui.note(
-                f"The Run's stream was lost ({str(exc) or type(exc).__name__}): that ends the "
-                "Run, and nothing was applied. " + carry_on
-            )
-            return EXIT_FAILED
-        status_text, error = agent.outcome(run_id)
-        if status_text == "completed":
-            ui.note("The Run completed.")
-        else:
-            ui.note(
-                f"The Run ended as {status_text}" + (f": {error}" if error else ".")
-            )
-        code = EXIT_OK if status_text == "completed" else EXIT_FAILED
+        if ui.interactive:
+            ui.listen()
+            ui.note(TEXT_STEERING)
+            if declaration.mode == "approve":
+                ui.note(TEXT_STEERING_APPROVE)
+        prompt = options.prompt
+        while True:
+            message_id, run_id = agent.start_run(thread_id, assistant_id, prompt, model)
+            try:
+                left = asyncio.run(
+                    self._stream(
+                        agent, thread_id, assistant_id, message_id, run_id, model
+                    )
+                )
+            except KeyboardInterrupt:
+                ui.note(
+                    "Interrupted: closing the stream cancelled the Run, and nothing was "
+                    "applied. " + carry_on
+                )
+                return EXIT_INTERRUPTED
+            except httpx.TransportError as exc:
+                ui.note(
+                    f"The Run's stream was lost ({str(exc) or type(exc).__name__}): that "
+                    "ends the Run, and nothing was applied. " + carry_on
+                )
+                return EXIT_FAILED
+            status_text, error = agent.outcome(run_id)
+            if status_text == "completed":
+                ui.note("The Run completed.")
+            else:
+                ui.note(
+                    f"The Run ended as {status_text}" + (f": {error}" if error else ".")
+                )
+            code = EXIT_OK if status_text == "completed" else EXIT_FAILED
+            if not left:
+                break
+            # Messages that came after the Run's last step (tasks T079): the user may send
+            # them as the next request on the same thread and workspace.
+            ui.note("The Run ended before it read:")
+            for text in left:
+                ui.note(f"  {text}")
+            if ui.confirm("Send them to the agent now?", assume_yes=False) is not True:
+                ui.note(f"Not sent; `{PROG} --continue` can send them later.")
+                break
+            prompt = "\n\n".join(left)
 
         if declaration.push:
             code = self._report_branch(agent, thread_id, code)
@@ -1227,7 +1380,8 @@ class CodeCommand:
         message_id: str,
         run_id: str,
         model: str,
-    ) -> None:
+    ) -> List[str]:
+        """Show the Run's stream; the user's messages that the Run did not read (steering)."""
         events = agent.events(
             thread_id=thread_id,
             assistant_id=assistant_id,
@@ -1235,26 +1389,51 @@ class CodeCommand:
             run_id=run_id,
             model=model,
         )
+        steering = Steering(agent, run_id, self.ui) if self.ui.interactive else None
+        pump = asyncio.ensure_future(steering.pump()) if steering else None
         try:
             async for event in events:
                 self.ui.show(event)
+                if isinstance(event, CodingSteeringEvent) and steering is not None:
+                    steering.seen(event)
                 if isinstance(event, CodingApprovalEvent) and event.action_id:
-                    self._decide(agent, event)
+                    self._decide(agent, event, steering)
         finally:
+            if pump is not None:
+                pump.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await pump
             await events.aclose()
         self.ui.line("")
+        return steering.left() if steering is not None else []
 
-    def _decide(self, agent: CodingAgent, event: CodingApprovalEvent) -> None:
+    def _decide(
+        self,
+        agent: CodingAgent,
+        event: CodingApprovalEvent,
+        steering: Optional[Steering] = None,
+    ) -> None:
         """Ask whether to run a call that waits, and tell the platform (approve mode).
 
         The question is asked on this thread, the stream's: the Run waits for the answer, and
-        an interrupt here closes the stream like any other.
+        an interrupt here closes the stream like any other. What was typed before the question
+        is sent to the agent first; an answer other than y or n declines the call and is sent to
+        the agent too (steering, tasks T079).
         """
-        approved = self.ui.confirm(approval_question(event), assume_yes=False) is True
+        if steering is not None:
+            steering.flush()
+        answer = self.ui.ask(approval_question(event))
+        approved = answer.lower() in ("y", "yes")
         if not agent.decide(str(event.action_id), approved):
             self.ui.note(
                 "The call no longer waited (its time ran out), so it did not run."
             )
+        if (
+            steering is not None
+            and answer
+            and answer.lower() not in ("y", "yes", "n", "no")
+        ):
+            steering.send(answer)
 
     def _report_branch(self, agent: CodingAgent, thread_id: str, code: int) -> int:
         ui = self.ui
