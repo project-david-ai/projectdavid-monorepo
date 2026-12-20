@@ -276,6 +276,13 @@ closed.
   closed stream's cancel: it goes on until it ends or its owner cancels it, and the owner follows
   its stream again with `GET /v1/runs/{run_id}/stream`; every other run is still cancelled when its
   stream closes (016: PI-21, INV-HRN-06 in [014](../014-agent-harness/spec.md)).
+- A coding run that declares explorers (016 T081) may start explorers: runs of its own owner that
+  the engine creates through its own entry point, bound to the run by the reserved metadata key
+  `coding_explorer` (INV-AUT-03 in [015](../015-execution-authority/spec.md)), each streamed
+  through `POST /v1/completions` like any run and cancelled when the explore call ends or the
+  run's stream closes. The explore call's Action is the engine's alone: the run's pending list
+  leaves it out and its owner's `PUT` or `DELETE` gets 409; another run's function named `explore`
+  is unchanged (016: INV-COD-28).
 - `expired` has no timestamp column; `expires_at` is the run's deadline, not a terminal
   timestamp, and no status change moves it.
 - Foreign run ids answer 404, like missing ones, since GAP-10 of [002](../002-identity-access/spec.md)

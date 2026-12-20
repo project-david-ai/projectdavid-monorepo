@@ -41,7 +41,7 @@ model, plan, tasks and a generated contract of its invariants, gaps and mutants:
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48 and GAP-49 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35 and GAP-37 to GAP-44 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering and Runs that keep running when their stream closes) | INV-COD-01 to INV-COD-27, PI-16, PI-20, PI-21 | none |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes and explorer sub-runs) | INV-COD-01 to INV-COD-28, PI-16, PI-20, PI-21 | none |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
@@ -322,9 +322,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (164) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (165) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (1209) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (1314) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (58) is either open, and then encoded as a strict expected
   failure (one today, GAP-53), or closed (57), and then guarded by its regression tests and at

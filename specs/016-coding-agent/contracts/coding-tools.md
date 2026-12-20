@@ -19,6 +19,7 @@ An Assistant declares the coding tool in its `tools`:
 {"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"]}
 {"type": "coding", "mode": "build", "git": "push"}
 {"type": "coding", "mode": "approve"}
+{"type": "coding", "mode": "build", "explore": true}
 ```
 
 | Field | Rule |
@@ -28,6 +29,7 @@ An Assistant declares the coding tool in its `tools`:
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
 | `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact host names of the owner |
 | `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` or `approve` (git-push.md, section 3) |
+| `explore` | optional, tasks T081: `true` or `false` (default), whether a Run is also offered `explore`, which sends read-only explorers (section 10); any mode |
 
 Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
 and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
@@ -44,6 +46,9 @@ and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order)
 | a host on the operator's deny list | `A host in allowed_hosts is not allowed.` |
 | (phase 2c) `git` other than `none`, `fetch` or `push`; `fetch` or `push` while the operator's git switch is off or the owner is not permitted | `Git for coding sessions is not enabled.` |
 | (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build or approve mode.` |
+| (T081) `explore` that is not `true` or `false` | `The coding tool's explore field must be true or false.` |
+| (T081) `explore` `true` while the operator's `CODING_EXPLORERS` is 0 | `Explorers are not enabled on this deployment.` |
+| (T081) `explore` `true` beside a function of the Assistant's own named `explore` | `An Assistant that declares explorers cannot have a function named explore.` |
 | a function of the Assistant's own named `terminal` or `file_editor` | `An Assistant that declares the coding tool cannot have a function named terminal or file_editor.` |
 | an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
 
@@ -193,7 +198,7 @@ workspace is refused, and the host never opens a path that the guest controls.
 | nothing to undo | `There is no edit of this file to undo.` |
 | a change in plan mode | `This Run is in plan mode: the workspace is read-only.` |
 | another Run's session holds the workspace | `The workspace is in use by another run.` |
-| the owner's live sessions are at their limit | `Too many coding sessions are open for this account.` |
+| the owner's live sessions are at their limit (counted by Run since T081: a Run's explorers count under it), or a Run's explorers hold 8 sessions | `Too many coding sessions are open for this account.` |
 | the session cannot start or failed | `The coding session is not available.` |
 | the session closed during the call | `The coding session ended.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
@@ -424,3 +429,97 @@ research D88):
 
 The buffer holds what the owner's stream carries and nothing more, capped like the model's view
 (INV-COD-18); no table and no log keeps a frame.
+
+## 10. Explorer sub-runs (tasks T081, built on 2026-12-20)
+
+A coding Run may send read-only explorers to answer open questions about its code in parallel: each
+is a Run of its own that searches and reads the Run's workspace and answers with a short report
+(INV-COD-28; research D89, E60).
+
+1. The Assistant declares them with `"explore": true` in the coding tool (section 1). The
+   operator's settings, read as each context is built and each call runs:
+
+   | Setting | Default | Bounds | Meaning |
+   |---|---|---|---|
+   | `CODING_EXPLORERS` | 3 | 0 to 8 (0 switches explorers off) | the most explorers that one call starts |
+   | `CODING_EXPLORER_SECONDS` | 600 | 60 to 3600 | how long one explorer may run |
+
+   A value that is not a number means the default, and one outside the bounds the nearest bound.
+   The explorers reach Core's own completions route at `ASSISTANTS_BASE_URL`, the address that
+   research delegation uses.
+2. A Run whose own snapshot declares explorers is also offered `explore`, and the instruction block
+   gains one line about it:
+
+   ```json
+   {"type": "function", "function": {"name": "explore", "description": "Send read-only explorers ...",
+    "parameters": {"type": "object", "required": ["tasks"],
+     "properties": {"tasks": {"type": "array", "minItems": 1, "maxItems": 3,
+      "items": {"type": "string", "minLength": 1, "maxLength": 4000}}}}}}
+   ```
+
+   `maxItems` is the operator's number. No other Run is offered it, and another Run's function named
+   `explore` stays its Assistant's own, which its client runs as before.
+3. A call whose tasks are not 1 to that number of texts of 1 to 4000 characters starts no explorer,
+   and the model is told `explore needs tasks: a list of 1 to {count} questions, each of 1 to 4000
+   characters.`; a call of a Run whose explorers the operator switched off since it began is told
+   `Explorers are not available now.`
+4. Otherwise each task becomes an explorer. The engine creates for the call one Assistant (the
+   coding tool in plan mode with the Run's environment, in Agent Mode, with an explorer's
+   instructions; its metadata `is_coding_explorer` keeps it out of its owner's list of Assistants,
+   `GET /v1/assistants/summaries`, as research's ephemeral Assistants are), and for each task a
+   thread, the task as its message and a Run of the Run's owner with the request's model, whose
+   engine-owned metadata `coding_explorer` names the Run, the call's Action and the explorer's
+   number (no client writes that key, INV-AUT-03). Each explorer runs through Core's own `POST
+   /v1/completions`, streamed, with the owner's key and the Run's provider credential (a managed
+   model sends none, a registered key goes by its id), so that it is admitted, billed and recorded
+   like any other Run of its owner. The explorers run in parallel, each for at most the operator's
+   time.
+5. Core admits an explorer's call only while the Run is in progress and the call is open, and only
+   for an explorer of a Run of the same owner that declares explorers in the same environment, whose
+   own declaration is plan mode with no network, no git and no explorers. The answer names the Run's
+   thread, so that the sandbox mounts the Run's workspace, and `"explorer": {"parent_run_id": ...}`,
+   so that the explorer gets a session of its own beside the Run's. Anything else is refused (403),
+   and a call of an explorer whose call is over closes its session. The sandbox service mounts an
+   explorer's workspace read-only, with no network and no git whatever the answer says, counts its
+   session under its Run in the owner's limit, holds at most 8 explorer sessions for one Run, and
+   counts the workspace as in use while any of them is live.
+6. The owner's stream shows the call as `coding_explore` frames (INV-COD-18):
+
+   | `event` | Fields | When |
+   |---|---|---|
+   | `started` | `tasks` | the explorers start |
+   | `refused` | | the call's tasks were not valid |
+   | `explorer_started` | `explorer`, `explorer_run_id` | an explorer's Run exists |
+   | `explorer_call` | `explorer`, `tool`, `operation`, and `command` or `path` | an explorer runs a command or views a file |
+   | `explorer_finished` | `explorer`, `outcome`, `report_chars` | an explorer ended |
+   | `finished` | `outcome` (`ok` or `failed`), `explorers` (each one's `explorer` and `outcome`) | the call ended |
+
+   An explorer's outcome is `completed`, `failed`, `timed_out`, `cancelled` or `unavailable` (its
+   Run could not be started, or the route refused it).
+7. The model is told each explorer's last answer (what it said after its last call), its inline
+   reasoning left out, cut to its share of a call's output (the cap divided by the number of
+   explorers, never below 1000 characters) with `[the rest of this report, N characters, was left
+   out]`, or a fixed text of how it ended:
+
+   ```text
+   Explorer 1 of 2 reports:
+   add is defined in calc.py:1 ...
+
+   Explorer 2 of 2 did not finish within 600 seconds.
+   ```
+
+   The call is `ok` when an explorer completed with a report, and `failed` otherwise (the model is
+   told the texts all the same). In approve mode the call needs no approval: its explorers change
+   nothing.
+8. When the call ends, the explorers that still work are cancelled; when the Run's stream closes,
+   all are, even one that is being created then. An explorer's thread is deleted once its Run has
+   ended (the engine waits up to 10 seconds for that), never before, and the call's Assistant once
+   all have; an explorer whose Run does not end in time keeps both in place.
+9. The call is one Action of the Run (`tool_name` `explore`) whose arguments are `{"operation":
+   "explore", "tasks": n}` and whose result holds the outcome, the duration and, for each explorer,
+   its Run's id, its outcome and its report's length; the ledger's `coding_explore_finished` holds
+   the turn, the outcome (`ok`, `refused` or `failed`), how many explorers started and completed, and
+   the duration. No task is kept, and a report only in the answer that the model is told. An explore
+   call of a Run that declares explorers is never in the Run's pending list for a client's tool
+   runner, and an owner's write or delete of its Action is refused (409 `An explore call's Action is
+   written only by the engine that runs it.`).

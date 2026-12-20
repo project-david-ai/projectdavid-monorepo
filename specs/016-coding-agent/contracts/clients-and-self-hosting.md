@@ -101,6 +101,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | `coding_approval` (T045) | `action_id`, `tool`, `operation`, `seconds` (how long the call waits), and `command` (for `terminal`) or `path` with, as the call has them, `file_text`, `old_str`, `new_str` and `insert_line` (for `file_editor`): what an approve-mode call would do; it follows the call's `coding_call` and waits for `actions.decide_coding_call` | `CodingApprovalEvent` |
 | `coding_steering` (T079) | `status` and `ids` (`action_id` is null): `taken` with the ids of the owner's messages that a turn boundary took in, or `left` with those that the Run did not take in before it completed; never their text | `CodingSteeringEvent` |
 | `coding_stream` (T080) | `status`, and `frames` or `bytes`: what the stream of a Run that keeps running says of itself (coding-tools.md, section 9): `lost` (`frames`: how many are gone, when known), `omitted` (`bytes`: the size of a frame too long to keep), `worker_lost`, `ended` or `gone`; `behind` is the SDK's own and never an event | `CodingStreamEvent` (`status`, `frames`, `size`) |
+| `coding_explore` (T081) | `action_id`, `event` and its fields (coding-tools.md, section 10): `started` (`tasks`), `refused`, `explorer_started` (`explorer`, `explorer_run_id`), `explorer_call` (`explorer`, `tool`, `operation`, `command` or `path`), `explorer_finished` (`explorer`, `outcome`, `report_chars`) and `finished` (`outcome`, `explorers`); never a task or a report | `CodingExploreEvent` (`event`, `tasks`, `explorer`, `explorer_run_id`, `tool`, `operation`, `command`, `path`, `outcome`, `report_chars`, `explorers`) |
 
 - The frames go only to the stream of the request that drives the Run, whose key is the Run's
   owner's, as every frame does today, and, for a Run that keeps running when its stream closes
@@ -424,7 +425,7 @@ Docker Desktop.
 A reference command-line client in the SDK package, a thin layer over sections 2 and 3:
 
 ```text
-projectdavid-code "make the failing test in tests/test_parser.py pass" [--plan | --approve] [--network] [--model <name>] [--continue]
+projectdavid-code "make the failing test in tests/test_parser.py pass" [--plan | --approve] [--network] [--explore] [--model <name>] [--continue]
 ```
 
 1. Packs the current repository (`upload_directory`), creates or continues a thread for it, and
@@ -484,6 +485,11 @@ As built (research D77):
   before it ended (they came after its last step, or were kept) are shown at the end, and the CLI
   asks whether to send them now as the next request on the same thread: a new Run, after which
   the diff is offered as usual. Without a terminal nothing is read while the Run works.
+- `--explore` (task T081) declares explorers, where the deployment allows them: the agent may send
+  read-only explorers to search the workspace in parallel (coding-tools.md, section 10), and the
+  CLI shows a line for each of their steps (`[explore: 2 explorer(s) read the workspace]`, `[explorer
+  1] $ rg -n 'def add'`, `[explorer 1] [view] <path>`, `[explorer 1 completed: 1,234 characters]`,
+  `[explorer 2 timed out]`, `[explore done]`). It goes with every mode.
 - A thread's diff holds every change since the workspace's import, so after `--continue` the part
   applied before is taken back first and put back if the new diff does not apply; a checkout whose
   files changed since refuses the new diff and stays as it is.
@@ -525,6 +531,10 @@ stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent
 | `session/request_permission` for a call (T045) | in approve mode, each call that waits: its tool call goes `pending` with what it would do (the command, or the change as a diff of the text it replaces), and the editor is asked with the options `Run` or `Make the change` (allow once) and `Don't run` or `Don't change` (reject once); the answer goes to Core, and a call that the user rejected ends `failed` with `[declined]` under the change that was not made. A call answered too late ends `[expired]`, and the agent says so |
 | `session/request_permission`, then `git apply` | in build and approve mode, the workspace's changes as one `edit` tool call with each file's text before and after; applied only after the user allows it, all of them or none, and nothing is committed or pushed. An editor that can read files is asked for the buffers of the files that would change, and nothing is applied while one has changes that are not saved |
 
+- Explorers (task T081): with `--acp --explore` the session's Runs declare explorers, and each
+  explore call is one tool call of kind `search` (`Explore with 2 explorer(s)`), whose output lists
+  the explorers' steps as the CLI shows them; it ends `completed` when an explorer reported and
+  `failed` otherwise.
 - No steering in the ACP mode (task T079 is the CLI's): a `session/prompt` while one runs in the
   session is refused, as since T046, so an editor sends its next prompt once the turn has ended.
 - An apply is safe to repeat as the CLI's is (task T082): one that the agent's process did not

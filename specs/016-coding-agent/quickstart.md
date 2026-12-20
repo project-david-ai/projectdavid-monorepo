@@ -217,6 +217,30 @@ The Run's frames are kept for its owner alone, at most 8 MiB of them, until an h
 one and ten minutes after the stream's end
 ([contracts/coding-tools.md](contracts/coding-tools.md), section 9).
 
+To let the agent search the code with helpers (tasks T081), declare explorers. The agent may then
+send up to three read-only explorers (the operator's `CODING_EXPLORERS`) to search the workspace in
+parallel, and it is told their reports as one tool result:
+
+```python
+from projectdavid import CodingExploreEvent
+
+assistant = client.assistants.create_assistant(
+    name="coder",
+    model=model,
+    tools=[{"type": "coding", "mode": "build", "explore": True}],
+    agent_mode=True,
+)
+# ... a thread, its message and a Run, as above
+for event in stream.stream_events(model=model):
+    if isinstance(event, CodingExploreEvent):  # what the explorers do, never a task or a report
+        print(event.event, event.explorer, event.command or event.path or event.outcome or "")
+```
+
+Each explorer is a Run of yours in plan mode with no network and no git, billed like any Run. It
+reads the workspace in a session of its own, and it stops when the call ends, after at most ten
+minutes (`CODING_EXPLORER_SECONDS`), or when the Run's stream closes
+([contracts/coding-tools.md](contracts/coding-tools.md), section 10).
+
 The proofs: `cd tests/invariants && python -m pytest test_coding_agent.py`, and the real-runtime
 probes in `apps/core/tests/sandbox_isolation/test_coding_sessions.py` (CI job `image`). Not checked
 yet: the whole path through the SDK against a running deployment (SC-011) and a coding Run with a
@@ -442,6 +466,8 @@ step is offered as your next request on the same workspace. If the CLI stops whi
 diff (a crash, a kill), its next apply first settles the checkout from what it holds, and says
 what it found. The Run keeps running when the connection is lost, and the CLI follows it again
 from the last frame it showed, saying what it could not show; Ctrl-C cancels the Run (T080).
+With `--explore`, the agent may send read-only explorers to search the code in parallel, and the CLI
+shows each of their steps (T081).
 
 Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
 through an ACP client extension) start its ACP mode (T046) as their agent: install it with

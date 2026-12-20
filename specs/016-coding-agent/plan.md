@@ -53,7 +53,9 @@ session is sandbox state; their record is execution ledger events; a summary is 
 The proxy's record is log lines and the session's closing event. The managed model registry (code,
 not the database) gains a context window per model. The owner's messages waiting for a Run (T079)
 and the frames of a Run that keeps running when its stream closes (T080) are Redis keys under the
-owner's key that expire, never a table
+owner's key that expire, never a table. An explorer of a coding Run (T081) is an ordinary Run of the
+same owner, bound to the Run by metadata that only the engine writes, and its Assistant and thread
+are ordinary rows that the engine deletes
 
 **Testing**: pytest in `tests/invariants/` (offline: scripted managed provider and billing service
 for phase 1, a scripted model for phases 2 and 3), the real-runtime sandbox suite
@@ -92,7 +94,8 @@ stream closes holds, in a bounded buffer under its owner's key that expires an h
 frame (T080); no network in a session unless its Run's
 snapshot turns the allow-list on, and then downloads only, through the egress proxy only; no
 credential in a session, and a push only through the git proxy, to the session's own branch,
-created or fast-forwarded (phase 2c); no fallback to a weaker runtime; nothing replayed after a
+created or fast-forwarded (phase 2c); an explorer's session reads its Run's workspace, with no
+network and no git (T081); no fallback to a weaker runtime; nothing replayed after a
 lost worker; ordinary chat and every existing
 route unchanged
 
@@ -175,7 +178,20 @@ owner's key that expires, never in a table or a log (IV), and the harness still 
 status, no queue and no process: the attempt's task is the API process's own, the buffer is the
 coding tool's, the harness package is unchanged, the engine stays the one loop that executes the
 Run, and a cancel from any process stops the attempt at its next check (X); PI-21 is catalogued as
-a process invariant of the context `coding`.*
+a process invariant of the context `coding`. Re-checked on 2026-12-20 for explorer sub-runs (tasks
+T081) against v5.0.0: it passes as the constitution stands, with no amendment; an explorer is a Run
+of the Run's own owner, and Core admits its calls only on the workspace of that owner's Run, which
+declares explorers, while the call is open (I); it is admitted, billed and fenced like any Run of
+its owner, so an erasure refuses it as it refuses the owner's other Runs (II); its binding is
+metadata that only the engine writes (INV-AUT-03), and the Run's and the Action's statuses are still
+written through their services (III); the record holds counts, outcomes, durations and Run ids,
+never a task or a report (IV); its session reads the Run's workspace in gVisor with no network and
+no git, and is refused when it cannot start (IX); its tools are the coding tool's, which its own
+Run's snapshot authorises, and its binding is never a client's or the model's (XI); and the harness
+still adds no table, no status, no queue and no process: an explorer is an ordinary Run that the
+same engine runs through Core's own route, with an attempt and a lease of its own, and a cancel from
+any process stops it (X); INV-COD-28 is catalogued as an invariant of the aggregate
+WorkspaceSession.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -333,6 +349,7 @@ green, never merged by its author.
 | Later | `feat(core)`, `feat(sdk)`: steering (built on 2026-12-20, in the same pull request; tasks T079) | the owner's messages to a coding Run that works: an owner-only route with a bounded queue that expires, under the owner's key; the engine taking them in as `user` messages of the thread at a turn boundary, with the ledger's record, by the attempt that holds the Run; the owner's stream told which messages a boundary took in and which the Run did not; the condensation never taking one for the task; the SDK's `runs.steer` and event, and the CLI's lines typed while the agent works. Coding Runs that go on when their stream closes (T080) and explorer sub-runs (T081) follow | PI-20 | phases 2a and 3 |
 | Later | `fix(core)`, `fix(sdk)`: safe repeats of the outside calls (found and fixed on 2026-12-20, in the same pull request; tasks T082) | the git proxy sends a push once, on a connection of its own, and tells git at once when the host's answer is lost, recording the push as failed; the pull request route answers the open pull request after a race or a lost answer; the CLI and its ACP mode apply a diff to the user's checkout through a journal and settle one that a crash cut short | INV-COD-21, INV-COD-24 and INV-COD-25 restated, GAP-57 and GAP-58 closed (coding) | phase 2c, T074, T044 and T046 |
 | Later | `feat(core)`, `feat(sdk)`: coding Runs that keep running when their stream closes (built on 2026-12-20, in the same pull request; tasks T080) | a streamed coding Run that asks to keep running: its attempt in a task of the API process that counts its owner as active, its frames numbered and kept in a bounded buffer under the owner's key that expires, the response reading that buffer; an owner-only route that follows the Run's stream again after the last frame read, with notes for frames lost, left out or not read, a worker that stopped and the stream's end; ordinary Runs still cancelled when their stream closes; the process's stop cancelling the Runs it keeps; the SDK's `keep_running` and `follow_run_stream`, which follow a lost connection again after the last frame read, and the CLI and its ACP mode, which cancel the Run themselves when the user stops it. Explorer sub-runs (T081) follow | PI-21; INV-HRN-06 and INV-COD-18 restated | phase 2a, T045 and T079 |
+| Later | `feat(core)`, `feat(sdk)`: explorer sub-runs (built on 2026-12-20, in the same pull request; tasks T081) | a coding Run that declares explorers sends read-only explorers to search its workspace in parallel: one explore call with one Action and, for each task, a Run of the same owner in plan mode with no network and no git, bound to the Run by metadata that only the engine writes and run through Core's own route; Core's admission giving each a read-only session of its own on the Run's workspace while the call is open, counted under the Run; their reports, cut to a share of the call's output, as the call's answer, with the ledger's record of counts and outcomes; their Runs cancelled when the call ends or the Run's stream closes, and their threads and Assistant deleted once their Runs have ended; the call kept from a client's tool runner and the owner's writes; the SDK's `CodingExploreEvent`, the CLI's `--explore` and the ACP mode's `search` tool call. Every later phase of M13 is built | INV-COD-28; INV-COD-01, INV-COD-05, INV-COD-10 and INV-AUT-03 restated | phase 2a, T045 and T080 |
 
 ## Project Structure
 
@@ -378,15 +395,16 @@ apps/core/src/api/entities_api/
 ├── orchestration/mixins/coding_mixin.py     # 2a: routes coding calls to the session, cut-off rule, completion budget, the coding frames of the stream
 ├── routers/workspaces_router.py             # 2a: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
 ├── services/coding_workspaces.py            # 2a: Core's client of the sandbox's workspace routes, fixed texts
-├── routers/sandbox_auth_router.py           # 2a: admission by attempt for coding tokens; session events from the sandbox
+├── routers/sandbox_auth_router.py           # 2a: admission by attempt for coding tokens; session events from the sandbox; T081: an explorer's admission
 ├── services/runs_service.py                 # 2a: closes an attempt's session after the commit that ends it (with harness/hooks.py)
 ├── daemons/coding_tool_names_audit.py       # 2a: the read-only audit of functions named terminal or file_editor (M3)
 ├── services/coding_approval.py              # T045: approve mode's wait, the owner's decision, the end of a wait, the admission's check
 ├── routers/actions_router.py                # T045: POST /v1/actions/{action_id}/decision
-├── services/actions_service.py              # T045: coding calls kept out of the pending list and the owner's writes
+├── services/actions_service.py              # T045: coding calls kept out of the pending list and the owner's writes; T081: and explore calls
 ├── services/coding_steering.py              # T079: the queue of the owner's messages (Redis), the route's checks, taking in, what is left
 ├── routers/runs_router.py                   # T079: POST /v1/runs/{run_id}/steering; T080: GET /v1/runs/{run_id}/stream
 ├── services/coding_frames.py                # T080: a coding Run that keeps running: its task, the buffer of its frames (Redis), following, the notes, the process's stop
+├── services/coding_explore.py               # T081: explorer sub-runs: the declaration, the tasks, the Assistant, each explorer's Run through Core's route, the reports, the frames, the end
 ├── services/request_activity.py             # T080: create_account_task, work that outlives its request, counted as its account's activity
 ├── services/coding_condensation.py          # phase 3: the window, the budget, the settings, the conversation's units, masking, the trusted summary
 ├── orchestration/mixins/condensation_mixin.py # phase 3: measure, mask, summarise, leave out, the summary call and its records, context_exhausted
@@ -396,7 +414,7 @@ apps/core/src/api/entities_api/
 apps/core/src/api/sandbox/
 ├── services/isolation/base.py               # 2a: a session launch kind beside the one-script launch; only gVisor has one
 ├── services/isolation/gvisor.py             # 2a: a long-lived container whose first process is the guest helper; 2b: --host-uds=open for sessions with network
-├── services/coding/service.py               # 2a: one live session per workspace, keyed by attempt; sweeps; CPU-time budget; transfers; 2b: the session's socket
+├── services/coding/service.py               # 2a: one live session per workspace, keyed by attempt; sweeps; CPU-time budget; transfers; 2b: the session's socket; T081: an explorer's read-only session beside it, counted under its Run
 ├── services/coding/session.py               # 2a: a session, its channel to the helper, its guest environment
 ├── services/coding/workspaces.py            # 2a: tree, baseline, undo, retention, erasure
 ├── services/coding/environments.py          # 2a: CODING_ENVIRONMENTS and the start-up check of each root
@@ -433,18 +451,18 @@ apps/core/tests/sandbox_isolation/coding_git_network.py   # phase 2c: the CI job
 apps/core/docker/sandbox/                    # 2a: the image's `standard` coding environment, built by a stage of its own
 packages/sdk/src/projectdavid/
 ├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
-├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent; T045: CodingApprovalEvent; T079: CodingSteeringEvent; T080: CodingStreamEvent
-├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events; T045: and coding_approval; T079: and coding_steering; T080: and coding_stream, keep_running, follow_chunks and follow_events
+├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent; T045: CodingApprovalEvent; T079: CodingSteeringEvent; T080: CodingStreamEvent; T081: CodingExploreEvent
+├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events; T045: and coding_approval; T079: and coding_steering; T080: and coding_stream, keep_running, follow_chunks and follow_events; T081: and coding_explore
 ├── clients/inference_client.py              # T080: keep_running, following a lost connection again after the last frame read, follow_run_stream
 ├── clients/actions_client.py                # T045: decide_coding_call
 ├── clients/runs.py                          # T079: steer
-└── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py)
+└── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py); T081: `--explore`
 packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
 tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API; T076: INV-INF-16, the Anthropic Messages API
-tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27; T079: PI-20; T080: PI-21
+tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27; T079: PI-20; T080: PI-21; T081: INV-COD-28
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host

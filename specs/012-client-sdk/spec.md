@@ -170,3 +170,12 @@ Full model: [data-model.md](data-model.md).
   CLI and its ACP mode stream their Runs this way, follow them again and say what they could not
   show, and cancel the Run themselves when the user stops it. No status is added, and PI-11 is
   unchanged; without `keep_running` a request is sent as before.
+- Explorer sub-runs (016 T081, 2026-12-20): an Assistant declares explorers with `"explore": true`
+  in its coding tool, and the `coding_explore` frame of a Run's stream arrives as
+  `CodingExploreEvent` (`event`: `started`, `refused`, `explorer_started`, `explorer_call`,
+  `explorer_finished` or `finished`, with the fields of each: how many tasks, the explorer's number
+  and Run id, its command or path, its outcome and the length of its report, never a task or a
+  report); a field of the wrong type is left out. The CLI's `--explore` declares explorers and
+  shows one line for each step of an explorer, and the ACP mode's `--acp --explore` shows each
+  explore call as one tool call of kind `search`. No status is added, and PI-11 is unchanged; an
+  older SDK skips the new frame.

@@ -116,6 +116,10 @@ make the check part of the upgrade and of the doctor.
 
 - [X] T037 Record that the egress proxy's sockets may also reach the operator's private origins (constitution 5.0.0): the sandbox container, its mounts and its network are unchanged; the proxy's rules let through exactly the origins' networks ahead of the refusing rules, proven on a real kernel in a network namespace (`apps/core/tests/sandbox_isolation/test_egress_rules.py`, in the probes job) (016: T058; INV-COD-15) [done 2026-12-19: spec.md, plan.md and migration-plan.md section 10; no invariant of this context changes]
 
+## Explorer sub-runs (spec 016 T081)
+
+- [X] T039 Record that a coding session may be an explorer's: the sandbox service keys it by the explorer's own Run beside the workspace's session, mounts the workspace read-only, gives it no network and no git whatever the admission's answer says, counts it under the Run that it explores for in its owner's session limit (at most 8 for one Run), and treats the workspace as in use while any session mounts it (`services/coding/service.py`, `services/coding/session.py`); the sandbox container, its mounts and its network are unchanged (016: T081; INV-COD-28) [done 2026-12-20: no invariant of this context changes]
+
 ## The operator's git host (spec 016 T072)
 
 - [X] T038 Record that a coding session's git may name the deployment's git host when it is a GHE.com subdomain or a GitHub Enterprise Server: the admission answer and the clone request carry the host, which the sandbox service checks as an exact host name before the session's git configuration and the clone use it (`services/coding/git.py::valid_host`, `routers/coding.py`, `services/coding/service.py`, `services/coding/transfer_guest.py`); the sandbox container, its mounts and its network are unchanged, and the git proxy's rules let through exactly a server's listed networks (016: T072; INV-COD-26) [done 2026-12-19: spec.md, plan.md and migration-plan.md section 11; no invariant of this context changes]

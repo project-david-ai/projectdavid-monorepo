@@ -244,7 +244,12 @@ Full model: [data-model.md](data-model.md).
   owner's messages that a turn boundary took in (`coding_steering_taken`), written with the
   messages in one transaction by the attempt that holds the Run; its details are the turn and the
   key that the allow-list gained, `steering_messages` (how many), so it never holds what they say
-  (016: PI-20).
+  (016: PI-20). Since 016's T081 a coding Run records the end of an explore call
+  (`coding_explore_finished`, with the call's Action), written by the engine when the Action
+  reaches its end; its details are the turn, the outcome, the duration and the keys that the
+  allow-list gained, `explorers` and `explorers_completed` (how many explorers started and how
+  many completed), so it holds no task and no report; the explorers' Run ids stay in the call's
+  Action (016: INV-COD-28).
 - The delegation links, the epochs that sit under a root and the owner-scoped lineage are the
   controls that keep a delegated Run inside its parent's owner ([015](../015-execution-authority/spec.md),
   research row 7); that context changes none of them. The keys that name a child Run's parent and

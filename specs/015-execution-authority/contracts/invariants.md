@@ -14,7 +14,7 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 22 | 0 | 0 | 22 |
 | **all** | 22 | 0 | 0 | 22 |
 
-47 test functions prove them, 0 open gaps touch them (13 closed) and 108 mutants are required to be killed.
+47 test functions prove them, 0 open gaps touch them (13 closed) and 109 mutants are required to be killed.
 
 ## Verify
 
@@ -49,12 +49,12 @@ There is one list of routed tools. The names the dispatcher sends to a platform 
 
 ### INV-AUT-03: aggregate RunBookkeeping, enforced
 
-The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in a delegation tree, the delegated model) cannot be written by a client: creating a Run, replacing its metadata and patching its fields each refuse a Run that names one (422, naming the key) and change nothing. The engine writes them through its own entry points, and a client's own metadata is untouched.
+The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in a delegation tree, the delegated model, the Run and the call that an explorer of a coding Run reads for) cannot be written by a client: creating a Run, replacing its metadata and patching its fields each refuse a Run that names one (422, naming the key) and change nothing. The engine writes them through its own entry points, and a client's own metadata is untouched.
 
 - Code: `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/routers/runs_router.py::create_run`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_metadata`
 - Tests: `test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run`, `test_execution_authority.py::test_the_run_routes_refuse_a_reserved_key_before_anything_changes`
 - Closed gaps: GAP-32 (high)
-- Mutants: M-AUT03-01, M-AUT03-02, M-AUT03-03, M-AUT03-04, M-AUT03-05, M-AUT03-06, M-AUT03-07, M-AUT03-08, M-AUT03-09, M-AUT03-10, M-AUT03-11
+- Mutants: M-AUT03-01, M-AUT03-02, M-AUT03-03, M-AUT03-04, M-AUT03-05, M-AUT03-06, M-AUT03-07, M-AUT03-08, M-AUT03-09, M-AUT03-10, M-AUT03-11, M-AUT03-12
 
 ### INV-AUT-04: aggregate RunBookkeeping, enforced
 
@@ -357,3 +357,4 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT10-04 | INV-AUT-10 | `apps/core/src/api/entities_api/services/assistant_access.py` | The rule for which Assistant a caller may use starts to depend on a service that executes. | `test_the_modules_that_decide_import_nothing_that_executes` |
 | M-AUT10-05 | INV-AUT-10 | `apps/core/src/api/entities_api/dependencies.py` | The key dependency carries a copy of the rule instead of reading it, so another path can carry a different one. | `test_the_modules_that_decide_import_nothing_that_executes` |
 | M-AUT10-06 | INV-AUT-10 | `apps/core/src/api/entities_api/services/message_service.py` | The message service carries a copy of the Assistant rule instead of reading it, so the two services can drift apart. | `test_the_modules_that_decide_import_nothing_that_executes` |
+| M-AUT03-12 | INV-AUT-03 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | A client writes an explorer's binding into a Run and reads another Run's workspace. | `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` |

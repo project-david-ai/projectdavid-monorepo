@@ -90,7 +90,8 @@ One gVisor sandbox with one persistent shell, attached to one workspace for one 
 
 | Field | Meaning |
 |---|---|
-| workspace | the CodingWorkspace it mounts (at most one live session per workspace) |
+| workspace | the CodingWorkspace it mounts (at most one live session of the workspace's own Runs; since T081 an explorer of the Run has one of its own beside it, read-only) |
+| explorer | (T081) for an explorer's session: the Run that it explores for, under which it counts in its owner's limit; its key is its own Run's beside the workspace's |
 | run, attempt | the Agent Mode Run and its attempt (the ledger epoch that is its lease) |
 | mode | `plan` or `build`, from the Run's snapshot (an `approve` Run works in a `build` session, T045) |
 | environment | the name of the operator's environment image whose root it mounts read-only |
@@ -127,7 +128,8 @@ edits), INV-COD-08 (edit semantics), INV-COD-09 (modes), INV-COD-10 (record), IN
 calls), PI-16; in phase 2b, INV-COD-14 to INV-COD-17 (the only path out, its destinations, downloads
 only with no credential, bounds and record); in phase 2c, INV-COD-19 to 21, 23 and 24 (the git path,
 what it forwards, the session's branch, the token, bounds and record); since T045, INV-COD-27 (in
-approve mode each call but a view waits for its owner's yes).
+approve mode each call but a view waits for its owner's yes); since T081, INV-COD-28 (an explorer
+reads its Run's workspace in a read-only session of its own, with no network and no git).
 
 ### GitAccountLink (phase 2c)
 
@@ -202,6 +204,11 @@ Run with `context_exhausted`).
   and ten minutes after its end mark, is replaced by a new stream of the Run, and is removed by the
   owner's erasure (contracts/coding-tools.md, section 9). It is not a table, and no log keeps a
   frame.
+- **ExplorerBinding** (T081): `coding_explorer` in an explorer Run's metadata, which only the engine
+  writes (INV-AUT-03): the Run that it explores for, the explore call's Action and the explorer's
+  number. Core's admission reads it to give the explorer's calls a read-only session on that Run's
+  workspace while the call is open; an entry that is not valid binds the Run to nothing, so its
+  calls are refused (contracts/coding-tools.md, section 10).
 - **EnvironmentImage**: a name, a prepared read-only root filesystem, the guest path where the
   workspace is mounted (default `/workspace`) and what the toolset contains. Only the operator's
   allow-list (`CODING_ENVIRONMENTS`) names them; nothing is pulled at run time.
@@ -266,6 +273,7 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 | `coding_push_finished` (phase 2c) | Core reads, at the end of a coding call, a push that the session made during it; one event per push, with the call's Action | `outcome` (`pushed`, `refused`, `rejected`, `failed`: the host's answer was unreadable or, since T082, lost, so the push's result is unknown), `refusal_code` when refused, `old_commit`, `new_commit` (40 hexadecimal digits each), `pack_bytes`, `duration_ms` |
 | `coding_call_decided` (T045) | the owner decides an approve-mode call that waits, in the decision's transaction, with the call's Action | `tool_name`, `outcome` (`approved` or `declined`), `operation` |
 | `coding_steering_taken` (T079) | a turn boundary takes in the owner's waiting messages, in the transaction that writes them to the thread | `turn`, `steering_messages` (how many) |
+| `coding_explore_finished` (T081) | an explore call's Action reaches a terminal status, written by the engine | `turn`, `outcome` (`ok`, `refused` or `failed`), `explorers` (how many started), `explorers_completed`, `duration_ms` |
 | `context_masked` | a mask boundary moves | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_truncated` | whole old exchanges are left out (no summary was made, or the context is still over its budget after it) | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_summarised` | a summary is stored, in the same transaction | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `turn`, and `usage_attempt_id` where the Run's calls are accounted; the digest is the event's evidence digest |
@@ -301,7 +309,8 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
   messages and the harness progress, and nothing is replayed. Since T080 a coding Run that its
   owner streams with `keep_running` goes on instead: its frames carry ids, and the owner follows
   them from its buffer after the last one read, told by `coding_stream` notes what is gone and why
-  a quiet stream stopped.
+  a quiet stream stopped. Since T081 an explore call sends `coding_explore` frames: its start, each
+  explorer's start, commands, views and end, and its own end, never a task or a report.
 - In a coding Run: each tool result is the text that the model sees (a capped command output, a
   numbered excerpt of a file, or a fixed refusal); a Run that cannot continue ends with a fixed text
   and its reason code, as every Agent Mode Run does (INV-HRN-05).
@@ -346,6 +355,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 | coding-tools |
 | `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file | coding-tools |
 | `CODING_APPROVAL_SECONDS` (T045) | 600 (held between 10 and 3,600) | coding-tools |
+| `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
 
@@ -392,12 +402,12 @@ No column holds a token or a secret. A read of either answers another owner like
 | identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens; since T079 it removes the owner's waiting steering messages, and since T080 the buffers of the owner's coding Runs that keep running, whose tasks hold the owner as active until they end |
 | conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a coding Run took in are `user` messages of its thread with the Run's id (T079) |
 | agent (004) | the Assistant declares `coding` with its mode (`plan`, `build` or, since T045, `approve`) and must be in Agent Mode |
-| runs (005) | the Run's snapshot decides; every coding call is an Action, which only the engine writes and which no client's tool runner is given (T045); the steering route of a coding Run (T079); a coding Run that keeps running when its stream closes and the route that follows its stream (T080, PI-21); PG-01 lives here as the open GAP-53 (PI-19) |
-| ledger (006) | the events above, `coding_push_finished` in phase 2c, `coding_call_decided` since T045 and `coding_steering_taken` since T079; their detail keys join the allow-list |
+| runs (005) | the Run's snapshot decides; every coding call is an Action, which only the engine writes and which no client's tool runner is given (T045); the steering route of a coding Run (T079); a coding Run that keeps running when its stream closes and the route that follows its stream (T080, PI-21); an explorer is a Run of the same owner bound by engine-owned metadata, and an explore call is the engine's alone to write (T081); PG-01 lives here as the open GAP-53 (PI-19) |
+| ledger (006) | the events above, `coding_push_finished` in phase 2c, `coding_call_decided` since T045, `coding_steering_taken` since T079 and `coding_explore_finished` since T081; their detail keys join the allow-list |
 | accounting (007) | the route's attempts, from any of its dialects (Chat Completions, the Responses API since T048, INV-INF-15, and Anthropic's Messages API since T076, INV-INF-16); the summary calls of phase 3, under the Run's attempt and the harness's actor that the engine binds to an Agent Mode Run's accounting (INV-INF-02, GAP-54); the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c), with the policy for an operator's own destination for a GitHub Enterprise Server on the operator's network (T072) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
 | distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b); the git proxy's service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode, with `download_diff_bytes` (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream again and cancelling the Run themselves (T080) |
-| sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
+| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode, with `download_diff_bytes` (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream again and cancelling the Run themselves (T080); `CodingExploreEvent`, and explorers in the CLI and its ACP mode (T081) |
+| sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c); an explorer's read-only session of its own on its Run's workspace, counted under that Run (T081) |
 | harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay; a summary message and its event are written in one transaction of the harness, and `context_exhausted` is one of its reason codes (phase 3); the owner's messages that a boundary took in and their event are written in one transaction of the attempt that holds the Run (T079); a coding Run streamed to keep running is not cancelled when its stream closes, and its attempt runs apart from the request (INV-HRN-06 restated, T080) |

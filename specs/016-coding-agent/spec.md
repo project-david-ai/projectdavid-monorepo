@@ -28,7 +28,8 @@ operator's private origins, T058) version 5.0.0. The decisions that belong to th
 and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
 review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
 parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
-M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M20, added since, are open too:
+M6, M9, M11 and M12 stay open (research, section 7; M13's later phases were all built on
+2026-12-20), and M17 to M20, added since, are open too:
 phase 2c is built with the proposed answers of M18 and M19, which the maintainer may still change,
 phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided, and
 GitLab and Bitbucket are not served until M20 is.
@@ -246,6 +247,12 @@ exports the diff, and checks that the diff holds exactly the change.
    the model runs a command or changes a file, **Then** the owner's stream shows what the call would
    do and the call runs only after the owner approves it; a call that the owner declines, or that
    nobody decides in time, never reaches the sandbox, and the model is told so (INV-COD-27).
+6. **Given** an Assistant that declares `{"type": "coding", "mode": "build", "explore": true}`
+   (tasks T081), **When** the model calls `explore` with open questions about the code, **Then**
+   each question becomes a read-only explorer, a Run of the same owner that searches and reads the
+   Run's workspace in parallel with the others, and the model is told each explorer's short report;
+   no explorer changes a file or reaches the network, and no task or report is kept beyond the
+   answer (INV-COD-28).
 
 ---
 
@@ -425,6 +432,10 @@ ledger event or log line.
    after the last frame it read, from this process or another, getting each frame once, told how
    many frames are gone when some are, and told why a stream that went quiet brings nothing more;
    only the owner's cancel, the Run's own end or the process's stop ends the Run (PI-21).
+6. **Given** a coding Run that declares explorers (tasks T081), **When** the model calls `explore`,
+   **Then** the client receives `coding_explore` frames: the call's start, each explorer's start,
+   its commands and views, and its end, and the call's end with each explorer's outcome
+   (INV-COD-18, INV-COD-28).
 
 ---
 
@@ -500,6 +511,9 @@ nothing changes on disk before the editor's permission (`packages/sdk/tests/unit
    while the agent works, **Then** the Run goes on and the stream is followed again, each frame
    shown once; Ctrl-C, or the editor's cancel, cancels the Run, and a stream that cannot be followed
    again is said to leave the Run going.
+7. **Given** `--explore` (tasks T081), **When** the agent sends explorers, **Then** the CLI shows a
+   line for each explorer's commands, views and end, and the ACP mode shows the call as one search
+   tool call whose output lists them.
 
 ---
 
@@ -643,6 +657,22 @@ the sandbox service, the logs, the ledger or the frames.
   Run's buffer, and a follower of the old one is told that its stream is gone. Two such requests in
   the same moment, before either attempt takes the lease: the harness runs one attempt, and the
   buffer may hold the other request's stream instead (research D88, its limit).
+- A Run's explorers still work when their time is up, when the call ends or when the Run's stream
+  closes (T081): each is cancelled, even one whose Run is being created then; its thread is deleted
+  once its Run has ended, and the call's Assistant once all have. An explorer whose Run does not end
+  within 10 seconds keeps its thread and the Assistant in place, so that nothing is deleted under a
+  Run that still works. A Run that keeps running (T080) keeps its explorers going with it.
+- The operator switches explorers off, or lowers their number, while a Run that declares them works
+  (T081): the next context offers no `explore` (or fewer tasks), and a call made before is told that
+  explorers are not available now, or that its tasks are not valid.
+- An explorer's call reaches Core after the Run stopped working or its call ended, or names a Run of
+  another owner, a Run that does not declare explorers or another environment (T081): refused, and
+  an explorer whose call is over has its session closed; an explorer never writes, never has network
+  or git, and never starts explorers of its own (INV-COD-28).
+- The Run and its explorers work on one workspace at once (T081): each explorer has a read-only
+  session of its own beside the Run's, counted under the Run in its owner's limit, at most 8 for one
+  Run; the workspace counts as in use while any of them is live, so it is not replaced, exported or
+  deleted under them.
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
@@ -972,6 +1002,29 @@ Every phase:
   the frames it asked for are gone, and why a stream that went quiet brings nothing more. The SDK
   MUST follow a lost connection again, and the CLI and its ACP mode MUST cancel the Run themselves
   when their user stops it. Contract: contracts/coding-tools.md, section 9. Invariant: PI-21.
+- **FR-056** (explorer sub-runs; tasks T081, built on 2026-12-20): An Assistant MUST be able to
+  declare explorers in the coding tool (`explore`, a boolean), which the Assistant's routes MUST
+  refuse where the operator's number of explorers is 0 and beside a function named explore. A Run
+  whose own snapshot declares them MUST be offered `explore`, whose tasks are 1 to the operator's
+  number (at most 8) of texts of at most 4000 characters, and no other Run MUST be; another Run's
+  function of that name MUST stay its Assistant's own. Each task of a call MUST become an explorer:
+  a Run of the same owner with the Run's model, bound to the Run and its call by metadata that only
+  the engine writes, with an Assistant that declares the coding tool in plan mode with the Run's
+  environment, run through Core's own completions route with the owner's key and the Run's provider
+  credential (a managed model forwarding none), so that it is admitted, billed and recorded like any
+  other Run; the explorers MUST run in parallel, each for at most the operator's time. Core MUST
+  admit an explorer's call only while the Run is in progress and the call is open, in plan mode with
+  no network and no git, on the Run's workspace in a read-only session of its own that counts under
+  the Run in its owner's limit; anything else MUST be refused. The model MUST be told each explorer's
+  last report, without its reasoning and cut to its share of a call's output, or how it ended; the
+  explorers that still work MUST be cancelled when the call ends or the Run's stream closes, and
+  their threads and Assistant MUST be deleted once their Runs have ended, never before. The call
+  MUST be one Action that keeps the number of tasks and the explorers' Runs and outcomes, and the
+  ledger its outcome and counts; no task MUST be kept, and a report only in the answer. An explore
+  call MUST never be handed to a client's tool runner or written by its owner. The SDK MUST map
+  `coding_explore` frames to a typed event, and the CLI and its ACP mode MUST offer explorers and show
+  what each does. Contract: contracts/coding-tools.md, section 10. Invariant: INV-COD-28; INV-COD-01,
+  INV-COD-05, INV-COD-10 and INV-AUT-03 restated.
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -1036,8 +1089,11 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   **ManagedModelCard**, **ModelLimits** (a window and a completion cap for a model outside the
   managed registry; route side, in the `accounting` context), **SteeringMessage** (T079: the
   owner's message to a working coding Run, which waits in the Run's bounded queue until a turn
-  boundary takes it in as a `user` message of the thread) and **FrameBuffer** (T080: the numbered
-  frames of a coding Run that keeps running when its stream closes, which only its owner follows).
+  boundary takes it in as a `user` message of the thread), **FrameBuffer** (T080: the numbered
+  frames of a coding Run that keeps running when its stream closes, which only its owner follows)
+  and **Explorer** (T081: a Run of the same owner that an `explore` call starts on a thread of its
+  own, bound by engine-owned metadata to the Run and the call, which reads the Run's workspace in a
+  read-only session of its own and answers with a report).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
@@ -1134,6 +1190,17 @@ the sandbox service nor a client can change (research D52). Full model:
   owner's erasure removes the buffers. The SDK, the CLI and the ACP mode follow a cut connection
   again and show each frame once, and the CLI and the ACP mode cancel the Run when their user stops
   it.
+- **SC-020** (tasks T081): Against Core's real engine, admission, harness and ledger, with Core's
+  completions route and the sandbox stood in for, an `explore` call of a Run that declares explorers
+  starts one explorer per task, each a Run of the same owner on a thread of its own, through the
+  route with the owner's key and no deployment key for a managed model; Core admits each explorer's
+  call read-only on the Run's workspace while the call is open and refuses every other case; the
+  model is told each report without its reasoning, cut to its share, or how the explorer ended; no
+  task is kept and a report only in that answer; the explorers' threads and Assistant are gone once
+  their Runs have ended, also when the stream closes while an explorer is being created, and stay
+  while a Run still works. The sandbox service gives an explorer a read-only session of its own
+  beside the Run's, counted under the Run. The SDK, the CLI and the ACP mode show what each
+  explorer does.
 
 ## Assumptions
 
@@ -1177,9 +1244,10 @@ the sandbox service nor a client can change (research D52). Full model:
 
 ## Out of scope (later phases, recorded so that phases 1 to 4 leave room)
 
-- Read-only explorer sub-runs through delegation (M13, task T081); approve mode (T045, FR-052),
-  steering (T079, FR-053) and coding Runs that go on when their stream closes (T080, FR-055) are
-  built.
+- Explorers that change the workspace, reach the network or outlive their call (T081 builds
+  read-only explorers, FR-056). M13's other later phases are built too: approve mode (T045,
+  FR-052), steering (T079, FR-053) and coding Runs that go on when their stream closes (T080,
+  FR-055).
 - Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads and
   other writes from a session, and pushes other than phase 2c's (to another repository or branch,
   tags, deletions, forced updates); git over SSH; pull requests, issues and other calls to the git

@@ -93,6 +93,10 @@ section 8.
 - [ ] T043 (M14) Decide whether the training image should move to the current ORM, which needs `bcrypt==4.0.1` where the image pins `bcrypt==3.2.0` (the image resolves an ORM from before the erasure receipts; nothing in this change depends on a newer one)
 - [ ] T044 (M15) Bring the README, ARCHITECTURE, MIGRATION and RELEASING documents in line with the repository after the cutover (they still say `main` is frozen, that a release plan only prints and that a catch-up import is to come); they are not instruction files and were outside the decision on M10
 
+## The coding agent's explorers (spec 016 T081)
+
+- [X] T045 Reserve the key `coding_explorer` of a Run's metadata, which binds an explorer to the coding Run whose workspace it reads and to the call that started it: a client's create, replacement or patch that names it is refused (422, naming it) and the engine writes it through its trusted entry point; INV-AUT-03 restated, proved by `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` with the required mutant M-AUT03-12 (016: T081; INV-COD-28) [done 2026-12-20]
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task

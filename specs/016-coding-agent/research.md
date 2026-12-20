@@ -408,6 +408,24 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     once). The CLI now keeps what the Run names before the answer and sends what was typed before
     it stops; the SDK's, nothing in Core.
   `git grep -n 'context.run(_current_request.set, None)' -- $C/services/request_activity.py`.
+- **E60** (found while T081's explorer sub-runs were designed and built, 2026-12-20) Four facts.
+  - Research delegation makes its worker a child of the parent's attempt, and the harness leaves
+    such a child to its parent: it opens no attempt of its own for it (`_is_delegated_child` in
+    `harness/session.py`). Core's admission of a coding call needs the Run's own newest attempt and
+    its lease (INV-COD-05), so it would refuse every call of such a child. An explorer is therefore
+    a Run of its own in Agent Mode, with its own attempt, bound to its parent by engine-owned
+    metadata (`coding_explorer`), which Core's admission reads.
+  - The dispatcher holds the model that the request named; the Run's stored model is that one only
+    once the route has stored it. The engine gives the explorers the dispatcher's model, and with it
+    the right credential: a managed model forwards none.
+  - The service methods that create a row run the insert in a thread, and a cancel reaches their
+    caller at once while the thread finishes the insert (`run_tracked_sync`). A stream that closed
+    while an explorer's Run or the call's Assistant was being created would leave them behind,
+    unknown to the engine. Both are created in a task that a cancel does not stop, so the engine
+    learns of them and ends them all the same.
+  - The ledger takes only scalar facts under the keys of its allow-list, so the explore call's event
+    holds counts; the explorers' Run ids stay in the call's Action, which its owner reads.
+  `git grep -n 'asyncio.shield(starting)\|asyncio.shield(creating)' -- $C/services/coding_explore.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1697,6 +1715,62 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   publish and subscribe channel (a follower that was away would lose frames, and nothing would
   number them); rebuilding the stream from the thread (the thread holds what the model saw, not the
   live output, which is never stored); an unbounded buffer, or one per reader.
+- **D89 Explorer sub-runs: read-only Runs of the same owner on the Run's workspace (T081,
+  2026-12-20).** A question about the code can take a coding Run many searches, each paid for in its
+  context. The Assistant declares explorers (`"explore": true` in the coding tool, a boolean;
+  refused where `CODING_EXPLORERS` is 0 and beside a function named explore), and a Run whose own
+  snapshot declares them is offered `explore`, with 1 to `CODING_EXPLORERS` (default 3, at most 8)
+  tasks of at most 4000 characters. For each call the engine records one Action, creates one
+  Assistant (the coding tool in plan mode with the Run's environment, in Agent Mode, with an
+  explorer's instructions, marked so that its owner's list of Assistants leaves it out, as it leaves
+  out research's ephemeral Assistants) and, for each task, a thread, the task as its message and a
+  Run of the Run's owner with the request's model, whose engine-owned metadata `coding_explorer`
+  names the Run, the call's Action and the explorer's number (INV-AUT-03 keeps it from clients).
+  Each explorer runs through Core's own `POST /v1/completions` at `ASSISTANTS_BASE_URL`, the address
+  that research delegation uses, streamed, with the owner's key and the Run's provider credential: a
+  managed model sends none, a registered key goes by its id, and a key that the request carried goes
+  as it came. So an explorer is admitted, billed, limited and recorded like any other Run of its
+  owner, with an attempt and a lease of its own (E60). The explorers run in parallel, each for at
+  most `CODING_EXPLORER_SECONDS` (default 600, 60 to 3600), and the engine passes on what they do as
+  `coding_explore` frames of the owner's stream. Core's admission (`_admit_coding_call`) takes an
+  explorer's call only while the Run is in progress and the call's Action is open, for a Run of the
+  same owner that declares explorers in the same environment, and only when the explorer's own
+  declaration is plan mode with no network, no git and no explorers; its answer names the Run's
+  thread and the Run. The sandbox service gives the explorer a session of its own, keyed by its Run
+  beside the workspace's, mounted read-only, with no network and no git whatever the answer says,
+  counted under the Run in its owner's limit (`CODING_SESSIONS_PER_OWNER` now counts Runs) and at
+  most 8 for one Run; the workspace is in use while any session mounts it. An explorer whose call is
+  over has its session closed at its next call. The report is the explorer's last answer (what it
+  said after its last call), its inline reasoning left out, cut to its share of a call's output (the
+  cap divided by the number of explorers, at least 1000 characters); an explorer that did not
+  complete is named with how it ended (`failed`, `timed_out`, `cancelled`, `unavailable`). When the
+  call ends, the explorers that still work are cancelled, and when the Run's stream closes, all are,
+  even one that is being created (E60); each explorer's thread is deleted once its Run has ended
+  (the engine waits up to 10 seconds), and the Assistant once all have, while an explorer whose Run
+  does not end in that time keeps them in place. The Action's arguments keep the number of tasks,
+  its result the outcome, the duration and each explorer's Run id, outcome and report length; the
+  ledger's `coding_explore_finished` keeps the outcome and how many explorers started and completed;
+  no task is kept, and a report only in the answer that the model is told (INV-COD-10). An explore
+  call of a Run that declares explorers is the engine's alone: kept out of the pending list for a
+  client's tool runner and refused to its owner's writes (409); another Run's `explore` is its
+  Assistant's own function, as before. The call needs no approval in approve mode, since its
+  explorers change nothing. Clients: the SDK's `CodingExploreEvent`, the CLI's `--explore` with one
+  line per step of an explorer, and the ACP mode (`--acp --explore`) with one `search` tool call per
+  explore call. Rules: INV-COD-28 (`coding`, WorkspaceSession); INV-COD-01, INV-COD-05, INV-COD-10
+  and INV-AUT-03 restated. No principle changes, so the constitution stays at 5.0.0: the harness
+  adds no table, status, queue or process (principle X), since an explorer is an ordinary Run of its
+  owner that the same engine runs through the same route, its binding is metadata of that Run, and
+  its Assistant and thread are ordinary rows that the engine deletes; each explorer holds its own
+  lease and is cancelled from any process like any Run. Cost: per explorer, one Run with its model
+  calls, billed to its owner as any Run, one sandbox session and at most `CODING_EXPLORER_SECONDS`;
+  per call, one Assistant and one thread per explorer for the call's duration. Alternatives:
+  delegation's child Runs (no attempt of their own, so no coding call would be admitted, E60);
+  explorers in the Run's own session (one shell, so no parallel search, and an explorer's calls
+  could not be told apart from the Run's own writes); a copy of the workspace for each explorer
+  (time and disk for each call, and a copy that goes stale as the Run writes); explorers that may
+  write (two writers on one workspace, and the Run's diff would no longer be its own alone); and
+  explorers that answer with their whole conversation (the Run's context would pay for every search
+  that they made).
 
 ## 5. Relation to each bounded context
 
@@ -1705,16 +1779,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), removes the owner's waiting steering messages (T079), and the buffers of the owner's coding Runs that keep running (T080), which hold the owner as active until they end |
 | conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a working coding Run takes in are `user` messages of its thread, marked with the Run (T079) |
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2); a third mode, `approve` (T045) |
-| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045); the steering route, whose messages a coding Run takes in at its turn boundaries (T079); a coding Run that keeps running when its stream closes, and the route that follows its stream (T080) |
-| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c); `coding_call_decided` (T045); `coding_steering_taken` (T079) |
+| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045); the steering route, whose messages a coding Run takes in at its turn boundaries (T079); a coding Run that keeps running when its stream closes, and the route that follows its stream (T080); explorers, Runs of the same owner that an explore call starts and binds by metadata that only the engine writes, and explore calls kept out of the pending list and the owner's Action writes (T081) |
+| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c); `coding_call_decided` (T045); `coding_steering_taken` (T079); `coding_explore_finished` (T081) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048); INV-INF-16, the Anthropic Messages API on the route (T076) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream and cancelling the Run themselves (T080) |
-| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream and cancelling the Run themselves (T080); `CodingExploreEvent`, and explorers in the CLI and its ACP mode (T081) |
+| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c); an explorer's read-only session of its own on its Run's workspace, counted under that Run (T081) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2); the owner's messages written by the attempt that holds the Run, with their record; PI-20 (T079); a coding Run streamed to keep running is not cancelled when its stream closes (INV-HRN-06 restated, PI-21, T080) |
-| authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
+| authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions; the engine-owned metadata key `coding_explorer` (INV-AUT-03 restated, T081) |
 
 ## 6. Assumptions made (no sign-off was waited for)
 
@@ -1742,7 +1816,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 
 - The order of the later phases (M13) was chosen without a sign-off, on 2026-12-20: approve mode
   first (T045, built), then steering (T079, built), coding Runs that go on when their stream
-  closes (T080, built) and explorer sub-runs (T081). Approve mode came first because it needs nothing of
+  closes (T080, built) and explorer sub-runs (T081, built). Approve mode came first because it needs nothing of
   the others, and steering before Runs that go on without their stream because both clients
   already hold a stream open for the whole Run.
 
@@ -1808,7 +1882,8 @@ M20 while the operator's git host was built the same day (T072).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs
   that go on when their stream closes (E31). Approve mode was built on 2026-12-20 (T045, D85),
   steering the same day (T079, D86), and coding Runs that go on when their stream closes too (T080,
-  D88); explorer sub-runs follow as T081 unless the maintainer reorders them.
+  D88), and explorer sub-runs last (T081, D89): every later phase is built, so nothing of M13 is
+  left to decide.
 - **M14** Billing of a session's compute and egress. Accepted on 2026-12-17 as proposed: this work
   meters them, recorded per session from phases 2a and 2b, and they are charged only when the
   billing service offers a rate for them, since Core holds no monetary rates (D22). The commercial

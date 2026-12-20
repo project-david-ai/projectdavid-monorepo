@@ -293,6 +293,13 @@ only has to be shown, safely.
   honoured at the engine's next check from any process as before. The task and the buffer of its
   frames are the coding tool's own; the harness package is unchanged and still adds no table, no
   status, no queue and no process (016: PI-21).
+- **Explorer sub-runs** ([016](../016-coding-agent/spec.md), T081). An explorer of a coding Run is
+  an Agent Mode Run of its own, with its own attempt and lease, since the harness opens none for a
+  delegation's child and Core admits a coding call only under the Run's own attempt (016 E60); it
+  is bound to its Run by the engine's metadata, never by a delegation link. When the engine ends
+  an explore call's Action, the harness's Action hook writes a `coding_explore_finished` event of
+  the attempt with counts and the outcome. The harness still adds no table, no status, no queue
+  and no process: an explorer is an ordinary Run that the same engine runs (016: INV-COD-28).
 
 ## Requirements *(mandatory)*
 
