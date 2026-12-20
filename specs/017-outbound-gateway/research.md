@@ -454,8 +454,17 @@ The build follows the design; where it differs, the difference and its reason ar
   rendering that page in the browser's own image (the page's script runs) while the browser's
   container has no route out (R1: the browser needs no network of its own), SearxNG answering
   through its relay with its engines on the plane's record (R2, O8), the plane's own refusals, and no
-  path, query or header value in the plane's or the relay's log. The two checks that need public DNS
-  (the engines' hosts) run only in CI; every other check passed on the build machine.
+  path, query or header value in the plane's or the relay's log. Five of its checks need the
+  internet (the plane resolving a public name, the web read, the render, the plane opening the
+  engines' hosts for SearxNG through the relay, and the plane's record of the page read): they run
+  only in CI, and every other check passed on the build machine. The first CI run got a 502 from
+  the plane for each of the three engine hosts while every check around it passed, and the plane's
+  code, unchanged, opened all three on its first try in the next run. The engines' check now gives
+  a 502 or a 504 up to five tries, as the proxies' probes do for a public name, and when it still
+  fails it prints the plane's record of those tunnels, the container's settings and what the
+  plane's own user finds in its container for each name (the answers of Docker's resolver and of
+  the public ones, the lookups, the connections, and the plane's own resolution and connection),
+  so that a failure of this kind says where it stopped.
 - **The launcher's stacks.** The launcher's reconciliation was run with the previous release's
   compose file as an unmanaged runtime's own copy and this one's as the packaged file: its overlay
   adds the plane, the relay, the three networks, the two volumes, SearxNG's `SEARXNG_SECRET` and
