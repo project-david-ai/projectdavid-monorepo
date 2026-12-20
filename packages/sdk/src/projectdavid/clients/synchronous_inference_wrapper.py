@@ -14,6 +14,7 @@ from projectdavid.events import (
     CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
+    CodingExploreEvent,
     CodingOutputEvent,
     CodingResultEvent,
     CodingSteeringEvent,
@@ -50,6 +51,7 @@ _CODING_FRAMES = frozenset(
         "coding_approval",
         "coding_steering",
         "coding_stream",
+        "coding_explore",
     }
 )
 # The fields of one push in a coding result (phase 2c); an entry of another shape is skipped.
@@ -740,6 +742,21 @@ class SynchronousInferenceStream:
                 status=text("status") or "",
                 frames=number("frames"),
                 size=number("bytes"),
+            )
+        if c_type == "coding_explore":
+            return CodingExploreEvent(
+                run_id=run_id,
+                action_id=action_id,
+                event=text("event") or "",
+                tasks=number("tasks"),
+                explorer=number("explorer"),
+                explorer_run_id=text("explorer_run_id"),
+                tool=text("tool"),
+                operation=text("operation"),
+                command=text("command"),
+                path=text("path"),
+                outcome=text("outcome"),
+                report_chars=number("report_chars"),
             )
         if c_type == "coding_steering":
             ids = chunk.get("ids")

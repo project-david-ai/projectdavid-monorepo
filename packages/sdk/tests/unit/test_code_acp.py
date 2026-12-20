@@ -784,3 +784,71 @@ def test_the_agent_answers_only_the_methods_it_has():
     assert not hasattr(CodingAcpAgent, "authenticate")
     for method in ("initialize", "new_session", "set_session_mode", "prompt", "cancel"):
         assert callable(getattr(CodingAcpAgent, method))
+
+
+def test_an_explore_call_is_one_tool_call_that_lists_what_its_explorers_did(
+    repo, deployment, agent
+):
+    """Explorer sub-runs (tasks T081): --explore declares them for every session."""
+    deployment.frames = [
+        {
+            "type": "coding_explore",
+            "action_id": "act_e",
+            "event": "started",
+            "tasks": 2,
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_e",
+            "event": "explorer_call",
+            "explorer": 1,
+            "tool": "terminal",
+            "operation": "command",
+            "command": "rg -n add",
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_e",
+            "event": "explorer_finished",
+            "explorer": 2,
+            "outcome": "timed_out",
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_e",
+            "event": "finished",
+            "outcome": "ok",
+        },
+        {"type": "coding_explore", "action_id": "act_f", "event": "refused"},
+        *FRAMES,
+    ]
+    editor = Editor()
+
+    async def scenario():
+        async with agent.connected(editor, "--plan", "--explore") as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            return await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="find it")]
+            )
+
+    reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn", agent.stderr()
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "plan", "explore": True}]
+    start = editor.start("act_e")
+    assert (start.title, start.kind, start.status) == (
+        "Explore with 2 explorers",
+        "search",
+        "in_progress",
+    )
+    progress = editor.progress("act_e")
+    assert [update.status for update in progress] == [None, None, "completed"]
+    shown = progress[-1].content[0].content.text
+    assert shown.splitlines() == [
+        "[explore: 2 explorers read the workspace]",
+        "[explorer 1] $ rg -n add",
+        "[explorer 2 timed out]",
+    ]
+    refused = editor.start("act_f")
+    assert (refused.title, refused.status) == ("Explore", "failed")

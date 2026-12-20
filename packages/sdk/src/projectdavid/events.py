@@ -46,6 +46,7 @@ class StreamEvent:
             "CodingApprovalEvent": "coding_approval",
             "CodingSteeringEvent": "coding_steering",
             "CodingStreamEvent": "coding_stream",
+            "CodingExploreEvent": "coding_explore",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -460,6 +461,35 @@ class CodingStreamEvent(StreamEvent):
 
     def __str__(self):
         return self.status
+
+
+@dataclass
+class CodingExploreEvent(StreamEvent):
+    """An ``explore`` call of a coding Run and its explorers (tasks T081).
+
+    ``event`` is ``started`` (``tasks``: how many explorers the call starts), ``refused`` (the
+    call's tasks were not valid, so none started), ``explorer_started`` (``explorer``: its
+    number from 1, ``explorer_run_id``: its Run), ``explorer_call`` (one call that explorer
+    made: ``tool``, ``operation`` and its ``command`` or ``path``), ``explorer_finished`` (its
+    ``outcome``: ``completed``, ``failed``, ``timed_out``, ``cancelled`` or ``unavailable``,
+    and ``report_chars``) or ``finished`` (``outcome``: ``ok`` when an explorer reported,
+    else ``failed``). Explorers only read the workspace: they change nothing.
+    """
+
+    action_id: Optional[str] = None
+    event: str = ""
+    tasks: Optional[int] = None
+    explorer: Optional[int] = None
+    explorer_run_id: Optional[str] = None
+    tool: Optional[str] = None
+    operation: Optional[str] = None
+    command: Optional[str] = None
+    path: Optional[str] = None
+    outcome: Optional[str] = None
+    report_chars: Optional[int] = None
+
+    def __str__(self):
+        return self.event
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────

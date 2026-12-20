@@ -6,6 +6,7 @@ from projectdavid import (
     CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
+    CodingExploreEvent,
     CodingOutputEvent,
     CodingResultEvent,
 )
@@ -99,6 +100,7 @@ def test_each_event_serialises_with_its_frame_type(stream):
         ("coding_edit", CodingEditEvent),
         ("coding_result", CodingResultEvent),
         ("coding_approval", CodingApprovalEvent),
+        ("coding_explore", CodingExploreEvent),
     ):
         event = stream._map_chunk_to_event({"type": frame_type, "run_id": "run_1"})
         assert isinstance(event, cls)
@@ -229,3 +231,99 @@ def test_a_call_that_waits_carries_what_it_would_do(stream):
         {"type": "coding_approval", "run_id": "run_1", "insert_line": True}
     )
     assert flag.insert_line is None and flag.tool == "" and flag.action_id is None
+
+
+def test_an_explore_call_and_its_explorers_map_to_explore_events(stream):
+    """Explorer sub-runs (tasks T081): the call's start and end, and each explorer's."""
+    frames = [
+        {
+            "type": "coding_explore",
+            "action_id": "act_9",
+            "event": "started",
+            "tasks": 2,
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_9",
+            "event": "explorer_started",
+            "explorer": 1,
+            "explorer_run_id": "run_x1",
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_9",
+            "event": "explorer_call",
+            "explorer": 1,
+            "tool": "terminal",
+            "operation": "command",
+            "command": "rg -n add",
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_9",
+            "event": "explorer_call",
+            "explorer": 2,
+            "tool": "file_editor",
+            "operation": "view",
+            "path": "/workspace/calc.py",
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_9",
+            "event": "explorer_finished",
+            "explorer": 1,
+            "outcome": "completed",
+            "report_chars": 412,
+        },
+        {
+            "type": "coding_explore",
+            "action_id": "act_9",
+            "event": "finished",
+            "outcome": "ok",
+        },
+    ]
+    events = [stream._map_chunk_to_event(frame) for frame in frames]
+
+    assert all(isinstance(event, CodingExploreEvent) for event in events)
+    assert [str(event) for event in events] == [
+        "started",
+        "explorer_started",
+        "explorer_call",
+        "explorer_call",
+        "explorer_finished",
+        "finished",
+    ]
+    started, begun, command, view, ended, finished = events
+    assert started.tasks == 2 and started.explorer is None
+    assert (begun.explorer, begun.explorer_run_id) == (1, "run_x1")
+    assert (command.tool, command.operation, command.command, command.path) == (
+        "terminal",
+        "command",
+        "rg -n add",
+        None,
+    )
+    assert (view.explorer, view.path) == (2, "/workspace/calc.py")
+    assert (ended.outcome, ended.report_chars) == ("completed", 412)
+    assert finished.outcome == "ok"
+    assert {event.action_id for event in events} == {"act_9"}
+    assert {event.run_id for event in events} == {"run_1"}
+    assert finished.to_dict()["type"] == "coding_explore"
+
+
+def test_an_explore_frame_of_the_wrong_shape_keeps_only_well_typed_values(stream):
+    event = stream._map_chunk_to_event(
+        {
+            "type": "coding_explore",
+            "event": 3,
+            "tasks": True,
+            "explorer": "1",
+            "explorer_run_id": 5,
+            "outcome": ["ok"],
+            "report_chars": 1.5,
+        }
+    )
+    assert isinstance(event, CodingExploreEvent)
+    assert event.event == "" and event.action_id is None
+    assert event.tasks is None and event.explorer is None
+    assert event.explorer_run_id is None and event.outcome is None
+    assert event.report_chars is None

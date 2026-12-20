@@ -92,6 +92,7 @@ from projectdavid.cli.code import (
     FileChange,
     _http_failure,
     apply_diff,
+    explore_line,
     find_root,
     mode_of,
     open_deployment,
@@ -107,6 +108,7 @@ from projectdavid.events import (
     CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
+    CodingExploreEvent,
     CodingOutputEvent,
     CodingResultEvent,
     CodingStreamEvent,
@@ -286,10 +288,12 @@ class CodingAcpAgent:
         model: str,
         network: bool = False,
         mode: str = "build",
+        explore: bool = False,
     ) -> None:
         self.coding = coding
         self.model = model
         self.network = network
+        self.explore = explore
         self.initial_mode = mode
         self.sessions: Dict[str, _Session] = {}
         self.can_read = False
@@ -396,7 +400,9 @@ class CodingAcpAgent:
     # -- a prompt ----------------------------------------------------------------------------
 
     async def _turn(self, session: _Session, text: str) -> PromptResponse:
-        declaration = Declaration(mode=session.mode, network=self.network)
+        declaration = Declaration(
+            mode=session.mode, network=self.network, explore=self.explore
+        )
 
         def start() -> Tuple[str, str, str]:
             assistant_id = self.coding.assistant(declaration, self.model)
@@ -535,6 +541,8 @@ class CodingAcpAgent:
             said = stream_note(event)
             if said:
                 await self._say(session, f"[{said}]")
+        elif isinstance(event, CodingExploreEvent):
+            await self._explore(session, event)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
             await self._say(session, f"Error: {event.message}")
 
@@ -616,6 +624,52 @@ class CodingAcpAgent:
                     "truncated": event.truncated,
                     "refused_hosts": list(event.refused_hosts),
                 },
+            ),
+        )
+
+    async def _explore(self, session: _Session, event: CodingExploreEvent) -> None:
+        """An ``explore`` call (tasks T081) as one tool call whose content lists what its
+        explorers did, one line each."""
+        shown = explore_line(event)
+        if event.event in ("started", "refused"):
+            session.counter += 1
+            call_id = event.action_id or f"call-{session.counter}"
+            started = _Call(call_id, "explore", output=shown or "")
+            session.calls[call_id] = started
+            count = event.tasks or 0
+            title = (
+                "Explore"
+                if event.event == "refused"
+                else f"Explore with {count} explorer{'' if count == 1 else 's'}"
+            )
+            await self._update(
+                session,
+                ToolCallStart(
+                    tool_call_id=call_id,
+                    title=title,
+                    kind="search",
+                    status="failed" if event.event == "refused" else "in_progress",
+                    content=[_shown(started.output)] if started.output else None,
+                    raw_input={"tool": "explore", "tasks": count},
+                ),
+            )
+            return
+        call = session.calls.get(event.action_id or "")
+        if call is None or call.tool != "explore":
+            return
+        if shown and event.event != "finished":
+            call.output = f"{call.output}\n{shown}" if call.output else shown
+            if len(call.output) > OUTPUT_LIMIT:
+                call.output = call.output[-OUTPUT_LIMIT:]
+        status: Optional[Literal["completed", "failed"]] = None
+        if event.event == "finished":
+            status = "completed" if event.outcome == "ok" else "failed"
+        await self._update(
+            session,
+            ToolCallProgress(
+                tool_call_id=call.call_id,
+                status=status,
+                content=[_shown(call.output)] if call.output else None,
             ),
         )
 
@@ -928,6 +982,7 @@ def serve(
         model=model,
         network=options.network,
         mode=mode_of(options),
+        explore=options.explore,
     )
     saved = sys.stdout
     # Standard output is the protocol's: what the SDK prints goes to standard error with

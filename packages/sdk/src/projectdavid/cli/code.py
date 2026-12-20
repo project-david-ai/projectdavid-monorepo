@@ -12,6 +12,8 @@ GitHub (phase 2c), and the CLI prints that branch instead of applying a diff; wi
 shows what the call would do, asks, and tells the platform the answer (tasks T045). In a terminal,
 a line typed while the Run works is a message to the agent, which reads it after its current step
 (steering, tasks T079); messages that came too late for the Run are offered as the next request.
+With ``--explore`` the agent may send read-only explorers to answer questions about the code in
+parallel (tasks T081); the CLI shows what each explorer runs, marked with its number.
 
 The work runs in Core's session sandbox, never on this machine. The same command works against
 the hosted platform and a self-hosted Core: the base URL and the key are the SDK's settings
@@ -65,6 +67,7 @@ from projectdavid.events import (
     CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
+    CodingExploreEvent,
     CodingOutputEvent,
     CodingResultEvent,
     CodingSteeringEvent,
@@ -621,6 +624,7 @@ class Declaration:
     mode: str = "build"
     network: bool = False
     push: bool = False
+    explore: bool = False
 
     @property
     def kind(self) -> str:
@@ -630,6 +634,8 @@ class Declaration:
             parts.append("network")
         if self.push:
             parts.append("push")
+        if self.explore:
+            parts.append("explore")
         return "+".join(parts)
 
     def tool(self) -> Dict[str, Any]:
@@ -638,6 +644,8 @@ class Declaration:
             tool["network"] = "allowlist"
         if self.push:
             tool["git"] = "push"
+        if self.explore:
+            tool["explore"] = True
         return tool
 
     def declared_by(self, tools: Any) -> bool:
@@ -654,6 +662,7 @@ class Declaration:
             tool.get("mode") == self.mode
             and (tool.get("network", "none") == "allowlist") == self.network
             and (tool.get("git", "none") == "push") == self.push
+            and (tool.get("explore") is True) == self.explore
             and not tool.get("allowed_hosts")
             and tool.get("environment") in (None, "default")
         )
@@ -949,6 +958,34 @@ def stream_note(event: CodingStreamEvent) -> Optional[str]:
     return None
 
 
+def explore_line(event: CodingExploreEvent) -> Optional[str]:
+    """One line for an ``explore`` call of the Run and its explorers (tasks T081), or None."""
+    who = f"explorer {event.explorer}" if event.explorer else "explorer"
+    if event.event == "started":
+        count = event.tasks or 0
+        return (
+            f"[explore: {count} explorer{'' if count == 1 else 's'} read the workspace]"
+        )
+    if event.event == "refused":
+        return "[explore refused: its tasks were not valid]"
+    if event.event == "explorer_call":
+        if event.tool == "terminal":
+            if event.operation == "reset":
+                return f"[{who}] [terminal reset]"
+            return f"[{who}] $ {event.command or ''}".rstrip()
+        return f"[{who}] [{event.operation or event.tool or '?'}] {event.path or ''}".rstrip()
+    if event.event == "explorer_finished":
+        outcome = (event.outcome or "?").replace("_", " ")
+        if event.outcome == "completed" and event.report_chars:
+            return f"[{who} {outcome}: {event.report_chars:,} characters]"
+        return f"[{who} {outcome}]"
+    if event.event == "finished":
+        if event.outcome == "ok":
+            return "[explore done]"
+        return "[explore: no explorer reported]"
+    return None
+
+
 def _marked(text: Optional[str], mark: str, limit: int) -> List[str]:
     lines = (text or "").splitlines() or [""]
     shown = [f"{mark} {line}".rstrip() for line in lines[:limit]]
@@ -1100,6 +1137,10 @@ class Terminal:
             said = stream_note(event)
             if said:
                 self.note(f"[{said}]")
+        elif isinstance(event, CodingExploreEvent):
+            shown = explore_line(event)
+            if shown:
+                self.line(shown)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
             self.note(f"error: {event.message}")
 
@@ -1258,6 +1299,14 @@ def parser() -> argparse.ArgumentParser:
         "--network",
         action="store_true",
         help="let the session download from the deployment's allow-listed hosts",
+    )
+    parse.add_argument(
+        "--explore",
+        action="store_true",
+        help=(
+            "let the agent send read-only explorers that search the workspace in parallel "
+            "(when the deployment allows them)"
+        ),
     )
     parse.add_argument(
         "--model",
@@ -1419,6 +1468,7 @@ class CodeCommand:
             mode=mode_of(options),
             network=options.network,
             push=options.push,
+            explore=options.explore,
         )
         repository = None
         thread_id: Optional[str] = None

@@ -25,7 +25,12 @@ from scripted_deployment import (
     make_repo,
 )
 
-from projectdavid import CodingApprovalEvent, CodingSteeringEvent, CodingStreamEvent
+from projectdavid import (
+    CodingApprovalEvent,
+    CodingExploreEvent,
+    CodingSteeringEvent,
+    CodingStreamEvent,
+)
 from projectdavid.cli import code
 from projectdavid.clients import inference_client
 
@@ -1167,3 +1172,145 @@ def test_ctrl_c_cancels_the_run_and_applies_nothing(repo, deployment, tmp_path):
     assert "Let me run the tests." in out
     assert deployment.calls("POST", r"/v1/threads/[^/]+/workspace/export") == []
     assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a - b\n"
+
+
+EXPLORED = [
+    {"type": "content", "content": "Let me find it first."},
+    {"type": "coding_explore", "action_id": "act_e", "event": "started", "tasks": 2},
+    {
+        "type": "coding_explore",
+        "action_id": "act_e",
+        "event": "explorer_started",
+        "explorer": 1,
+        "explorer_run_id": "run_e1",
+    },
+    {
+        "type": "coding_explore",
+        "action_id": "act_e",
+        "event": "explorer_call",
+        "explorer": 1,
+        "tool": "terminal",
+        "operation": "command",
+        "command": "rg -n 'def add'",
+    },
+    {
+        "type": "coding_explore",
+        "action_id": "act_e",
+        "event": "explorer_call",
+        "explorer": 2,
+        "tool": "file_editor",
+        "operation": "view",
+        "path": "/workspace/calc.py",
+    },
+    {
+        "type": "coding_explore",
+        "action_id": "act_e",
+        "event": "explorer_finished",
+        "explorer": 1,
+        "outcome": "completed",
+        "report_chars": 1234,
+    },
+    {
+        "type": "coding_explore",
+        "action_id": "act_e",
+        "event": "explorer_finished",
+        "explorer": 2,
+        "outcome": "timed_out",
+        "report_chars": 0,
+    },
+    {
+        "type": "coding_explore",
+        "action_id": "act_e",
+        "event": "finished",
+        "outcome": "ok",
+    },
+]
+
+
+def test_explore_declares_explorers_and_shows_what_each_explorer_does(
+    repo, deployment, cli
+):
+    """Explorer sub-runs (tasks T081): the flag declares them; each line names its explorer."""
+    deployment.frames = EXPLORED + list(FRAMES)
+    deployment.diffs = [b""]
+    assert cli("find add and fix it", "--explore", "--model", "m", "-y", cwd=repo) == 0
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [{"type": "coding", "mode": "build", "explore": True}]
+    for line in (
+        "[explore: 2 explorers read the workspace]",
+        "[explorer 1] $ rg -n 'def add'",
+        "[explorer 2] [view] /workspace/calc.py",
+        "[explorer 1 completed: 1,234 characters]",
+        "[explorer 2 timed out]",
+        "[explore done]",
+    ):
+        assert line in cli.out, cli.out
+    # The explorers' calls are theirs: none of them is shown as the agent's own command.
+    assert [line for line in cli.out.splitlines() if "rg -n" in line] == [
+        "[explorer 1] $ rg -n 'def add'"
+    ]
+    # A Run without --explore declares no explorers, so it has an Assistant of its own.
+    assert cli("again", "-y", cwd=repo) == 0
+    assert len(deployment.assistants) == 2
+    assert sorted(
+        "explore" in assistant["tools"][0]
+        for assistant in deployment.assistants.values()
+    ) == [False, True]
+
+
+@pytest.mark.parametrize(
+    "fields, said",
+    [
+        ({"event": "started", "tasks": 1}, "[explore: 1 explorer read the workspace]"),
+        ({"event": "started", "tasks": 3}, "[explore: 3 explorers read the workspace]"),
+        ({"event": "refused"}, "[explore refused: its tasks were not valid]"),
+        ({"event": "explorer_started", "explorer": 1}, None),
+        (
+            {
+                "event": "explorer_call",
+                "explorer": 2,
+                "tool": "terminal",
+                "operation": "reset",
+            },
+            "[explorer 2] [terminal reset]",
+        ),
+        (
+            {
+                "event": "explorer_call",
+                "explorer": 2,
+                "tool": "terminal",
+                "operation": "command",
+                "command": "ls",
+            },
+            "[explorer 2] $ ls",
+        ),
+        (
+            {
+                "event": "explorer_call",
+                "explorer": 1,
+                "tool": "file_editor",
+                "operation": "view",
+                "path": "/workspace/a.py",
+            },
+            "[explorer 1] [view] /workspace/a.py",
+        ),
+        (
+            {
+                "event": "explorer_finished",
+                "explorer": 3,
+                "outcome": "completed",
+                "report_chars": 0,
+            },
+            "[explorer 3 completed]",
+        ),
+        (
+            {"event": "explorer_finished", "explorer": 1, "outcome": "unavailable"},
+            "[explorer 1 unavailable]",
+        ),
+        ({"event": "finished", "outcome": "ok"}, "[explore done]"),
+        ({"event": "finished", "outcome": "failed"}, "[explore: no explorer reported]"),
+        ({"event": "something new"}, None),
+    ],
+)
+def test_an_explore_event_is_put_in_one_line(fields, said):
+    assert code.explore_line(CodingExploreEvent(run_id="run_1", **fields)) == said
