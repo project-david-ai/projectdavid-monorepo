@@ -4,16 +4,24 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any, AsyncGenerator, Dict, Optional
+from uuid import uuid4
 
+from anyio import CancelScope
 from projectdavid_common import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.clients.platform_tool_billing_bridge import (
+    InsufficientPlatformToolCredit,
+    PlatformToolBillingBridge,
+    is_platform_tool_billing_enabled,
+)
 from src.api.entities_api.services.ingestion.text_search import (
     TextSearch,
     query_text_store,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.tool_invocation_service import ToolInvocationService
 
 # Server-side native DB manager
 from src.api.entities_api.services.vector_runtime.vector_store_manager import (
@@ -162,14 +170,164 @@ class FileSearchMixin:
             LOG.error(f"FileSearch ▸ Action creation failed for run {run_id}: {e}")
             return
 
+        unique_store_ids = list(dict.fromkeys(vector_store_ids))
+
+        # 1b. Optional platform-tool billing admission (default-off).
+        # Must authorize expenditure and persist pending attempt BEFORE retrieval.
+        billing_bridge: Optional[PlatformToolBillingBridge] = None
+        billing_attempt_id: Optional[str] = None
+        billing_finalized = False
+
+        def _persist_pending(attempt_id: str) -> None:
+            from src.api.entities_api.db.database import SessionLocal
+
+            with SessionLocal() as db, db.begin():
+                ToolInvocationService.create_pending(
+                    db,
+                    attempt_id=attempt_id,
+                    owner_user_id=owner_id,
+                    tool_name="file_search",
+                    run_id=run_id,
+                    thread_id=thread_id,
+                    assistant_id=assistant_id,
+                    action_id=action.id,
+                    tool_call_id=tool_call_id,
+                    stores_requested=len(unique_store_ids),
+                )
+
+        def _persist_price(attempt_id: str, price_version: str) -> None:
+            from src.api.entities_api.db.database import SessionLocal
+
+            with SessionLocal() as db, db.begin():
+                ToolInvocationService.record_price_version(
+                    db, attempt_id=attempt_id, price_version=price_version
+                )
+
+        def _persist_final(
+            attempt_id: str,
+            *,
+            terminal_status: str,
+            billing_outcome: str,
+            stores_succeeded: int,
+            stores_failed: int,
+            result_count: int,
+        ) -> None:
+            from src.api.entities_api.db.database import SessionLocal
+
+            with SessionLocal() as db, db.begin():
+                ToolInvocationService.finalize(
+                    db,
+                    attempt_id=attempt_id,
+                    terminal_status=terminal_status,
+                    billing_outcome=billing_outcome,
+                    stores_requested=len(unique_store_ids),
+                    stores_succeeded=stores_succeeded,
+                    stores_failed=stores_failed,
+                    result_count=result_count,
+                )
+
+        if is_platform_tool_billing_enabled():
+            billing_attempt_id = uuid4().hex
+            try:
+                billing_bridge = PlatformToolBillingBridge.load()
+                await run_tracked_sync(_persist_pending, billing_attempt_id)
+                receipt = await billing_bridge.admit(
+                    core_user_id=owner_id,
+                    attempt_id=billing_attempt_id,
+                    tool_name="file_search",
+                    run_id=run_id,
+                    action_id=action.id,
+                )
+                await run_tracked_sync(
+                    _persist_price, billing_attempt_id, receipt.price_version
+                )
+            except InsufficientPlatformToolCredit:
+                try:
+                    await run_tracked_sync(
+                        _persist_final,
+                        billing_attempt_id,
+                        terminal_status="failed",
+                        billing_outcome="non_billable_failure",
+                        stores_succeeded=0,
+                        stores_failed=0,
+                        result_count=0,
+                    )
+                except Exception:
+                    LOG.exception(
+                        "[%s] file_search failed to record 402 attempt=%s",
+                        run_id,
+                        billing_attempt_id,
+                    )
+                msg = (
+                    "File search unavailable: insufficient service credit. "
+                    "Please add credit in the Portal before retrying."
+                )
+                await self._native_exec.update_action_status(
+                    action.id, StatusEnum.failed.value
+                )
+                await self._native_exec.submit_tool_output(
+                    thread_id=thread_id,
+                    assistant_id=assistant_id,
+                    tool_call_id=tool_call_id,
+                    content=msg,
+                    action_id=action.id,
+                    is_error=True,
+                )
+                yield emit("Insufficient credit for file search.", status="error")
+                return
+            except Exception as exc:
+                LOG.error(
+                    "[%s] file_search billing admission failed attempt=%s exc=%s",
+                    run_id,
+                    billing_attempt_id,
+                    exc,
+                )
+                # Fail closed: never execute retrieval without committed admission.
+                # Best-effort finalize + reject covers ambiguous admission timeouts.
+                try:
+                    await run_tracked_sync(
+                        _persist_final,
+                        billing_attempt_id,
+                        terminal_status="failed",
+                        billing_outcome="non_billable_failure",
+                        stores_succeeded=0,
+                        stores_failed=0,
+                        result_count=0,
+                    )
+                except Exception:
+                    pass
+                if billing_bridge is not None:
+                    try:
+                        await billing_bridge.reject(
+                            core_user_id=owner_id, attempt_id=billing_attempt_id
+                        )
+                    except Exception:
+                        pass
+                msg = (
+                    "File search temporarily unavailable: billing authorization failed."
+                )
+                await self._native_exec.update_action_status(
+                    action.id, StatusEnum.failed.value
+                )
+                await self._native_exec.submit_tool_output(
+                    thread_id=thread_id,
+                    assistant_id=assistant_id,
+                    tool_call_id=tool_call_id,
+                    content=msg,
+                    action_id=action.id,
+                    is_error=True,
+                )
+                yield emit("File search billing unavailable.", status="error")
+                return
+
         try:
             # 2. Search stores through the bounded native query service
             yield emit("Searching files...")
             LOG.info(
                 "FileSearch ▸ Searching %d vector store(s) natively for run %s: %s",
-                len(vector_store_ids),
+                len(unique_store_ids),
                 run_id,
-                vector_store_ids,
+                unique_store_ids,
             )
 
             vector_manager = VectorStoreManager()
@@ -207,9 +365,7 @@ class FileSearchMixin:
 
             # One encoder slot per worker. Do not fan out requests against
             # our own capacity, or search the same store twice.
-            outcomes = [
-                await _search_one(vid) for vid in dict.fromkeys(vector_store_ids)
-            ]
+            outcomes = [await _search_one(vid) for vid in unique_store_ids]
 
             # 3. Aggregate results
             aggregated: list = []
@@ -225,6 +381,9 @@ class FileSearchMixin:
                     )
                 elif results:
                     aggregated.extend(results)
+
+            stores_succeeded = sum(1 for _, _, exc in outcomes if exc is None)
+            stores_failed = sum(1 for _, _, exc in outcomes if exc is not None)
 
             # 4. Determine final outcome
             has_results = len(aggregated) > 0
@@ -246,7 +405,7 @@ class FileSearchMixin:
                     f"All vector store searches failed:\n{chr(10).join(store_errors)}",
                     query_text,
                 )
-                LOG.error("FileSearch ▸ All %d store(s) failed.", len(vector_store_ids))
+                LOG.error("FileSearch ▸ All %d store(s) failed.", len(unique_store_ids))
 
             else:
                 if store_errors:
@@ -255,6 +414,44 @@ class FileSearchMixin:
                     )
                 aggregated.sort(key=lambda x: x.get("score", 0), reverse=True)
                 final_content = json.dumps(aggregated, indent=2)
+
+            # 4b. Finalize authoritative Core billing record BEFORE calling Portal
+            # (Option A: Portal reads this committed row before debiting or releasing).
+            if billing_bridge is not None and billing_attempt_id is not None:
+                all_stores_errored = stores_failed > 0 and stores_succeeded == 0
+                if all_stores_errored:
+                    terminal_status = "failed"
+                    billing_outcome = "non_billable_failure"
+                else:
+                    terminal_status = "completed"
+                    billing_outcome = "billable"
+                await run_tracked_sync(
+                    _persist_final,
+                    billing_attempt_id,
+                    terminal_status=terminal_status,
+                    billing_outcome=billing_outcome,
+                    stores_succeeded=stores_succeeded,
+                    stores_failed=stores_failed,
+                    result_count=len(aggregated),
+                )
+                billing_finalized = True
+                try:
+                    if all_stores_errored:
+                        await billing_bridge.reject(
+                            core_user_id=owner_id, attempt_id=billing_attempt_id
+                        )
+                    else:
+                        await billing_bridge.settle(
+                            core_user_id=owner_id, attempt_id=billing_attempt_id
+                        )
+                except Exception as exc:
+                    LOG.error(
+                        "[%s] file_search billing %s failed attempt=%s exc=%s",
+                        run_id,
+                        "reject" if all_stores_errored else "settle",
+                        billing_attempt_id,
+                        exc,
+                    )
 
             # 5. Native submit tool output
             await self._native_exec.submit_tool_output(
@@ -279,7 +476,7 @@ class FileSearchMixin:
                 run_id,
                 asyncio.get_event_loop().time() - ts_start,
                 action.id,
-                len(vector_store_ids),
+                len(unique_store_ids),
                 len(aggregated),
             )
 
@@ -292,6 +489,34 @@ class FileSearchMixin:
             else:
                 yield emit("File search complete.", status="success")
 
+        except asyncio.CancelledError:
+            if (
+                billing_bridge is not None
+                and billing_attempt_id is not None
+                and not billing_finalized
+            ):
+                with CancelScope(shield=True):
+                    try:
+                        await run_tracked_sync(
+                            _persist_final,
+                            billing_attempt_id,
+                            terminal_status="cancelled",
+                            billing_outcome="cancelled",
+                            stores_succeeded=0,
+                            stores_failed=0,
+                            result_count=0,
+                        )
+                        await billing_bridge.reject(
+                            core_user_id=owner_id, attempt_id=billing_attempt_id
+                        )
+                    except Exception:
+                        LOG.exception(
+                            "[%s] file_search failed to release cancelled attempt=%s",
+                            run_id,
+                            billing_attempt_id,
+                        )
+            raise
+
         except Exception as exc:
             LOG.error(
                 "[%s] file_search HARD FAILURE action=%s exc=%s",
@@ -300,6 +525,30 @@ class FileSearchMixin:
                 exc,
                 exc_info=True,
             )
+            if (
+                billing_bridge is not None
+                and billing_attempt_id is not None
+                and not billing_finalized
+            ):
+                try:
+                    await run_tracked_sync(
+                        _persist_final,
+                        billing_attempt_id,
+                        terminal_status="failed",
+                        billing_outcome="non_billable_failure",
+                        stores_succeeded=0,
+                        stores_failed=0,
+                        result_count=0,
+                    )
+                    await billing_bridge.reject(
+                        core_user_id=owner_id, attempt_id=billing_attempt_id
+                    )
+                except Exception:
+                    LOG.exception(
+                        "[%s] file_search failed to release failed attempt=%s",
+                        run_id,
+                        billing_attempt_id,
+                    )
             error_hint = self._format_level2_search_error(
                 public_text(exc, TOOL_FAILED), query_text
             )
