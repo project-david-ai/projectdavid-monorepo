@@ -1163,7 +1163,10 @@ def open_pull_request(
 ) -> dict[str, Any]:
     """A pull request from the workspace's own branch into ``base`` (the repository's default
     branch when it is left out), at the owner's request; an open one from that branch into that
-    base is answered instead of a second one (``created`` false).
+    base is answered instead of a second one (``created`` false), also when another request
+    opened it in between or when GitHub's answer to the opening was lost, so that a request can
+    be repeated safely after a crash or a retry: ``created`` is true only when GitHub answered
+    this request's opening.
 
     The checks run in the contract's order, each with its fixed text: git on and the owner
     permitted, the title and the base, the workspace's binding, the owner's link, the app's
@@ -1229,16 +1232,29 @@ def open_pull_request(
     try:
         found = client.find_pull_request(token.full_name, head, target, token.token)
         if found is None:
-            found = client.open_pull_request(
-                token.full_name,
-                head=head,
-                base=target,
-                title=title,
-                body=body,
-                draft=draft,
-                token=token.token,
-            )
-            created = True
+            try:
+                found = client.open_pull_request(
+                    token.full_name,
+                    head=head,
+                    base=target,
+                    title=title,
+                    body=body,
+                    draft=draft,
+                    token=token.token,
+                )
+                created = True
+            except (PullRequestRefused, GitHubUnavailable) as failure:
+                # Another request opened one from the branch since the look above (GitHub
+                # refuses a second), or GitHub's answer to this one was lost after it may have
+                # opened it: the one that is open is the answer, so that asking again never
+                # opens a second pull request nor refuses the open one (INV-COD-25).
+                if isinstance(failure, PullRequestRefused) and failure.kind != "exists":
+                    raise
+                found = client.find_pull_request(
+                    token.full_name, head, target, token.token
+                )
+                if found is None:
+                    raise
     except PullRequestRefused as refusal:
         status, text = PULL_REFUSALS.get(refusal.kind, (422, TEXT_PULL_REFUSED))
         raise GitFailure(status, text) from None

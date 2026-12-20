@@ -1318,22 +1318,42 @@ class GitProxy:
             )
             status = await self._send_body(conn, writer, RECEIVE_RESULT, answer)
             return status, code, dict(record, host_result=None)
-        response, entry = await self._send(
-            session,
-            self.host.host,
-            upstream,
-            h11.Request(
-                method="POST",
-                target=self._target(session, request),
-                headers=self._upstream_headers(session, request, headers, body),
-            ),
-            body,
-            counted,
-        )
+        # A push is sent once, on a connection opened for it: on a kept one that the host has
+        # closed, _send would send it again, and a push that the host took before the connection
+        # dropped would then reach it twice. Without an answer, git asks again from what the
+        # host advertises, where a push that landed shows as already done.
+        self._drop(upstream, self.host.host)
+        sent = counted["out"]
         tee = bytearray()
-        status = await self._relay(
-            session, conn, writer, upstream, entry, response, counted, tee
-        )
+        try:
+            response, entry = await self._send(
+                session,
+                self.host.host,
+                upstream,
+                h11.Request(
+                    method="POST",
+                    target=self._target(session, request),
+                    headers=self._upstream_headers(session, request, headers, body),
+                ),
+                body,
+                counted,
+            )
+            status = await self._relay(
+                session, conn, writer, upstream, entry, response, counted, tee
+            )
+        except BaseException as failure:
+            if counted["out"] == sent:
+                raise  # it did not leave whole: the host cannot have taken it
+            # It left whole and no whole answer came back (the connection dropped, or the
+            # request's time or a bound ran out): the host may hold it, so its result is unknown.
+            record = self._push_record(
+                session, "failed", None, old, new, pack_bytes, started
+            )
+            answered = self._answer_lost(conn, writer, refs, push.capabilities)
+            if not answered or not isinstance(failure, _Unreachable):
+                raise
+            await writer.drain()
+            return 200, "forwarded", dict(record, host_result="unknown")
         result = (
             rules.host_result(bytes(tee), push.capabilities)
             if status == 200
@@ -1344,6 +1364,40 @@ class GitProxy:
             session, outcome, None, old, new, pack_bytes, started
         )
         return status, "forwarded", dict(record, host_result=result)
+
+    @staticmethod
+    def _answer_lost(
+        conn: h11.Connection,
+        writer: asyncio.StreamWriter,
+        refs: list[str],
+        capabilities: list[str],
+    ) -> bool:
+        """Git's report that the host's answer to its push was lost, written at once, whatever
+        ended the request, while nothing of an answer has gone to git: git's HTTP client sends a
+        request again on a kept connection that closes without an answer, and the push would
+        then reach the host twice. True when it was written."""
+        if conn.our_state is not h11.SEND_RESPONSE:
+            return False
+        body = rules.report(refs, rules.ANSWER_LOST, capabilities)
+        try:
+            writer.write(
+                conn.send(
+                    h11.Response(
+                        status_code=200,
+                        headers=[
+                            ("content-type", RECEIVE_RESULT),
+                            ("cache-control", "no-cache"),
+                            ("content-length", str(len(body))),
+                        ],
+                        reason=b"OK",
+                    )
+                )
+            )
+            writer.write(conn.send(h11.Data(data=body)))
+            writer.write(conn.send(h11.EndOfMessage()))
+        except (h11.LocalProtocolError, ConnectionError, RuntimeError):
+            return False
+        return True
 
     async def _ancestor(
         self,

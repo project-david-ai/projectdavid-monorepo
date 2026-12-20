@@ -70,6 +70,14 @@ PUSH_REASONS: dict[str, str] = {
 #: Every refusal code that a log line or a push record may name.
 REFUSALS = frozenset(ANSWERS) | frozenset(PUSH_REASONS)
 
+#: The report of a push that left whole for the host and got no whole answer back. It is no
+#: refusal: the host may hold the push, so git is told to look before it pushes again (its next
+#: push reads the branch from what the host advertises).
+ANSWER_LOST = (
+    "the host's answer was lost, so the push may have landed: "
+    "fetch before pushing again"
+)
+
 #: Headers that carry a credential: a request with one is refused (step 3).
 CREDENTIAL_HEADERS = frozenset({"authorization", "proxy-authorization"})
 
