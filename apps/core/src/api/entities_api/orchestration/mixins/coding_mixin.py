@@ -214,6 +214,13 @@ class CodingMixin:
             )
             return
 
+        # A worker ends a turn with calls by leaving the Run waiting for their answers
+        # (``action_required``), and Core's admission says yes only to a Run in progress
+        # (INV-COD-05). The attempt puts its Run back in progress first, under the Run's row
+        # lock, and like a platform tool's own status write this one must succeed before the
+        # call has an Action (GAP-56).
+        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)
+
         action = await self._native_exec.create_action(
             tool_name=tool,
             run_id=run_id,
