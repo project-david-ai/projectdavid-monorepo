@@ -88,6 +88,9 @@ CODING_MODES = frozenset({"plan", "build"})
 # The owner's decision on an approve-mode call (INV-COD-27): its outcome (``approved`` or
 # ``declined``), the call's operation and tool, never its content.
 CODING_CALL_DECIDED = "coding_call_decided"
+# The owner's messages that a coding Run took in at a turn boundary (PI-20): the turn and
+# how many, never their text; the messages themselves are the thread's, written with it.
+CODING_STEERING_TAKEN = "coding_steering_taken"
 # A session's network (phase 2b): none, its own socket of the egress proxy, or asked for and
 # not available (the proxy could not open the socket).
 CODING_NETWORK_STATES = frozenset({"none", "allowlist", "unavailable"})

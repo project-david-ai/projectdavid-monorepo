@@ -20,6 +20,9 @@ A call that the sandbox cannot answer gets a fixed text and is not tried again (
 In approve mode (tasks T045) each call but a ``view`` first waits for its owner's decision,
 bounded in time, with the Run waiting for its client meanwhile; a call that is declined, or that
 nobody decides in time, is not run, and the model gets a fixed text (INV-COD-27).
+
+The owner's messages to a working Run (steering, tasks T079) are taken in by the engine at a turn
+boundary, after the turn's tool results and before its next model call (PI-20).
 """
 
 from __future__ import annotations
@@ -30,10 +33,19 @@ import time
 from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
 
 import httpx
+from projectdavid_common import UtilsInterface
 from projectdavid_common.validation import StatusEnum
+from redis.exceptions import RedisError
 
-from src.api.entities_api.services import coding_approval, coding_git, coding_tool
+from src.api.entities_api.harness.errors import HarnessFenced
+from src.api.entities_api.services import (
+    coding_approval,
+    coding_git,
+    coding_steering,
+    coding_tool,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.request_activity import run_tracked_sync
 
 LOG = LoggingUtility()
 
@@ -511,6 +523,86 @@ class CodingMixin:
                     "duration_ms": 0,
                     "approval": approval,
                 },
+            )
+
+    async def _take_in_steering(
+        self, harness: Any, run_id: str, thread_id: str, turn: int
+    ) -> Optional[str]:
+        """Take in the owner's waiting messages at a turn boundary (PI-20).
+
+        The engine calls this after every tool result of the turn and before the next model
+        call: the messages become ``user`` messages of the thread, in the order they were sent,
+        written with the ledger's record of them by the attempt that holds the Run. A superseded
+        attempt puts them back for the attempt that holds the Run and stops; an attempt that is
+        over names them as not taken in. A queue that cannot be read is read again at the next
+        boundary.
+        """
+        owner = getattr(harness, "owner_id", None)
+        if not owner:
+            return None
+        # A Run that has ended takes nothing in: it stops here, and what waits is dropped.
+        await self._native_exec.assert_execution_active(run_id)
+        try:
+            messages = await run_tracked_sync(coding_steering.take, owner, run_id)
+        except RedisError:
+            LOG.warning("CODING ▸ [Run: %s] steering queue unavailable", run_id)
+            return None
+        if not messages:
+            return None
+        rows = coding_steering.message_rows(
+            messages,
+            run_id=run_id,
+            thread_id=thread_id,
+            assistant_id=getattr(self, "assistant_id", None),
+            message_id=UtilsInterface.IdentifierService.generate_message_id,
+        )
+        try:
+            taken = await harness.take_in(rows, turn)
+        except HarnessFenced:
+            try:
+                await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)
+            except RedisError:
+                LOG.warning("CODING ▸ [Run: %s] steering not put back", run_id)
+            raise
+        return self._coding_frame(
+            "coding_steering",
+            run_id,
+            None,
+            status="taken" if taken else "left",
+            ids=[message["id"] for message in messages],
+        )
+
+    async def _steering_left(self, harness: Any, run_id: str) -> Optional[str]:
+        """Name the messages that the Run did not take in before it ended (PI-20)."""
+        owner = getattr(harness, "owner_id", None)
+        if not owner:
+            return None
+        try:
+            messages = await run_tracked_sync(coding_steering.take, owner, run_id)
+        except RedisError:
+            return None
+        if not messages:
+            return None
+        return self._coding_frame(
+            "coding_steering",
+            run_id,
+            None,
+            status="left",
+            ids=[message["id"] for message in messages],
+        )
+
+    async def _discard_steering(self, harness: Any, run_id: str) -> None:
+        """Drop what still waits for the Run once it has ended (a Run that goes on keeps it)."""
+        owner = getattr(harness, "owner_id", None)
+        if not owner:
+            return
+        try:
+            await run_tracked_sync(coding_steering.discard_if_ended, owner, run_id)
+        except Exception as exc:
+            LOG.warning(
+                "CODING ▸ [Run: %s] steering not discarded: %s",
+                run_id,
+                type(exc).__name__,
             )
 
     @staticmethod

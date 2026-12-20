@@ -21,6 +21,7 @@ from src.api.entities_api.models.models import (
 )
 
 from .coding_git import close_owner_later, delete_owner_facts
+from .coding_steering import owner_pattern as steering_pattern
 from .erasure_state import (
     COMPLETE,
     PENDING,
@@ -420,6 +421,10 @@ def erase_user(storage, user_id: str) -> None:
                     count=100,
                 )
             )
+
+            # The messages that wait for the owner's coding Runs hold the owner's own text
+            # (spec 016 T079, PI-20).
+            keys += list(cache.scan_iter(match=steering_pattern(user_id), count=100))
 
             for offset in range(0, len(keys), 100):
                 cache.delete(*keys[offset : offset + 100])

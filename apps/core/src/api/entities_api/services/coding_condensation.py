@@ -256,11 +256,16 @@ def digest(content: str) -> str:
 
 @dataclass(frozen=True)
 class Item:
-    """One stored message: its id and what the model is sent for it (no system message)."""
+    """One stored message: its id and what the model is sent for it (no system message).
+
+    ``steering``: one of the owner's messages that a Run took in while it worked (spec 016
+    T079), an ordinary message of the conversation, never the task or the Run's request.
+    """
 
     id: str
     role: str
     payload: Mapping[str, Any]
+    steering: bool = False
 
 
 @dataclass(frozen=True)
@@ -425,9 +430,10 @@ class Conversation:
         users = [
             index
             for index, item in enumerate(self.items)
-            if item.role == "user" and index not in self.hidden
+            if item.role == "user" and index not in self.hidden and not item.steering
         ]
-        #: The thread's first user message (the task) and the Run's own request.
+        #: The thread's first user message (the task) and the Run's own request; the owner's
+        #: messages that a Run took in while it worked are neither (PI-20).
         self.first = users[0] if users else None
         self.request = users[-1] if users else None
         self.units = _units(self.items, self.hidden)

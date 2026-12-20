@@ -545,13 +545,16 @@ class MessageService:
         *,
         strict_images: bool = False,
         expected_owner_id: Optional[str] = None,
-    ) -> List[Tuple[str, str, Dict[str, Any]]]:
+    ) -> List[Tuple[str, str, Dict[str, Any], bool]]:
         """``get_formatted_messages_internal`` with each message's id and role beside it.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3): a boundary and a summary
         are named by message id. System messages are left out, as the context builder leaves
         them out; what the model is sent for a message is exactly what the LLM path builds.
+        The fourth value says whether the message is one of the owner's messages that a Run
+        took in while it worked (steering, spec 016 T079), which is never the Run's request.
         """
+        from src.api.entities_api.services.coding_steering import is_steering
         from src.api.entities_api.services.generated_artifact_history import (
             is_artifact_recovery_message,
         )
@@ -583,7 +586,12 @@ class MessageService:
                 strict_images=strict_images,
             )
             return [
-                (message.id, message.role, payload)
+                (
+                    message.id,
+                    message.role,
+                    payload,
+                    is_steering(message.role, message.run_id, message.meta_data),
+                )
                 for message, payload in zip(messages, formatted)
             ]
 

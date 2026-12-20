@@ -222,6 +222,32 @@ class HarnessSession:
 
         return await self._transaction(work)
 
+    async def take_in(self, messages: List[dict], turn: int) -> bool:
+        """Write the owner's messages that a turn boundary took in (spec 016 T079, PI-20).
+
+        The thread's ``user`` messages, in their order, and the event that records how many
+        a turn took in become durable together or not at all. False when the attempt is over
+        and nothing was written; a superseded worker gets ``HarnessFenced`` and writes nothing.
+        """
+
+        def work(db: Session) -> bool:
+            epoch = self._mine(db)
+            if epoch is None:
+                return False
+            for row in messages:
+                db.add(Message(**row))
+                # One at a time, so that the thread's order is the order they were sent in.
+                db.flush()
+            recorder.record(
+                db,
+                epoch.id,
+                v.CODING_STEERING_TAKEN,
+                details={"turn": turn, "steering_messages": len(messages)},
+            )
+            return True
+
+        return await self._transaction(work)
+
     # --- the heartbeat --------------------------------------------------------------------
 
     def start_heartbeat(self) -> None:

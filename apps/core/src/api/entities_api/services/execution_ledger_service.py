@@ -189,6 +189,9 @@ class ExecutionLedgerService:
             "tokens_before",
             "tokens_after",
             "usage_attempt_id",
+            # The owner's messages that a coding Run took in (spec 016 T079, PI-20): how
+            # many, never their text.
+            "steering_messages",
         }
     )
 

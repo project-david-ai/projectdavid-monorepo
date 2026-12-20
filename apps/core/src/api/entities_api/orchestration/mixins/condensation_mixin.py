@@ -101,9 +101,13 @@ class CondensationMixin:
         )
         system = self._normalize_roles([dict(system_msg)])[0]
         items = []
-        for message_id, _role, payload in rows:
+        for message_id, _role, payload, steering in rows:
             normalized = self._normalize_roles([payload])[0]
-            items.append(condensation.Item(message_id, normalized["role"], normalized))
+            items.append(
+                condensation.Item(
+                    message_id, normalized["role"], normalized, steering=steering
+                )
+            )
         state = (
             await run_tracked_sync(
                 _with_session, condensation.load_state, thread_id, owner, items

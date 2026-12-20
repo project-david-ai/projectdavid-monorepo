@@ -1279,6 +1279,12 @@ class OrchestratorCore(
                         # persisted media before the HTTP stream's [DONE] sentinel.
                         for event in self._take_web_media_events():
                             yield event
+                        if self._coding and harness is not None:
+                            # The owner's messages that came after the last boundary are
+                            # named, never taken in by a Run that has ended (PI-20).
+                            left = await self._steering_left(harness, run_id)
+                            if left is not None:
+                                yield left
                     clean_exit = True
                     break
 
@@ -1397,6 +1403,15 @@ class OrchestratorCore(
 
                 if harness is not None:
                     await harness.checkpoint(turn_count, "continue")
+
+                if self._coding and harness is not None:
+                    # A coding Run takes in its owner's waiting messages here, after every
+                    # tool result of the turn and before its next model call (PI-20).
+                    steering = await self._take_in_steering(
+                        harness, run_id, thread_id, turn_count
+                    )
+                    if steering is not None:
+                        yield steering
 
                 if self._research_output_role:
                     self._research_protocol_retries = 0
@@ -1573,6 +1588,10 @@ class OrchestratorCore(
                         run_id,
                         lifecycle_exc,
                     )
+
+            # What still waits for a coding Run that has ended is dropped (PI-20).
+            if self._coding and harness is not None:
+                await self._discard_steering(harness, run_id)
 
             # Stop renewing the lease. The Run's ledger attempt was ended by whoever moved the Run
             # to a terminal status, and a handoff released it.
