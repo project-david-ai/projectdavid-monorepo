@@ -6542,8 +6542,8 @@ mutants:
     invariant: INV-INF-11
     file: apps/core/src/api/entities_api/services/openai_compat_service.py
     edits:
-      - find: "    if request.stop and not entry.stop:\n        raise unsupported(\"stop\")\n"
-        replace: "    if False:\n        raise unsupported(\"stop\")\n"
+      - find: "    if request.stop and not entry.stop:\n        raise unsupported(request.stop_param)\n"
+        replace: "    if False:\n        raise unsupported(request.stop_param)\n"
     tests: [test_openai_compat.py::test_stop_reaches_only_a_model_that_honours_it]
     rationale: The `stop` parameter passes the route's checks for a model that does not honour it, so the caller gets 502 from the transport instead of a refusal that names the parameter.
 

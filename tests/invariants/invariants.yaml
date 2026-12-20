@@ -881,6 +881,35 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_responses_service.py::ResponseReply
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::create_response
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::_begin
+  - id: INV-INF-16
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The route's Anthropic Messages API, mounted only when its own switch is on and under a
+      prefix of its own (never in place of Core's own messages route), is the same completion as
+      its Chat Completions in a third dialect: each message goes through the same key check,
+      catalogue, checks before anything is spent, owner's slot and accounted attempt, keeps no
+      state and runs no tool, so what only Anthropic's own service does (a code container, its
+      MCP connector, a thread, fallbacks, server tools, stored files, structured output, a tool
+      loaded on demand by a tool reference) is refused by name and a deferred tool is never
+      offered. The system text and the caller's messages reach the model in their order, each
+      result answering a call of the closest preceding assistant turn under the caller's own id;
+      the model's calls come back whole, each input the JSON object the model wrote and never
+      one the route makes up; reasoning is shown only when thinking is asked for and not hidden;
+      nothing else is left out unless the header names it (earlier thinking, an effort the model
+      cannot take, the sampling controls). The stop reason, the usage and `message_stop`, and
+      the body that is not streamed, follow the final usage and the settlement; a failure after
+      the stream began is one `error` event with a fixed text.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::parse_messages_request
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::_messages
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::_tools
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::MessageReply
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
+      - apps/core/src/api/entities_api/routers/anthropic_compat_router.py::create_message
+      - apps/core/src/api/entities_api/app.py::create_app
   - id: PI-03
     kind: process
     context: accounting

@@ -1,5 +1,5 @@
-"""Proofs of the OpenAI-compatible route (spec 016, phase 1, and its Responses API, T048):
-INV-IAM-10, INV-INF-08 to INV-INF-15 and INV-TRN-03.
+"""Proofs of the OpenAI-compatible route (spec 016, phase 1, its Responses API, T048, and
+Anthropic's Messages API, T076): INV-IAM-10, INV-INF-08 to INV-INF-16 and INV-TRN-03.
 
 The real application answers through the real key check, the real managed transport, the real
 durable usage ledger (SQLite) and the real resolver. Only the edges are doubles: the provider's
@@ -251,6 +251,7 @@ def world(monkeypatch, tmp_path, db, make):
         "MODEL_LIMITS",
         "MANAGED_QWEN_VL_COMMISSIONING_USER_ID",
         "OPENAI_COMPAT_MAX_IN_FLIGHT",
+        "ANTHROPIC_COMPAT_ENABLED",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -2331,6 +2332,1056 @@ def test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short(world)
             {"model": MANAGED, "input": "Say hello.", "stream": True},
         )
         assert b"Hello" in streamed and b"response.completed" not in streamed
+        await asyncio.sleep(0.05)
+        assert world.billing.count("settle") == 0
+        assert len(world.counter.sets[slot]) == 1
+        gate.set()
+        await unfinished_managed_calls()
+        for _ in range(500):
+            if not world.counter.sets[slot]:
+                break
+            await asyncio.sleep(0.01)
+        assert world.counter.sets[slot] == {}
+
+    asyncio.run(leave())
+    assert _spent(world) == (1, 1, 1, 0, 1)
+
+
+
+
+# --------------------------------------------------------------------------- INV-INF-16
+# Anthropic's Messages API on the route (spec 016, T076): the same completion in a third dialect.
+MESSAGES = "/anthropic/v1/messages"
+
+
+@pytest.fixture
+def claude(world, monkeypatch):
+    """The world with Anthropic's dialect switched on as well."""
+    monkeypatch.setenv("ANTHROPIC_COMPAT_ENABLED", "true")
+    return world
+
+
+def _message(world, body=None, *, key=None, headers=None, **fields):
+    payload = {
+        "model": MANAGED,
+        "max_tokens": 1024,
+        "messages": [{"role": "user", "content": "Say hello."}],
+        **fields,
+    }
+    if body is not None:
+        payload = body
+    if headers is None:
+        headers = {"x-api-key": key or world.key, "anthropic-version": "2023-06-01"}
+    with _client() as client:
+        return client.post(MESSAGES, json=payload, headers=headers)
+
+
+def _refusal(response, status, kind, message):
+    assert response.status_code == status, response.text
+    assert response.json() == {
+        "type": "error",
+        "error": {"type": kind, "message": message},
+        "request_id": response.headers["request-id"],
+    }
+    assert response.headers["request-id"] == response.headers["X-Request-Id"]
+
+
+# What Claude Code 2.1.353 sends to a gateway (research O37), less its long texts; its
+# `max_tokens` (32000) is what CLAUDE_CODE_MAX_OUTPUT_TOKENS sets to the model's cap.
+CLAUDE_CODE_TOOLS = [
+    {
+        "name": "Bash",
+        "description": "Executes a bash command.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"command": {"type": "string"}},
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ToolSearch",
+        "description": "Fetches full schema definitions for deferred tools.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "DeferredToolPlaceholder",
+        "description": "Reserved placeholder; never call this tool.",
+        "input_schema": {"type": "object", "properties": {}},
+        "defer_loading": True,
+    },
+]
+CLAUDE_CODE_FIELDS = {
+    "max_tokens": 16384,
+    "stream": True,
+    "system": [
+        {"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.353;"},
+        {
+            "type": "text",
+            "text": "You are an agent.",
+            "cache_control": {"type": "ephemeral"},
+        },
+    ],
+    "tools": CLAUDE_CODE_TOOLS,
+    "metadata": {"user_id": '{"session_id":"eec99158"}'},
+    "thinking": {"type": "adaptive", "display": "omitted"},
+    "output_config": {"effort": "high"},
+    "context_management": {
+        "edits": [{"type": "clear_thinking_20251015", "keep": "all"}]
+    },
+}
+OFFERED = [
+    {
+        "type": "function",
+        "function": {
+            "name": tool["name"],
+            "description": tool["description"],
+            "parameters": tool["input_schema"],
+        },
+    }
+    for tool in CLAUDE_CODE_TOOLS[:2]
+]
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-16")
+def test_a_message_is_one_accounted_attempt_whose_end_follows_settlement(claude):
+    world = claude
+    response = _message(world, system="Be brief.")
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "id": body["id"],
+        "type": "message",
+        "role": "assistant",
+        "model": MANAGED,
+        "content": [{"type": "text", "text": "Hello!"}],
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {
+            "input_tokens": 7,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 3,
+        },
+    }
+    assert body["id"].startswith("msg_")
+    assert response.headers["request-id"] == response.headers["X-Request-Id"]
+    assert _spent(world) == (1, 1, 1, 0, 1)
+    sent = world.provider.calls[0]
+    assert sent["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Say hello."},
+    ]
+    assert sent["max_completion_tokens"] == 1024
+    (attempt,) = _attempts(world)
+    assert attempt.transport_status == "completed" and attempt.run_id is None
+    assert world.billing.calls[0][1]["core_user_id"] == world.owner.id
+
+    events = _response_events(_message(world, stream=True))
+    assert [event["type"] for event in events] == [
+        "message_start",
+        "content_block_start",
+        "content_block_delta",
+        "content_block_delta",
+        "content_block_stop",
+        "message_delta",
+        "message_stop",
+    ]
+    start = events[0]["message"]
+    assert (start["content"], start["stop_reason"], start["model"]) == ([], None, MANAGED)
+    text = "".join(
+        event["delta"]["text"]
+        for event in events
+        if event["type"] == "content_block_delta"
+    )
+    assert text == "Hello!"
+    assert events[-2] == {
+        "type": "message_delta",
+        "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+        "usage": body["usage"],
+    }
+    assert _spent(world) == (2, 2, 2, 0, 2)
+
+    # Cached input is counted apart, as Anthropic counts it: the input counts add up to the
+    # prompt, which is how a client such as Claude Code knows how full its context is (on a
+    # model whose cache reads the managed transport accepts).
+    cached = Provider.reply("Hello!")
+    cached[-1]["usage"] = {
+        "prompt_tokens": 7,
+        "completion_tokens": 3,
+        "total_tokens": 10,
+        "prompt_tokens_details": {"cached_tokens": 4},
+    }
+    world.provider.frames = cached
+    assert _message(world, model=NO_STOP).json()["usage"] == {
+        "input_tokens": 3,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 4,
+        "output_tokens": 3,
+    }
+    assert _spent(world) == (3, 3, 3, 0, 3)
+
+    # Without an acknowledged settlement there is neither a body nor a stop reason nor an end.
+    world.provider.frames = Provider.reply("Hello", "!")
+    world.billing.settles = False
+    failure = {
+        "type": "api_error",
+        "message": "The model provider failed to complete the request.",
+    }
+    _refusal(_message(world), 502, failure["type"], failure["message"])
+    held = _response_events(_message(world, stream=True))
+    assert held[-1] == {"type": "error", "error": failure}
+    assert not {"message_delta", "message_stop"} & {event["type"] for event in held}
+    assert _spent(world) == (5, 5, 5, 0, 5)
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-16")
+def test_a_message_cut_off_or_left_unfinished_never_ends_as_finished(claude):
+    world = claude
+    world.provider.frames = Provider.reply("Hel", finish="length")
+    body = _message(world).json()
+    assert (body["content"], body["stop_reason"]) == (
+        [{"type": "text", "text": "Hel"}],
+        "max_tokens",
+    )
+    events = _response_events(_message(world, stream=True))
+    assert events[-2]["delta"]["stop_reason"] == "max_tokens"
+    assert events[-1] == {"type": "message_stop"}
+    assert _spent(world) == (2, 2, 2, 0, 2)  # a cut-off reply is a reply: it settles
+
+    # No final usage: no settlement, no body and no end, only the `error` event.
+    for frames in (
+        Provider.reply("Hi", usage=False),
+        Provider.reply("Hi", usage=False, delta_usage=True),
+    ):
+        world.provider.frames = frames
+        assert _message(world).status_code == 502
+        streamed = _response_events(_message(world, stream=True))
+        assert streamed[-1]["type"] == "error"
+        assert not {"message_delta", "message_stop"} & {
+            event["type"] for event in streamed
+        }
+    assert world.billing.count("settle") == 2 and world.billing.count("reject") == 0
+
+
+@pytest.mark.invariant("INV-INF-16")
+def test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole(
+    claude,
+):
+    world = claude
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "<system-reminder>\nNotes.\n</system-reminder>\n"},
+                {
+                    "type": "text",
+                    "text": "Fix it.",
+                    "cache_control": {"type": "ephemeral"},
+                },
+            ],
+        },
+        {
+            "role": "system",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "# Environment",
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+        },
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "", "signature": "c2ln"},
+                {"type": "text", "text": "Looking."},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_a",
+                    "name": "Bash",
+                    "input": {"command": "ls"},
+                },
+                {
+                    "type": "tool_use",
+                    "id": "toolu_b",
+                    "name": "Bash",
+                    "input": {"command": "cat a.py", "description": "Lire é"},
+                },
+            ],
+        },
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_a",
+                    "content": "a.py",
+                    "is_error": False,
+                },
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_b",
+                    "content": [
+                        {"type": "text", "text": "print("},
+                        {"type": "text", "text": "1)"},
+                    ],
+                    "is_error": True,
+                    "cache_control": {"type": "ephemeral"},
+                },
+                {"type": "text", "text": "Go on."},
+            ],
+        },
+    ]
+    world.provider.frames = _calls_reply(
+        ("Bash", '{"command": "pytest"}'), ("ToolSearch", ""), text="Running."
+    )
+    response = _message(
+        world, messages=messages, **{**CLAUDE_CODE_FIELDS, "stream": False}
+    )
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == (
+        "is_error,messages.thinking,metadata,output_config.effort"
+    )
+    sent = world.provider.calls[0]
+    assert sent["messages"] == [
+        {
+            "role": "system",
+            "content": "x-anthropic-billing-header: cc_version=2.1.353;You are an agent.",
+        },
+        {"role": "user", "content": "<system-reminder>\nNotes.\n</system-reminder>\nFix it."},
+        {"role": "system", "content": "# Environment"},
+        {
+            "role": "assistant",
+            "content": "Looking.",
+            "tool_calls": [
+                {
+                    "id": "toolu_a",
+                    "type": "function",
+                    "function": {"name": "Bash", "arguments": '{"command": "ls"}'},
+                },
+                {
+                    "id": "toolu_b",
+                    "type": "function",
+                    "function": {
+                        "name": "Bash",
+                        "arguments": '{"command": "cat a.py", "description": "Lire é"}',
+                    },
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "toolu_a", "content": "a.py"},
+        {"role": "tool", "tool_call_id": "toolu_b", "content": "print(1)"},
+        {"role": "user", "content": "Go on."},
+    ]
+    # The deferred tool is never offered: nothing loads it (research D83).
+    assert sent["tools"] == OFFERED
+    assert sent["tool_choice"] == "auto"  # the transport's own default with tools
+    assert not {"reasoning_effort", "stop"} & set(sent)
+    body = response.json()
+    assert body["content"] == [
+        {"type": "text", "text": "Running."},
+        {"type": "tool_use", "id": "call_1", "name": "Bash", "input": {"command": "pytest"}},
+        {"type": "tool_use", "id": "call_2", "name": "ToolSearch", "input": {}},
+    ]
+    assert body["stop_reason"] == "tool_use"
+
+    # The reply's own blocks, sent back with their results, reach the model as the same calls,
+    # also when a client sends them with the empty fields of Anthropic's tool runners.
+    world.provider.frames = Provider.reply("Done.")
+    blocks = [
+        {**block, "caller": None, "toolset_name": None}
+        if block["type"] == "tool_use"
+        else block
+        for block in body["content"]
+    ]
+    again = _message(
+        world,
+        messages=messages
+        + [
+            {"role": "assistant", "content": blocks},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "tool_result", "tool_use_id": "call_1", "content": "ok"},
+                    {"type": "tool_result", "tool_use_id": "call_2"},
+                ],
+            },
+        ],
+        tools=CLAUDE_CODE_TOOLS,
+        tool_choice={"type": "auto"},
+    )
+    assert again.status_code == 200
+    sent = world.provider.calls[1]
+    assert sent["messages"][6:] == [
+        {
+            "role": "assistant",
+            "content": "Running.",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "Bash", "arguments": '{"command": "pytest"}'},
+                },
+                {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {"name": "ToolSearch", "arguments": "{}"},
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_1", "content": "ok"},
+        {"role": "tool", "tool_call_id": "call_2", "content": ""},
+    ]
+    assert sent["tool_choice"] == "auto"
+
+    # Streamed, each call comes whole once the model's turn ends, before the stop reason.
+    world.provider.frames = _calls_reply(("Bash", '{"command": "ls"}'), text="Run.")
+    events = _response_events(_message(world, tools=CLAUDE_CODE_TOOLS, stream=True))
+    assert [
+        event["content_block"]
+        for event in events
+        if event["type"] == "content_block_start"
+    ] == [
+        {"type": "text", "text": ""},
+        {"type": "tool_use", "id": "call_1", "name": "Bash", "input": {}},
+    ]
+    deltas = [event for event in events if event["type"] == "content_block_delta"]
+    assert deltas[-1] == {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {"type": "input_json_delta", "partial_json": '{"command": "ls"}'},
+    }
+    assert events[-2]["delta"]["stop_reason"] == "tool_use"
+    assert events[-1] == {"type": "message_stop"}
+
+    # A call whose input is not a JSON object is never made up: the reply fails instead.
+    world.provider.frames = _calls_reply(("Bash", '{"command": '))
+    assert _message(world, tools=CLAUDE_CODE_TOOLS).status_code == 502
+    broken = _response_events(_message(world, tools=CLAUDE_CODE_TOOLS, stream=True))
+    assert broken[-1]["type"] == "error"
+    assert "message_stop" not in {event["type"] for event in broken}
+    # Cut off in the middle of a call, the unfinished call is left out: the stop reason says so.
+    frames = _calls_reply(("Bash", '{"command": '), text="Run")
+    frames[-2]["choices"][0]["finish_reason"] = "length"
+    world.provider.frames = frames
+    cut = _message(world, tools=CLAUDE_CODE_TOOLS).json()
+    assert (cut["content"], cut["stop_reason"]) == (
+        [{"type": "text", "text": "Run"}],
+        "max_tokens",
+    )
+
+
+@pytest.mark.invariant("INV-INF-16")
+def test_reasoning_is_shown_only_when_thinking_is_asked_for_and_not_hidden(claude):
+    world = claude
+    reasoning = [
+        {
+            "id": "resp-1",
+            "object": "chat.completion.chunk",
+            "choices": [{"index": 0, "delta": {"reasoning_content": "Hmm."}}],
+        }
+    ]
+    hello = Provider.reply("Hello", "!")
+    world.provider.frames = hello[:1] + reasoning + hello[1:]
+    shown = _message(world, thinking={"type": "adaptive", "display": "summarized"}).json()
+    assert shown["content"] == [
+        {"type": "thinking", "thinking": "Hmm.", "signature": ""},
+        {"type": "text", "text": "Hello!"},
+    ]
+    events = _response_events(
+        _message(world, thinking={"type": "adaptive"}, stream=True)
+    )
+    assert [
+        event["content_block"]["type"]
+        for event in events
+        if event["type"] == "content_block_start"
+    ] == ["thinking", "text"]
+    assert events[2]["delta"] == {"type": "thinking_delta", "thinking": "Hmm."}
+    for thinking in (
+        None,
+        {"type": "adaptive", "display": "omitted"},
+        {"type": "disabled"},
+    ):
+        hidden = _message(world, thinking=thinking).json()
+        assert hidden["content"] == [{"type": "text", "text": "Hello!"}], thinking
+    # Thinking blocks sent back are never sent to a model.
+    back = _message(
+        world,
+        messages=[
+            {"role": "user", "content": "Hi."},
+            {"role": "assistant", "content": shown["content"]},
+            {"role": "user", "content": "Again."},
+        ],
+    )
+    assert back.headers["X-ProjectDavid-Ignored-Params"] == "messages.thinking"
+    assert world.provider.calls[-1]["messages"][1] == {
+        "role": "assistant",
+        "content": "Hello!",
+    }
+
+
+ANTHROPIC_TOOL_USE = {
+    "role": "assistant",
+    "content": [
+        {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls"}}
+    ],
+}
+
+
+def _answered(*blocks, then=()):
+    return {
+        "messages": [
+            {"role": "user", "content": "Go."},
+            ANTHROPIC_TOOL_USE,
+            {"role": "user", "content": list(blocks)},
+            *then,
+        ]
+    }
+
+
+ANTHROPIC_REFUSED = [
+    ({"frobnicate": 1}, "frobnicate: Extra inputs are not permitted"),
+    ({"api_key": "sk-from-the-caller"}, "api_key: This parameter is not supported."),
+    (
+        {"mcp_servers": [{"type": "url", "url": "https://mcp.example", "name": "m"}]},
+        "mcp_servers: This parameter is not supported.",
+    ),
+    ({"container": "container_1"}, "container: This parameter is not supported."),
+    ({"thread": {"id": "thread_1"}}, "thread: This parameter is not supported."),
+    ({"max_tokens": None}, "max_tokens: Invalid value for this parameter."),
+    ({"max_tokens": 32000}, "max_tokens: Invalid value for this parameter."),
+    (
+        {"output_config": {"format": {"type": "json_schema", "schema": {}}}},
+        "output_config.format: This parameter is not supported.",
+    ),
+    (
+        {"output_config": {"effort": "extreme"}},
+        "output_config.effort: Invalid value for this parameter.",
+    ),
+    (
+        {"thinking": {"type": "enabled"}},
+        "thinking.budget_tokens: Invalid value for this parameter.",
+    ),
+    (
+        {"thinking": {"type": "adaptive", "display": "updates"}},
+        "thinking.display: Invalid value for this parameter.",
+    ),
+    (
+        {"context_management": {"edits": [{"type": "clear_tool_uses_20250919"}]}},
+        "context_management.edits.0.type: This parameter is not supported.",
+    ),
+    (
+        {"tools": [{"type": "web_search_20250305", "name": "web_search"}]},
+        "tools.0.type: This parameter is not supported.",
+    ),
+    (
+        {"tools": [{"name": "f", "input_schema": {}, "input_examples": [{}]}]},
+        "tools.0.input_examples: Extra inputs are not permitted",
+    ),
+    ({"tools": [{"name": "f"}]}, "tools.0.input_schema: Invalid value for this parameter."),
+    (
+        {"tools": CLAUDE_CODE_TOOLS, "tool_choice": {"type": "tool", "name": "Nope"}},
+        "tool_choice.name: Invalid value for this parameter.",
+    ),
+    (
+        {"stop_sequences": ["a", "b", "c", "d", "e"]},
+        "stop_sequences: Invalid value for this parameter.",
+    ),
+    (
+        {"model": NO_STOP, "stop_sequences": ["END"]},
+        "stop_sequences: This parameter is not supported.",
+    ),
+    (
+        {"messages": [{"role": "user", "content": [{"type": "document", "source": {}}]}]},
+        "messages.0.content.0.type: This parameter is not supported.",
+    ),
+    (
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "image/png",
+                                "data": "AAAA",
+                            },
+                        }
+                    ],
+                }
+            ]
+        },
+        "messages.0.content: This parameter is not supported.",
+    ),
+    (
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "file", "file_id": "file_1"}}
+                    ],
+                }
+            ]
+        },
+        "messages.0.content.0.source.type: This parameter is not supported.",
+    ),
+    (
+        # A tool reference would load a tool on demand; the route loads none (research D83).
+        _answered(
+            {
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "content": [{"type": "tool_reference", "tool_name": "mcp__probe__echo"}],
+            }
+        ),
+        "messages.2.content.0.content.0.type: This parameter is not supported.",
+    ),
+    (
+        _answered(
+            {
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {"type": "url", "url": "https://x.example/a.png"},
+                    }
+                ],
+            }
+        ),
+        "messages.2.content.0.content.0.type: This parameter is not supported.",
+    ),
+    (
+        _answered(
+            {"type": "text", "text": "Here."},
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"},
+        ),
+        "messages.2.content.1: Invalid value for this parameter.",
+    ),
+    (
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "t", "content": "x"}],
+                }
+            ]
+        },
+        "messages.0.content.0.tool_use_id: Invalid value for this parameter.",
+    ),
+    (
+        # A result answers a call of the closest preceding assistant message only.
+        _answered(
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"},
+            then=(
+                {"role": "assistant", "content": "Done."},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"}
+                    ],
+                },
+            ),
+        ),
+        "messages.4.content.0.tool_use_id: Invalid value for this parameter.",
+    ),
+    (
+        {
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "server_tool_use",
+                            "id": "srvtoolu_1",
+                            "name": "web_search",
+                            "input": {},
+                        }
+                    ],
+                }
+            ]
+        },
+        "messages.0.content.0.type: This parameter is not supported.",
+    ),
+    (
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "x",
+                            "citations": [{"type": "char_location"}],
+                        }
+                    ],
+                }
+            ]
+        },
+        "messages.0.content.0.citations: This parameter is not supported.",
+    ),
+    (
+        # A call that a program made on Anthropic's own service, not the model.
+        {
+            "messages": [
+                {"role": "user", "content": "Go."},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            **ANTHROPIC_TOOL_USE["content"][0],
+                            "caller": {
+                                "type": "code_execution_20250825",
+                                "tool_id": "srvtoolu_1",
+                            },
+                        }
+                    ],
+                },
+            ]
+        },
+        "messages.1.content.0.caller: This parameter is not supported.",
+    ),
+    (
+        {"messages": [{"role": "user", "content": "x", "name": "n"}]},
+        "messages.0.name: Extra inputs are not permitted",
+    ),
+    (
+        {"messages": [{"role": "system", "content": ""}]},
+        "messages.0.content: Invalid value for this parameter.",
+    ),
+    (
+        {"messages": [{"role": "tool", "content": "x"}]},
+        "messages.0.role: Invalid value for this parameter.",
+    ),
+]
+
+
+@pytest.mark.invariant("INV-INF-08", "INV-INF-11", "INV-INF-16")
+@pytest.mark.parametrize("fields,message", ANTHROPIC_REFUSED)
+def test_an_anthropic_parameter_the_route_cannot_honour_is_refused_by_name(
+    claude, fields, message
+):
+    _refusal(_message(claude, **fields), 400, "invalid_request_error", message)
+    assert _spent(claude) == (0, 0, 0, 0, 0)
+
+
+@pytest.mark.invariant("INV-INF-11", "INV-INF-16")
+def test_everything_a_message_accepts_without_applying_is_named(claude):
+    world = claude
+    response = _message(world, **CLAUDE_CODE_FIELDS)
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == (
+        "metadata,output_config.effort"
+    )
+    assert _response_events(response)[-1] == {"type": "message_stop"}
+    sent = world.provider.calls[0]
+    assert sent["tools"] == OFFERED
+    assert not {
+        "metadata",
+        "thinking",
+        "output_config",
+        "context_management",
+        "reasoning_effort",
+    } & set(sent)
+    # An effort is applied where the model takes one; the two highest ask for the most there is.
+    for effort, applied in (("low", "low"), ("xhigh", "high"), ("max", "high")):
+        taken = _message(world, model=NO_STOP, output_config={"effort": effort})
+        assert taken.status_code == 200
+        assert "X-ProjectDavid-Ignored-Params" not in taken.headers
+        assert world.provider.calls[-1]["reasoning_effort"] == applied
+    # The sampling controls and the hints are named, as on Chat Completions; so are a thinking
+    # budget, `strict`, eager input streaming, parallel tool use turned off and a system
+    # message's own effort, whose entry is never sent.
+    response = _message(
+        world,
+        temperature=0.2,
+        top_p=0.5,
+        top_k=40,
+        service_tier="auto",
+        cache_control={"type": "ephemeral"},
+        speed="fast",
+        thinking={"type": "enabled", "budget_tokens": 2048},
+        tools=[
+            {
+                "name": "f",
+                "input_schema": {"type": "object"},
+                "strict": True,
+                "eager_input_streaming": True,
+            }
+        ],
+        tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+        messages=[
+            {"role": "user", "content": "Hi."},
+            {"role": "system", "content": [], "output_config": {"effort": "low"}},
+        ],
+    )
+    assert response.status_code == 200
+    assert response.headers["X-ProjectDavid-Ignored-Params"] == (
+        "cache_control,eager_input_streaming,messages.output_config.effort,service_tier,"
+        "speed,strict,temperature,thinking.budget_tokens,"
+        "tool_choice.disable_parallel_tool_use,top_k,top_p"
+    )
+    assert world.provider.calls[-1]["messages"] == [{"role": "user", "content": "Hi."}]
+    # Thinking turned off is named: a model that reasons does so whatever it is told.
+    off = _message(world, thinking={"type": "disabled"})
+    assert off.headers["X-ProjectDavid-Ignored-Params"] == "thinking.type"
+    # Unset values change nothing and are not named.
+    quiet = _message(
+        world,
+        stop_sequences=[],
+        container=None,
+        mcp_servers=[],
+        thinking={"type": "adaptive"},
+        context_management={"edits": [{"type": "clear_thinking_20251015"}]},
+    )
+    assert quiet.status_code == 200
+    assert "X-ProjectDavid-Ignored-Params" not in quiet.headers
+
+
+@pytest.mark.invariant("INV-IAM-10", "INV-INF-09", "INV-INF-11", "INV-INF-12", "INV-INF-16")
+def test_a_messages_request_is_checked_and_refused_like_a_completion(
+    claude, monkeypatch
+):
+    world = claude
+    # The one key check: `x-api-key` or a bearer, the same key if both, a read-only key refused.
+    assert _message(world, headers=_auth(world.key)).status_code == 200
+    other = ApiKeyService(world.db).create_key(world.owner.id)[0]
+    read_only = ApiKeyService(world.db).create_key(world.owner.id, key_prefix="ro_")[0]
+    for headers in (
+        {},
+        {"x-api-key": "ea_unknown-key-0000000000000"},
+        {"x-api-key": world.key, "Authorization": f"Bearer {other}"},
+    ):
+        _refusal(
+            _message(world, headers=headers),
+            401,
+            "authentication_error",
+            "Invalid or inactive API Key.",
+        )
+    _refusal(
+        _message(world, headers={"x-api-key": read_only}),
+        403,
+        "permission_error",
+        "This API key is read-only.",
+    )
+    _refusal(
+        _message(world, model="bedrock/no.such-model"),
+        404,
+        "not_found_error",
+        "model: The model does not exist or you do not have access to it.",
+    )
+    assert _spent(world) == (1, 1, 1, 0, 1)
+    world.billing.credit = False
+    _refusal(_message(world), 402, "billing_error", "Insufficient credit for this request.")
+    assert _spent(world) == (2, 2, 1, 0, 1)
+    world.billing.credit = True
+    world.provider.status = 400
+    world.provider.error_body = _over_long(
+        f"This model's maximum context length is 262144 tokens. {CANARY}"
+    )
+    # Claude Code compacts its conversation on these words (research O37).
+    long = _message(world)
+    _refusal(
+        long,
+        400,
+        "invalid_request_error",
+        "prompt is too long: the messages and max_tokens exceed the model's context window",
+    )
+    assert CANARY not in long.text
+    assert _spent(world) == (3, 3, 1, 1, 2)
+    world.provider.status = 200
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_BODY_BYTES", "2048")
+    too_large = _message(world, messages=[{"role": "user", "content": "x" * 4096}])
+    _refusal(too_large, 413, "request_too_large", "The request body is too large.")
+    monkeypatch.delenv("OPENAI_COMPAT_MAX_BODY_BYTES")
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_MESSAGES", "2")
+    _refusal(
+        _message(world, messages=[{"role": "user", "content": "x"}] * 3),
+        400,
+        "invalid_request_error",
+        "messages: Invalid value for this parameter.",
+    )
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_TOOLS", "1")
+    # A deferred tool is never offered, so it does not count.
+    assert _message(world, tools=CLAUDE_CODE_TOOLS[1:]).status_code == 200
+    _refusal(
+        _message(world, tools=CLAUDE_CODE_TOOLS),
+        400,
+        "invalid_request_error",
+        "tools: Invalid value for this parameter.",
+    )
+    monkeypatch.setenv("OPENAI_COMPAT_MAX_IN_FLIGHT", "1")
+    world.counter.sets[f"openai_compat:in_flight:{world.owner.id}"] = {
+        "held-by-another-request": time.time()
+    }
+    busy = _message(world)
+    _refusal(
+        busy,
+        429,
+        "rate_limit_error",
+        "Too many completions in flight for this account.",
+    )
+    assert busy.headers["Retry-After"] == "2"
+    assert _spent(world) == (4, 4, 2, 1, 3)
+
+
+@pytest.mark.invariant("INV-INF-16")
+def test_the_dialect_is_mounted_only_when_switched_on_and_never_in_place_of_cores_own(
+    world, monkeypatch
+):
+    off = _message(world)
+    assert off.status_code == 404
+    monkeypatch.setenv("ANTHROPIC_COMPAT_ENABLED", "true")
+    assert _message(world).status_code == 200
+    # Core's own messages route still answers its own path: an Anthropic request there meets
+    # Core's own schema (a thread and a content), not a completion.
+    with _client() as client:
+        own = client.post(
+            "/v1/messages",
+            json={"model": MANAGED, "max_tokens": 16, "messages": OK_PROMPT},
+            headers={"X-API-Key": world.key},
+        )
+    assert own.status_code == 422
+    assert {"thread_id", "content"} <= {
+        error["loc"][-1] for error in own.json()["detail"]
+    }
+    assert _spent(world) == (1, 1, 1, 0, 1)
+
+
+@pytest.mark.invariant("INV-INF-10", "INV-INF-16")
+def test_the_messages_route_runs_nothing_and_stores_or_logs_no_text(claude, caplog):
+    world = claude
+    world.provider.frames = [
+        {
+            "id": "resp-1",
+            "object": "chat.completion.chunk",
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {
+                        "role": "assistant",
+                        "reasoning_content": f"thinking {CANARY}",
+                        "content": f"reply {CANARY}",
+                    },
+                }
+            ],
+        }
+    ] + _calls_reply(("Bash", json.dumps({"command": CANARY})))[1:]
+    messages = [
+        {"role": "user", "content": f"task {CANARY}"},
+        {
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_0",
+                    "name": "Bash",
+                    "input": {"command": CANARY},
+                }
+            ],
+        },
+        {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": "toolu_0", "content": CANARY}],
+        },
+    ]
+    caplog.set_level(logging.DEBUG)
+    for stream in (False, True):
+        response = _message(
+            world,
+            messages=messages,
+            system=f"system {CANARY}",
+            tools=CLAUDE_CODE_TOOLS,
+            thinking={"type": "adaptive", "display": "summarized"},
+            stream=stream,
+        )
+        assert response.status_code == 200
+        assert CANARY in response.text  # the caller gets the reply and the call
+    body = _message(
+        world,
+        messages=messages,
+        tools=CLAUDE_CODE_TOOLS,
+        thinking={"type": "adaptive", "display": "summarized"},
+    ).json()
+    kinds = [block["type"] for block in body["content"]]
+    assert kinds == ["thinking", "text", "tool_use"]  # returned, not run
+    assert CANARY not in caplog.text
+    assert "route=anthropic.messages" in caplog.text
+    world.db.expire_all()
+    for model in (Thread, Message, Run, Action):
+        assert world.db.query(model).count() == 0, model.__name__
+    for table in Base.metadata.sorted_tables:
+        for row in world.db.execute(table.select()).all():
+            assert CANARY not in repr(tuple(row)), table.name
+
+
+@pytest.mark.invariant("INV-INF-13", "INV-INF-16")
+def test_a_local_models_message_is_served_without_billing(claude, monkeypatch):
+    world = claude
+    monkeypatch.setenv("OPENAI_COMPAT_SOURCES", "local")
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps({"ollama/qwen3:8b": {}}))
+    world.local.frames = [
+        {
+            "message": {
+                "content": "",
+                "tool_calls": [
+                    {"function": {"name": "Bash", "arguments": {"command": "ls"}}}
+                ],
+            },
+            "done": True,
+            "done_reason": "stop",
+        }
+    ]
+    body = _message(world, model="ollama/qwen3:8b", tools=CLAUDE_CODE_TOOLS).json()
+    (call,) = body["content"]
+    assert (call["type"], call["name"], call["input"]) == (
+        "tool_use",
+        "Bash",
+        {"command": "ls"},
+    )
+    assert body["stop_reason"] == "tool_use"
+    # The deployment's own servers report no counts to the route.
+    assert body["usage"] == {
+        "input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 0,
+    }
+    assert world.local.calls[0]["args"][0] == [{"role": "user", "content": "Say hello."}]
+    assert world.billing.calls == [] and world.provider.calls == []
+    assert _attempts(world) == []
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-14", "INV-INF-16")
+def test_a_caller_who_leaves_a_message_never_cuts_the_managed_call_short(claude):
+    from src.api.entities_api.clients.unified_async_client import (
+        unfinished_managed_calls,
+    )
+
+    world = claude
+    slot = f"openai_compat:in_flight:{world.owner.id}"
+
+    async def leave():
+        gate = _held_reply(world, after=2)
+        streamed = await _leave_the_route(
+            world,
+            MESSAGES,
+            {
+                "model": MANAGED,
+                "max_tokens": 64,
+                "messages": OK_PROMPT,
+                "stream": True,
+            },
+        )
+        assert b"Hello" in streamed and b"message_stop" not in streamed
         await asyncio.sleep(0.05)
         assert world.billing.count("settle") == 0
         assert len(world.counter.sets[slot]) == 1
