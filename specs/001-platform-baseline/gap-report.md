@@ -2199,8 +2199,7 @@ a plane for the connections that only Core's own policy had guarded.
 ## What was verified and what was not
 
 - **Verified offline**: 1391 invariant test cases against the real production code (175 invariants,
-  17 contexts), 1600 required mutants (all killed, M-COD28-53 of the explorers reliably only on a
-  machine that is not busy: see below), registry checks for catalogue, markers, kill
+  17 contexts), 1600 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
   (519 seconds as an unprivileged user for the 2110 after the outbound gateway on 2026-12-20,
   while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous
@@ -2236,9 +2235,13 @@ a plane for the connections that only Core's own policy had guarded.
   mutants after the outbound gateway, 1599 of them killed in that run, as an unprivileged user with
   three jobs while the suite ran beside it for its first nine minutes and Core's unit tests and the
   platform's for a minute and a half, and the other one, M-COD28-53 of the explorers, killed in
-  each of three runs of its own: its test races with what that mutant leaves running, so beside
-  two busy loops it survived 1 of 10 runs on this head and 2 of 10 on the head before the
-  gateway, which makes the race the explorers' and not the gateway's;
+  each of three runs of its own: its test raced with what that mutant leaves running, so beside
+  two busy loops it survived 1 of 10 runs on that head and 2 of 10 on the head before the
+  gateway, which made the race the explorers' and not the gateway's; the test now checks in
+  which task the explorers' cleanup runs (the one that closes the stream, as the engine's close
+  does, and not the collector's or the loop's shutdown, where the mutant leaves it), and the
+  mutant was killed in 20 of 20 runs beside the same load, the test passing on the real code in
+  20 of 20;
   2220 seconds for the 1521
   mutants after the cache of anonymous downloads, all killed, as an unprivileged user with three
   jobs, while the suite ran beside it for its first nine minutes and Core's unit tests and the
