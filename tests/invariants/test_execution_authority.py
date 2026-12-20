@@ -549,6 +549,7 @@ def test_a_client_cannot_write_the_engines_bookkeeping_into_a_run(db, make):
 
     assert _reserved() == [
         "batfish_owner_user_id",
+        "coding_explorer",
         "delegated_model",
         "parent_action_id",
         "parent_run_id",

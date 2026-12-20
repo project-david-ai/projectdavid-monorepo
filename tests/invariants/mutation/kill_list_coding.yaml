@@ -172,8 +172,8 @@ mutants:
     invariant: INV-COD-04
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
     edits:
-      - find: "        if thread is None or thread.owner_id != run.user_id:\n            _deny_sandbox()\n        answer = {\n"
-        replace: "        if thread is None:\n            _deny_sandbox()\n        answer = {\n"
+      - find: "        if thread is None or thread.owner_id != run.user_id:\n            _deny_sandbox()\n        workspace_thread = run.thread_id\n"
+        replace: "        if thread is None:\n            _deny_sandbox()\n        workspace_thread = run.thread_id\n"
     tests: [test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one]
     rationale: A Run's call is admitted into the workspace of a thread that its owner does not own.
 
@@ -310,8 +310,8 @@ mutants:
     invariant: INV-COD-05
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "                    >= self.settings.sessions_per_owner\n"
-        replace: "                    > self.settings.sessions_per_owner\n"
+      - find: "                    and len(groups) >= self.settings.sessions_per_owner\n"
+        replace: "                    and len(groups) > self.settings.sessions_per_owner\n"
     tests: [test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older]
     rationale: An owner gets one session more than the deployment allows.
 
@@ -4390,3 +4390,951 @@ mutants:
         replace: "    frames = await coding_frames.follow(owner_id, run_id, after)\n"
     tests: [test_coding_agent.py::test_only_the_runs_owner_follows_its_stream]
     rationale: "A client that follows with the Last-Event-ID header, as SSE clients do, gets the whole stream again."
+
+  # ---------------------------------------------------------------- explorer sub-runs (spec 016 T081)
+  - id: M-COD28-01
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    if not isinstance(value, bool):\n        return TEXT_FIELD\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
+    rationale: "A declaration whose explore is not a boolean is taken when it is truthy."
+
+  - id: M-COD28-02
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    if explorers(environ) == 0:\n        return TEXT_OFF\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
+    rationale: "An Assistant declares explorers where the operator switched them off."
+
+  - id: M-COD28-03
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    if TOOL in function_names:\n        return TEXT_NAME_TAKEN\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
+    rationale: "An Assistant declares explorers beside a function of its own named explore."
+
+  - id: M-COD28-04
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    return min(\n        max(_number(\"CODING_EXPLORERS\", DEFAULT_EXPLORERS, environ), 0), MAX_EXPLORERS\n    )\n"
+        replace: "    return max(_number(\"CODING_EXPLORERS\", DEFAULT_EXPLORERS, environ), 0)\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs]
+    rationale: "The operator's number of explorers has no upper bound."
+
+  - id: M-COD28-05
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    return min(\n        max(_number(\"CODING_EXPLORERS\", DEFAULT_EXPLORERS, environ), 0), MAX_EXPLORERS\n    )\n"
+        replace: "    return min(_number(\"CODING_EXPLORERS\", DEFAULT_EXPLORERS, environ), MAX_EXPLORERS)\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs]
+    rationale: "A negative number of explorers is taken as it is."
+
+  - id: M-COD28-06
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    return min(\n        max(_number(\"CODING_EXPLORER_SECONDS\", DEFAULT_SECONDS, environ), MIN_SECONDS),\n        MAX_SECONDS,\n    )\n"
+        replace: "    return _number(\"CODING_EXPLORER_SECONDS\", DEFAULT_SECONDS, environ)\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs]
+    rationale: "An explorer's time is not held within its bounds."
+
+  - id: M-COD28-07
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    except ValueError:\n        return default\n"
+        replace: "    except ValueError:\n        return 0\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs]
+    rationale: "A setting that is not a number switches explorers off instead of meaning the default."
+
+  - id: M-COD28-08
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    if not isinstance(tasks, list) or not 1 <= len(tasks) <= count:\n"
+        replace: "    if not isinstance(tasks, list) or not 1 <= len(tasks):\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs, test_coding_agent.py::test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer]
+    rationale: "A call starts more explorers than the operator allows."
+
+  - id: M-COD28-09
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        if not isinstance(task, str) or not task.strip() or len(task) > MAX_TASK_CHARS:\n"
+        replace: "        if not isinstance(task, str) or not task.strip():\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs]
+    rationale: "A task of any length is taken."
+
+  - id: M-COD28-10
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        if not isinstance(task, str) or not task.strip() or len(task) > MAX_TASK_CHARS:\n"
+        replace: "        if not isinstance(task, str) or len(task) > MAX_TASK_CHARS:\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs]
+    rationale: "A blank task starts an explorer with nothing to do."
+
+  - id: M-COD28-11
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "                        \"maxItems\": count,\n"
+        replace: "                        \"maxItems\": MAX_EXPLORERS,\n"
+    tests: [test_coding_agent.py::test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers]
+    rationale: "The model is offered more tasks than the operator allows."
+
+  - id: M-COD28-12
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        meta_data=metadata(parent.run_id, parent.action_id, explorer.index),\n"
+        replace: "        meta_data={},\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer's Run is not bound to its parent, so it reads no workspace."
+
+  - id: M-COD28-13
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        trusted_metadata=True,\n"
+        replace: "        trusted_metadata=False,\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "The engine's own binding is refused like a client's, so no explorer starts."
+
+  - id: M-COD28-14
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    except asyncio.TimeoutError:\n        explorer.outcome = TIMED_OUT\n"
+        replace: "    except asyncio.TimeoutError:\n        explorer.outcome = FAILED\n"
+    tests: [test_coding_agent.py::test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers]
+    rationale: "An explorer that runs out of time is said to have failed."
+
+  - id: M-COD28-15
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    except Refused:\n        explorer.outcome = UNAVAILABLE\n"
+        replace: "    except Refused:\n        explorer.outcome = FAILED\n"
+    tests: [test_coding_agent.py::test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers]
+    rationale: "An explorer that the route refused is said to have failed rather than not started."
+
+  - id: M-COD28-16
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "                    text.clear()\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "What an explorer said before its calls joins its report."
+
+  - id: M-COD28-17
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        explorer.report = clean_report(\"\".join(text))\n"
+        replace: "        explorer.report = \"\".join(text)\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer's inline reasoning reaches its report."
+
+  - id: M-COD28-18
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "            await native_exec.cancel_execution_tree(explorer.run_id)\n"
+        replace: "            pass\n"
+    tests: [test_coding_agent.py::test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers, test_coding_agent.py::test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads]
+    rationale: "An explorer that is stopped goes on working."
+
+  - id: M-COD28-19
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "            await native_exec.delete_thread(explorer.thread_id, user_id=parent.owner_id)\n"
+        replace: "            pass\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers, test_coding_agent.py::test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads]
+    rationale: "An explorer's thread, which holds its task and report, is kept."
+
+  - id: M-COD28-20
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        if status is None:\n            return\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorer_whose_run_does_not_end_keeps_its_thread_and_assistant]
+    rationale: "An explorer's thread is deleted under a Run that still works."
+
+  - id: M-COD28-21
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        if explorer.outcome == COMPLETED and status != \"completed\":\n"
+        replace: "        if False:\n"
+    tests: [test_coding_agent.py::test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers]
+    rationale: "An explorer whose Run failed after its stream ended counts as completed with a report."
+
+  - id: M-COD28-22
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    explorer.ended = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "Explorers that all ended leave their Assistant in place."
+
+  - id: M-COD28-23
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    except asyncio.CancelledError:\n        explorer.outcome = CANCELLED\n        await asyncio.shield(_end(native_exec, parent, explorer))\n        raise\n"
+        replace: "    except asyncio.CancelledError:\n        explorer.outcome = CANCELLED\n        raise\n"
+    tests: [test_coding_agent.py::test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads]
+    rationale: "An explorer whose parent's stream closed goes on working and keeps its thread."
+
+  - id: M-COD28-24
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        message = await asyncio.shield(starting)\n"
+        replace: "        message = await starting\n"
+    tests: [test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same]
+    rationale: "An explorer's Run created as the stream closes is never learnt of, and is left behind."
+
+  - id: M-COD28-25
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        await asyncio.gather(starting, return_exceptions=True)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same]
+    rationale: "An explorer that is still being created is ended before its Run exists, and is left behind."
+
+  - id: M-COD28-26
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        return await asyncio.shield(creating)\n"
+        replace: "        return await creating\n"
+    tests: [test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same]
+    rationale: "An Assistant created as the request is cancelled is never learnt of, and is left behind."
+
+  - id: M-COD28-27
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "            await delete_assistant(native_exec, owner_id, created.id)\n"
+        replace: "            pass\n"
+    tests: [test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same]
+    rationale: "An Assistant created as the request is cancelled is left behind."
+
+  - id: M-COD28-28
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        tools=[{\"type\": \"coding\", \"mode\": \"plan\", \"environment\": environment}],\n"
+        replace: "        tools=[{\"type\": \"coding\", \"mode\": \"build\", \"environment\": environment}],\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer declares build mode instead of reading."
+
+  - id: M-COD28-29
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "            if response.status_code != 200:\n                raise Refused(\"The route refused the explorer's Run.\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "A refused explorer is read as an empty stream."
+
+  - id: M-COD28-30
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "                    if frame.get(\"type\") == \"error\":\n                        raise ValueError(\"The explorer's Run failed.\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "An explorer whose Run failed is read as one that answered."
+
+  - id: M-COD28-31
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    raise ValueError(\"The explorer's stream ended early.\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "A stream cut before its end is read as a complete report."
+
+  - id: M-COD28-32
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        headers={\"X-API-Key\": parent.core_key},\n"
+        replace: "        headers={},\n"
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "An explorer runs without its owner's key."
+
+  - id: M-COD28-33
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        trust_env=False,\n"
+        replace: "        trust_env=True,\n"
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "An explorer's request takes a proxy or credentials from the server's environment."
+
+  - id: M-COD28-34
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        follow_redirects=False,\n"
+        replace: "        follow_redirects=True,\n"
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "An explorer's request, with its owner's key, follows a redirect elsewhere."
+
+  - id: M-COD28-35
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "            \"POST\", \"/v1/completions\", json=dict(payload)\n"
+        replace: "            \"POST\", \"/v1/chat/completions\", json=dict(payload)\n"
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "An explorer is sent to another route than Core's own completions."
+
+  - id: M-COD28-36
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    if model.startswith(\"bedrock/\"):\n        return {}\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key, test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "A managed model's explorer forwards the request's key."
+
+  - id: M-COD28-37
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    if provider_key_id:\n        return {\"provider_key_id\": provider_key_id}\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key]
+    rationale: "A registered key is dropped, or sent as text where the request carried one."
+
+  - id: M-COD28-38
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    share = max(limit // max(count, 1), 1000)\n"
+        replace: "    share = limit\n"
+    tests: [test_coding_agent.py::test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out]
+    rationale: "One explorer's report takes the whole of a call's output."
+
+  - id: M-COD28-39
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    share = max(limit // max(count, 1), 1000)\n"
+        replace: "    share = max(limit // max(count, 1), 1)\n"
+    tests: [test_coding_agent.py::test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out]
+    rationale: "A report is cut below its floor when a call's output is small."
+
+  - id: M-COD28-40
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    return text[:limit] + \"\\n\" + TEXT_CUT.format(omitted=len(text) - limit)\n"
+        replace: "    return text[:limit]\n"
+    tests: [test_coding_agent.py::test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out]
+    rationale: "A cut report does not say that it was cut."
+
+  - id: M-COD28-41
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        if explorer.outcome == COMPLETED and explorer.report:\n"
+        replace: "        if explorer.outcome == COMPLETED:\n"
+    tests: [test_coding_agent.py::test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out]
+    rationale: "An explorer that completed without a report is said to report nothing."
+
+  - id: M-COD28-42
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    return getattr(action, \"tool_name\", None) == TOOL and declares_explorers(\n        getattr(run, \"tools\", None)\n    )\n"
+        replace: "    return getattr(action, \"tool_name\", None) == TOOL\n"
+    tests: [test_coding_agent.py::test_an_explore_call_is_never_a_clients_to_run_nor_an_owners_to_write]
+    rationale: "Another Run's own function named explore is taken from its client."
+
+  - id: M-COD28-43
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        and tool.get(FIELD) is True\n        for tool in tools\n"
+        replace: "        for tool in tools\n"
+    tests: [test_coding_agent.py::test_an_explore_call_is_never_a_clients_to_run_nor_an_owners_to_write]
+    rationale: "Every coding Run counts as declaring explorers."
+
+  - id: M-COD28-44
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    if not isinstance(entry, dict):\n        return {\"parent_run_id\": \"\", \"action_id\": \"\"}\n"
+        replace: "    if not isinstance(entry, dict):\n        return None\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "A Run whose binding is not valid is admitted as an ordinary Run."
+
+  - id: M-COD28-45
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    refusal = coding_explore.declaration_refusal(entry, function_names(tools), environ)\n    if refusal is not None:\n        return refusal\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
+    rationale: "The Assistant's routes take any explore field."
+
+  - id: M-COD28-46
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        result[coding_explore.FIELD] = True\n"
+        replace: "        pass\n"
+    tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them, test_coding_agent.py::test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers]
+    rationale: "A declaration of explorers is lost from the Run's snapshot."
+
+  - id: M-COD28-47
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    {\"type\", \"mode\", \"environment\", \"network\", \"allowed_hosts\", \"git\", \"explore\"}\n"
+        replace: "    {\"type\", \"mode\", \"environment\", \"network\", \"allowed_hosts\", \"git\"}\n"
+    tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
+    rationale: "A declaration of explorers is refused as an unknown field."
+
+  - id: M-COD28-48
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            *([coding_explore.instruction_line(explorers)] if explorers else []),\n"
+        replace: "            coding_explore.instruction_line(explorers),\n"
+    tests: [test_coding_agent.py::test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers]
+    rationale: "The instruction block tells a Run without explorers to call explore."
+
+  - id: M-COD28-49
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if explorers > 0:\n        # Explorer sub-runs (tasks T081): only for a Run that declares them.\n"
+        replace: "    if True:\n        # Explorer sub-runs (tasks T081): only for a Run that declares them.\n"
+    tests: [test_coding_agent.py::test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers]
+    rationale: "Explore is offered where the operator switched explorers off."
+
+  - id: M-COD28-50
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)\n        action = await self._native_exec.create_action(\n            tool_name=coding_explore.TOOL,\n"
+        replace: "        action = await self._native_exec.create_action(\n            tool_name=coding_explore.TOOL,\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "The Run waits for its call's answer while its explorers read, so none is admitted."
+
+  - id: M-COD28-51
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                (\n                    StatusEnum.completed.value\n                    if outcome == \"ok\"\n                    else StatusEnum.failed.value\n                ),\n"
+        replace: "                StatusEnum.completed.value,\n"
+    tests: [test_coding_agent.py::test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers]
+    rationale: "A call whose explorers all failed is recorded as completed."
+
+  - id: M-COD28-52
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                explorer.outcome == coding_explore.COMPLETED and explorer.report\n"
+        replace: "                explorer.outcome == coding_explore.COMPLETED\n"
+    tests: [test_coding_agent.py::test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers]
+    rationale: "A call whose explorers report nothing counts as answered."
+
+  - id: M-COD28-53
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        async with contextlib.aclosing(\n            self._explore(\n"
+        replace: "        async with contextlib.nullcontext(\n            self._explore(\n"
+    tests: [test_coding_agent.py::test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads]
+    rationale: "A stream that closes leaves the explorers working until they end by themselves."
+
+  - id: M-COD28-54
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                await coding_explore.delete_assistant(\n                    self._native_exec, owner_id, assistant.id\n                )\n"
+        replace: "                pass\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "The explorers' Assistant is kept after they all ended."
+
+  - id: M-COD28-55
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            if all(explorer.ended for explorer in explorers):\n"
+        replace: "            if True:\n"
+    tests: [test_coding_agent.py::test_an_explorer_whose_run_does_not_end_keeps_its_thread_and_assistant]
+    rationale: "The explorers' Assistant is deleted under an explorer that still works."
+
+  - id: M-COD28-56
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        seconds = coding_explore.explorer_seconds()\n"
+        replace: "        seconds = coding_explore.MAX_SECONDS\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer runs longer than the operator allows."
+
+  - id: M-COD28-57
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if harness is None or count == 0:\n"
+        replace: "        if harness is None:\n"
+    tests: [test_coding_agent.py::test_explorers_switched_off_since_the_run_began_answer_a_fixed_text]
+    rationale: "A Run whose explorers were switched off since it began is told its tasks are not valid."
+
+  - id: M-COD28-58
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    result=coding_explore.facts([], \"refused\", 0),\n"
+        replace: "                    result=coding_explore.facts([], \"failed\", 0),\n"
+    tests: [test_coding_agent.py::test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer]
+    rationale: "A call whose tasks are not valid is recorded as failed, not refused."
+
+  - id: M-COD28-59
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            model = (\n                model.strip()\n                if isinstance(model, str) and model.strip()\n                else str(run.model or \"\").strip()\n            )\n"
+        replace: "            model = str(run.model or \"\").strip()\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer runs with the Run's stored model, not the request's."
+
+  - id: M-COD28-60
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            coding[\"mode\"] != \"plan\"\n            or coding.get(\"network\") != \"none\"\n"
+        replace: "            coding.get(\"network\") != \"none\"\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer that declares build or approve mode is admitted to write."
+
+  - id: M-COD28-61
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            or coding.get(\"network\") != \"none\"\n            or coding.get(\"git\")\n"
+        replace: "            or coding.get(\"git\")\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer that declares network is admitted."
+
+  - id: M-COD28-62
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            or coding.get(\"git\")\n            or coding_explore.declared(coding)\n"
+        replace: "            or coding.get(\"git\")\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer that declares explorers of its own is admitted."
+
+  - id: M-COD28-63
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                or parent.user_id != run.user_id\n"
+        replace: ""
+      - find: "            workspace = db.get(Thread, parent.thread_id)\n            if workspace is None or workspace.owner_id != run.user_id:\n                _deny_sandbox()\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer of another owner reads a stranger's workspace."
+
+  - id: M-COD28-64
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                or not coding_explore.declared(parent_coding)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer is admitted on a Run that declares no explorers."
+
+  - id: M-COD28-65
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                or parent_coding.get(\"environment\") != coding[\"environment\"]\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer is admitted in another environment than its parent's."
+
+  - id: M-COD28-66
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                recorder.status_text(parent.status) != \"in_progress\"\n                or call is None\n"
+        replace: "                call is None\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer is admitted while its parent does not work."
+
+  - id: M-COD28-67
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                or call.run_id != parent.id\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer is admitted for another Run's call."
+
+  - id: M-COD28-68
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                or call.tool_name != coding_explore.TOOL\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer is admitted for a call of its parent that is not an explore call."
+
+  - id: M-COD28-69
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                or recorder.status_text(call.status)\n                in harness_vocabulary.TERMINAL_ACTION_STATUSES\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer is admitted after its call is over."
+
+  - id: M-COD28-70
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "                # The parent's call is over: the explorer's session ends with it.\n                return _close_session(run.id, attempt_id, \"cancelled\")\n"
+        replace: "                _deny_sandbox()\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer whose call is over is refused but its session is left open."
+
+  - id: M-COD28-71
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            workspace_thread = parent.thread_id\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open, test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer reads its own empty thread's workspace instead of its parent's."
+
+  - id: M-COD28-72
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "            answer[\"explorer\"] = {\"parent_run_id\": explorer[\"parent_run_id\"]}\n"
+        replace: "            pass\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open, test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer's session takes its parent's place, writable."
+
+  - id: M-COD28-73
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        explorer = coding_explore.binding(run)\n"
+        replace: "        explorer = None\n"
+    tests: [test_coding_agent.py::test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open]
+    rationale: "An explorer's Run is admitted as an ordinary Run on its own thread."
+
+  - id: M-COD28-74
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if admission.parent_run_id and (\n            admission.mode != \"plan\"\n"
+        replace: "        if False and (\n            admission.mode != \"plan\"\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "An explorer's admission that names build mode, network or git is run."
+
+  - id: M-COD28-75
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                if admission.parent_run_id and (\n                    sum(\n"
+        replace: "                if False and (\n                    sum(\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "One Run holds any number of explorer sessions."
+
+  - id: M-COD28-76
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            s.owner_id == owner_id and s.thread_id == thread_id\n            for s in self.live_sessions()\n"
+        replace: "            s.owner_id == owner_id and s.thread_id == thread_id and not s.parent_run_id\n            for s in self.live_sessions()\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "A workspace under an explorer's session counts as free."
+
+  - id: M-COD28-77
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if self.sessions.get(session.key) is session:\n            del self.sessions[session.key]\n"
+        replace: "        if self.sessions.get((session.owner_id, session.thread_id)) is session:\n            del self.sessions[(session.owner_id, session.thread_id)]\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "A closed explorer session stays among the service's sessions."
+
+  - id: M-COD28-78
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "            or answer[\"mode\"] != \"plan\"\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git]
+    rationale: "An explorer's admission in build mode is taken."
+
+  - id: M-COD28-79
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "            if key != \"egress_socket\" and not key.startswith(\"git_\")\n"
+        replace: "            if True\n"
+    tests: [test_coding_agent.py::test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git]
+    rationale: "An explorer keeps the egress socket and git that an answer names."
+
+  - id: M-COD28-80
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "        answer.update(parent_run_id=parent, network=\"none\", hosts=(), git=\"none\")\n"
+        replace: "        answer.update(parent_run_id=parent)\n"
+    tests: [test_coding_agent.py::test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git]
+    rationale: "An explorer takes the network and git that an answer names."
+
+  - id: M-COD28-81
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "            or not 0 < len(parent) <= 64\n"
+        replace: "            or not 0 < len(parent)\n"
+    tests: [test_coding_agent.py::test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git]
+    rationale: "A parent Run id of any length is taken."
+
+  - id: M-COD28-82
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "            or not parent.isprintable()\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git]
+    rationale: "A parent Run id with control characters is taken."
+
+  - id: M-COD28-83
+    invariant: INV-COD-28
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    explorer = result.get(\"explorer\")\n"
+        replace: "    explorer = None\n"
+    tests: [test_coding_agent.py::test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git]
+    rationale: "An explorer's admission is taken as its own Run's, with whatever the answer names."
+
+  - id: M-COD28-84
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        if user_id is not None and coding_explore.is_explore_call(action, action.run):\n            raise HTTPException(status_code=409, detail=coding_explore.TEXT_ENGINE_ONLY)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explore_call_is_never_a_clients_to_run_nor_an_owners_to_write]
+    rationale: "An owner writes or deletes an explore call's Action."
+
+  - id: M-COD28-85
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        if user_id is not None and coding_explore.is_explore_call(action, action.run):\n"
+        replace: "        if coding_explore.is_explore_call(action, action.run):\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "The engine's own write of an explore call is refused."
+
+  - id: M-COD28-86
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                if not coding_explore.is_explore_call(action, action.run)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explore_call_is_never_a_clients_to_run_nor_an_owners_to_write]
+    rationale: "An explore call is handed to the client's tool runner."
+
+  - id: M-COD28-87
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        and epoch_id is not None\n        and _declares_explorers(run)\n"
+        replace: "        and epoch_id is not None\n"
+    tests: [test_coding_agent.py::test_an_explore_call_is_never_a_clients_to_run_nor_an_owners_to_write]
+    rationale: "Another Run's own function named explore is recorded as an explore call."
+
+  - id: M-COD28-88
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    ][: v.CODING_EXPLORERS_MAX]\n"
+        replace: "    ]\n"
+    tests: [test_coding_agent.py::test_the_ledger_keeps_only_checked_facts_of_an_explore_call]
+    rationale: "The ledger counts more explorers than a call starts."
+
+  - id: M-COD28-89
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        \"outcome\": outcome if outcome in v.CODING_EXPLORE_OUTCOMES else \"failed\",\n"
+        replace: "        \"outcome\": outcome,\n"
+    tests: [test_coding_agent.py::test_the_ledger_keeps_only_checked_facts_of_an_explore_call]
+    rationale: "The ledger keeps an outcome that is not one of its words."
+
+  - id: M-COD28-90
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "            v.CODING_EXPLORE_FINISHED,\n"
+        replace: "            v.CODING_CALL_FINISHED,\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers, test_coding_agent.py::test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer]
+    rationale: "An explore call's end is recorded as a coding call's."
+
+  - id: M-COD28-91
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:\n"
+        replace: "    if isinstance(duration, int) and duration >= 0:\n"
+    tests: [test_coding_agent.py::test_the_ledger_keeps_only_checked_facts_of_an_explore_call]
+    rationale: "A flag is kept as a duration."
+
+  - id: M-COD28-92
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "            1 for explorer in explorers if explorer.get(\"outcome\") == \"completed\"\n"
+        replace: "            1 for explorer in explorers\n"
+    tests: [test_coding_agent.py::test_the_ledger_keeps_only_checked_facts_of_an_explore_call]
+    rationale: "Every explorer is counted as completed."
+
+  - id: M-COD28-93
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/vocabulary.py
+    edits:
+      - find: "CODING_EXPLORERS_MAX = 8\n"
+        replace: "CODING_EXPLORERS_MAX = 9\n"
+    tests: [test_coding_agent.py::test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs]
+    rationale: "The operator may start more explorers than the service holds for one Run."
+
+  - id: M-COD28-94
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/harness/vocabulary.py
+    edits:
+      - find: "CODING_EXPLORE_OUTCOMES = frozenset({\"ok\", \"refused\", \"failed\"})\n"
+        replace: "CODING_EXPLORE_OUTCOMES = frozenset({\"ok\", \"failed\"})\n"
+    tests: [test_coding_agent.py::test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer]
+    rationale: "A refused call is recorded as failed."
+
+  - id: M-COD28-95
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            \"explorers\",\n            \"explorers_completed\",\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers, test_coding_agent.py::test_the_ledger_keeps_only_checked_facts_of_an_explore_call]
+    rationale: "The ledger refuses an explore call's facts, so its end is not recorded."
+
+  - id: M-COD01-11
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            elif name == coding_explore.TOOL and coding_explore.declared(\n                getattr(self, \"_coding\", None)\n            ):\n"
+        replace: "            elif name == coding_explore.TOOL:\n"
+    tests: [test_coding_agent.py::test_a_run_that_does_not_declare_explorers_runs_none]
+    rationale: "A Run that does not declare explorers runs the platform's explore handler."
+
+  - id: M-COD01-12
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    names = CODING_TOOL_NAMES | ({coding_explore.TOOL} if explorers else set())\n"
+        replace: "    names = CODING_TOOL_NAMES | {coding_explore.TOOL}\n"
+    tests: [test_coding_agent.py::test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers]
+    rationale: "A Run without explorers loses its Assistant's own function named explore."
+
+  - id: M-COD01-13
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    names = CODING_TOOL_NAMES | ({coding_explore.TOOL} if explorers else set())\n"
+        replace: "    names = CODING_TOOL_NAMES\n"
+    tests: [test_coding_agent.py::test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers]
+    rationale: "A Run with explorers is offered two functions named explore."
+
+  - id: M-COD01-14
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    return coding_explore.explorers() if coding_explore.declared(coding) else 0\n"
+        replace: "    return coding_explore.explorers()\n"
+    tests: [test_coding_agent.py::test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers]
+    rationale: "A Run whose snapshot does not declare explorers is offered explore."
+
+  - id: M-COD05-09
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            return (self.owner_id, self.thread_id, self.run_id)\n"
+        replace: "            return (self.owner_id, self.thread_id)\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "An explorer's call takes its parent's writable session."
+
+  - id: M-COD05-10
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                group = admission.parent_run_id or admission.run_id\n"
+        replace: "                group = admission.run_id\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "An explorer counts as a Run of its own in its owner's limit."
+
+  - id: M-COD05-11
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "        return self.parent_run_id or self.run_id\n"
+        replace: "        return self.run_id\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "An explorer's session counts as a Run of its own in its owner's limit."
+
+  - id: M-COD05-12
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "            return (self.owner_id, self.thread_id, self.run_id)\n"
+        replace: "            return (self.owner_id, self.thread_id)\n"
+    tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
+    rationale: "An explorer's session takes its parent's place among the service's sessions."
+
+  - id: M-COD10-04
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        stored = {\"operation\": coding_explore.TOOL, \"tasks\": len(tasks or ())}\n"
+        replace: "        stored = {\"operation\": coding_explore.TOOL, \"tasks\": arguments.get(\"tasks\")}\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explore call's Action keeps its tasks."
+
+  - id: M-AUT03-12
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "        \"coding_explorer\",\n"
+        replace: ""
+    tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
+    rationale: "A client writes an explorer's binding into a Run and reads another Run's workspace."

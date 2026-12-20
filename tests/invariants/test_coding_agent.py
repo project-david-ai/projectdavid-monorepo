@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import importlib
 import json
 import logging
@@ -4385,3 +4386,1262 @@ def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_posit
             with pytest.raises(CodingConfigError) as refused:
                 coding_settings_from_env({setting: bad})
             assert bad not in str(refused.value)
+
+
+# --- INV-COD-28: explorer sub-runs, read-only helpers on the Run's own workspace ---------------
+
+from src.api.entities_api.services import coding_explore  # noqa: E402
+
+EXPLORING = {"type": "coding", "mode": "build", "explore": True}
+TASK_CANARY = "canary-task-3d71"
+REPORT_CANARY = "canary-report-c48e"
+CORE_KEY = "pd-owner-key-explorers"
+
+
+def _explore_bundle(db, make, *, mode="build"):
+    bundle = _bundle(db, make, mode=mode)
+    bundle.run.tools = [{**EXPLORING, "mode": mode}]
+    db.commit()
+    return bundle
+
+
+class _Explorers:
+    """Core's completions route as the engine's explorers reach it (``stream_run``).
+
+    Each explorer's Run streams what the test scripted for its number. A call that it makes is
+    first presented to Core's real admission, as the sandbox service does: an Action of the
+    explorer's Run under the explorer's own attempt, with the call's token claims. A Run that
+    streams to its end is completed first, as its engine does before the route ends.
+    """
+
+    def __init__(self, db, script):
+        self.db = db
+        self.script = script
+        self.started: list = []
+        self.admitted: dict = {}
+
+    @property
+    def requests(self) -> list:
+        """The explorers' requests in the order of their numbers (they start in parallel)."""
+        return sorted(self.started, key=lambda request: request.index)
+
+    def _explorer(self, run_id):
+        self.db.expire_all()
+        run = self.db.get(Run, run_id)
+        return run, run.meta_data[coding_explore.METADATA_KEY]
+
+    async def _admit_call(self, run_id):
+        from projectdavid_orm.enums import StatusEnum
+
+        from src.api.entities_api.services.actions_service import ActionService
+
+        opened = await open_session(run_id, budget=200)
+        _set(self.db, Run, run_id, status=StatusEnum.in_progress)
+        action = ActionService().create_action(
+            validator.ActionCreate(
+                tool_name="terminal",
+                run_id=run_id,
+                tool_call_id="call_explorer",
+                function_args={"operation": "command"},
+            ),
+            harness_epoch_id=opened.session.epoch_id,
+        )
+        return _admit(_claims(run_id, opened.session.epoch_id, action.id)), action.id
+
+    async def stream(self, parent, payload, seconds):
+        from projectdavid_orm.enums import StatusEnum
+
+        run, binding = self._explorer(payload["run_id"])
+        index = binding["index"]
+        self.started.append(
+            SimpleNamespace(
+                parent=parent, payload=dict(payload), seconds=seconds, index=index
+            )
+        )
+        for step in self.script.get(index, [("say", "Nothing found.")]):
+            kind = step[0]
+            if kind == "say":
+                yield {"type": "content", "content": step[1], "run_id": run.id}
+            elif kind == "call":
+                admitted, action_id = await self._admit_call(run.id)
+                self.admitted[index] = admitted
+                yield {
+                    "type": "coding_call",
+                    "run_id": run.id,
+                    "action_id": action_id,
+                    "tool": "terminal",
+                    "operation": "command",
+                    "command": step[1],
+                }
+            elif kind == "refused":
+                raise coding_explore.Refused("The route refused the explorer's Run.")
+            elif kind == "broken":
+                raise ValueError("The explorer's stream ended early.")
+            elif kind == "hang":
+                await asyncio.Event().wait()
+            elif kind == "run_failed":
+                # the stream ended, but the Run itself failed
+                _set(self.db, Run, run.id, status=StatusEnum.failed)
+                return
+        _set(self.db, Run, run.id, status=StatusEnum.completed)
+
+
+def _explore_play(db, bundle, script, explorers, monkeypatch, *, seconds=None, **play):
+    """Play ``script`` with the explorers' route replaced by ``explorers``."""
+    monkeypatch.setenv("ASSISTANTS_BASE_URL", "http://core.test/")
+    monkeypatch.setattr(coding_explore, "stream_run", explorers.stream)
+    if seconds is not None:
+        monkeypatch.setattr(
+            coding_explore, "explorer_seconds", lambda environ=None: seconds
+        )
+    return _play_with_key(db, bundle, script, **play)
+
+
+def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
+    """``_play`` with the owner's key on the request, as the completions route passes it;
+    ``close_after(frame)`` closes the stream after the frame for which it is true, and
+    ``on_task(task)`` is given the request's task, which a test may cancel as a server does
+    when its client goes away."""
+    attrs = {"script": list(script), "played": [], "on_turn": None}
+    engine = type("ScriptedEngine", (_engine_class(),), attrs)(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+    engine.stub_config = _AssistantConfig([EXPLORING])
+    frames: list = []
+
+    async def go():
+        if on_task is not None:
+            on_task(asyncio.current_task())
+        stream = engine.process_conversation(
+            bundle.thread.id,
+            None,
+            bundle.run.id,
+            bundle.assistant.id,
+            "bedrock/coder",
+            api_key="deployment-provider-key",
+            project_david_api_key=CORE_KEY,
+        )
+        try:
+            async for frame in stream:
+                frames.append(json.loads(frame))
+                if close_after is not None and close_after(frames[-1]):
+                    break
+        finally:
+            await stream.aclose()
+
+    try:
+        asyncio.run(go())
+    except asyncio.CancelledError:
+        if on_task is None:
+            raise
+    db.expire_all()
+    return frames, db.get(Run, bundle.run.id), engine
+
+
+def _explore_frames(frames):
+    return [f for f in frames if f.get("type") == "coding_explore"]
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them():
+    def refusal(entry, *functions, environ=None):
+        return coding_tool.declaration_refusal(
+            [entry, *[_function(name) for name in functions]],
+            agent_mode="autonomous",
+            environ={} if environ is None else environ,
+        )
+
+    assert refusal(EXPLORING) is None
+    assert coding_tool.declaration([EXPLORING]) == {
+        "mode": "build",
+        "environment": "standard",
+        "network": "none",
+        "explore": True,
+    }
+    for mode in ("plan", "approve"):
+        assert refusal({**EXPLORING, "mode": mode}) is None
+    left_out = {"type": "coding", "mode": "build", "explore": False}
+    assert refusal(left_out) is None
+    assert "explore" not in coding_tool.declaration([left_out])
+    for value in ("yes", 1, None, [True], {"on": True}):
+        assert refusal({**EXPLORING, "explore": value}) == coding_explore.TEXT_FIELD
+    # the operator's number switches them off, and a function of the Assistant cannot take
+    # the name; a declaration without explorers keeps the Assistant's own function
+    assert refusal(EXPLORING, environ={"CODING_EXPLORERS": "0"}) == (
+        coding_explore.TEXT_OFF
+    )
+    assert refusal(left_out, environ={"CODING_EXPLORERS": "0"}) is None
+    assert refusal(EXPLORING, "explore") == coding_explore.TEXT_NAME_TAKEN
+    assert refusal(left_out, "explore") is None
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs():
+    explorers, seconds = coding_explore.explorers, coding_explore.explorer_seconds
+    assert explorers({}) == 3
+    for raw, number in (("0", 0), ("1", 1), ("8", 8), ("9", 8), ("-2", 0), ("x", 3)):
+        assert explorers({"CODING_EXPLORERS": raw}) == number, raw
+    assert seconds({}) == 600
+    for raw, number in (("5", 60), ("120", 120), ("99999", 3600), ("ten", 600)):
+        assert seconds({"CODING_EXPLORER_SECONDS": raw}) == number, raw
+
+    tasks = coding_explore.tasks_of
+    assert tasks({"tasks": [" where is add? ", "x" * 4000]}, 2) == [
+        "where is add?",
+        "x" * 4000,
+    ]
+    for bad in ([], ["a", "b", "c"], [""], ["  "], [3], ["x" * 4001], "where", None):
+        assert tasks({"tasks": bad}, 2) is None, bad
+    assert tasks({}, 2) is None
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-01")
+def test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers(
+    db, make, monkeypatch
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    exploring = _explore_bundle(db, make)
+    plain = _bundle(db, make)
+    declared = coding_tool.run_declaration(exploring.run)
+    assert declared["explore"] is True
+
+    system = _context(db, exploring, coding=declared)[0]["content"]
+    offered = _offered({"content": system})
+    assert {"terminal", "file_editor", "explore"} <= set(offered)
+    tasks = offered["explore"]["parameters"]["properties"]["tasks"]
+    assert (tasks["minItems"], tasks["maxItems"], tasks["items"]["maxLength"]) == (
+        1,
+        3,
+        4000,
+    )
+    assert coding_explore.instruction_line(3) in system
+    # the deployment's number is the offer's, read as each context is built
+    monkeypatch.setenv("CODING_EXPLORERS", "5")
+    five = _offered(_context(db, exploring, coding=declared)[0])
+    assert five["explore"]["parameters"]["properties"]["tasks"]["maxItems"] == 5
+    monkeypatch.setenv("CODING_EXPLORERS", "0")
+    off = _context(db, exploring, coding=declared)[0]["content"]
+    assert "explore" not in _offered({"content": off})
+    assert "call explore" not in off
+    monkeypatch.delenv("CODING_EXPLORERS")
+    # a Run whose snapshot does not declare them is offered none
+    other = _context(db, plain, coding=coding_tool.run_declaration(plain.run))[0]
+    assert "explore" not in _offered(other)
+
+    # an Assistant's own function of that name stays its own unless the Run is offered ours
+    own = {
+        "type": "function",
+        "function": {"name": "explore", "description": "the Assistant's own"},
+    }
+    content = "Be brief.\ntools:\n" + json.dumps([own])
+    kept = coding_tool.extend_system_message(
+        content, coding_tool.run_declaration(plain.run)
+    )
+    assert _offered({"content": kept})["explore"]["description"] == "the Assistant's own"
+    extended = coding_tool.extend_system_message(content, declared)
+    listed = json.loads(extended.rsplit("tools:\n", 1)[1].splitlines()[0])
+    assert [tool["function"]["name"] for tool in listed].count("explore") == 1
+    replaced = _offered({"content": extended})
+    assert replaced["explore"]["description"].startswith("Send read-only explorers")
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-10")
+def test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(
+        db,
+        {
+            1: [
+                ("say", "Looking."),
+                ("call", "rg -n 'def add'"),
+                ("say", f"<think>scratch</think>add is in calc.py:1 {REPORT_CANARY}"),
+            ],
+            2: [("call", "git log --oneline"), ("say", "No test covers add.")],
+        },
+    )
+    tasks = [f"Where is add defined? {TASK_CANARY}", "Which test covers add?"]
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": tasks}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert _status(run) == "completed"
+    (action,) = db.query(Action).filter(Action.run_id == run.id).all()
+
+    # one explorer per task: a Run of the same owner, on a thread of its own, through Core's
+    # own route with the owner's key and the Run's model; a managed model forwards no key
+    first, second = explorers.requests
+    assert [r.parent.core_key for r in explorers.requests] == [CORE_KEY, CORE_KEY]
+    assert {r.parent.base_url for r in explorers.requests} == {"http://core.test"}
+    assert {r.parent.run_id for r in explorers.requests} == {run.id}
+    assert {r.parent.action_id for r in explorers.requests} == {action.id}
+    assert {r.seconds for r in explorers.requests} == {600}
+    for request in explorers.requests:
+        assert set(request.payload) == {
+            "model",
+            "thread_id",
+            "message_id",
+            "run_id",
+            "assistant_id",
+            "stream",
+        }
+        assert request.payload["model"] == "bedrock/coder"
+        assert request.payload["stream"] is True
+    runs = [db.get(Run, r.payload["run_id"]) for r in explorers.requests]
+    assert [r.user_id for r in runs] == [bundle.owner.id, bundle.owner.id]
+    assert len({r.thread_id for r in runs} | {bundle.thread.id}) == 3
+    assert [r.meta_data[coding_explore.METADATA_KEY] for r in runs] == [
+        {"parent_run_id": run.id, "action_id": action.id, "index": 1},
+        {"parent_run_id": run.id, "action_id": action.id, "index": 2},
+    ]
+    # each explorer declares the coding tool in plan mode with the Run's environment
+    for explorer in runs:
+        assert coding_tool.run_declaration(explorer) == {
+            "mode": "plan",
+            "environment": "standard",
+            "network": "none",
+        }
+
+    # Core admitted each explorer's call on the Run's own workspace, read-only, apart
+    for index, explorer in ((1, runs[0]), (2, runs[1])):
+        admitted = explorers.admitted[index]
+        assert admitted["thread_id"] == bundle.thread.id
+        assert admitted["run_id"] == explorer.id
+        assert admitted["mode"] == "plan"
+        assert admitted["egress"] == {"network": "none"}
+        assert admitted["explorer"] == {"parent_run_id": run.id}
+        assert "git" not in admitted
+
+    # the stream: the call, each explorer's start, calls and end, and the call's end
+    seen = _explore_frames(frames)
+    assert [f["event"] for f in seen][0] == "started" and seen[0]["tasks"] == 2
+    assert seen[-1]["event"] == "finished" and seen[-1]["outcome"] == "ok"
+    assert seen[-1]["explorers"] == [
+        {"explorer": 1, "outcome": "completed"},
+        {"explorer": 2, "outcome": "completed"},
+    ]
+    started = {f["explorer"]: f["explorer_run_id"] for f in seen if f["event"] == "explorer_started"}
+    assert started == {1: runs[0].id, 2: runs[1].id}
+    calls = sorted(
+        (f["explorer"], f["tool"], f["operation"], f["command"])
+        for f in seen
+        if f["event"] == "explorer_call"
+    )
+    assert calls == [
+        (1, "terminal", "command", "rg -n 'def add'"),
+        (2, "terminal", "command", "git log --oneline"),
+    ]
+    reports = f"add is in calc.py:1 {REPORT_CANARY}", "No test covers add."
+    ended = {f["explorer"]: f for f in seen if f["event"] == "explorer_finished"}
+    assert {i: (f["outcome"], f["report_chars"]) for i, f in ended.items()} == {
+        1: ("completed", len(reports[0])),
+        2: ("completed", len(reports[1])),
+    }
+    assert {f["run_id"] for f in seen} == {run.id}
+    assert {f["action_id"] for f in seen} == {action.id}
+
+    # the model is told each explorer's last answer, without its reasoning
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == [
+        "Explorer 1 of 2 reports:\n"
+        + reports[0]
+        + "\n\nExplorer 2 of 2 reports:\n"
+        + reports[1]
+    ]
+
+    # the call's record keeps facts: the number of tasks, the explorers' Runs and outcomes
+    assert action.tool_name == "explore" and action.status == "completed"
+    assert action.function_args == {"operation": "explore", "tasks": 2}
+    assert action.result["outcome"] == "ok"
+    assert action.result["explorers"] == [
+        {"run_id": runs[0].id, "outcome": "completed", "report_chars": len(reports[0])},
+        {"run_id": runs[1].id, "outcome": "completed", "report_chars": len(reports[1])},
+    ]
+    (recorded,) = [
+        e for e in _events(db, run.id) if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+    assert recorded.action_id_snapshot == action.id
+    details = dict(recorded.details)
+    assert isinstance(details.pop("duration_ms"), int)
+    assert details == {
+        "turn": action.turn_index,
+        "outcome": "ok",
+        "explorers": 2,
+        "explorers_completed": 2,
+    }
+    # no task is kept anywhere, and a report only in the answer that the model is told: the
+    # explorers' threads and their Assistant are gone once their Runs ended
+    stored = _stored(db)
+    assert TASK_CANARY not in stored
+    assert stored.count(REPORT_CANARY) == 1 and REPORT_CANARY in told[0]
+    assert [_status(r) for r in (db.get(Run, x.id) for x in runs)] == [
+        "completed",
+        "completed",
+    ]
+    from projectdavid_orm import Assistant, Thread
+
+    assert db.get(Thread, runs[0].thread_id) is None
+    assert db.get(Thread, runs[1].thread_id) is None
+    explorer_assistant = db.get(Assistant, runs[0].assistant_id)
+    assert explorer_assistant is None or explorer_assistant.deleted_at is not None
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.setenv("CODING_EXPLORERS", "4")
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(
+        db,
+        {
+            1: [("say", "Found it.")],
+            2: [("refused",)],
+            3: [("say", "Half"), ("broken",)],
+            4: [("hang",)],
+        },
+    )
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b", "c", "d"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+        seconds=1,
+    )
+    (action,) = db.query(Action).filter(Action.run_id == run.id).all()
+    outcomes = [e["outcome"] for e in action.result["explorers"]]
+    assert outcomes == ["completed", "unavailable", "failed", "timed_out"]
+    (told,) = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told.split("\n\n") == [
+        "Explorer 1 of 4 reports:\nFound it.",
+        "Explorer 2 of 4 could not start.",
+        "Explorer 3 of 4 ended without a report.",
+        "Explorer 4 of 4 did not finish within 1 seconds.",
+    ]
+    assert action.status == "completed" and action.result["outcome"] == "ok"
+    # the explorers that did not finish were stopped: their Runs ended, their threads went
+    assert [request.index for request in explorers.requests] == [1, 2, 3, 4]
+    for request in explorers.requests[1:]:
+        explorer = db.get(Run, request.payload["run_id"])
+        assert _status(explorer) == "cancelled"
+    from projectdavid_orm import Thread
+
+    for request in explorers.requests:
+        assert db.get(Thread, request.payload["thread_id"]) is None
+
+    # when no explorer reports, the call failed: the model is told each one's end (a Run that
+    # failed after its stream ended reports nothing)
+    again = _explore_bundle(db, make)
+    nothing = _Explorers(
+        db, {1: [("refused",)], 2: [], 3: [("say", "Partial"), ("run_failed",)]}
+    )
+    _explore_play(
+        db,
+        again,
+        [("call", "explore", {"tasks": ["a", "b", "c"]}), ("answer",)],
+        nothing,
+        monkeypatch,
+    )
+    (failed,) = db.query(Action).filter(Action.run_id == again.run.id).all()
+    assert failed.status == "failed" and failed.result["outcome"] == "failed"
+    assert [m.content for m in _tool_messages(db, again.thread.id)] == [
+        "Explorer 1 of 3 could not start.\n\n"
+        "Explorer 2 of 3 completed without a report.\n\n"
+        "Explorer 3 of 3 ended without a report."
+    ]
+    (recorded,) = [
+        e
+        for e in _events(db, again.run.id)
+        if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+    assert recorded.details["outcome"] == "failed"
+    assert (recorded.details["explorers"], recorded.details["explorers_completed"]) == (
+        3,
+        1,
+    )
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.parametrize(
+    "arguments", [{"tasks": []}, {"tasks": ["a", "b", "c", "d"]}, {"tasks": [7]}, {}]
+)
+def test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer(
+    db, make, sandbox, no_pause, monkeypatch, arguments
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {})
+    frames, run, engine = _explore_play(
+        db, bundle, [("call", "explore", arguments), ("answer",)], explorers, monkeypatch
+    )
+    assert explorers.requests == []
+    assert [f["event"] for f in _explore_frames(frames)] == ["refused"]
+    (action,) = db.query(Action).filter(Action.run_id == run.id).all()
+    assert action.function_args == {"operation": "explore", "tasks": 0}
+    assert action.status == "completed" and action.result["outcome"] == "refused"
+    assert [m.content for m in _tool_messages(db, bundle.thread.id)] == [
+        coding_explore.TEXT_TASKS.format(count=3)
+    ]
+    (recorded,) = [
+        e for e in _events(db, run.id) if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+    assert recorded.details["outcome"] == "refused"
+    assert (recorded.details["explorers"], recorded.details["explorers_completed"]) == (
+        0,
+        0,
+    )
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_explorers_switched_off_since_the_run_began_answer_a_fixed_text(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {})
+    monkeypatch.setenv("CODING_EXPLORERS", "0")
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": [TASK_CANARY]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert explorers.requests == [] and _explore_frames(frames) == []
+    assert [m.content for m in _tool_messages(db, bundle.thread.id)] == [
+        coding_explore.TEXT_UNAVAILABLE
+    ]
+    assert TASK_CANARY not in _stored(db)
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-01")
+def test_a_run_that_does_not_declare_explorers_runs_none(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    bundle = _bundle(db, make)
+    explorers = _Explorers(db, {})
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": [TASK_CANARY]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    # the name is not the coding tool's for this Run: no handler of the platform runs it, and
+    # the Assistant, which does not declare such a function, is told so
+    assert explorers.requests == [] and _explore_frames(frames) == []
+    (told,) = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told != coding_explore.TEXT_UNAVAILABLE
+    assert "'explore' is not available" in told
+    assert not db.query(Action).filter(Action.tool_name == "explore").all()
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(
+        db, {1: [("call", "rg -n add"), ("hang",)], 2: [("call", "ls"), ("hang",)]}
+    )
+    calling: set = set()
+
+    def both_call(frame):
+        # closed once both explorers work, each in a call (they start in parallel)
+        if frame.get("event") == "explorer_call":
+            calling.add(frame["explorer"])
+        return calling == {1, 2}
+
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+        close_after=both_call,
+    )
+    assert _status(run) == "cancelled"
+    from projectdavid_orm import Thread
+
+    assert len(explorers.requests) == 2
+    for request in explorers.requests:
+        assert _status(db.get(Run, request.payload["run_id"])) == "cancelled"
+        assert db.get(Thread, request.payload["thread_id"]) is None
+    assert _explorer_assistants(db, bundle.owner.id) == []
+
+
+def _explorer_runs(db, parent_run_id):
+    """The explorers' Runs of a parent Run, by their numbers."""
+    db.expire_all()
+    found = [
+        run
+        for run in db.query(Run).all()
+        if isinstance(run.meta_data, dict)
+        and isinstance(run.meta_data.get(coding_explore.METADATA_KEY), dict)
+        and run.meta_data[coding_explore.METADATA_KEY].get("parent_run_id")
+        == parent_run_id
+    ]
+    return sorted(
+        found, key=lambda run: run.meta_data[coding_explore.METADATA_KEY]["index"]
+    )
+
+
+def _explorer_assistants(db, owner_id):
+    """An owner's explorers' Assistants that are still in place."""
+    from projectdavid_orm import Assistant
+
+    db.expire_all()
+    return [
+        assistant.id
+        for assistant in db.query(Assistant).filter(Assistant.owner_id == owner_id)
+        if assistant.name == coding_explore.ASSISTANT_NAME
+        and assistant.deleted_at is None
+    ]
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from projectdavid_orm import Thread
+
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    script = [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)]
+    # an explorer whose Run is being created as the stream closes: the Run exists before
+    # the engine learns its id, and is cancelled and its thread deleted all the same
+    closing = asyncio.Event()
+    create_run = NativeExecutionService.create_run
+
+    async def slow_run(self, *args, **kwargs):
+        created = await create_run(self, *args, **kwargs)
+        meta = kwargs.get("meta_data") or {}
+        if (meta.get(coding_explore.METADATA_KEY) or {}).get("index") == 2:
+            await asyncio.wait_for(closing.wait(), 10)
+            await asyncio.sleep(0.2)
+        return created
+
+    def close(frame):
+        if frame.get("event") == "explorer_call":
+            closing.set()
+            return True
+        return False
+
+    monkeypatch.setattr(NativeExecutionService, "create_run", slow_run)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {1: [("call", "rg -n add"), ("hang",)]})
+    _explore_play(db, bundle, script, explorers, monkeypatch, close_after=close)
+    runs = _explorer_runs(db, bundle.run.id)
+    assert [run.meta_data[coding_explore.METADATA_KEY]["index"] for run in runs] == [
+        1,
+        2,
+    ]
+    assert len(explorers.requests) == 1
+    for run in runs:
+        assert _status(run) == "cancelled"
+        assert db.get(Thread, run.thread_id) is None
+    assert _explorer_assistants(db, bundle.owner.id) == []
+
+    # the call's Assistant, being created as the request is cancelled, is deleted once it
+    # exists
+    monkeypatch.setattr(NativeExecutionService, "create_run", create_run)
+    tasks: list = []
+    create_assistant = NativeExecutionService.create_assistant
+
+    async def slow_assistant(self, *args, **kwargs):
+        created = await create_assistant(self, *args, **kwargs)
+        if kwargs.get("name") == coding_explore.ASSISTANT_NAME:
+            tasks[0].cancel()
+            await asyncio.sleep(0.2)
+        return created
+
+    monkeypatch.setattr(NativeExecutionService, "create_assistant", slow_assistant)
+    again = _explore_bundle(db, make)
+    _explore_play(db, again, script, _Explorers(db, {}), monkeypatch, on_task=tasks.append)
+    assert _explorer_runs(db, again.run.id) == []
+    assert _explorer_assistants(db, again.owner.id) == []
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explorer_whose_run_does_not_end_keeps_its_thread_and_assistant(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from projectdavid_orm import Thread
+
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    cancel = NativeExecutionService.cancel_execution_tree
+
+    async def unreached(self, run_id):
+        # a stop that does not reach an explorer's Run (its worker gone, say)
+        if run_id == bundle.run.id:
+            await cancel(self, run_id)
+
+    monkeypatch.setattr(NativeExecutionService, "cancel_execution_tree", unreached)
+    monkeypatch.setattr(coding_explore, "SETTLE_SECONDS", 0.2)
+    explorers = _Explorers(
+        db, {1: [("say", "Found it.")], 2: [("call", "ls"), ("hang",)]}
+    )
+    _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+        seconds=1,
+    )
+    (action,) = db.query(Action).filter(Action.run_id == bundle.run.id).all()
+    outcomes = [e["outcome"] for e in action.result["explorers"]]
+    assert outcomes == ["completed", "timed_out"]
+    # the explorer whose Run ended has its thread deleted; nothing is deleted under a Run that
+    # still works: its thread, and the Assistant that it runs with, stay in place
+    first, second = explorers.requests
+    assert db.get(Thread, first.payload["thread_id"]) is None
+    assert _status(db.get(Run, second.payload["run_id"])) == "in_progress"
+    assert db.get(Thread, second.payload["thread_id"]) is not None
+    assert _explorer_assistants(db, bundle.owner.id) == [second.payload["assistant_id"]]
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-05")
+def test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open(
+    db, make, monkeypatch
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services.actions_service import ActionService
+
+    parent = _admission_bundle(db, make)
+    _set(db, Run, parent.run.id, tools=[EXPLORING])
+    call = _open_action(parent, parent.session, "explore", "call_explore")
+
+    def explorer(binding=None, tools=None, owner=None):
+        owner = owner or parent.owner
+        thread = make.thread(owner)
+        assistant = make.assistant(owner)
+        row = make.run(owner, thread, assistant, agent_mode="autonomous")
+        meta = {
+            coding_explore.METADATA_KEY: (
+                {"parent_run_id": parent.run.id, "action_id": call.id, "index": 1}
+                if binding is None
+                else binding
+            )
+        }
+        _set(
+            db,
+            Run,
+            row.id,
+            tools=tools or [{"type": "coding", "mode": "plan"}],
+            meta_data=meta,
+            status=StatusEnum.in_progress,
+        )
+        opened = asyncio.run(open_session(row.id, budget=200))
+        own = ActionService().create_action(
+            validator.ActionCreate(
+                tool_name="terminal",
+                run_id=row.id,
+                tool_call_id="call_x",
+                function_args={"operation": "command"},
+            ),
+            harness_epoch_id=opened.session.epoch_id,
+        )
+        return SimpleNamespace(
+            run=row,
+            thread=thread,
+            claims=_claims(row.id, opened.session.epoch_id, own.id),
+        )
+
+    found = explorer()
+    assert _admit(found.claims) == {
+        "owner_id": parent.owner.id,
+        "thread_id": parent.thread.id,
+        "run_id": found.run.id,
+        "attempt_id": found.claims["attempt_id"],
+        "action_id": found.claims["action_id"],
+        "mode": "plan",
+        "environment": "standard",
+        "egress": {"network": "none"},
+        "explorer": {"parent_run_id": parent.run.id},
+    }
+
+    # an explorer reads: any other declaration of its own is refused
+    for tools in (
+        [{"type": "coding", "mode": "build"}],
+        [{"type": "coding", "mode": "approve"}],
+        [{"type": "coding", "mode": "plan", "network": "allowlist"}],
+        [{"type": "coding", "mode": "plan", "explore": True}],
+    ):
+        assert _admit(explorer(tools=tools).claims) == ("denied", 403), tools
+    # plan mode never carries git: a snapshot that names it gets none
+    named = _admit(explorer(tools=[{"type": "coding", "mode": "plan", "git": "push"}]).claims)
+    assert named["mode"] == "plan" and "git" not in named
+    # it is bound to a Run of its own owner that declares explorers, in its environment
+    stranger = make.user()
+    assert _admit(explorer(owner=stranger).claims) == ("denied", 403)
+    for binding in (
+        "run",
+        {"parent_run_id": "", "action_id": call.id},
+        {"parent_run_id": "run_missing", "action_id": call.id},
+        {"parent_run_id": parent.run.id * 3, "action_id": call.id},
+    ):
+        assert _admit(explorer(binding=binding).claims) == ("denied", 403), binding
+    other_environment = explorer(
+        tools=[{"type": "coding", "mode": "plan", "environment": "other"}]
+    )
+    assert _admit(other_environment.claims) == ("denied", 403)
+    itself = explorer()
+    _set(
+        db,
+        Run,
+        itself.run.id,
+        meta_data={
+            coding_explore.METADATA_KEY: {
+                "parent_run_id": itself.run.id,
+                "action_id": call.id,
+                "index": 1,
+            }
+        },
+    )
+    assert _admit(itself.claims) == ("denied", 403)
+    _set(db, Run, parent.run.id, tools=[{"type": "coding", "mode": "build"}])
+    assert _admit(explorer().claims) == ("denied", 403)
+    _set(db, Run, parent.run.id, tools=[EXPLORING])
+
+    # only while the parent works and its call is open: then the explorer's session closes
+    other_call = _open_action(parent, parent.session, "terminal", "call_t")
+    wrong_call = explorer(
+        binding={"parent_run_id": parent.run.id, "action_id": other_call.id}
+    )
+    assert _admit(wrong_call.claims) == (
+        "closed",
+        {
+            "run_id": wrong_call.run.id,
+            "attempt_id": wrong_call.claims["attempt_id"],
+            "reason": "cancelled",
+        },
+    )
+    elsewhere = _admission_bundle(db, make)
+    _set(db, Run, elsewhere.run.id, tools=[EXPLORING])
+    foreign_call = _open_action(elsewhere, elsewhere.session, "explore", "call_e")
+    borrowed = explorer(
+        binding={"parent_run_id": parent.run.id, "action_id": foreign_call.id}
+    )
+    assert _admit(borrowed.claims)[0] == "closed"
+    _set(db, Run, parent.run.id, status=StatusEnum.pending_action)
+    closed = _admit(found.claims)
+    assert closed[0] == "closed" and closed[1]["reason"] == "cancelled"
+    _set(db, Run, parent.run.id, status=StatusEnum.in_progress)
+    assert _admit(found.claims)["mode"] == "plan"
+    ActionService().update_action_status(
+        call.id,
+        validator.ActionUpdate(status="completed", result={"operation": "explore"}),
+        harness_epoch_id=parent.session.epoch_id,
+    )
+    closed = _admit(found.claims)
+    assert closed[0] == "closed" and closed[1]["reason"] == "cancelled"
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explore_call_is_never_a_clients_to_run_nor_an_owners_to_write(db, make):
+    from src.api.entities_api.services.actions_service import ActionService
+
+    service = ActionService()
+    exploring = _admission_bundle(db, make)
+    _set(db, Run, exploring.run.id, tools=[EXPLORING])
+    call = _open_action(exploring, exploring.session, "explore", "call_explore")
+    owner = exploring.owner.id
+    assert service.get_pending_actions(exploring.run.id, user_id=owner) == []
+    update = validator.ActionUpdate(status="completed", result={"outcome": "ok"})
+    assert answer(service.update_action_status, call.id, update, user_id=owner) == (
+        409,
+        coding_explore.TEXT_ENGINE_ONLY,
+    )
+    assert answer(service.delete_action, call.id, user_id=owner) == (
+        409,
+        coding_explore.TEXT_ENGINE_ONLY,
+    )
+
+    # another Run's ``explore`` is its Assistant's own function: its client runs it as before
+    plain = _admission_bundle(db, make)
+    own = _open_action(plain, plain.session, "explore", "call_own")
+    listed = service.get_pending_actions(plain.run.id, user_id=plain.owner.id)
+    assert [a["action_id"] for a in listed] == [own.id]
+    written = service.update_action_status(
+        own.id,
+        validator.ActionUpdate(status="completed", result={"answer": 42}),
+        user_id=plain.owner.id,
+    )
+    assert written.status == "completed"
+    engine_written = _open_action(plain, plain.session, "explore", "call_own_2")
+    service.update_action_status(
+        engine_written.id,
+        validator.ActionUpdate(
+            status="completed",
+            result={"outcome": "ok", "explorers": [{"outcome": "completed"}]},
+        ),
+        harness_epoch_id=plain.session.epoch_id,
+    )
+    assert not [
+        e
+        for e in _events(db, plain.run.id)
+        if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_the_ledger_keeps_only_checked_facts_of_an_explore_call():
+    from src.api.entities_api.harness import hooks
+
+    action = SimpleNamespace(
+        turn_index=4,
+        result={
+            "operation": "explore",
+            "outcome": "ok",
+            "duration_ms": 1200,
+            "explorers": [
+                {"run_id": "run_abc", "outcome": "completed", "report_chars": 10},
+                {"run_id": f"run {REPORT_CANARY}!", "outcome": TASK_CANARY},
+                "not an explorer",
+                *[{"run_id": f"run_{n}", "outcome": "failed"} for n in range(10)],
+            ],
+        },
+    )
+    facts = hooks.coding_explore_facts(action)
+    # counts only, of at most the most explorers that a call starts
+    assert facts == {
+        "turn": 4,
+        "outcome": "ok",
+        "explorers": v.CODING_EXPLORERS_MAX,
+        "explorers_completed": 1,
+        "duration_ms": 1200,
+    }
+    assert REPORT_CANARY not in json.dumps(facts) and TASK_CANARY not in json.dumps(facts)
+    bad = hooks.coding_explore_facts(
+        SimpleNamespace(
+            turn_index=None,
+            result={"outcome": "maybe", "duration_ms": -1, "explorers": "all"},
+        )
+    )
+    assert bad == {
+        "turn": 0,
+        "outcome": "failed",
+        "explorers": 0,
+        "explorers_completed": 0,
+    }
+    for duration in (True, 1.5, "9"):
+        flagged = hooks.coding_explore_facts(
+            SimpleNamespace(turn_index=1, result={"duration_ms": duration})
+        )
+        assert "duration_ms" not in flagged
+    assert hooks.coding_explore_facts(SimpleNamespace(turn_index=1, result="x")) == {
+        "turn": 1,
+        "outcome": "failed",
+        "explorers": 0,
+        "explorers_completed": 0,
+    }
+    # the ledger takes each of these facts and nothing else
+    from src.api.entities_api.services.execution_ledger_service import (
+        ExecutionLedgerService,
+    )
+
+    assert set(facts) <= ExecutionLedgerService.SAFE_EVENT_DETAIL_KEYS
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out():
+    Explorer = coding_explore.Explorer
+    reports = [
+        Explorer(index=1, task="a", outcome="completed", report="x" * 5000),
+        Explorer(index=2, task="b", outcome="completed", report="short"),
+        Explorer(index=3, task="c", outcome="completed", report=""),
+        Explorer(index=4, task="d", outcome="cancelled"),
+    ]
+    told = coding_explore.answer(reports, 600, 8000)
+    parts = told.split("\n\n")
+    assert parts[0] == (
+        "Explorer 1 of 4 reports:\n"
+        + "x" * 2000
+        + "\n[the rest of this report, 3,000 characters, was left out]"
+    )
+    assert parts[1:] == [
+        "Explorer 2 of 4 reports:\nshort",
+        "Explorer 3 of 4 completed without a report.",
+        "Explorer 4 of 4 was cancelled.",
+    ]
+    # a share is never cut below 1000 characters
+    small = coding_explore.answer(reports[:1], 600, 10)
+    assert "x" * 1000 + "\n[the rest" in small
+    assert coding_explore.clean_report("<think>a\nb</think> Found <think>c</think>it ") == (
+        "Found it"
+    )
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key(
+    monkeypatch,
+):
+    seen: list = []
+    answers: list = []
+
+    def route(request):
+        seen.append(request)
+        return answers.pop(0)
+
+    real = httpx.AsyncClient
+
+    def client(**kwargs):
+        assert kwargs["trust_env"] is False and kwargs["follow_redirects"] is False
+        return real(transport=httpx.MockTransport(route), **kwargs)
+
+    monkeypatch.setattr(coding_explore.httpx, "AsyncClient", client)
+    parent = coding_explore.Parent(
+        owner_id="user_1",
+        run_id="run_parent",
+        action_id="act_1",
+        model="bedrock/coder",
+        core_key=CORE_KEY,
+        base_url="http://core.test",
+        credential={},
+    )
+    payload = {"run_id": "run_x", "stream": True}
+
+    def sse(*lines, status=200):
+        body = "".join(f"data: {line}\n\n" for line in lines)
+        return httpx.Response(status, text=body)
+
+    async def frames():
+        return [frame async for frame in coding_explore.stream_run(parent, payload, 60)]
+
+    answers.append(
+        sse(json.dumps({"type": "content", "content": "hi"}), "not json", "[DONE]")
+    )
+    assert asyncio.run(frames()) == [{"type": "content", "content": "hi"}]
+    (request,) = seen
+    assert request.method == "POST" and request.url.path == "/v1/completions"
+    assert request.headers["X-API-Key"] == CORE_KEY
+    assert json.loads(request.content) == payload
+
+    for refused in (403, 402, 500):
+        answers.append(sse(status=refused))
+        with pytest.raises(coding_explore.Refused):
+            asyncio.run(frames())
+    answers.append(sse(json.dumps({"type": "error", "error": "boom"}), "[DONE]"))
+    with pytest.raises(ValueError):
+        asyncio.run(frames())
+    answers.append(sse(json.dumps({"type": "content", "content": "cut"})))
+    with pytest.raises(ValueError):
+        asyncio.run(frames())
+
+    # the parent's provider credential: a managed model forwards none, a registered key goes
+    # by its id, and only a key that the request itself carried goes as text
+    credential = coding_explore.credential
+    assert credential("bedrock/coder", api_key="k", provider_key_id="pk_1") == {}
+    assert credential("openai/gpt", api_key="k", provider_key_id="pk_1") == {
+        "provider_key_id": "pk_1"
+    }
+    assert credential("openai/gpt", api_key="k", provider_key_id=None) == {
+        "api_key": "k"
+    }
+    assert credential("openai/gpt", api_key=None, provider_key_id=None) == {}
+
+
+# the sandbox service: an explorer's session beside its parent's
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-05")
+def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own(
+    coding, monkeypatch
+):
+    from sandbox.services.coding import service as coding_service
+
+    service = coding.default
+    parent = _admission()
+    wrote = coding.run(
+        service.call(
+            parent,
+            "terminal",
+            {"command": "echo found > notes.txt && echo ok", "timeout": 5},
+        )
+    )
+    assert "ok" in wrote["text"]
+
+    def explorer(number, **kw):
+        values = dict(
+            run=f"run_x{number}",
+            attempt=f"att_x{number}",
+            mode="plan",
+            parent_run_id="run_a",
+        )
+        values.update(kw)
+        return _admission(**values)
+
+    first = explorer(1)
+    notes = {"command": "view", "path": str(_tree(service, first) / "notes.txt")}
+    seen = coding.run(service.call(first, "file_editor", notes))
+    assert seen["outcome"] == "ok" and "found" in seen["text"]
+    by_run = {s.run_id: s for s in service.live_sessions()}
+    assert set(by_run) == {"run_a", "run_x1"}
+    assert by_run["run_x1"].key == ("owner_a", "thread_a", "run_x1")
+    assert by_run["run_a"].key == ("owner_a", "thread_a")
+    assert by_run["run_x1"].group == "run_a"
+    # the runtime was asked for a read-only mount of the same workspace
+    explorer_request = service.runtime.requests[-1]
+    assert explorer_request.read_only is True
+    assert explorer_request.workspace == service.runtime.requests[0].workspace
+    # an explorer changes nothing through the editor either
+    change = coding.run(
+        service.call(
+            first,
+            "file_editor",
+            {
+                "command": "create",
+                "path": str(_tree(service, first) / "x.py"),
+                "file_text": "x",
+            },
+        )
+    )
+    assert change["outcome"] == "refused"
+
+    # an admission that would give an explorer more than reading is refused
+    for extra in (
+        {"mode": "build"},
+        {"network": "allowlist", "hosts": ("pypi.org",)},
+        {"git": "fetch"},
+    ):
+        refused = coding.run(service.call(explorer(9, **extra), "file_editor", notes))
+        assert (refused["outcome"], refused["text"]) == (
+            "failed",
+            coding_session.TEXT_UNAVAILABLE,
+        ), extra
+
+    # the owner's limit counts Runs: the parent's explorers count under it, also once the
+    # owner is at the limit
+    other = _admission(thread="thread_b", run="run_c", attempt="att_c")
+    assert (
+        coding.run(service.call(other, "file_editor", _view(service, other)))[
+            "outcome"
+        ]
+        == "ok"
+    )
+    second = explorer(2)
+    assert coding.run(service.call(second, "file_editor", notes))["outcome"] == "ok"
+    extra_run = _admission(thread="thread_c", run="run_d", attempt="att_d")
+    too_many = coding.run(
+        service.call(extra_run, "file_editor", _view(service, extra_run))
+    )
+    assert (too_many["outcome"], too_many["text"]) == (
+        "refused",
+        coding_session.TEXT_TOO_MANY,
+    )
+    # and a Run holds at most the service's number of explorers
+    monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
+    third = coding.run(service.call(explorer(3), "file_editor", notes))
+    assert (third["outcome"], third["text"]) == ("refused", coding_session.TEXT_TOO_MANY)
+
+    # the workspace is in use while any session mounts it, the explorers' included
+    assert coding.run(service.close_run("run_a", "run_ended")) == 1
+    assert service.session_live("owner_a", "thread_a") is True
+    assert coding.run(service.close_run("run_x1", "run_ended")) == 1
+    assert coding.run(service.close_run("run_x2", "run_ended")) == 1
+    assert service.session_live("owner_a", "thread_a") is False
+    assert [key for key in service.sessions if "thread_a" in key] == []
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git(
+    monkeypatch,
+):
+    from sandbox.services import core_artifacts
+
+    answered: list = []
+
+    class _Client:
+        async def post(self, path, json):
+            return httpx.Response(200, json=answered.pop(0))
+
+    @contextlib.asynccontextmanager
+    async def connection():
+        yield _Client()
+
+    monkeypatch.setattr(core_artifacts, "_connection", connection)
+    base = {
+        "owner_id": "owner_a",
+        "thread_id": "thread_a",
+        "run_id": "run_x1",
+        "attempt_id": "att_1",
+        "action_id": "act_1",
+        "mode": "plan",
+        "environment": "standard",
+        "egress": {"network": "none"},
+        "explorer": {"parent_run_id": "run_a"},
+    }
+    # an answer whose network and git are whole: an ordinary call's admission would take both
+    whole = {
+        **base,
+        "egress": {"network": "allowlist", "hosts": ["pypi.org"], "socket": "a" * 32},
+        "git": {
+            "level": "fetch",
+            "repository": "acme/app",
+            "repository_id": 7,
+            "branch": "projectdavid/b",
+            "socket": "b" * 32,
+            "author_name": "Coder",
+            "author_email": "coder@example.org",
+        },
+    }
+    ordinary = {key: value for key, value in whole.items() if key != "explorer"}
+    answered.append(ordinary)
+    taken = asyncio.run(core_artifacts.admit_coding_call("token"))
+    assert taken["egress_socket"] == "a" * 32 and taken["git_socket"] == "b" * 32
+    answered.append(whole)
+    admitted = asyncio.run(core_artifacts.admit_coding_call("token"))
+    assert admitted["parent_run_id"] == "run_a"
+    assert (admitted["network"], admitted["hosts"], admitted["git"]) == (
+        "none",
+        (),
+        "none",
+    )
+    assert not [key for key in admitted if key.startswith("git_")]
+    assert "egress_socket" not in admitted
+    for explorer in (
+        {"parent_run_id": ""},
+        {"parent_run_id": "r" * 65},
+        {"parent_run_id": "run\na"},
+        {"parent_run_id": 7},
+        "run_a",
+    ):
+        answered.append({**base, "explorer": explorer})
+        with pytest.raises(RuntimeError):
+            asyncio.run(core_artifacts.admit_coding_call("token"))
+    answered.append({**base, "mode": "build"})
+    with pytest.raises(RuntimeError):
+        asyncio.run(core_artifacts.admit_coding_call("token"))
+    # an ordinary call's admission is unchanged
+    plain = dict(base)
+    del plain["explorer"]
+    answered.append(plain)
+    assert "parent_run_id" not in asyncio.run(core_artifacts.admit_coding_call("token"))

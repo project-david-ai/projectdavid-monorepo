@@ -1669,7 +1669,8 @@ invariants:
     rule: >-
       The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own
       facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in
-      a delegation tree, the delegated model) cannot be written by a client: creating a Run,
+      a delegation tree, the delegated model, the Run and the call that an explorer of a coding
+      Run reads for) cannot be written by a client: creating a Run,
       replacing its metadata and patching its fields each refuse a Run that names one (422, naming
       the key) and change nothing. The engine writes them through its own entry points, and a
       client's own metadata is untouched.
@@ -1982,10 +1983,12 @@ invariants:
       words, a declaration without a mode, with a field or an environment that is unknown, with
       network that the deployment does not allow its owner (INV-COD-14) or with hosts that are not
       exact names, too many or denied, with git that the deployment does not allow its owner or
-      outside build and approve mode (INV-COD-19), made twice, beside a function named terminal or
-      file_editor, or on an Assistant that is not in Agent Mode. A Run's request may leave the tool out, never switch it on or
-      change it. The two definitions, the instruction block and the dispatcher's authorisation of
-      the two names come from the Run's snapshot alone, so a Run without the declaration is offered
+      outside build and approve mode (INV-COD-19), with explorers that are not a boolean or that
+      the deployment does not allow (INV-COD-28), made twice, beside a function named terminal or
+      file_editor (or explore, with explorers), or on an Assistant that is not in Agent Mode. A
+      Run's request may leave the tool out, never switch it on or change it. The two definitions
+      (and explore's, with explorers), the instruction block and the dispatcher's authorisation of
+      those names come from the Run's snapshot alone, so a Run without the declaration is offered
       nothing new and its calls to those names run no handler. A coding Run is refused, in fixed
       words, by a route that cannot call tools.
     status: enforced
@@ -2074,7 +2077,9 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      A workspace has at most one live session, and a session belongs to one attempt of one Run.
+      A workspace has at most one live session of its own Run's (beside which an explorer of that
+      Run has a read-only session of its own, INV-COD-28), and a session belongs to one attempt
+      of one Run.
       A call is admitted only while its attempt is the Run's newest, its lease is held and its
       Run is in progress, checked under the Run's row lock with values from the Run, never from
       the request; since a worker leaves a turn with calls waiting for their answers, the attempt
@@ -2082,7 +2087,8 @@ invariants:
       waits for one, INV-COD-27), through the writer that refuses a superseded attempt and a
       cancelled Run. The first call of a newer attempt closes the older
       attempt's session first, and a call of a superseded or ended attempt executes nothing and
-      closes its session. An owner has at most the configured number of live sessions.
+      closes its session. An owner has at most the configured number of live sessions, counted
+      by Run: a Run's explorers count under it.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
@@ -2152,8 +2158,10 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       Every coding call is an Action of its Run, and the harness records its end with the tool,
-      the operation, the outcome, the exit code, sizes and durations. Neither the Action nor the
-      ledger nor a log line holds a command, a path, file content, output or an error text.
+      the operation, the outcome, the exit code, sizes and durations (an explore call with its
+      outcome and its explorers' numbers, INV-COD-28). Neither the Action nor the ledger nor a log
+      line holds a command, a path, file content, output, an error text, an explorer's task or its
+      report.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::stored_arguments
@@ -2638,6 +2646,55 @@ invariants:
       - apps/core/src/api/entities_api/routers/actions_router.py::decide_coding_call
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
       - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+  - id: INV-COD-28
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A Run whose own snapshot declares the coding tool with explorers (`explore`, a boolean, which
+      the Assistant's routes refuse where the operator's number of explorers is 0 and beside a
+      function named explore) is also offered `explore`, whose tasks are 1 to that number of texts
+      of at most 4000 characters; no other Run is offered it, and another Run's `explore` stays its
+      Assistant's own function. Each task of a call becomes an explorer: a Run of the same owner,
+      with the Run's model, on a thread of its own and an Assistant that declares the coding tool
+      in plan mode with the Run's environment, bound to the Run and its call by metadata that only
+      the engine writes, and run through Core's own completions route with the owner's key and the
+      Run's provider credential (a managed model forwards none), so that it is admitted, billed
+      and recorded like any other Run; the explorers run in parallel, each for at most the
+      operator's time. Core admits an explorer's call only while the Run is in progress and that
+      call is open, and only for a Run of the same owner that declares explorers in the same
+      environment: in plan mode, with no network and no git, on the Run's own workspace, in a
+      session of its own beside the Run's; anything else is refused, and an explorer whose call is
+      over has its session closed. The sandbox service mounts an explorer's workspace read-only,
+      counts its session under its Run in the owner's limit and holds at most eight for one Run.
+      The call's answer is each explorer's last report without its reasoning, cut to its share of
+      a call's output, or a fixed text of how it ended; a call whose tasks are not valid starts
+      none. When the call ends or the Run's stream closes, the explorers that still work are
+      cancelled, even one that is being created then; an explorer's thread is deleted once its Run
+      has ended and never before, and their Assistant once all have. The call is one Action whose arguments hold the number of tasks and whose result
+      holds the explorers' Runs and outcomes, the ledger records its outcome and how many
+      explorers started and completed, no task is kept, and a report only in the answer that the
+      model is told. An explore call is never handed to a client's tool runner, and no owner
+      writes or deletes one through the Action routes.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_explore.py::declaration_refusal
+      - apps/core/src/api/entities_api/services/coding_explore.py::explorers
+      - apps/core/src/api/entities_api/services/coding_explore.py::explorer_seconds
+      - apps/core/src/api/entities_api/services/coding_explore.py::tasks_of
+      - apps/core/src/api/entities_api/services/coding_explore.py::credential
+      - apps/core/src/api/entities_api/services/coding_explore.py::stream_run
+      - apps/core/src/api/entities_api/services/coding_explore.py::run_explorer
+      - apps/core/src/api/entities_api/services/coding_explore.py::answer
+      - apps/core/src/api/entities_api/services/coding_explore.py::is_explore_call
+      - apps/core/src/api/entities_api/services/coding_tool.py::extend_system_message
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::handle_explore
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/entities_api/harness/hooks.py::coding_explore_facts
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+      - apps/core/src/api/sandbox/services/core_artifacts.py::admit_coding_call
   - id: PI-16
     kind: process
     context: coding
