@@ -1,13 +1,13 @@
 # Data Model: Outbound gateway
 
-Nothing here is stored. The design adds no table, column, migration, Redis key or file; its
+Nothing here is stored. The build adds no table, column, migration, Redis key or file; its
 entities live in the planes' memory, in their settings and in the compose files, and the only
-evidence is one log line per tunnel. The aggregates below are those of the proposed context
-`gateway` (research D13).
+evidence is one log line per tunnel. The aggregates below are those of the context `gateway`
+(research D13).
 
 ## EgressPlane (aggregate)
 
-One data plane of the outbound gateway. Three exist once the build lands:
+One data plane of the outbound gateway. Three exist:
 
 | Plane | Entry point | Client | Network | Sockets (volume: who mounts it) | Holds | Switch |
 |---|---|---|---|---|---|---|
@@ -81,7 +81,7 @@ SearxNG keeps no state in the platform's stores (no Redis), and reads its secret
 | `AGENT_EGRESS_SEARCH_HOSTS` | plane | the hosts of the engines that the shipped settings enable | exact host names that SearxNG may reach |
 | `AGENT_EGRESS_OWNER_TUNNELS`, `AGENT_EGRESS_OWNER_TUNNELS_PER_MINUTE`, `AGENT_EGRESS_RUN_TUNNELS`, `AGENT_EGRESS_TUNNELS`, `AGENT_EGRESS_SEARCH_TUNNELS` | plane | 32, 600, 16, 1024, 64 | bounds; only other positive values |
 | `PROJECT_DAVID_MCP_PRIVATE_ORIGINS` | API, plane | `{}` | the operator's private MCP origins and their networks (unchanged meaning) |
-| `SEARXNG_SECRET` | SearxNG | generated | SearxNG's secret key (replaces the shipped fixed one) |
+| `SEARXNG_SECRET` | SearxNG | the deployment's generated `SEARXNG_SECRET_KEY`, which the compose files pass under this name and require | SearxNG's secret key (replaces the shipped fixed one) |
 
 No setting holds a credential that the plane uses; the plane's container receives only the settings
 above, never the deployment's whole environment.

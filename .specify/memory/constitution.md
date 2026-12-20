@@ -1,4 +1,44 @@
 <!--
+Sync Impact Report (6.1.0)
+- Version change: 6.0.0 -> 6.1.0 (MINOR: principle VI gains requirements; nothing is weakened or
+  removed). It takes effect when the pull request that carries it merges: the outbound gateway
+  (spec 017), as its plan proposed, in the words it proposed, adjusted to what was built.
+- Principle modified: VI gains a paragraph after its first: the accesses that a tenant or a model
+  directs leave the platform only through its agent egress plane, by a Unix socket that only
+  Core's API reaches; the plane forwards a connection only to the address that Core pinned, after
+  checking it again under this policy for the connection's purpose and origin, adds nothing to it
+  and reads nothing inside it, holds no credential, refuses private, shared, link-local, multicast
+  and reserved destinations with routing rules of its own (the operator's allow-list for an exact
+  origin is the only exception) and works within bounds per owner, per Run and in all; without
+  the plane such an access fails as an unreachable destination does, and only a setting whose
+  name and value say so, which no shipped configuration contains, connects directly, with a log
+  line at start and for each connection; the web reader's browser and the metasearch service share
+  a network only with Core's API, the browser has no network beyond it, and the metasearch service
+  reaches the internet only through the plane, to the search hosts that the operator listed; the
+  platform's outbound planes share one core of rules and import nothing of one another. Its
+  invariants line gains INV-GWY-01 to INV-GWY-06 and INV-ARC-04. Why: Core's tenant- and
+  model-directed connections had one wall, Core's own in-process policy (GAP-59), and the browser
+  and SearxNG shared the platform's network with its stores (GAP-60, GAP-61). A requirement is
+  added and none is weakened, so the change is MINOR (spec 017, research D14).
+- Invariants: the context `gateway` is new (spec 017; aggregates EgressPlane, EgressTunnel and
+  NetworkPlacement): INV-GWY-01 to INV-GWY-06. INV-ARC-04 is new. PI-06, INV-TOL-04, INV-TOL-05 and
+  INV-AUT-18 are restated. 32 proofs and 79 required mutants (M-GWY01-01 to M-GWY06-09, M-TOL-23,
+  M-TOL-24, M-AUT18-03 to M-AUT18-05, M-ARC04-01 to M-ARC04-04). GAP-59 to GAP-64 are registered
+  and closed (64 gaps, GAP-53 still open). The plane's rules are also proven on a real kernel, in
+  a network namespace (apps/core/tests/sandbox_isolation/test_agent_egress_rules.py), and the
+  deployment on a real engine (apps/core/tests/sandbox_isolation/agent_egress_network.py, in the
+  image job of the sandbox-isolation workflow).
+- Sections unchanged: principles I to V and VII to XI; Domain model and invariant catalogue;
+  Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001 and 017 and the gap report of 001 name the version; spec
+  009 names the plane as a caller of the outbound policy, spec 011 the self-host stack's new
+  services and settings, spec 013 the coding proxies' shared code, spec 015 INV-AUT-18's
+  restatement and spec 016 the coding proxies' code locations.
+-->
+
+<!--
 Sync Impact Report (6.0.0)
 - Version change: 5.0.0 -> 6.0.0 (MAJOR: principle IX relaxed in one more point, a credential that
   the egress proxy adds to a download; principle V's release of a credential extended; nothing
@@ -613,6 +653,21 @@ origin, HTTPS for public endpoints, every resolved address public (or inside an 
 allow-list for that exact origin), and a connection pinned to the vetted address. Rationale: the
 platform runs inside private networks and cloud hosts with metadata services; an unguarded
 fetch is a server-side request forgery.
+Those accesses leave the platform only through its agent egress plane, by a Unix socket that only
+Core's API reaches. The plane forwards a connection only to the address that Core pinned, after
+checking it again under this policy for the connection's purpose and origin; it adds nothing to
+the connection and reads nothing inside it, holds no credential, refuses private, shared,
+link-local, multicast and reserved destinations with routing rules of its own (the operator's
+allow-list for an exact origin is the only exception), and works within bounds per owner, per Run
+and in all. Without the plane, such an access fails as an unreachable destination does. A
+deployment may connect directly only when the operator states, in a setting whose name and value
+say so and which no shipped configuration contains, that these accesses leave without the plane;
+Core then says so in its log when it starts and for each connection. The services that render or
+parse what such an access brings back (the web reader's browser, the metasearch service) share a
+network only with Core's API and reach no other service of the platform; the browser has no
+network beyond it, and the metasearch service reaches the internet only through the plane, to the
+search hosts that the operator listed. The platform's outbound planes share one core of rules and
+import nothing of one another.
 Code that a model wrote has no network of its own (principle IX). The requests that a coding
 session makes through the platform's egress proxy are outbound fetches of the platform: each
 passes this policy and the session's allow-list, and an owner can never add a private address:
@@ -620,7 +675,8 @@ only the operator's allow-list for an exact origin opens one to them, for every 
 network.
 The requests that the platform's git proxy makes for a coding session go only to the operator's
 git host, over HTTPS, and each passes this policy too.
-Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06, INV-COD-15, INV-COD-20.
+Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06, INV-COD-15, INV-COD-20, INV-GWY-01 to 06,
+INV-ARC-04.
 
 ### VII. One published language
 
@@ -800,4 +856,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 6.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-20
+**Version**: 6.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-20

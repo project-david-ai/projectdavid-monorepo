@@ -4,12 +4,16 @@
 
 **Created**: 2026-12-20
 
-**Status**: Design, proposed on 2026-12-20 and not yet approved. Nothing in it is built: it adds no
-code, route, setting, service or image, and the catalogue, the tests and the kill list are
-untouched. Its rules are proposals ([contracts/proposed-invariants.md](contracts/proposed-invariants.md)),
-each catalogued with its tests and required mutants by the pull request that builds it (principle
-VIII). The decisions that belong to the maintainer are M1 to M7 in [research.md](research.md),
-section 7, each with a proposed answer.
+**Status**: Implemented. Proposed on 2026-12-20 and approved by the maintainer the same day as
+proposed, with the decisions M1 to M7 of [research.md](research.md), section 7, as proposed. One
+pull request carries the design and the build: the shared core (`outbound/`), the agent egress
+plane and SearxNG's relay (`agentegress/`), Core's tunnels for its MCP calls, web reads and
+favicons, the browser's and SearxNG's own networks in every compose file and generator that the
+repository ships, the governed deployment of every service of the API's image, and the proofs.
+The rules that [contracts/proposed-invariants.md](contracts/proposed-invariants.md) proposed are
+catalogued with their tests and required mutants (principle VIII), and the gaps that it proposed
+(`PG-03` to `PG-08`) are `GAP-59` to `GAP-64`, all closed. What the build changed from the design,
+and why, is in [research.md](research.md), section 11; the measurements are in section 10.
 
 **Input**: Two questions. First, fill the gap that ordinary agent Runs leave: their outbound
 connections (MCP servers, web reads, favicons) leave Core directly, guarded only by Core's
@@ -61,11 +65,12 @@ with its source and a command that reproduces it in [research.md](research.md), 
 
 This context specifies the agent egress plane, the placement of the browser and SearxNG, the
 shared core of the three planes and the rules that bind them, and records two later steps as
-design only (a closed API, and an MCP-aware plane for untrusted clients). Its proposed rules are
+design only (a closed API, and an MCP-aware plane for untrusted clients). Its rules are
 `INV-GWY-01` to `INV-GWY-06` for the new context `gateway` and `INV-ARC-04` for `platform`, with
 restatements of `PI-06`, `INV-TOL-04`, `INV-TOL-05` and `INV-AUT-18`, and the code locations of
-`INV-COD-14`, `INV-COD-15`, `INV-COD-19` and `INV-COD-20` moved to the shared core; the proposed
-gaps are `PG-03` to `PG-08` (the numbering continues spec 016's `PG-01` and `PG-02`).
+`INV-COD-14`, `INV-COD-15`, `INV-COD-19` and `INV-COD-20` moved to the shared core. The gaps that
+the design found were proposed as `PG-03` to `PG-08` (continuing spec 016's `PG-01` and `PG-02`)
+and are catalogued as `GAP-59` to `GAP-64`, each closed by the build.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -82,7 +87,7 @@ client in Core that forgets it, therefore reaches no internal service.
 destination a tenant or a model chooses, and Core's container sits on the network of the
 platform's stores.
 
-**Independent Test** (planned): offline, the MCP transport, the web egress and the favicon
+**Independent Test**: offline, the MCP transport, the web egress and the favicon
 resolver connect only through a plane double, which sees the pinned address, the purpose and the
 origin; a scan of Core's modules finds every outbound client and fails on one that is not on the
 closed list or that opens a tunnel-worthy connection without the plane's backend; on a real kernel
@@ -129,7 +134,7 @@ listed, at public addresses. SearxNG keeps no state in the platform's Redis.
 sites; today either one, once compromised, reaches the platform's database, Redis (which the
 shipped configuration runs without a password), vector store and file share.
 
-**Independent Test** (planned): a suite check finds every compose file and generator by itself
+**Independent Test**: a suite check finds every compose file and generator by itself
 (`every_compose_document`) and fails when one that defines the browser or SearxNG joins it to any
 network other than its own, when that network is not internal, when another service than the API
 joins it, or when SearxNG has no relay, still names the platform's Redis or lacks the outgoing
@@ -163,7 +168,7 @@ tool pins and recreates every service that runs a Core image, the plane included
 **Why this priority**: the gateway is on by default, so a deployment that upgrades Core without the
 plane would lose web reads and MCP calls; the plan and the tool must make that impossible to miss.
 
-**Independent Test** (planned): the suite's compose check (User Story 2) also requires, in every
+**Independent Test**: the suite's compose check (User Story 2) also requires, in every
 shipped file, the plane's service, its network that no other service joins, its two volumes each
 mounted only by its client, and the API's mount; a test of the deployment tool shows that it pins
 and recreates the plane with the API's image and refuses a compose file in which the plane's pin
@@ -195,7 +200,7 @@ outcome, the bytes and the duration; never a path, a query, a header or a body.
 server's traffic per owner, and no record names the destinations of a tenant's tools; the coding
 egress proxy already has both for sessions.
 
-**Independent Test** (planned): over the plane with a fake upstream, the owner's 33rd tunnel at
+**Independent Test**: over the plane with a fake upstream, the owner's 33rd tunnel at
 once is refused while another owner's passes; a tunnel past its byte bound is cut; an operator's
 setting of zero or a negative bound is refused at start; the record line has exactly the listed
 fields, and a canary path, header and body never appear in the captured logs.
@@ -222,7 +227,7 @@ shared core is proved against all three; a change to one plane cannot change ano
 **Why this priority**: the shared code exists today but lives inside the egress proxy, which the
 git proxy imports; a third plane would make that worse.
 
-**Independent Test** (planned): an architecture check reads each plane's imports and fails when a
+**Independent Test**: an architecture check reads each plane's imports and fails when a
 plane imports another plane or the shared core imports a plane; the move is mechanical and the
 kill list, run before and after it, kills the same mutants (their paths follow the move).
 

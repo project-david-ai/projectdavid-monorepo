@@ -40,15 +40,17 @@ Runs: INV-COD-28, INV-COD-01, INV-COD-05, INV-COD-10 and INV-AUT-03 restated, no
 registered; the owner's network credentials of the coding agent: INV-COD-29 and INV-COD-30,
 INV-COD-01, INV-COD-14 and INV-COD-16 restated, constitution v6.0.0, no gap registered; the
 egress proxy's cache of anonymous downloads of the coding agent: INV-COD-31, INV-COD-16,
-INV-COD-17 and INV-COD-30 restated, no amendment, no gap registered) |
-**Constitution**: v6.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (168 invariants, 58 gaps: 1 open, 57 closed)
+INV-COD-17 and INV-COD-30 restated, no amendment, no gap registered; the outbound gateway: the
+context `gateway` with INV-GWY-01 to 06 and INV-ARC-04, GAP-59 to GAP-64 registered and closed
+with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0) |
+**Constitution**: v6.1.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (175 invariants, 64 gaps: 1 open, 63 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1521 of 1521 required mutants of those guards are killed by the suite. The
+enforced in code, and 1600 of 1600 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -77,9 +79,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54),
   and an admission that refused every command and edit of a coding Run on every worker, because
   each worker leaves a turn with calls waiting for their answers (GAP-56).
-- **28 medium** and **11 low**, all closed but one medium, GAP-53, open by decision since
+- **31 medium** and **14 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-57 and GAP-58 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -92,8 +94,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   and results from the model, a history that Ollama refused after every tool call, an erasure
   that could delete the usage record of a call that had not ended, a coding Run's rule for a
   reply cut off by its budget that never fired on half the workers, a push whose answer was lost
-  that was sent to the host again and recorded as rejected although it had landed, and a pull
-  request that a race or a lost answer left open answered as a failure. The dropped
+  that was sent to the host again and recorded as rejected although it had landed, a pull
+  request that a race or a lost answer left open answered as a failure, connections that a model
+  or a tenant chooses that left Core's API container with Core's own policy as their only wall,
+  a browser and a search engine that shared the platform's network with its stores and reached
+  the internet directly, no bound or record per owner of what a tenant's tools fetched, two
+  outbound planes that imported each other's modules, and a search engine's secret key fixed in
+  the shipped settings. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -177,9 +184,25 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   push that had landed was reported and recorded as rejected (GAP-57, medium, coding context),
   and that the pull request route answered a request that another one beat to the opening with
   409, and one whose opening's answer was lost with 503, for a pull request that was open
-  (GAP-58, low, coding context); both were closed in the same change.
+  (GAP-58, low, coding context); both were closed in the same change. The maintainer's question
+  of the same day, whether the platform's outbound paths should become one gateway, was answered
+  with one shared core of rules and separate planes ([017](../017-outbound-gateway/spec.md)), and
+  its design found six gaps: the connections that a model or a tenant chooses outside coding
+  sessions (an MCP call, a web read and its page's requests, a favicon) left Core's API container,
+  which holds Core's credentials, with Core's own policy as their only wall (GAP-59, medium,
+  gateway context); the web reader's browser (GAP-60, medium, gateway and tooling contexts) and
+  SearxNG (GAP-61, medium, gateway context) shared the platform's network with its stores and
+  reached the internet directly, SearxNG with its state in the platform's Redis; nothing bounded
+  per owner or per Run, or recorded, what a tenant's tools fetched (GAP-62, low, gateway
+  context); the git proxy imported the coding egress proxy's modules for its wall and
+  destinations (GAP-63, low, platform architecture); and SearxNG's secret key was fixed in the
+  shipped settings while the generated key reached it under a name that it does not read
+  (GAP-64, low, authority context). All six were closed in the same change: a new agent egress
+  plane checks every such connection again behind network rules of its own, the browser and
+  SearxNG each share an internal network with Core's API alone, and SearxNG's engines reach only
+  their listed hosts through the plane.
 
-All 58 gaps are registered: 57 are closed, and GAP-53 is open by decision, encoded as a strict
+All 64 gaps are registered: 63 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -189,7 +212,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 57 closed ones keep their entries
+catalogue is updated. The 63 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -247,6 +270,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
 | GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
 | GAP-57 | medium | closed 2026-12-20 | III, IV | INV-COD-21, INV-COD-24 | A push whose answer was lost was sent to the host again and recorded as rejected although it had landed |
+| GAP-59 | medium | closed 2026-12-20 | VI | INV-GWY-01, INV-GWY-02, INV-GWY-03 | Core's tenant- and model-directed connections had one wall, Core's own in-process policy |
+| GAP-60 | medium | closed 2026-12-20 | VI | INV-GWY-06, PI-06 | The web reader's browser shared the platform's network with its stores and had a route to the internet |
+| GAP-61 | medium | closed 2026-12-20 | VI | INV-GWY-05, INV-GWY-06 | SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -258,6 +284,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-42 | low | closed 2026-12-16 | XI | INV-AUT-22 | The dispatcher routed `delegate_engineer_task` to a handler that does not exist |
 | GAP-43 | low | closed 2026-12-16 | I, III | INV-AUT-06 | Two methods attached or detached a vector store with no owner check and no caller |
 | GAP-58 | low | closed 2026-12-20 | III | INV-COD-25 | A pull request opened by a concurrent request, or whose opening's answer was lost, was answered as a failure |
+| GAP-62 | low | closed 2026-12-20 | VI, X | INV-GWY-04 | Outside coding sessions no bound per owner or per Run limited what a tenant's tools fetched, and no record named the connections |
+| GAP-63 | low | closed 2026-12-20 | VI | INV-ARC-04 | The git proxy imported the coding egress proxy's modules for its wall, privileges, destinations and private networks |
+| GAP-64 | low | closed 2026-12-20 | V | INV-AUT-18 | SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -1882,6 +1911,138 @@ the worker.
 - **Guard**: M-COD25-18 to M-COD25-21 (the race refused, the lost answer kept as a failure, a
   second look that finds none answering nothing, and the open pull request answered as created).
 
+## Outbound gateway gaps (closed on 2026-12-20)
+
+Found while the maintainer's question was answered, whether the platform's outbound paths (the
+coding egress proxy, the git proxy and Core's own outbound connections) should become one gateway
+([017 research](../017-outbound-gateway/research.md), E1 to E12). The answer kept the planes
+apart, each with its own credentials and clients, gave them one shared core of rules, and added
+a plane for the connections that only Core's own policy had guarded.
+
+### GAP-59: Core's tenant- and model-directed connections had one wall, Core's own in-process policy (closed)
+
+- **Where it was**: `orchestration/mcp_outbound_transport.py` (`McpOutboundTransport`),
+  `services/web_egress.py` (`PinnedWebEgress`) and `services/favicon_resolver.py` (`_fetch_icon`),
+  which checked and pinned each destination and then connected from Core's API container itself.
+- **Impact**: an MCP call or discovery, a web read and its page's requests, and a favicon left the
+  container that holds Core's credentials directly, once Core's policy had pinned the address. A
+  mistake in that policy, or a new client that skipped it, would reach the platform's own services
+  (its database, Redis, the sandbox, the cloud's metadata service) with no second check (INV-GWY-01
+  to 03; 017 research E1, E8, E12).
+- **Resolution**: the three callers keep their policy, pinning, Host and TLS name, and open every
+  connection as a tunnel of the agent egress plane, a network backend of their client's pool over a
+  Unix socket that only Core's API mounts. The plane checks the pinned address again for the
+  tunnel's purpose and origin, in a container whose routing rules refuse every private, shared,
+  link-local, multicast and reserved destination but the operator's listed MCP networks, as an
+  unprivileged user with no capability and no credential, and serves only once those rules are in
+  place and checked. Without the plane each call fails as an unreachable destination does; only
+  `AGENT_EGRESS_UNSAFE_DIRECT=true` connects directly, and Core says so in its log (017 research
+  D2 to D7).
+- **Regression tests**: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`,
+  `test_without_the_plane_each_call_fails_as_an_unreachable_destination_and_never_connects_directly`,
+  `test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose` and
+  `test_the_plane_serves_only_after_its_rules_are_in_place_checked_and_root_given_up`.
+- **Guard**: M-GWY01-01 to M-GWY01-12 (a caller around the plane, a silent direct mode, a name
+  instead of the pinned address), M-GWY02-01 to M-GWY02-13 (a head or a destination that the plane
+  should refuse) and M-GWY03-01 to M-GWY03-14 (the plane serving without its rules, as root, on the
+  platform's network or with a credential), with M-TOL-23 and M-TOL-24 (a web read or an MCP
+  connection leaving Core directly).
+
+### GAP-60: the web reader's browser shared the platform's network with its stores and had a route to the internet (closed)
+
+- **Where it was**: every shipped compose file and Core's compose generator
+  (`cli/generate_docker_compose.py`), which put the browser on the platform's shared network.
+- **Impact**: the browser that renders a model-chosen page sat beside the database, Redis and the
+  sandbox, with that network's way out to the internet. Only the browser's own settings and Core's
+  interception of its requests kept a page's requests in Core's hands: a flaw in either would let
+  a page reach the platform's stores or the internet without Core's checks (INV-GWY-06, PI-06; 017
+  research E3, E8).
+- **Resolution**: the browser joins only `web_render_network`, internal and with the isolated
+  gateway modes, whose only other member is Core's API, and publishes no port. Its page's requests
+  still pass Core's policy, and leave through the agent egress plane (017 research D8).
+- **Regression tests**: `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`,
+  with `test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address` for
+  the page's requests. The real-engine probe of CI (`tests/sandbox_isolation/agent_egress_network.py`)
+  renders a page through the real browser and checks that its container reaches no public address.
+- **Guard**: M-GWY06-01, M-GWY06-02, M-GWY06-06 and M-GWY06-07 (the browser on the platform's
+  network, a way out, a generated stack that puts it back, a published port), with M-TOL-23.
+
+### GAP-61: SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis (closed)
+
+- **Where it was**: every shipped compose file and SearxNG's shipped settings
+  (`docker/searxng/settings.yml`).
+- **Impact**: SearxNG, whose queries a model writes, sat on the platform's shared network beside
+  its stores, connected to any host on the internet itself, and used the platform's Redis, which
+  has no password, for its own state: a flaw in SearxNG or one of its engines reached the
+  platform's services and the internet with nothing between them (INV-GWY-05, INV-GWY-06; 017
+  research E6, E8).
+- **Resolution**: SearxNG joins only `search_network` (internal, isolated, Core's API its only
+  other member). Its settings send every connection to a relay that runs in SearxNG's own network
+  namespace, listens on its loopback only and passes bytes to the plane's search socket, which
+  forwards only `CONNECT` to port 443 of a listed host name that the plane resolves itself, every
+  answer public. Its settings turn Redis off, and it no longer waits for the platform's (017
+  research D9).
+- **Regression tests**: `test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores`,
+  `test_the_search_socket_forwards_only_connect_to_port_443_of_a_listed_name_it_resolves_itself`
+  and `test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`.
+- **Guard**: M-GWY05-01 to M-GWY05-08 (the search socket's names, port, method and resolution,
+  its bound in all, and the relay's listener, user and use) and M-GWY06-03 to M-GWY06-05,
+  M-GWY06-08 and M-GWY06-09 (SearxNG on the platform's network or in its Redis, the relay outside
+  its namespace, a gateway on the host, engines around the relay).
+
+### GAP-62: outside coding sessions no bound per owner or per Run limited what a tenant's tools fetched, and no record named the connections (closed)
+
+- **Where it was**: `services/web_egress.py` (`PinnedWebEgress`) and
+  `orchestration/mcp_outbound_transport.py` (`McpOutboundTransport`), whose only limits were each
+  call's own.
+- **Impact**: a Run's tools could open as many connections as their own limits allowed, for any
+  number of Runs of one owner at once, and nothing recorded which owner's connection went where:
+  one tenant could take the platform's outbound capacity, and an operator could not tell afterwards
+  whose tools had reached a host (INV-GWY-04; 017 research E9, E12).
+- **Resolution**: the plane checks the bounds per owner, per Run and in all before a tunnel opens,
+  and its purpose's bytes, life and idle time while it lasts; it refuses or cuts beyond them with a
+  fixed reason that Core reports as today's refusal, and writes one record line per tunnel
+  (`agent_egress_tunnel`) with the owner's pseudonym and no path, query, header or body. The
+  operator can only set other positive bounds (017 research D11).
+- **Regression tests**: `test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open`,
+  `test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried` and
+  `test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut`.
+- **Guard**: M-GWY04-01 to M-GWY04-14 (each bound left out or counted wrongly, a bound of 0, a
+  tunnel past its bytes or life, a record that shows what a tunnel carried or leaves out its Run,
+  and a reached bound reported as an unreachable destination).
+
+### GAP-63: the git proxy imported the coding egress proxy's modules for its wall, privileges, destinations and private networks (closed)
+
+- **Where it was**: `gitproxy/__main__.py`, `gitproxy/host.py` and `gitproxy/proxy.py`, which
+  imported `egress/wall.py`, `egress/private.py` and `egress/proxy.py`.
+- **Impact**: two planes with different credentials shared code by importing each other's
+  modules: a change made for one plane changed the other's wall or destinations, and nothing
+  showed which code a plane really ran (INV-ARC-04; 017 research E10).
+- **Resolution**: the wall, the private networks, the host names, the destinations and the
+  record's helpers live in the shared core package `outbound`, which the three planes import and
+  which imports none of them; an import check over the planes, the core and principle VI's rules
+  module keeps it so (017 research D1 and D12). The move changed no behaviour: the 16 required
+  mutants of the moved code were relocated and killed again.
+- **Regression tests**: `test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another`.
+- **Guard**: M-ARC04-01 to M-ARC04-04 (a plane importing another, the core importing a plane, a
+  plane or the rules module taking in a library that they must not).
+
+### GAP-64: SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read (closed)
+
+- **Where it was**: SearxNG's shipped settings (`docker/searxng/settings.yml`), which held a
+  `secret_key`, and the shipped compose files, which passed the deployment's generated key as
+  `SEARXNG_SECRET_KEY`.
+- **Impact**: every deployment ran SearxNG with the same secret key, published with its settings:
+  SearxNG reads its key from `SEARXNG_SECRET`, so the key that each deployment generated never
+  replaced the fixed one (INV-AUT-18; 017 research E7).
+- **Resolution**: the shipped settings hold no secret key; compose passes the deployment's
+  generated key (`SEARXNG_SECRET_KEY` in its settings, required) to SearxNG as `SEARXNG_SECRET`,
+  and no container receives a variable named `SEARXNG_SECRET_KEY`. Core's setup tool still
+  generates the key for a new deployment (017 research D9). INV-AUT-18 is restated.
+- **Regression tests**: `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file`.
+- **Guard**: M-AUT18-03 to M-AUT18-05 (the key back in the shipped settings, passed under the
+  name that SearxNG does not read, or no longer generated).
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2037,11 +2198,13 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1359 invariant test cases against the real production code (168 invariants,
-  16 contexts), 1521 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1391 invariant test cases against the real production code (175 invariants,
+  17 contexts), 1600 required mutants (all killed, M-COD28-53 of the explorers reliably only on a
+  machine that is not busy: see below), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
-  (557 seconds as an unprivileged user for the 2033 after the cache of anonymous downloads on
-  2026-12-20, while the kill list ran beside it,
+  (519 seconds as an unprivileged user for the 2110 after the outbound gateway on 2026-12-20,
+  while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous
+  downloads the same day, while the kill list ran beside it,
   540 seconds for the 1877 after network credentials the same day, while the
   kill list ran beside them,
   472 seconds for the 1713 after explorer sub-runs the same day,
@@ -2069,7 +2232,14 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 40 minutes (2220 seconds for the 1521
+  seconds for 931 on 2026-12-15) and the kill list 11 to 40 minutes (2679 seconds for the 1600
+  mutants after the outbound gateway, 1599 of them killed in that run, as an unprivileged user with
+  three jobs while the suite ran beside it for its first nine minutes and Core's unit tests and the
+  platform's for a minute and a half, and the other one, M-COD28-53 of the explorers, killed in
+  each of three runs of its own: its test races with what that mutant leaves running, so beside
+  two busy loops it survived 1 of 10 runs on this head and 2 of 10 on the head before the
+  gateway, which makes the race the explorers' and not the gateway's;
+  2220 seconds for the 1521
   mutants after the cache of anonymous downloads, all killed, as an unprivileged user with three
   jobs, while the suite ran beside it for its first nine minutes and Core's unit tests and the
   platform's for part of the run, none timing out; 2386 seconds for the 1411
@@ -2170,4 +2340,10 @@ the worker.
   board that `apps/core/AGENTS.md` refers to are in a private repository; they were read on
   2026-12-16, after the first version of this work, and nothing from them is copied here (the
   instruction files carry a paraphrase, D25).
+- **Not verified (outbound gateway, 2026-12-20)**: any deployment (no live system was examined),
+  the two checks of the real-engine probe that need public names to resolve (SearxNG's engines
+  reaching their hosts through the plane; they run in CI only), the plane's bounds and timings
+  under a deployment's real traffic (measured on the build machine only: 017 research, section
+  10), and IPv6 destinations through the plane on a real engine (the build machine has no IPv6).
+  The private portal was checked for calls into Core that the change could break.
 - **Reproduce**: see [quickstart.md](quickstart.md).

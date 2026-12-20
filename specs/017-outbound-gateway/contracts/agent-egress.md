@@ -1,8 +1,8 @@
 # Contract: the agent egress plane
 
-**Status**: proposed (design only). The plane does not exist yet; this is what the build must
-make true, and each rule names the proposed invariant that proves it
-([proposed-invariants.md](proposed-invariants.md)).
+**Status**: built. Each rule names the invariant that proves it, catalogued under the id that
+[proposed-invariants.md](proposed-invariants.md) proposed. Where the build differs from this
+contract, [research.md](../research.md), section 11, says how and why.
 
 ## 1. What it is
 

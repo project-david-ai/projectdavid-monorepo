@@ -127,3 +127,7 @@ make the check part of the upgrade and of the doctor.
 ## The operator's git host (spec 016 T072)
 
 - [X] T038 Record that a coding session's git may name the deployment's git host when it is a GHE.com subdomain or a GitHub Enterprise Server: the admission answer and the clone request carry the host, which the sandbox service checks as an exact host name before the session's git configuration and the clone use it (`services/coding/git.py::valid_host`, `routers/coding.py`, `services/coding/service.py`, `services/coding/transfer_guest.py`); the sandbox container, its mounts and its network are unchanged, and the git proxy's rules let through exactly a server's listed networks (016: T072; INV-COD-26) [done 2026-12-19: spec.md, plan.md and migration-plan.md section 11; no invariant of this context changes]
+
+## The outbound gateway (spec 017)
+
+- [X] T041 Record that the coding proxies' shared code moved: the wall in a plane's own network namespace, the private origins and the host names now live in `outbound/`, the shared core of the outbound planes, which the coding egress proxy, the git proxy and the agent egress plane import, and no plane imports another (INV-ARC-04); the sandbox container, its mounts, its network and the proxies' sockets are unchanged, and the catalogue's code locations of INV-COD-14, INV-COD-15, INV-COD-19 and INV-COD-20 followed the move (017: T006, T007) [done 2026-12-20: no invariant of this context changes]

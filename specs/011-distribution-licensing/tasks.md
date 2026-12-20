@@ -52,6 +52,10 @@ period: an offline check cannot prevent that.
 - [X] T013 Record the one setting that the owner's network credentials add to the self-host stack: `CODING_EGRESS_CREDENTIALS`, read by the API alone, off (0) by default, in the three `.env` examples; no compose file, volume, network or service changes (016 T047) [done 2026-12-20: spec.md]
 - [X] T014 Record the one setting that the egress proxy's cache adds to the self-host stack: `CODING_EGRESS_CACHE_MB`, read by the proxy alone, 0 (off) by default, named in the proxy's environment list in the generated, the development and the platform package's two compose files and listed in the three `.env` examples; no service, volume, network or mount changes (016 T083) [done 2026-12-20: spec.md]
 
+## Phase 4: The outbound gateway in the self-host stack (spec 017)
+
+- [X] T015 Record the outbound gateway's services in the self-host stack: `agent-egress` (the API's image with its own entry point, on `agent_egress_network` alone, with the volumes `agent_egress` and `agent_egress_search`) and `searxng-relay` (the API's image, in SearxNG's network namespace); the browser on `web_render_network` and SearxNG on `search_network`, both internal and shared only with the API; the plane's settings (`AGENT_EGRESS_*`, none of them a credential) in the plane's environment list and the `.env` examples; SearxNG's key generated for each deployment and passed to it as `SEARXNG_SECRET` (017: T013, T014; INV-GWY-06, INV-AUT-18) [done 2026-12-20: no invariant of this context changes; a deployment with a compose file of its own follows the migration plan of 017's plan and quickstart]
+
 ## Dependencies and execution order
 
 - Both phases are complete; T006 and T007 were independent.

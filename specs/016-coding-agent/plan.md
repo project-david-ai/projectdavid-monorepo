@@ -474,14 +474,13 @@ apps/core/src/api/sandbox/
 ├── services/coding/installed.py             # 2a: the service that the app built at start-up
 └── routers/coding.py                        # 2a: POST /ws/coding/call and Core's internal workspace and close routes
 apps/core/src/api/entities_api/egress/      # phase 2b, as built (no image of its own, research D44)
-├── hosts.py                                 # exact names, the default list, the operator's `*.` entries
+├── (hosts.py, wall.py, private.py)          # moved to `outbound/`, the outbound planes' shared core (spec 017)
 ├── credentials.py                           # T047: what an owner's credential may hold, the header it becomes, and the proxy's check of each entry that Core hands it
 ├── policy.py                                # Core's side: switches, owner gates, the declaration's refusals, the session's EgressPolicy; T047: the credentials setting, the declaration's `credentials`, the hosts that carry one
 ├── rules.py                                 # the pure decision for a tunnel and for each request in it, the fixed texts, the fact line
 ├── settings.py                              # the proxy's bounds, run and control directories (never one in the other) and CA paths
 ├── ca.py                                    # the deployment's egress CA: created once in the proxy's volume, leaf certificates per name
 ├── cache.py                                 # T083: the cache of anonymous downloads: a request's key, what an answer may be kept for, the entries and their bounds, the capture of an answer as it passes
-├── wall.py                                  # the rules in the proxy's own network namespace, their check, giving up root
 ├── proxy.py                                 # Core's control socket (opens, T059; T047: and forgets), the sandbox's (reads, closes), per-session sockets, TLS, principle VI's policy and pinning, bounds, forwarding, the log; T047: a session's credentials, the one header added after every check
 └── __main__.py                              # `python -m src.api.entities_api.egress`: settings, CA, wall, then serve
 apps/core/src/api/sandbox/services/coding/egress.py  # 2b: the sandbox service's client of the proxy (refusals and closing only, T059), the guest's variables, the fact line
@@ -493,7 +492,7 @@ apps/core/src/api/entities_api/gitproxy/     # phase 2c, as built: the git proxy
 ├── pack.py                                  # the bounded pack reader and the fast-forward proof (standard library only)
 ├── settings.py                              # the proxy's switch, run directory and bounds
 ├── proxy.py                                 # control socket (Core only), per-session sockets, grants and tokens in memory, upstream with principle VI, bounds, the log
-└── __main__.py                              # settings, the egress proxy's wall, then serve
+└── __main__.py                              # settings, the shared core's wall (spec 017), then serve
 apps/core/src/api/entities_api/services/github_app.py   # phase 2c: the app's JWT, installations, access checks, tokens, revocation, the sign-in
 apps/core/src/api/entities_api/services/coding_git.py   # phase 2c: settings and gates, links and bindings, the session's GitPolicy, the proxy's control client, push records
 apps/core/src/api/entities_api/routers/git_links_router.py  # phase 2c: the link routes

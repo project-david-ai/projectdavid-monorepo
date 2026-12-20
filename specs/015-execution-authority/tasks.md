@@ -101,6 +101,10 @@ section 8.
 
 - [X] T046 Record that the owner's network-credential routes are ordinary routes of the key dependency: a read-only key's `PUT` and `DELETE` answer the same 403 before anything changes, which the route walk of INV-AUT-11 proves without a change, and `host` joins the path parameters that INV-IAM-08's tenant walk leaves to the aggregate that proves them, INV-COD-29, since a credential has no identifier to guess (016: T047; INV-AUT-11, INV-IAM-08) [done 2026-12-20: `tests/invariants/test_iam.py`; no invariant of this context changes]
 
+## The outbound gateway (spec 017)
+
+- [X] T047 Restate INV-AUT-18: a shipped service's settings hold no secret key either; SearxNG's key is generated for each deployment and reaches SearxNG from the deployment's settings, under the name that SearxNG reads (`SEARXNG_SECRET`). Register and close GAP-64 (low: the key was fixed in the shipped settings, and the generated one was passed under a name that SearxNG does not read) (017: T014; research, section 11) [done 2026-12-20: the required mutants M-AUT18-03 to M-AUT18-05; the old key was public, so a deployment's operator rotates it as the migration plan says]
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task

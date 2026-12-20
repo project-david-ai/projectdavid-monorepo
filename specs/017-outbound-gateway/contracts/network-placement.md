@@ -1,6 +1,6 @@
 # Contract: where the browser and SearxNG sit
 
-**Status**: proposed (design only). Proven by `INV-GWY-06` (and `INV-GWY-05` for SearxNG's way out)
+**Status**: built. Proven by `INV-GWY-06` (and `INV-GWY-05` for SearxNG's way out)
 in every compose file and generator that the repository ships, found by the suite itself
 (`every_compose_document`, research E16).
 
@@ -64,7 +64,11 @@ A service `searxng-relay`:
    with the two volumes, each mounted only by the plane and its one client; its `api` mounts
    `agent_egress` and does not set `AGENT_EGRESS_UNSAFE_DIRECT`.
 4. No shipped file, generator or example environment file sets `AGENT_EGRESS_UNSAFE_DIRECT` or
-   `SEARXNG_SECRET_KEY`.
+   `SEARXNG_SECRET_KEY`. As built (research, section 11): the deployment's environment keeps the
+   generated key as `SEARXNG_SECRET_KEY`, which both setup tools generate and each example file
+   names only with its placeholder (`__GENERATED__`); every compose file passes it to SearxNG as
+   `SEARXNG_SECRET=${SEARXNG_SECRET_KEY:?...}`, which refuses to start without it, and no service's
+   environment names `SEARXNG_SECRET_KEY` itself.
 
 A compose file that the repository adds later is found by the same search, so it cannot escape
 the checks (constitution, development workflow).

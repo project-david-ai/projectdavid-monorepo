@@ -1,11 +1,12 @@
 # Proposed invariants and gaps: outbound gateway
 
-**Proposals only.** Nothing here is in the catalogue (`tests/invariants/invariants.yaml`), the tests
-or the kill list. The build catalogues each rule under the id proposed here when it is free, with
-its proofs and required mutants (principle VIII), in the new context `gateway` (aggregates
-`EgressPlane`, `EgressTunnel`, `NetworkPlacement`) and in `platform` for `INV-ARC-04`. The proposed
-gaps continue spec 016's numbering (`PG-01` and `PG-02` were its own); each becomes the next free
-`GAP-` id, registered and closed by the build that fixes it.
+**Catalogued.** The build catalogued each rule below under the id proposed here, with its proofs
+and required mutants (principle VIII), in the new context `gateway` (aggregates `EgressPlane`,
+`EgressTunnel`, `NetworkPlacement`) and in `platform` for `INV-ARC-04`, and registered the proposed
+gaps as the next free ids, closed: `PG-03` is `GAP-59`, `PG-04` `GAP-60`, `PG-05` `GAP-61`, `PG-06`
+`GAP-62`, `PG-07` `GAP-63` and `PG-08` `GAP-64`. This page keeps the proposals as they were approved;
+the catalogue (`tests/invariants/invariants.yaml`) and the contracts rendered from it in spec 001
+hold the rules as built.
 
 ## The context `gateway`
 

@@ -1,7 +1,10 @@
 # Contract: one core, three planes
 
-**Status**: proposed (design only). Proven by `INV-ARC-04` and by the existing proofs of the coding
-proxies, which follow their code to its new place with no rule changed (research D12).
+**Status**: built, with the differences that [research.md](../research.md), section 11, gives: the
+listeners, the counters for bounds and the settings readers stayed in each plane, and the host
+names (`outbound/hosts.py`) and the agent plane's tunnel head (`outbound/tunnel.py`) joined the
+core. Proven by `INV-ARC-04` and by the existing proofs of the coding proxies, which follow their
+code to its new place with no rule changed (research D12).
 
 ## 1. What is shared, and where it comes from
 
@@ -11,17 +14,19 @@ proxies, which follow their code to its new place with no rule changed (research
 | Routing rules, their check, the privilege drop | `egress/wall.py` | `outbound/wall.py` | all three planes |
 | Destinations (public, private) and the upstream TLS context | `egress/proxy.py` (`public_destination`, `private_destination`, `upstream_context`, `Unresolved`) | `outbound/destinations.py` | coding egress, git proxy, agent plane (search) |
 | The operator's private networks | `egress/private.py` | `outbound/private.py` | coding egress, git proxy, agent plane (MCP origins) |
-| Unix socket listeners, their volumes and owners | each plane's own code | `outbound/listeners.py` | all three planes |
-| Counters for bounds | each plane's own code | `outbound/bounds.py` | all three planes |
+| Unix socket listeners, their volumes and owners | each plane's own code | not moved: each plane keeps its own | each plane |
+| Counters for bounds | each plane's own code | not moved: each plane keeps its own | each plane |
 | The record line (fields, cuts, no content) | `egress/rules.py::fact_line` and the git proxy's own | `outbound/record.py` | all three planes; each keeps its event name |
-| Settings (positive integers, absolute paths, fail closed) | `egress/settings.py`, `gitproxy/settings.py` | `outbound/settings.py` for the readers; each plane keeps its own names | all three planes |
+| Settings (positive integers, absolute paths, fail closed) | `egress/settings.py`, `gitproxy/settings.py` | not moved: each plane keeps its readers and its names | each plane |
+| Exact host names and host lists | `egress/hosts.py` | `outbound/hosts.py` | coding egress, the agent plane's search host list, Core's git routes |
+| The agent plane's tunnel head and answers | new | `outbound/tunnel.py` | Core's client, the agent plane |
 | Shown values (`shown_host`, `shown_method`) | `egress/proxy.py` | `outbound/record.py` | coding egress, git proxy |
 
 ## 2. What each plane keeps
 
 | Plane | Its own |
 |---|---|
-| coding egress proxy | TLS termination with the deployment CA, the session's allow-list, the rules per request (downloads only, no credential headers), the control protocol with Core and the sandbox, `CODING_EGRESS_*` settings, the CA key |
+| coding egress proxy | TLS termination with the deployment CA, the session's allow-list, the rules per request (downloads only, no credential header from the guest), the owner's credentials that Core hands it and the one header it adds (spec 016 T047), the cache of anonymous downloads (T083), the control protocol with Core and the sandbox, `CODING_EGRESS_*` settings, the CA key |
 | git proxy | git's smart HTTP protocol, grants from Core, the pack reader and push proofs, the installation tokens, the git host, `CODING_GIT_*` settings |
 | agent egress plane | the tunnel head, the checks per purpose, the search host list, the relay, `AGENT_EGRESS_*` settings, no credential |
 

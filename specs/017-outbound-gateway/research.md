@@ -4,8 +4,9 @@
 which holds the git proxy; the rest is also on `dev` at `8014be0`) | **Spec**: [spec.md](spec.md)
 
 This file holds what the design rests on: the facts about the platform as it is, the facts from
-outside, the decisions with the alternatives that were weighed, what is left to the maintainer, and
-the risks. Code facts were read at `775cad8`; each comes with a command that reproduces it from the
+outside, the decisions with the alternatives that were weighed, what was left to the maintainer, and
+the risks; then the measurements of the build (section 10) and what the build changed from the
+design (section 11). Code facts were read at `775cad8`; each comes with a command that reproduces it from the
 repository root (line numbers are not given because they move). Outside facts were read on
 2026-12-20; each names its source.
 
@@ -169,7 +170,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
   private networks, Unix socket listeners and their volumes, bounds, the record line, settings that
   fail closed) and keep a data plane each: its own process, container, network, volumes, settings,
   switch and credentials. Why not one process: the planes differ in what they hold (the git proxy
-  holds live tokens; the egress proxy holds the CA key that it terminates TLS with; the agent
+  holds live tokens; the egress proxy holds the CA key that it terminates TLS with and, since
+  spec 016 T047, the owners' network credentials of its live sessions, in memory; the agent
   plane holds nothing), in whom they serve (a sandbox that may be hostile; Core's own code) and in
   what they parse (TLS-terminated HTTP; git's protocol; nothing but a tunnel's head). One process
   would put the tokens beside the parser of a hostile sandbox's traffic, would let one plane's
@@ -296,6 +298,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
 
 ## 7. Left to the maintainer
 
+The maintainer approved the design on 2026-12-20 as proposed, so each item below took its proposed
+answer and was built so. M4 keeps the bounds of D11: the measurements of section 10 give no reason
+to change them.
+
 - **M1** Gateway mode on by default, failing closed when the plane is missing, with the named unsafe
   setting for direct connections (proposed, D6). Alternative: direct by default for one release,
   with a warning at start, and gateway mode in the shipped files only.
@@ -340,8 +346,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
 
 ## 9. Alternatives considered
 
-- **One process for the three planes.** Rejected (D1): one blast radius for tokens, the CA key and a
-  hostile client's traffic; one failure for all three; one switch.
+- **One process for the three planes.** Rejected (D1): one blast radius for tokens, the CA key, the owners' network credentials
+  and a hostile client's traffic; one failure for all three; one switch.
 - **One plane per destination type for Core (an MCP plane, a web plane).** Rejected for now: the same
   client (Core), the same policy and the same credentials (none); a purpose in the tunnel's head
   gives separate bounds and records without a second process.
@@ -358,9 +364,103 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
 - **Internal networks only, no plane.** An API with no route to the internet is the closed API, a
   later step: the operator's own destinations would need a plane of their own first.
 
-## 10. Measurements (planned, before release)
+## 10. Measurements (on the build machine, 2026-12-20)
 
-- A web read of the same ten public pages and an MCP discovery and tool call against the same
-  server, with and without the plane: median and 95th percentile of the whole call (SC-005).
-- The plane's memory at rest and with 64 tunnels open; its CPU with 64 tunnels moving data.
-- The time from a stopped plane to the first failed call and to the first logged warning.
+Planned: a web read of the same ten pages and an MCP discovery and tool call against the same
+server, with and without the plane (the median and 95th percentile of the whole call, SC-005); the
+plane's memory at rest and with 64 tunnels open, and its CPU with 64 tunnels moving data; the time
+from a stopped plane to the first failed call and the first logged warning.
+
+How: the dev compose file's plane, run as the real-engine probe runs it (the sandbox image's stand-in
+with Core's source), Core's own clients in a container of the API service (`PinnedWebEgress` with a
+new connection for each read, as the web reader opens one; `McpOutboundTransport` and
+`RemoteMcpClient` with a new session for each discovery or call), the probe's MCP server (the MCP
+SDK's own, on the plane's network for the plane and on the API's network for direct connections),
+and ten pages of 4 to 192 KiB served from a public address on the host. Docker Engine 29.9 inside a
+gVisor-sandboxed build machine with a few cores and no internet: the numbers are the plane's own
+cost, without the internet's, and are to be taken again on a release host with public pages before
+a release that turns the plane on (SC-005).
+
+| Whole call, milliseconds (median / 95th percentile) | Direct | Through the plane |
+|---|---|---|
+| A web read (10 pages, 20 rounds) | 8.0 / 15.9 | 8.3 / 19.5 |
+| An MCP discovery (a session and its list of tools; 20) | 6.2 / 9.3 | 7.6 / 9.3 |
+| An MCP tool call (a session and one call; 20) | 9.1 / 10.2 | 8.7 / 9.6 |
+| One more request on an open connection (59) | 0.7 / 1.0 | 1.5 / 2.0 |
+
+- A tunnel costs a Unix socket hop and its head: about 6 ms more for a connection's first request
+  on this machine (5.3 ms directly, 11.1 ms through the plane, the connection included) and under
+  1 ms for each later request on it. An MCP session keeps one tunnel for all its requests.
+- The plane's resident memory: 21.4 MB at rest, 22.6 MB with 64 tunnels open (about 20 KB a
+  tunnel), 25.3 MB at its peak with 64 tunnels moving 8 MiB each (512 MiB in 0.66 s, about
+  800 MB/s, for 0.67 s of the plane's one thread: about 1.3 CPU-seconds a gigabyte).
+- A stopped plane: the next web read fails with Core's connection error 14 ms after it starts, and
+  Core logs `agent egress plane unreachable` with that first failure, then at most once a minute.
+- What the measurements found: the plane's connections to a destination kept Nagle's algorithm on
+  (asyncio turns it off only on a socket made with `IPPROTO_TCP`), so the second write of a request
+  (its body after its head) waited for the destination's delayed acknowledgement, up to 40 ms. Before
+  the fix, against a test server that also kept Nagle's algorithm on, an MCP discovery took 99.7 ms
+  through the plane and 51.9 ms directly. The plane now sets `TCP_NODELAY` on every connection to a
+  destination (a unit test proves it), and the table above is after the fix.
+
+## 11. As built
+
+The build follows the design; where it differs, the difference and its reason are here.
+
+- **Approval.** The maintainer approved the design on 2026-12-20 as proposed (M1 to M7 as proposed);
+  one pull request carries the design and the build, after the pull request of spec 016's phases
+  2c and 3, onto whose head it was built.
+- **The shared core** (`outbound/`) holds `wall.py`, `destinations.py`, `private.py`, `hosts.py`
+  (exact host names and host lists, which the coding egress proxy, the agent plane's search host
+  list and Core's git routes use), `record.py` (what a record line may show of a host or a method)
+  and `tunnel.py` (the agent plane's head and answers, the one format that Core and the plane both
+  read). The planned `listeners.py`, `bounds.py` and `settings.py` were not built: each plane keeps
+  its own listeners, counters and settings readers, because their sockets (one per session, or two
+  fixed ones), their counters (per session, or per owner and per Run) and their settings differ, and
+  moving the coding proxies' code would have changed their proven paths for no gain. `INV-ARC-04`
+  holds either way: no plane imports another, and the shared core imports no plane.
+- **The search socket** is part of `agentegress/plane.py` rather than a `search.py` of its own; its
+  rules are `INV-GWY-05`'s.
+- **Core's side** (`services/agent_egress_client.py`) gives the `httpx` and `httpx2` pools a network
+  backend through the pool's `_network_backend`, the seam of the pinned `httpcore` and `httpcore2`
+  (research E17); a transport whose pool cannot take it is refused, and the suite checks every
+  client on the closed list. `RemoteMcpClient` now requires the caller's client: given none, the MCP
+  SDK would open one of its own, around the plane. A Run id that is not of the head's form is sent
+  as its SHA-256, so the head never carries a caller's text.
+- **Forwarding.** A side that ends passes its end on (half-close); when the other side then stays
+  idle, the plane closes the tunnel as `forwarded`, not `cut`, because the exchange was over.
+- **The wall's own addresses.** On a real engine, the plane did not start when the operator's MCP
+  server sat beside it on one network: the check after the rules probed the neighbours of the
+  server's `/32`, and one of them was the plane's own address, which the kernel's local table reaches
+  before any rule. The check now passes over the namespace's own addresses and nothing else
+  (`INV-GWY-03`, a proof and three required mutants, and the real-kernel test); the plane still
+  refuses to start when a listed network holds one of its own addresses.
+- **SearxNG's secret.** The deployment's environment file keeps `SEARXNG_SECRET_KEY`, the name that
+  the generator and the examples already used, and the compose files pass it to SearxNG as
+  `SEARXNG_SECRET`, the name SearxNG reads, refusing to start without it
+  (`${SEARXNG_SECRET_KEY:?...}`). The design's placement contract named `SEARXNG_SECRET` in the
+  environment file itself (network-placement.md, section 5, rule 4). The three shipped copies of
+  SearxNG's settings are now identical: Core's copy took the platform's engines.
+- **The deployment tool** moves with the API every service of the base compose file that runs the
+  API's image (the coding proxies and the plane): it pins, recreates, health-checks (the plane's
+  socket must be a socket) and rolls them back together, and refuses a compose file in which their
+  image references differ from the API's. Before, it required exactly one line with the API's
+  image, so a compose file with the coding proxies (three such lines) could not be deployed by it.
+- **The real-engine probe** (`apps/core/tests/sandbox_isolation/agent_egress_network.py`, the image
+  job of the sandbox-isolation workflow) starts the compose file's plane, relay, SearxNG and browser
+  with Core's own clients in a container of the API service. It shows Core's MCP client listing an
+  operator's server's tools through the plane, the web egress reading a public page, the web reader
+  rendering that page in the browser's own image (the page's script runs) while the browser's
+  container has no route out (R1: the browser needs no network of its own), SearxNG answering
+  through its relay with its engines on the plane's record (R2, O8), the plane's own refusals, and no
+  path, query or header value in the plane's or the relay's log. The two checks that need public DNS
+  (the engines' hosts) run only in CI; every other check passed on the build machine.
+- **The launcher's stacks.** The launcher's reconciliation was run with the previous release's
+  compose file as an unmanaged runtime's own copy and this one's as the packaged file: its overlay
+  adds the plane, the relay, the three networks, the two volumes, SearxNG's `SEARXNG_SECRET` and
+  the API's wait for the plane, and nothing else (016 E45: no mount, network or image of an
+  existing service). Such a stack keeps its API image and its direct connections until its
+  operator moves the API to an image with gateway mode and follows the migration plan (plan.md); a
+  managed runtime copies the shipped files again at every start and gets the whole arrangement.
+- **Not built**, as planned: the later steps of User Story 6 (T024, T025). The measurements on a
+  release host (section 10) are for the release, not for this pull request.

@@ -14,13 +14,13 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 22 | 0 | 0 | 22 |
 | **all** | 22 | 0 | 0 | 22 |
 
-47 test functions prove them, 0 open gaps touch them (13 closed) and 109 mutants are required to be killed.
+48 test functions prove them, 0 open gaps touch them (14 closed) and 112 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_execution_authority.py test_execution_authority_boundaries.py
+python -m pytest test_execution_authority.py test_execution_authority_boundaries.py test_outbound_gateway.py
 python mutation/run_kill_list.py --context authority
 python -m pytest test_registry.py
 ```
@@ -178,12 +178,12 @@ A share carries the use of an Assistant, never the credential behind its tools. 
 
 ### INV-AUT-18: aggregate ExecutionBoundary, enforced
 
-No source file carries a credential. No file of an application or a package holds a password inside a connection URL (a placeholder that a person replaces, a value read from the environment and a name that says it is an example are not passwords), and the platform's constants hold no database URL: it is read from the environment and is empty when the environment sets none.
+No source file carries a credential. No file of an application or a package holds a password inside a connection URL (a placeholder that a person replaces, a value read from the environment and a name that says it is an example are not passwords), and the platform's constants hold no database URL: it is read from the environment and is empty when the environment sets none. A shipped service's settings hold no secret key either: SearxNG's key is generated for each deployment and reaches SearxNG from the deployment's settings, under the name that SearxNG reads.
 
-- Code: `packages/common/src/projectdavid_common/constants/platform.py::DIRECT_DATABASE_URL`, `apps/core/src/api/entities_api/constants/platform.py`, `apps/core/alembic.ini`
-- Tests: `test_execution_authority_boundaries.py::test_no_file_of_a_package_or_an_application_carries_a_password_in_a_url`, `test_execution_authority_boundaries.py::test_the_constants_of_the_platform_hold_no_database_credential`, `test_execution_authority_boundaries.py::test_the_matcher_finds_a_literal_password_and_passes_a_placeholder`
-- Closed gaps: GAP-37 (high)
-- Mutants: M-AUT18-01, M-AUT18-02
+- Code: `packages/common/src/projectdavid_common/constants/platform.py::DIRECT_DATABASE_URL`, `packages/platform/projectdavid_platform/docker/searxng/settings.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/src/api/entities_api/constants/platform.py`, `apps/core/alembic.ini`
+- Tests: `test_execution_authority_boundaries.py::test_no_file_of_a_package_or_an_application_carries_a_password_in_a_url`, `test_execution_authority_boundaries.py::test_the_constants_of_the_platform_hold_no_database_credential`, `test_execution_authority_boundaries.py::test_the_matcher_finds_a_literal_password_and_passes_a_placeholder`, `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file`
+- Closed gaps: GAP-37 (high), GAP-64 (low)
+- Mutants: M-AUT18-01, M-AUT18-02, M-AUT18-03, M-AUT18-04, M-AUT18-05
 
 ### INV-AUT-19: aggregate ExecutionBoundary, enforced
 
@@ -242,6 +242,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-42 | low | INV-AUT-22 | The dispatcher routed a tool to a handler that no code defined | Closed 2026-12-16: the delegation mixin defines the handler; it records a failed Action in fixed words that name only the tool and tells the model not to call it again. Nothing is delegated and no Run is created. Whether the feature returns is a maintainer decision. | `test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words` |
 | GAP-43 | low | INV-AUT-06 | Two methods attached and detached vector stores with no ownership check | Closed 2026-12-16: the two methods are removed. A proof reads the sources and fails if a method with such a name returns, or if any module other than the Assistant service writes an Assistant's vector stores. | `test_execution_authority_boundaries.py::test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check` |
 | GAP-44 | medium | INV-AUT-21 | The training API skipped the erasure fence and the kind of key | Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency calls them after it has validated the key, and the proofs compare the copies, drive the training dependency itself and fail if the application imports the main API or takes anything but the key model from the ORM (the first version of the fix imported the ORM's model of the receipts, and the build of the training image showed that the release of the ORM that the image resolves does not have it). | `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack` |
+| GAP-64 | low | INV-AUT-18 | SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read | Closed 2026-12-20 (spec 017): the shipped settings hold no secret key; compose passes the deployment's generated key (SEARXNG_SECRET_KEY in its settings, required) to SearxNG as SEARXNG_SECRET, and no container receives a variable named SEARXNG_SECRET_KEY. | `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
 
 ## Required mutants
 
@@ -358,3 +359,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT10-05 | INV-AUT-10 | `apps/core/src/api/entities_api/dependencies.py` | The key dependency carries a copy of the rule instead of reading it, so another path can carry a different one. | `test_the_modules_that_decide_import_nothing_that_executes` |
 | M-AUT10-06 | INV-AUT-10 | `apps/core/src/api/entities_api/services/message_service.py` | The message service carries a copy of the Assistant rule instead of reading it, so the two services can drift apart. | `test_the_modules_that_decide_import_nothing_that_executes` |
 | M-AUT03-12 | INV-AUT-03 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | A client writes an explorer's binding into a Run and reads another Run's workspace. | `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` |
+| M-AUT18-03 | INV-AUT-18 | `packages/platform/projectdavid_platform/docker/searxng/settings.yml` | The shipped settings carry SearxNG's secret key, the same for every deployment. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
+| M-AUT18-04 | INV-AUT-18 | `packages/platform/projectdavid_platform/docker-compose.yml` | The generated key reaches SearxNG under a name that it does not read. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
+| M-AUT18-05 | INV-AUT-18 | `apps/core/src/api/entities_api/cli/docker_manager.py` | Core's setup tool stops generating SearxNG's key for a new deployment. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |

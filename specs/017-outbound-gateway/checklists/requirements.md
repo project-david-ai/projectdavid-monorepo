@@ -7,8 +7,9 @@
 **Feature**: [spec.md](../spec.md)
 
 **Note**: Reviewed by the author against the code at `775cad8` (the head of the pull request of
-spec 016's phases 2c and 3; `dev` at `8014be0` for the rest). This is a design: nothing in it is
-built, and its rules are proposals ([contracts/proposed-invariants.md](../contracts/proposed-invariants.md)).
+spec 016's phases 2c and 3; `dev` at `8014be0` for the rest), when the design was proposed and its
+rules were proposals ([contracts/proposed-invariants.md](../contracts/proposed-invariants.md)). The
+design was approved and built since: [spec.md](../spec.md), status.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the design.
 
