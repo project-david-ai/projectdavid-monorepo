@@ -229,6 +229,11 @@ class StandIn:
         self.redirect = False
         #: Seconds the host waits before it answers a git request.
         self.delay = 0.0
+        #: What becomes of the next push's answer, once, after the host has taken the push:
+        #: ``dropped`` (the connection drops before it) or ``late`` (none comes for
+        #: ``late_seconds``, then the connection drops).
+        self.push_answer: str | None = None
+        self.late_seconds = 0.0
         stand_in = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -302,6 +307,13 @@ class StandIn:
                     timeout=120,
                     check=False,
                 )
+                if stand_in.push_answer and path.endswith("/git-receive-pack"):
+                    # The push is taken; its answer is lost.
+                    lost, stand_in.push_answer = stand_in.push_answer, None
+                    if lost == "late":
+                        time.sleep(stand_in.late_seconds)
+                    self.close_connection = True
+                    return None
                 head, _, payload = result.stdout.partition(b"\r\n\r\n")
                 if not _:
                     head, _, payload = result.stdout.partition(b"\n\n")
@@ -1691,6 +1703,57 @@ def test_owner_erasure_switch_off_and_expiry_close_sockets(start_proxy, stand_in
 
 
 @needs_git
+@pytest.mark.invariant("INV-COD-21", "INV-COD-24")
+@pytest.mark.parametrize("lost", ["dropped", "late"])
+def test_a_push_reaches_the_host_once_even_when_its_answer_is_lost(
+    lost, start_proxy, stand_in, guest_of
+):
+    """A push reaches the host once: when the host takes one and its answer is lost (the
+    connection drops before it, or none comes within the request's time), the proxy sends it
+    no second time, and git is told at once that the push may have landed, so that its HTTP
+    client, which sends a request again on a kept connection that closes without an answer,
+    sends it no second time either. The push is recorded as failed (its result unknown); git,
+    asked again, finds from what the host advertises that the branch is there already, and
+    sends nothing."""
+    proxy = start_proxy(GitBounds(request_seconds=3))
+    session = proxy.open("push")
+    guest = guest_of(proxy, session)
+    guest.clone()
+    guest.git("checkout", "-b", BRANCH)
+    base = guest.commit("base.txt")
+    guest.git("push", "-u", "origin", BRANCH)
+
+    def pushes():
+        return [
+            seen
+            for seen in stand_in.git_requests()
+            if seen.method == "POST" and seen.path.endswith("/git-receive-pack")
+        ]
+
+    taken = proxy.command({"op": "take", "key": "attempt-1"})["pushes"]
+    assert [p["outcome"] for p in taken] == ["pushed"]
+    before = len(pushes())
+    new = guest.commit("answer-lost.txt")
+    stand_in.push_answer, stand_in.late_seconds = lost, 4.0
+    failed = guest.git("push", check=False)
+    assert failed.returncode != 0 and rules.ANSWER_LOST in failed.stderr
+    assert len(pushes()) == before + 1
+    assert stand_in.refs()[f"refs/heads/{BRANCH}"] == new
+    (record,) = proxy.command({"op": "take", "key": "attempt-1"})["pushes"]
+    assert (record["outcome"], record["old_commit"], record["new_commit"]) == (
+        "failed",
+        base,
+        new,
+    )
+    # Asked again, git reads the branch at the new commit from the host and sends nothing.
+    again = guest.git("push")
+    assert "Everything up-to-date" in again.stderr
+    assert len(pushes()) == before + 1
+    assert stand_in.refs()[f"refs/heads/{BRANCH}"] == new
+    assert proxy.command({"op": "take", "key": "attempt-1"})["pushes"] == []
+
+
+@needs_git
 @pytest.mark.invariant("INV-COD-21")
 def test_a_push_asks_the_host_at_most_eight_times(pushed, stand_in):
     proxy, session, guest, base = pushed
@@ -1793,6 +1856,13 @@ class ScriptedGitHub:
         self.pulls: list[dict] = []
         #: Fields that replace those of every pull request that GitHub answers.
         self.tamper: dict | None = None
+        #: Runs once when the next pull request is asked for, before GitHub looks at it: as
+        #: another request that opens one first.
+        self.before_open = None
+        #: What becomes of the next opening, once: ``failed`` (an error, nothing opened), or
+        #: opened and then ``status`` (an error answers), ``cut`` (the connection drops before
+        #: the answer) or ``down`` (GitHub stops answering anything).
+        self.open_answer: str | None = None
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -1801,6 +1871,14 @@ class ScriptedGitHub:
         """The tokens minted with exactly these permissions, in order."""
         return [
             m["token"] for m in self.minted if m["body"]["permissions"] == permissions
+        ]
+
+    def openings(self) -> list[httpx.Request]:
+        """The requests to open a pull request, in order."""
+        return [
+            r
+            for r in self.requests
+            if r.method == "POST" and r.url.path.endswith("/pulls")
         ]
 
     def sign_in(
@@ -1980,6 +2058,12 @@ class ScriptedGitHub:
             return httpx.Response(200, json=found[: int(query.get("per_page", 30))])
         body = json.loads(request.content)
         head, base = body["head"], body["base"]
+        if self.before_open is not None:
+            hook, self.before_open = self.before_open, None
+            hook()
+        lost, self.open_answer = self.open_answer, None
+        if lost == "failed":
+            return httpx.Response(502)
 
         def refused(**error):
             return httpx.Response(
@@ -2011,6 +2095,13 @@ class ScriptedGitHub:
             "draft": body.get("draft", False),
         }
         self.pulls.append(pull)
+        if lost == "status":
+            return httpx.Response(502)
+        if lost == "cut":
+            raise httpx.ReadError("connection cut", request=request)
+        if lost == "down":
+            self.down = True
+            return httpx.Response(503)
         return httpx.Response(201, json=self._pull(pull))
 
 
@@ -2897,9 +2988,11 @@ def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_
     told = json.dumps(opened) + caplog.text
     assert not any(token in told for token in tokens)
 
-    # Asked again: the open pull request is answered, not opened twice.
+    # Asked again: the open pull request is answered, and GitHub is not asked to open another.
+    openings = len(github.openings())
     assert ask(owner) == (None, dict(opened, created=False))
     assert responses[-1].status_code == 200 and len(github.pulls) == 1
+    assert len(github.openings()) == openings
     found, draft = ask(owner, title="Try the other base", base="develop", draft=True)
     assert (draft["number"], draft["base"], draft["draft"], draft["created"]) == (
         2,
@@ -2918,6 +3011,88 @@ def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_
         routes.PullRequestOpen(title="x", head="main")
     # Another owner, a participant of nothing here, still gets the missing thread's answer.
     assert ask(other) == (404, routes.TEXT_THREAD_MISSING)
+
+
+@pytest.mark.invariant("INV-COD-25")
+def test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one(
+    db, make, git_env, github, control
+):
+    """Opening a pull request is safe to repeat: GitHub keeps one open from a branch into a
+    base, and Core answers that one (``created`` false) when another request opened it first,
+    when GitHub took the opening but its answer was lost, and when the owner asks again after
+    an answer that never came: no second one, and no refusal of the open one."""
+    from fastapi import Response
+    from src.api.entities_api.services import coding_git
+
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    owner = make.user()
+    thread = make.thread(owner)
+    _binding_row(db, owner.id, thread.id)
+    _link_row(db, owner.id)
+    github.branches |= {BRANCH, "staging", "next"}
+    statuses: list = []
+
+    def ask(base):
+        response = Response()
+        response.status_code = None  # as FastAPI hands it to a route
+        statuses.append(response)
+        return answer(
+            routes.open_pull_request,
+            thread.id,
+            routes.PullRequestOpen(title="Fix the parser", base=base),
+            response,
+            db=db,
+            auth_key=principal(owner.id),
+            asked=(thread.id,),
+        )
+
+    def the_open_one(number, base):
+        return None, {
+            "number": number,
+            "url": f"https://github.com/{REPOSITORY}/pull/{number}",
+            "head": BRANCH,
+            "base": base,
+            "draft": False,
+            "created": False,
+        }
+
+    # Another request opens one between Core's look and its own opening, so GitHub refuses
+    # this one as a second: the open one is the answer.
+    github.before_open = lambda: github.pulls.append(
+        {
+            "number": 1,
+            "head": BRANCH,
+            "base": "main",
+            "title": "Opened first",
+            "body": None,
+            "draft": False,
+        }
+    )
+    assert ask("main") == the_open_one(1, "main") and statuses[-1].status_code == 200
+    # GitHub opens it and its answer is lost, as an error or a cut connection: Core looks again.
+    github.open_answer = "status"
+    assert ask("develop") == the_open_one(2, "develop")
+    github.open_answer = "cut"
+    assert ask("release") == the_open_one(3, "release")
+    assert statuses[-1].status_code == 200
+    # GitHub fails before it opens one: the second look finds none, GitHub's failure is the
+    # answer, and asking again opens it.
+    github.open_answer = "failed"
+    assert ask("staging") == (503, coding_git.TEXT_UNAVAILABLE)
+    assert [p for p in github.pulls if p["base"] == "staging"] == []
+    _, opened = ask("staging")
+    assert (opened["number"], opened["created"]) == (4, True)
+    assert statuses[-1].status_code is None  # the route's 201
+    # Every token was revoked before its answer, a lost one's too.
+    assert set(github.tokens(pull_requests="write")) <= set(github.revoked)
+    # GitHub opens one and stops answering: the owner's retry, once it is back, gets that one.
+    github.open_answer = "down"
+    assert ask("next") == (503, coding_git.TEXT_UNAVAILABLE)
+    github.down = False
+    assert ask("next") == the_open_one(5, "next")
+    # Never two pull requests from the branch into one base.
+    pairs = [(p["head"], p["base"]) for p in github.pulls]
+    assert len(pairs) == len(set(pairs)) == 5
 
 
 @pytest.mark.invariant("INV-COD-25")

@@ -2438,7 +2438,12 @@ invariants:
       deletion, a tag, any other ref, an update that is not proved a fast-forward, `shallow`
       lines, push options and a signed push are refused before any byte of the push is forwarded,
       with a reason that git prints. The push advertisement offers neither deletions nor push
-      options, so git refuses those on its side as well.
+      options, so git refuses those on its side as well. A push that is forwarded reaches the
+      host once: the proxy sends it on a connection opened for it and never sends it again, and
+      when no whole answer comes back (the connection drops, or the request's time or a bound
+      runs out) git is told at once, as its own report, that the push may have landed, so that
+      its HTTP client, which sends a request again on a kept connection that closes without an
+      answer, never sends it twice either.
     status: enforced
     code:
       - apps/core/src/api/entities_api/gitproxy/rules.py::rewrite_advertisement
@@ -2447,6 +2452,7 @@ invariants:
       - apps/core/src/api/entities_api/gitproxy/pack.py::read_commits
       - apps/core/src/api/entities_api/gitproxy/pack.py::fast_forward
       - apps/core/src/api/entities_api/gitproxy/proxy.py::_receive
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_answer_lost
   - id: INV-COD-22
     kind: aggregate
     context: coding
@@ -2513,9 +2519,10 @@ invariants:
       session, the owner's hash, the repository's id, the service, the status, the outcome and the
       sizes (and, for a push, its old and new commit ids), never a token, a header value, a body, a
       path or a repository's or branch's name. Core records each push as a `coding_push_finished`
-      event of the call's attempt, with no repository or branch name; only the stream of the
-      request that drives the Run sees the branch, and the session's closing event holds its git
-      level and totals.
+      event of the call's attempt, with no repository or branch name, and a push that left whole
+      for the host without a whole answer back as `failed`, its result unknown, never as refused
+      or rejected; only the stream of the request that drives the Run sees the branch, and the
+      session's closing event holds its git level and totals.
     status: enforced
     code:
       - apps/core/src/api/entities_api/gitproxy/settings.py::bounds_from_env
@@ -2539,8 +2546,12 @@ invariants:
       is minted for that request alone, after those checks, narrowed to the repository's id and
       to pull requests, and revoked before the answer; it is never stored, logged, answered or
       handed to the git proxy or a session. An open pull request from that branch into that base
-      is answered instead of a second one, and the host's answer is used only when it names that
-      repository's pull request from that branch into that base, at the git host's own address.
+      is answered instead of a second one, also when another request opened it first or the
+      host's answer to this request's opening was lost, so that a request repeated after a crash
+      or a retry never opens a second one nor fails for the one that is open; it is answered as
+      created only when the host answered this request's opening. The host's answer is used only
+      when it names that repository's pull request from that branch into that base, at the git
+      host's own address.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_git.py::open_pull_request
@@ -4383,3 +4394,66 @@ gaps:
     regression_tests:
       - test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers
       - test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs
+  - id: GAP-57
+    severity: medium
+    status: closed
+    title: A push whose answer was lost was sent to the host again and recorded as rejected although it had landed
+    invariants: [INV-COD-21, INV-COD-24]
+    observed:
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_send
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_receive
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_serve
+    impact: >-
+      The git proxy sent each request once more when a connection that it had kept from an
+      earlier request dropped before any byte of an answer, as is safe for a read. A push went on
+      the connection kept from git's discovery, so when the host took a push and the connection
+      dropped before the answer, the proxy sent the same push again: the host refused the repeat
+      as stale (its branch had moved already), git printed the branch as rejected by the host,
+      and Core recorded the push as rejected although it had landed. When the push's answer did
+      not come within the request's time, the proxy closed git's connection without an answer,
+      and git's own HTTP client sent the push again, with the same result. The host's
+      compare-and-swap kept the repeat from changing anything, but the model and the ledger were
+      told the opposite of what happened.
+    remediation: >-
+      Send a push once, on a connection opened for it; when no whole answer comes back, record
+      the push as failed (its result unknown) and tell git at once, while nothing of an answer has
+      gone to it, that the push may have landed.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 016 T082, found by checking that every coding call that reaches
+      outside the sandbox is safe to repeat): the proxy drops the kept connection before it
+      forwards a push, so the push is never sent twice; a push that left whole without a whole
+      answer back is recorded as ``failed`` and answered at once as git's own report (``the
+      host's answer was lost, so the push may have landed: fetch before pushing again``), which
+      keeps git's HTTP client from sending it again. git's next push reads the branch from what
+      the host advertises: one that landed shows as up to date.
+    regression_tests:
+      - test_coding_git.py::test_a_push_reaches_the_host_once_even_when_its_answer_is_lost
+  - id: GAP-58
+    severity: low
+    status: closed
+    title: A pull request opened by a concurrent request, or whose opening's answer was lost, was answered as a failure
+    invariants: [INV-COD-25]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_git.py::open_pull_request
+    impact: >-
+      Core looks for an open pull request from the workspace's branch into the base before it
+      asks GitHub to open one, and GitHub keeps only one open, so no second pull request was ever
+      opened. But when another request opened it between the look and the opening, GitHub's
+      refusal reached the owner as 409, and when GitHub's answer to the opening was lost after it
+      had opened the pull request, the owner got 503 for a pull request that was open: the client
+      reported a failure for a request that had done what it asked, and only asking again found
+      the pull request.
+    remediation: >-
+      After a refusal because one is open or a lost answer, look again and answer the pull
+      request that is open, as for a request that found it first.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 016 T082, found by checking that every coding call that reaches
+      outside the sandbox is safe to repeat): after GitHub refuses the opening because one is
+      open, or its answer to the opening is lost, Core looks again and answers the open pull
+      request (``created`` false); a request whose second look finds none keeps the refusal or
+      the failure. ``created`` is true only when GitHub answered this request's opening.
+    regression_tests:
+      - test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one
+      - test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order

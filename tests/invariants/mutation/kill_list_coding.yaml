@@ -1686,6 +1686,33 @@ mutants:
     tests: [test_coding_git.py::test_crafted_pushes_are_refused_before_any_byte_reaches_the_host, test_coding_git.py::test_the_hosts_behind_or_diverged_answer_is_no_proof]
     rationale: "The pack reader proves a fast-forward from any parent."
 
+  - id: M-COD21-12
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        self._drop(upstream, self.host.host)\n        sent = counted[\"out\"]\n"
+        replace: "        sent = counted[\"out\"]\n"
+    tests: [test_coding_git.py::test_a_push_reaches_the_host_once_even_when_its_answer_is_lost]
+    rationale: "A push goes on the connection kept from git's discovery, which is tried once more when it drops without an answer: a push that the host took reaches it twice."
+
+  - id: M-COD21-13
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "        if conn.our_state is not h11.SEND_RESPONSE:\n            return False\n        body = rules.report(refs, rules.ANSWER_LOST, capabilities)\n"
+        replace: "        if True:\n            return False\n        body = rules.report(refs, rules.ANSWER_LOST, capabilities)\n"
+    tests: [test_coding_git.py::test_a_push_reaches_the_host_once_even_when_its_answer_is_lost]
+    rationale: "A push whose answer did not come in time is closed without one, and git's HTTP client sends it again: a push that the host took reaches it twice."
+
+  - id: M-COD21-14
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            if counted[\"out\"] == sent:\n                raise  # it did not leave whole: the host cannot have taken it\n"
+        replace: "            if True:\n                raise  # it did not leave whole: the host cannot have taken it\n"
+    tests: [test_coding_git.py::test_a_push_reaches_the_host_once_even_when_its_answer_is_lost]
+    rationale: "A push that left whole and got no answer is treated as one that never left: no record, and git, told nothing in time, sends it again."
+
   - id: M-COD22-01
     invariant: INV-COD-22
     file: apps/core/src/api/entities_api/services/coding_git.py
@@ -2007,6 +2034,15 @@ mutants:
     tests: [test_coding_git.py::test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves]
     rationale: "An operator's bound of 0 is taken, and leaves the session unbounded."
 
+  - id: M-COD24-10
+    invariant: INV-COD-24
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            record = self._push_record(\n                session, \"failed\", None, old, new, pack_bytes, started\n            )\n"
+        replace: "            record = {}\n"
+    tests: [test_coding_git.py::test_a_push_reaches_the_host_once_even_when_its_answer_is_lost]
+    rationale: "A push that left whole and got no answer leaves no record, so Core never learns of a push that may have landed."
+
   - id: M-COD25-01
     invariant: INV-COD-25
     file: apps/core/src/api/entities_api/routers/workspaces_router.py
@@ -2074,8 +2110,8 @@ mutants:
     invariant: INV-COD-25
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        if found is None:\n            found = client.open_pull_request(\n"
-        replace: "        if True:\n            found = client.open_pull_request(\n"
+      - find: "        if found is None:\n            try:\n                found = client.open_pull_request(\n"
+        replace: "        if True:\n            try:\n                found = client.open_pull_request(\n"
     tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
     rationale: "Asked again, Core opens a second pull request instead of answering the open one."
 
@@ -2159,6 +2195,42 @@ mutants:
         replace: "        raise GitFailure(422, TEXT_REPOSITORY_WRITE) from None\n"
     tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
     rationale: "An app without the Pull requests permission reads as a repository that the owner cannot use."
+
+  - id: M-COD25-18
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "                if isinstance(failure, PullRequestRefused) and failure.kind != \"exists\":\n"
+        replace: "                if isinstance(failure, PullRequestRefused):\n"
+    tests: [test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one]
+    rationale: "A request that another one beat to the opening is refused (409) instead of answered with the pull request that is open."
+
+  - id: M-COD25-19
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            except (PullRequestRefused, GitHubUnavailable) as failure:\n"
+        replace: "            except PullRequestRefused as failure:\n"
+    tests: [test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one]
+    rationale: "An opening whose answer was lost is answered as GitHub's failure although GitHub holds the pull request."
+
+  - id: M-COD25-20
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "                if found is None:\n                    raise\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one]
+    rationale: "A second look that finds no pull request answers nothing instead of the refusal or GitHub's failure."
+
+  - id: M-COD25-21
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "                if found is None:\n                    raise\n"
+        replace: "                if found is None:\n                    raise\n                created = True\n"
+    tests: [test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one]
+    rationale: "A pull request that another request opened, or whose opening's answer was lost, is answered as opened by this request (201, created)."
 
   - id: M-COD26-01
     invariant: INV-COD-26
