@@ -20,6 +20,7 @@ import ssl
 import sys
 
 from .ca import CAError, EgressCA, ensure_ca
+from .cache import EgressCache
 from .policy import EgressConfigError
 from .proxy import EgressProxy, upstream_context
 from .settings import ProxySettings, proxy_settings_from_env
@@ -72,9 +73,16 @@ async def serve(settings: ProxySettings, ca: EgressCA, private_ca: bytes = b"") 
         ca=ca,
         private=settings.private,
         private_upstream=upstream_context(private_ca) if private_ca else None,
+        cache=EgressCache(settings.cache_bytes) if settings.cache_bytes else None,
     )
     await proxy.start()
     log.info("The egress proxy of coding sessions is ready.")
+    if settings.cache_bytes:
+        log.info(
+            "The egress proxy keeps up to %d MB of anonymous downloads in memory, for the "
+            "same owner's sessions only.",
+            settings.cache_bytes // (1024 * 1024),
+        )
     try:
         await _wait_for_stop()
     finally:

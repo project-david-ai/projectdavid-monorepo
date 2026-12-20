@@ -24,6 +24,11 @@ is resolved with that origin's networks instead, and its certificate may also co
 operator's own CA (tasks T058, ``private.py``). A redirect goes back to the client, whose next
 request is checked from the start. Each request it decides is one log line, without a path, a
 query, a header value or a body (INV-COD-17).
+
+With a cache of the operator's size (tasks T083, ``cache.py``), a download that one owner's
+session made anonymously and whose host made it fit to keep is answered, while it is fresh, to the
+same owner's later sessions without asking the host again: after the same checks, within the
+same bounds, and logged as ``cached`` (INV-COD-31).
 """
 
 from __future__ import annotations
@@ -44,6 +49,7 @@ from typing import Any, Awaitable, Callable, Optional
 import h11
 
 from .ca import EgressCA
+from .cache import Capture, EgressCache, Hit, request_key
 from .credentials import MAX_DECLARED, SessionCredential, session_credential
 from .hosts import HostList, exact_name, operator_entry
 from .private import IPNetwork, PrivateOrigins
@@ -276,6 +282,7 @@ class EgressProxy:
         private: PrivateOrigins = PrivateOrigins(),
         resolve_private: Optional[PrivateResolver] = None,
         private_upstream: Optional[ssl.SSLContext] = None,
+        cache: Optional[EgressCache] = None,
     ):
         self.run_dir = run_dir
         self.control_dir = control_dir
@@ -288,6 +295,9 @@ class EgressProxy:
         self.private = private
         self.resolve_private = resolve_private or private_destination
         self.private_upstream = private_upstream or self.upstream
+        #: The cache of anonymous downloads, one owner's answers for that owner's sessions only
+        #: (T083); none when the operator left it off.
+        self.cache = cache
         #: Always 443 in a deployment (the tunnel's port, section 3); a test's server may differ.
         self.upstream_port = upstream_port
         self.clock = clock
@@ -519,7 +529,8 @@ class EgressProxy:
 
     def _forget(self, owner: Any, host: Any) -> dict[str, Any]:
         """The credential for ``host`` (or every credential) of an owner's sessions is dropped
-        at once: its owner deleted, replaced or erased it."""
+        at once: its owner deleted, replaced or erased it. An erased owner's kept downloads go
+        with them."""
         if not isinstance(owner, str) or not OWNER_HASH.fullmatch(owner):
             return {"ok": False, "error": "owner"}
         if host is not None and not exact_name(host):
@@ -535,6 +546,8 @@ class EgressProxy:
             }
             dropped += len(session.credentials) - len(kept)
             session.credentials = kept
+        if host is None and self.cache is not None:
+            self.cache.forget(owner)  # T083, INV-COD-31
         return {"ok": True, "dropped": dropped}
 
     # -- sessions ------------------------------------------------------------------------------
@@ -892,6 +905,23 @@ class EgressProxy:
             body, code = await self._read_body(conn, reader, writer)
         elif code is None:
             code = await self._end_of_request(conn, reader)
+        key = None
+        if (
+            code is None
+            and self.cache is not None
+            and host not in session.credentials
+            and host not in session.private
+        ):
+            # T083: an anonymous download of this owner's that is still fresh is answered here,
+            # after every check above and without resolving the name (INV-COD-31).
+            key = request_key(
+                session.owner, host, method, _origin_form(target), headers
+            )
+            hit = self.cache.get(key) if key is not None else None
+            if hit is not None:
+                return await self._serve_cached(
+                    session, host, conn, writer, hit, started
+                )
         if code is None:
             # 5. Principle VI on every address of the name, pinned for the session.
             try:
@@ -924,6 +954,7 @@ class EgressProxy:
         if method == "POST":
             forwarded.append(("content-length", str(len(body))))
         counted = {"in": 0, "out": 0, "sent": 0}
+        capture = self.cache.begin(key) if key is not None else None
 
         def carried() -> bool:
             """Whether the request was written to the host with the owner's credential."""
@@ -942,6 +973,7 @@ class EgressProxy:
                     h11.Request(method=method, target=path, headers=forwarded),
                     body,
                     counted,
+                    capture,
                 )
         except _Cut as cut:
             self._record(
@@ -982,6 +1014,9 @@ class EgressProxy:
                 carried(),
             )
             return False
+        finally:
+            if capture is not None:
+                capture.close()
         self._record(
             session,
             host,
@@ -993,6 +1028,38 @@ class EgressProxy:
             started,
             carried(),
         )
+        return True
+
+    async def _serve_cached(
+        self,
+        session: Session,
+        host: str,
+        conn: h11.Connection,
+        writer: asyncio.StreamWriter,
+        hit: Hit,
+        started: float,
+    ) -> bool:
+        """An answer kept for this owner and still fresh (T083, INV-COD-31). It counts against
+        the session's bytes as the download did, and is refused as the download would be once
+        they are spent; its line says ``cached``."""
+        if session.bytes_in + len(hit.body) > self.bounds.bytes_in:
+            status = await self._answer(conn, writer, BUDGET)
+            self._record(session, host, "GET", status, BUDGET, 0, 0, started)
+            return False
+        headers = [*hit.headers, ("content-length", str(len(hit.body)))]
+        data = (
+            conn.send(h11.Response(status_code=200, headers=headers))
+            + conn.send(h11.Data(data=hit.body))
+            + conn.send(h11.EndOfMessage())
+        )
+        session.bytes_in += len(data)
+        try:
+            writer.write(data)
+            await writer.drain()
+        except (ConnectionError, ssl.SSLError):
+            self._record(session, host, "GET", 200, "aborted", len(data), 0, started)
+            return False
+        self._record(session, host, "GET", 200, "cached", len(data), 0, started)
         return True
 
     async def _end_of_request(
@@ -1100,8 +1167,11 @@ class EgressProxy:
         request: h11.Request,
         body: bytes,
         counted: dict[str, int],
+        capture: Optional[Capture] = None,
     ) -> int:
-        """6. The request upstream and its answer back; a redirect goes back as it is."""
+        """6. The request upstream and its answer back; a redirect goes back as it is. An
+        anonymous download that its host made fit to keep is also kept (``capture``, T083).
+        """
         bounds = self.bounds
         for attempt in (0, 1):
             reused = bool(upstream)
@@ -1148,6 +1218,8 @@ class EgressProxy:
             if not isinstance(response, h11.Response):
                 await self._drop_upstream(upstream)
                 return await self._refuse_late(session, conn, writer, request, counted)
+            if capture is not None:
+                capture.response(response.status_code, response.headers)
             headers = [
                 (name, value)
                 for name, value in response.headers
@@ -1165,11 +1237,15 @@ class EgressProxy:
             while True:
                 event = await self._upstream_event(session, uconn, ureader, counted)
                 if isinstance(event, h11.Data):
+                    if capture is not None:
+                        capture.add(event.data)
                     writer.write(conn.send(h11.Data(data=event.data)))
                     await writer.drain()
                 elif isinstance(event, h11.EndOfMessage):
                     writer.write(conn.send(h11.EndOfMessage()))
                     await writer.drain()
+                    if capture is not None:
+                        capture.finish()
                     break
                 else:
                     raise ConnectionError("upstream")

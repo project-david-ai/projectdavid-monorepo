@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Mapping
 
+from .cache import MAX_CACHE_MB
 from .policy import EgressConfigError, switch_from_env
 from .private import PrivateOrigins, PrivateOriginsError, parse_private_origins
 
@@ -50,6 +51,8 @@ class ProxySettings:
     #: certificates that their hosts' certificates may also come from, read once at start.
     private: PrivateOrigins = PrivateOrigins()
     private_ca_file: str = ""
+    #: The size, in bytes, of the cache of anonymous downloads (tasks T083); 0 is off.
+    cache_bytes: int = 0
 
     @property
     def creates_ca(self) -> bool:
@@ -70,6 +73,16 @@ def _positive(name: str, raw: str | None, default: int) -> int:
     value = raw.strip()
     if not value.isdecimal() or int(value) <= 0:
         raise EgressConfigError(f"{name} must be a positive integer.")
+    return int(value)
+
+
+def _megabytes(name: str, raw: str | None, maximum: int) -> int:
+    """A size in whole megabytes from none to ``maximum``; none when it is not set."""
+    value = (raw or "").strip()
+    if not value:
+        return 0
+    if not value.isdecimal() or len(value) > 6 or int(value) > maximum:
+        raise EgressConfigError(f"{name} must be a whole number from 0 to {maximum}.")
     return int(value)
 
 
@@ -164,7 +177,15 @@ def proxy_settings_from_env(environ: Mapping[str, str]) -> ProxySettings:
         environ.get("CODING_EGRESS_PRIVATE_CA_FILE"),
         "",
     )
-    settings = replace(settings, private=private, private_ca_file=private_ca_file)
+    cache_mb = _megabytes(
+        "CODING_EGRESS_CACHE_MB", environ.get("CODING_EGRESS_CACHE_MB"), MAX_CACHE_MB
+    )
+    settings = replace(
+        settings,
+        private=private,
+        private_ca_file=private_ca_file,
+        cache_bytes=cache_mb * MIB,
+    )
     if (settings.ca_cert_file == DEFAULT_CA_CERT_FILE) != (
         settings.ca_key_file == DEFAULT_CA_KEY_FILE
     ):
