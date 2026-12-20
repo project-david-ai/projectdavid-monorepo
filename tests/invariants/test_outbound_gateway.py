@@ -156,6 +156,7 @@ OUTBOUND_CLIENTS = {
     "platform_tools/handlers/code_interpreter/code_execution_client.py": "stack",  # sandbox
     "platform_tools/handlers/computer/shell_command_client.py": "stack",  # sandbox
     "clients/managed_billing_bridge.py": "operator",
+    "clients/platform_tool_billing_bridge.py": "operator",
     "clients/ollama_client.py": "operator",
     "clients/unified_async_client.py": "operator",
     "clients/vllm_raw_stream.py": "operator",

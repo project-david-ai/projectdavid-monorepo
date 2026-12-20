@@ -90,7 +90,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
   service of the stack (the sandbox and its drain, the coding tool and workspaces, SearxNG, the
   browser over CDP, the vector store, the ingestion query service, Core's own API for delegations,
   Firecrawl clients at `localhost:3002`, which no compose file runs); an endpoint the operator
-  configured (the model providers, the managed billing service, the git host's API).
+  configured (the model providers, the managed billing service, the platform tools' billing service,
+  the git host's API).
   `git grep -l -E 'httpx2?\.(Async)?Client\(|requests\.(get|post|put|delete|request|Session)\(|aiohttp\.ClientSession\(|connect_over_cdp' -- apps/core/src`.
 - **E13** A model call goes only to an endpoint that the operator registered or configured
   (`INV-AUT-05`); neither a request nor a Run names it.

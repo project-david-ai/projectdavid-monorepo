@@ -1,7 +1,7 @@
 """coding git links and workspace repositories (spec 016 phase 2c)
 
 Revision ID: b823c6d0a89a
-Revises: c5e3a9138b72
+Revises: a7c9e2f14b83
 Create Date: 2026-12-19 11:30:00.000000
 
 The first tables of the context ``coding``: an owner's linked account on a git host, and the
@@ -16,7 +16,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "b823c6d0a89a"
-down_revision: Union[str, None] = "c5e3a9138b72"
+down_revision: Union[str, None] = "a7c9e2f14b83"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
