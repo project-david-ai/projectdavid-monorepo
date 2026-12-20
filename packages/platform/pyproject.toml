@@ -59,6 +59,7 @@ dev = [
   "docker/nginx/nginx.conf",
   "docker/otel/otel-config.yaml",
   "docker/searxng/settings.yml",
+  "managed_bridge_policy.dev.json",
   ".env.example",
 ]
 
