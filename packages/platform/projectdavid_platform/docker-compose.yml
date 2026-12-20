@@ -346,6 +346,8 @@ services:
       - CODING_EGRESS_BYTES_IN
       - CODING_EGRESS_BYTES_OUT
       - CODING_EGRESS_REQUEST_SECONDS
+      # The size of the cache of anonymous downloads, in memory (T083); 0 is off.
+      - CODING_EGRESS_CACHE_MB
       # The operator's private origins and its own CA for them (T058): an internal name that
       # public resolvers do not know comes from the operator's own override (extra_hosts),
       # and the CA file is mounted there too.
