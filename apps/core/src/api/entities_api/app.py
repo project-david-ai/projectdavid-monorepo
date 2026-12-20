@@ -7,10 +7,14 @@ from projectdavid_common import UtilsInterface
 from src.api.entities_api.db.database import wait_for_databases
 from src.api.entities_api.observability.tracing import setup_tracing
 from src.api.entities_api.routers import api_router
+from src.api.entities_api.routers.anthropic_compat_router import (
+    router as anthropic_compat_router,
+)
 from src.api.entities_api.routers.openai_compat_router import (
     router as openai_compat_router,
 )
 from src.api.entities_api.services import coding_git
+from src.api.entities_api.services.anthropic_messages_service import anthropic_enabled
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
@@ -52,6 +56,14 @@ def create_app(init_db: bool = True) -> FastAPI:
     if compat_enabled():
         app.include_router(
             openai_compat_router, prefix="/v1", tags=["OpenAI-compatible"]
+        )
+    # Anthropic's Messages API (spec 016, T076) under a prefix of its own: `POST /v1/messages`
+    # is Core's own messages route.
+    if anthropic_enabled():
+        app.include_router(
+            anthropic_compat_router,
+            prefix="/anthropic/v1",
+            tags=["Anthropic-compatible"],
         )
 
     if init_db:

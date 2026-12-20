@@ -153,7 +153,8 @@ def _sse(data: dict) -> bytes:
 
 
 def _sse_event(data: dict) -> bytes:
-    """A Responses stream event, named in its `event:` line as OpenAI's service names it."""
+    """A Responses or Anthropic Messages stream event, named in its `event:` line as each
+    service names it."""
     return b"event: " + data["type"].encode("ascii") + b"\n" + _sse(data)
 
 

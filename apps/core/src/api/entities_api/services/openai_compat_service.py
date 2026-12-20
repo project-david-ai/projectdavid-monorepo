@@ -365,6 +365,10 @@ class ChatRequest:
     # The names of the dialect that the caller speaks, for the errors that name a field.
     effort_param: str = "reasoning_effort"
     input_param: str = "messages"
+    stop_param: str = "stop"
+    # An effort that is a hint in the caller's dialect: on a model that takes none, it is
+    # accepted and named instead of refused (Anthropic's `output_config.effort`, research D83).
+    effort_hint: bool = False
 
     def text_messages(self) -> list:
         """The messages with every list of parts joined into text (no image parts)."""
@@ -832,14 +836,20 @@ def find_model(db, owner_user_id: str, model_id: str) -> CatalogueEntry:
 
 
 def check_for_model(request: ChatRequest, entry: CatalogueEntry) -> int:
-    """The checks that depend on the model; return the completion budget."""
+    """The checks that depend on the model; return the completion budget.
+
+    An effort that is only a hint is dropped from the request, and named, when the model takes
+    none."""
     budget = entry.cap if request.budget is None else request.budget
     if budget > entry.cap:
         raise invalid(request.budget_param)
     if request.reasoning_effort is not None and entry.reasoning_effort is None:
-        raise unsupported(request.effort_param)
+        if not request.effort_hint:
+            raise unsupported(request.effort_param)
+        request.reasoning_effort = None
+        request.ignored = tuple(sorted({*request.ignored, request.effort_param}))
     if request.stop and not entry.stop:
-        raise unsupported("stop")
+        raise unsupported(request.stop_param)
     if request.image_param is not None and not entry.vision:
         raise unsupported(request.image_param)
     if request.tools and not entry.tools:
