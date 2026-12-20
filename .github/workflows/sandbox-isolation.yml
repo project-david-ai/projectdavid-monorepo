@@ -33,6 +33,7 @@ on:
       - apps/core/src/api/sandbox/**
       - apps/core/src/api/entities_api/egress/**
       - apps/core/src/api/entities_api/gitproxy/**
+      - apps/core/src/api/entities_api/agentegress/**
       - apps/core/src/api/entities_api/outbound/**
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
@@ -49,6 +50,7 @@ on:
       - apps/core/src/api/sandbox/**
       - apps/core/src/api/entities_api/egress/**
       - apps/core/src/api/entities_api/gitproxy/**
+      - apps/core/src/api/entities_api/agentegress/**
       - apps/core/src/api/entities_api/outbound/**
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
@@ -351,6 +353,24 @@ jobs:
         run: >-
           python tests/sandbox_isolation/coding_git_network.py
           --git-image "${COMPOSE_PROJECT_NAME}-sandbox"
+
+      # The outbound gateway (spec 017) where it runs: the compose file's agent egress plane,
+      # SearxNG with its relay, the browser and the two internal networks, and Core's own
+      # clients in a container of the API service, with its networks and mounts. Core's MCP
+      # client lists the tools of the MCP SDK's own server on a private network that the operator
+      # lists, its web egress reads a public page, which the web reader then renders in the
+      # browser's own image, and SearxNG reaches its engines, each through the plane and on its
+      # record; the plane refuses on its own what Core's policy would never send, the browser's
+      # and SearxNG's containers have no route out, and no log line holds a path, a query or a
+      # header's value. As for the proxies, the sandbox image stands in for the API image, with
+      # Core's source mounted read-only; Core's side installs the MCP SDK, httpx2, the Redis
+      # client and the web reader's packages at the API's pins from wheels that the script
+      # fetches here, never from an index inside a container.
+      - name: Agent tools reach outside only through the agent egress plane
+        working-directory: apps/core
+        run: >-
+          python tests/sandbox_isolation/agent_egress_network.py
+          --plane-image "${COMPOSE_PROJECT_NAME}-sandbox"
 
       # The retired switch chooses nothing, and an unsafe runtime is refused without the
       # acknowledgement, in the real image and with the generated configuration.
