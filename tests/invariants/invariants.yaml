@@ -83,7 +83,7 @@ contexts:
     spec: specs/015-execution-authority
   coding:
     name: Coding agent (workspaces and sessions)
-    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink]
+    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential]
     spec: specs/016-coding-agent
   platform:
     name: Platform architecture (cross-cutting)
@@ -1982,7 +1982,9 @@ invariants:
       declares it with an explicit mode, plan, build or approve. The Assistant's routes refuse, in fixed
       words, a declaration without a mode, with a field or an environment that is unknown, with
       network that the deployment does not allow its owner (INV-COD-14) or with hosts that are not
-      exact names, too many or denied, with git that the deployment does not allow its owner or
+      exact names, too many or denied, with credentials that the deployment does not allow or that
+      are not exact names of the session's own list, too many or denied (INV-COD-29), with git
+      that the deployment does not allow its owner or
       outside build and approve mode (INV-COD-19), with explorers that are not a boolean or that
       the deployment does not allow (INV-COD-28), made twice, beside a function named terminal or
       file_editor (or explore, with explorers), or on an Assistant that is not in Agent Mode. A
@@ -1995,6 +1997,7 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal
       - apps/core/src/api/entities_api/services/coding_git.py::declaration_refusal
+      - apps/core/src/api/entities_api/egress/policy.py::credentials_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_tools_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_declaration
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
@@ -2254,10 +2257,12 @@ invariants:
       session's attempt and mounted alone beside the certificate of the deployment's egress CA:
       the runtime's network stays off, so the guest has loopback only and no resolver of its
       own. Only Core opens such a socket, for exactly the host list of the call's admission and
-      the hosts on it that Core marked as the operator's private origins, after the admission's
-      transaction, on a control socket in a volume that only Core's API and the proxy mount; the
-      proxy keeps an attempt's socket while its list and its marks are the same and replaces it
-      when either changes. The sandbox service reads a socket's refusals and closes
+      the hosts on it that Core marked as the operator's private origins, and handing the proxy
+      the owner's credentials for the hosts that the Run's snapshot names (INV-COD-29), after the
+      admission's transaction, on a control socket in a volume that only Core's API and the proxy
+      mount; the proxy keeps an attempt's socket while its list and its marks are the same, with
+      the credentials of the call that keeps it, and replaces it when either changes. The
+      sandbox service reads a socket's refusals and closes
       it, never opens one, and mounts a socket only by the name that the admission gives, never
       by a path. A session without network gets no egress socket; its only other socket is its
       git socket (INV-COD-19). When the session or its attempt ends, or the proxy stops, the
@@ -2265,8 +2270,9 @@ invariants:
       sockets, on volumes that only it and one other service mount (the sandbox, read-only, for
       the sessions' sockets; Core's API for its control socket), and every compose file that the
       platform ships runs it from the API's image on a network of its own, with its own settings
-      only (no credential) and none of the sandbox's capabilities, as an unprivileged user once
-      its rules are in place.
+      only (no credential in them: the credentials that it adds come from Core, for one session
+      each, INV-COD-30) and none of the sandbox's capabilities, as an unprivileged user once its
+      rules are in place.
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/policy.py::session_policy
@@ -2335,9 +2341,10 @@ invariants:
       only for a git fetch negotiation of at most 1 MiB. A push, any other method or body, a
       protocol upgrade, a `Host` that is not the tunnel's name, a credential header from the guest
       and a request that HTTP/1.1 does not read are refused in fixed words. The proxy adds no
-      credential, passes no cookie either way and drops the hop-by-hop headers; a redirect goes
-      back to the guest, whose next request is checked from the start. A push leaves a session
-      only through the git proxy (INV-COD-21).
+      credential of its own: the only one that it adds is the owner's, for the tunnel's own host
+      (INV-COD-30). It passes no cookie either way and drops the hop-by-hop headers; a redirect
+      goes back to the guest, whose next request is checked from the start. A push leaves a
+      session only through the git proxy (INV-COD-21).
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::request_refusal
@@ -2695,6 +2702,104 @@ invariants:
       - apps/core/src/api/entities_api/services/actions_service.py::ActionService
       - apps/core/src/api/sandbox/services/coding/service.py::CodingService
       - apps/core/src/api/sandbox/services/core_artifacts.py::admit_coding_call
+  - id: INV-COD-29
+    kind: aggregate
+    context: coding
+    aggregate: NetworkCredential
+    rule: >-
+      An owner stores, with their own key, at most one network credential for an exact host name,
+      and at most as many as the operator's setting allows (a number from 0 to 50 whose default,
+      0, turns credentials off; a number that is not valid turns the network off for everyone). A
+      key made read-only reads and lists them and stores and deletes none (INV-AUT-11). Nothing
+      is stored for an owner whom the operator does not permit network, for a host that is not an
+      exact name or that is denied, or while the owner's account is being erased; reading, listing
+      and deleting work whatever the setting says. A credential is a bearer token, basic
+      credentials (a username without a colon, and a secret) or one header of the owner's naming,
+      never a header that frames, routes or tunnels a request, a cookie, a range or a condition,
+      with a value of visible ASCII of at most 4,096 characters; the body is at most 16 KiB, and a
+      body that is not valid is refused in fixed words that repeat no part of it. It is kept
+      encrypted in the credentials table (kind network, under an id derived from the owner and
+      the host), shown to its owner as the host, the kind, the username or the header's name and
+      its times and never its value, and found by its owner alone: another tenant is told what a
+      missing one tells. A credential that is replaced or deleted, and every credential of an
+      owner whose erasure begins, is dropped at once from the proxy's sessions that hold it, and
+      the erasure deletes the rows. A Run's snapshot names the hosts whose requests carry the
+      owner's credential (`credentials`: at most 8 exact names, only with the allow-list level and
+      the operator's setting on, each on the session's own list and not denied, and carried by the
+      snapshot only when the Run names any); Core's admission, after its transaction, reads the
+      owner's rows for those hosts that the list still holds, as they are then, and hands them to
+      the egress proxy on its control socket and to nothing else: the answer to the sandbox
+      service, the session, a log and a record name no value, and the model's instructions only
+      say, from the rows alone, which hosts carry the owner's credential. A row that cannot be
+      read or is not valid is left out, and the requests for its host go without a credential.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_credentials.py::credential_id
+      - apps/core/src/api/entities_api/services/coding_credentials.py::require_enabled
+      - apps/core/src/api/entities_api/services/coding_credentials.py::put
+      - apps/core/src/api/entities_api/services/coding_credentials.py::read
+      - apps/core/src/api/entities_api/services/coding_credentials.py::list_all
+      - apps/core/src/api/entities_api/services/coding_credentials.py::delete
+      - apps/core/src/api/entities_api/services/coding_credentials.py::present_hosts
+      - apps/core/src/api/entities_api/services/coding_credentials.py::session_credentials
+      - apps/core/src/api/entities_api/services/coding_credentials.py::forget_owner_later
+      - apps/core/src/api/entities_api/services/credential_service.py::CredentialService
+      - apps/core/src/api/entities_api/routers/coding_credentials_router.py::put_network_credential
+      - apps/core/src/api/entities_api/routers/coding_credentials_router.py::list_network_credentials
+      - apps/core/src/api/entities_api/routers/coding_credentials_router.py::read_network_credential
+      - apps/core/src/api/entities_api/routers/coding_credentials_router.py::delete_network_credential
+      - apps/core/src/api/entities_api/routers/coding_credentials_router.py::_body
+      - apps/core/src/api/entities_api/routers/__init__.py::api_router
+      - apps/core/src/api/entities_api/egress/credentials.py::fields_valid
+      - apps/core/src/api/entities_api/egress/credentials.py::wire
+      - apps/core/src/api/entities_api/egress/credentials.py::wire_entry
+      - apps/core/src/api/entities_api/egress/policy.py::egress_config_from_env
+      - apps/core/src/api/entities_api/egress/policy.py::credentials_refusal
+      - apps/core/src/api/entities_api/egress/policy.py::session_hosts
+      - apps/core/src/api/entities_api/egress/policy.py::session_policy
+      - apps/core/src/api/entities_api/services/coding_tool.py::declaration
+      - apps/core/src/api/entities_api/services/coding_tool.py::load_run_declaration
+      - apps/core/src/api/entities_api/services/coding_tool.py::network_line
+      - apps/core/src/api/entities_api/services/coding_egress.py::session_egress
+      - apps/core/src/api/entities_api/services/coding_egress.py::forget
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+  - id: INV-COD-30
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The egress proxy adds an owner's credential to a request only when Core handed it that
+      credential for the request's session on its control socket (the sandbox service's socket
+      opens and forgets nothing), and only to a request for the exact host of the tunnel that it
+      came in on: exactly one header, after every check of the request has passed, replacing a
+      header of the guest's with the same name, and no header of any other request. A session
+      holds at most 8 credentials, each for an exact name of its own list and none twice, and
+      the proxy checks each again whatever Core says: a header name that a credential may use and
+      a value that cannot end a header or change a request's framing; it opens no session for a
+      call whose credentials are not all valid. They stay in the proxy's memory for the session's
+      life: a call that keeps a session replaces them, and Core's `forget`, for one host or for
+      every host of an owner, drops them at once. A credential is read-only by protocol: the
+      request that carries it is still a download (INV-COD-16), a credential header of the
+      guest's is still refused, a redirect goes back to the guest without one and the guest's
+      next request is checked from the start, and a session never has the credential of
+      another. Nothing shows its value, not a session's representation, a log line, a refusal
+      or an error: a request's log line says only that it carried one, and only when it was
+      written to the host with it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/egress/proxy.py::EgressProxy
+      - apps/core/src/api/entities_api/egress/proxy.py::Session
+      - apps/core/src/api/entities_api/egress/proxy.py::core_command
+      - apps/core/src/api/entities_api/egress/proxy.py::command
+      - apps/core/src/api/entities_api/egress/proxy.py::_held
+      - apps/core/src/api/entities_api/egress/proxy.py::_forget
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+      - apps/core/src/api/entities_api/egress/proxy.py::_record
+      - apps/core/src/api/entities_api/egress/credentials.py::session_credential
+      - apps/core/src/api/entities_api/egress/credentials.py::SessionCredential
+      - apps/core/src/api/entities_api/egress/credentials.py::header_name_valid
+      - apps/core/src/api/entities_api/egress/credentials.py::value_valid
   - id: PI-16
     kind: process
     context: coding

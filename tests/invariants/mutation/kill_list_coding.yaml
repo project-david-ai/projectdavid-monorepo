@@ -949,7 +949,7 @@ mutants:
     invariant: INV-COD-15
     file: apps/core/src/api/entities_api/egress/policy.py
     edits:
-      - find: "    if len(set(hosts)) > config.max_owner_hosts:\n        return TEXT_HOST_COUNT\n"
+      - find: "        if len(set(hosts)) > config.max_owner_hosts:\n            return TEXT_HOST_COUNT\n"
         replace: ""
     tests: [test_coding_egress.py::test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_names]
     rationale: An owner adds any number of hosts.
@@ -958,8 +958,8 @@ mutants:
     invariant: INV-COD-15
     file: apps/core/src/api/entities_api/egress/policy.py
     edits:
-      - find: "    if not isinstance(hosts, list) or not all(exact_name(host) for host in hosts):\n"
-        replace: "    if not isinstance(hosts, list):\n"
+      - find: "        if not isinstance(hosts, list) or not all(exact_name(host) for host in hosts):\n"
+        replace: "        if not isinstance(hosts, list):\n"
     tests: [test_coding_egress.py::test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_names]
     rationale: An owner adds a wildcard, an IP address or a name with a port.
 
@@ -1067,6 +1067,7 @@ mutants:
     file: apps/core/src/api/entities_api/egress/policy.py
     edits:
       - find: "        host for host in config.private_origins.hosts if host not in config.denied_hosts\n"
+        count: 2
         replace: "        host for host in config.private_origins.hosts\n"
     tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
     rationale: The operator's deny list does not take a private origin off the sessions' lists.
@@ -1075,8 +1076,8 @@ mutants:
     invariant: INV-COD-15
     file: apps/core/src/api/entities_api/egress/policy.py
     edits:
-      - find: "    names = set(listed.names) | set(added) | set(private)\n"
-        replace: "    names = set(listed.names) | set(added)\n"
+      - find: "        frozenset(set(listed.names) | set(kept) | set(private)), listed.suffixes\n"
+        replace: "        frozenset(set(listed.names) | set(kept)), listed.suffixes\n"
     tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
     rationale: The operator's private origins are marked but never put on a session's list.
 
@@ -1085,7 +1086,7 @@ mutants:
     file: apps/core/src/api/entities_api/egress/policy.py
     edits:
       - find: "        policy[\"private\"] = private\n"
-        replace: "        policy[\"private\"] = sorted(set(private) | set(added))\n"
+        replace: "        policy[\"private\"] = sorted(set(private) | set(declaration.get(\"allowed_hosts\") or []))\n"
     tests: [test_coding_egress.py::test_core_marks_only_the_operators_private_origins_and_never_an_owners_name]
     rationale: An owner's own hosts are marked as private origins, so an owner reaches private addresses.
 
@@ -4810,8 +4811,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "    {\"type\", \"mode\", \"environment\", \"network\", \"allowed_hosts\", \"git\", \"explore\"}\n"
-        replace: "    {\"type\", \"mode\", \"environment\", \"network\", \"allowed_hosts\", \"git\"}\n"
+      - find: "        \"git\",\n        \"explore\",\n    }\n"
+        replace: "        \"git\",\n    }\n"
     tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
     rationale: "A declaration of explorers is refused as an unknown field."
 
@@ -5338,3 +5339,901 @@ mutants:
         replace: ""
     tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
     rationale: "A client writes an explorer's binding into a Run and reads another Run's workspace."
+
+  # ---------------------------------------------------------------- network credentials (spec 016, T047)
+  - id: M-COD29-01
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    elif raw_credentials.isdecimal() and int(raw_credentials) <= MAX_STORED:\n"
+        replace: "    elif raw_credentials.isdecimal():\n"
+    tests: [test_coding_credentials.py::test_a_count_that_is_not_valid_turns_network_off_for_everyone]
+    rationale: "An operator's count above fifty is taken, so an owner may store as many credentials as the number says."
+
+  - id: M-COD29-02
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if not raw_credentials:\n        credentials = 0\n"
+        replace: "    if not raw_credentials:\n        credentials = 1\n"
+    tests: [test_coding_credentials.py::test_the_operators_count_of_credentials_is_zero_to_fifty_and_zero_is_off]
+    rationale: "Credentials are on by default: a deployment that never set the number lets every owner store one."
+
+  - id: M-COD29-03
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    elif raw_credentials.isdecimal() and int(raw_credentials) <= MAX_STORED:\n"
+        replace: "    elif raw_credentials.isdigit() and int(raw_credentials) <= MAX_STORED:\n"
+    tests: [test_coding_credentials.py::test_a_count_that_is_not_valid_turns_network_off_for_everyone]
+    rationale: "A count that is a superscript digit passes the check and crashes the parse instead of turning the network off."
+
+  - id: M-COD29-04
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if config.credentials <= 0:\n        return TEXT_CREDENTIALS_OFF\n"
+        replace: "    if False:\n        return TEXT_CREDENTIALS_OFF\n"
+    tests: [test_coding_credentials.py::test_a_declaration_names_credentials_only_for_exact_hosts_of_its_own_session_list]
+    rationale: "A declaration names credentials although the operator has them off, and the Run's snapshot carries hosts for credentials that nobody may store."
+
+  - id: M-COD29-05
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if any(host not in on_list or host in config.denied_hosts for host in credentials):\n"
+        replace: "    if any(host in config.denied_hosts for host in credentials):\n"
+    tests: [test_coding_credentials.py::test_a_declaration_names_credentials_only_for_exact_hosts_of_its_own_session_list]
+    rationale: "A declaration names a credential for a host that its session's list does not hold, so a credential that can never be added is declared."
+
+  - id: M-COD29-06
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if any(host not in on_list or host in config.denied_hosts for host in credentials):\n"
+        replace: "    if any(host not in on_list for host in credentials):\n"
+    tests: [test_coding_credentials.py::test_a_declaration_names_credentials_only_for_exact_hosts_of_its_own_session_list]
+    rationale: "A declaration names a credential for a host that the operator denies by a wildcard of its default list."
+
+  - id: M-COD29-07
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if len(set(credentials)) > MAX_DECLARED:\n        return TEXT_CREDENTIAL_COUNT\n"
+        replace: "    if len(set(credentials)) > MAX_DECLARED + 1:\n        return TEXT_CREDENTIAL_COUNT\n"
+    tests: [test_coding_credentials.py::test_a_declaration_names_credentials_only_for_exact_hosts_of_its_own_session_list]
+    rationale: "A declaration names nine hosts for credentials, one more than a session holds."
+
+  - id: M-COD29-08
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if config.credentials > 0:\n        named = [\n"
+        replace: "    if True:\n        named = [\n"
+    tests: [test_coding_credentials.py::test_the_snapshot_carries_credentials_only_when_a_run_names_them_and_the_policy_checks_them_again]
+    rationale: "A Run that declared credentials while the operator had them on is handed them after the operator turned them off."
+
+  - id: M-COD29-09
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "            if host in hosts and host not in config.denied_hosts\n"
+        replace: "            if host not in config.denied_hosts\n"
+    tests: [test_coding_credentials.py::test_the_snapshot_carries_credentials_only_when_a_run_names_them_and_the_policy_checks_them_again]
+    rationale: "The session's policy names a credential for a host that its list no longer holds."
+
+  - id: M-COD29-10
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "            if host in hosts and host not in config.denied_hosts\n"
+        replace: "            if host in hosts\n"
+    tests: [test_coding_credentials.py::test_the_snapshot_carries_credentials_only_when_a_run_names_them_and_the_policy_checks_them_again]
+    rationale: "The session's policy names a credential for a host that the operator has denied since the Run was declared."
+
+  - id: M-COD29-11
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "        ][:MAX_DECLARED]\n        if named:\n"
+        replace: "        ]\n        if named:\n"
+    tests: [test_coding_credentials.py::test_the_snapshot_carries_credentials_only_when_a_run_names_them_and_the_policy_checks_them_again]
+    rationale: "A snapshot written by hand names more than eight credentials and the session's policy hands the proxy all of them."
+
+  - id: M-COD29-12
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    ][: config.max_owner_hosts]\n    listed = config.default_hosts.without(config.denied_hosts)\n"
+        replace: "    ]\n    listed = config.default_hosts.without(config.denied_hosts)\n"
+    tests: [test_coding_credentials.py::test_the_snapshot_carries_credentials_only_when_a_run_names_them_and_the_policy_checks_them_again]
+    rationale: "The owner's hosts of a session's list are not cut at the operator's number when the declaration's credentials are checked."
+
+  - id: M-COD01-15
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        \"allowed_hosts\",\n        \"credentials\",\n        \"git\",\n"
+        replace: "        \"allowed_hosts\",\n        \"git\",\n"
+    tests: [test_coding_credentials.py::test_a_declaration_names_credentials_only_for_exact_hosts_of_its_own_session_list]
+    rationale: "The field `credentials` is unknown to the tool's declaration, so a Run's snapshot never names a host for a credential."
+
+  - id: M-COD01-16
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "        return (\n            TEXT_NETWORK\n            if hosts not in (None, []) or credentials not in (None, [])\n            else None\n        )\n"
+        replace: "        return TEXT_NETWORK if hosts not in (None, []) else None\n"
+    tests: [test_coding_credentials.py::test_a_declaration_names_credentials_only_for_exact_hosts_of_its_own_session_list]
+    rationale: "A declaration with no network level names credentials, which nothing can add."
+
+  - id: M-COD01-17
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/egress/policy.py
+    edits:
+      - find: "    if credentials is None:\n        return None\n    return credentials_refusal(credentials, hosts, config)\n"
+        replace: "    return None\n"
+    tests: [test_coding_credentials.py::test_a_declaration_names_credentials_only_for_exact_hosts_of_its_own_session_list]
+    rationale: "The declaration's credentials are not checked at all."
+
+  - id: M-COD01-18
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        if credentials:\n            # Only a Run that names hosts"
+        replace: "        if True:\n            # Only a Run that names hosts"
+    tests: [test_coding_credentials.py::test_the_snapshot_carries_credentials_only_when_a_run_names_them_and_the_policy_checks_them_again]
+    rationale: "Every network Run's snapshot carries an empty `credentials`, so a Run's declaration no longer equals its Assistant's."
+
+  - id: M-COD01-19
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        credentials = egress_policy.normalised_hosts(entry.get(\"credentials\"))\n"
+        replace: "        credentials = list(entry.get(\"credentials\") or [])\n"
+    tests: [test_coding_credentials.py::test_the_snapshot_carries_credentials_only_when_a_run_names_them_and_the_policy_checks_them_again]
+    rationale: "The snapshot keeps the credentials' hosts as the Assistant wrote them: unsorted, repeated and not exact names."
+
+  - id: M-COD29-13
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "                db, owner_id, policy[\"credentials\"]\n"
+        replace: "                db, owner_id, policy[\"hosts\"]\n"
+    tests: [test_coding_credentials.py::test_the_instruction_block_names_the_hosts_that_carry_the_owners_credential_and_never_a_value]
+    rationale: "The instruction block says that the proxy adds the owner's credential for every host of the list that has one, not only the hosts that the Run names."
+
+  - id: M-COD29-14
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    held = [str(host) for host in coding.get(\"credential_hosts\") or ()]\n"
+        replace: "    held = []\n"
+    tests: [test_coding_credentials.py::test_the_instruction_block_names_the_hosts_that_carry_the_owners_credential_and_never_a_value]
+    rationale: "The instruction block never says that the proxy adds the owner's credential, so the model looks for one and asks for it."
+
+  - id: M-COD29-15
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "        request[\"credentials\"] = credentials(owner_id, [str(host) for host in named])\n"
+        replace: "        request[\"credentials\"] = credentials(owner_id, [str(host) for host in hosts])\n"
+    tests:
+      - test_coding_credentials.py::test_session_egress_hands_over_credentials_only_for_hosts_that_the_policy_names
+      - test_coding_credentials.py::test_admission_hands_the_proxy_the_credentials_that_the_snapshot_names_and_the_sandbox_none
+    rationale: "Admission hands the proxy the owner's credentials for every host of the list, not only the hosts that the Run's snapshot names."
+
+  - id: M-COD29-16
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "    return {\"network\": \"allowlist\", \"hosts\": list(hosts), \"socket\": name}\n"
+        replace: "    return {\n        \"network\": \"allowlist\",\n        \"hosts\": list(hosts),\n        \"socket\": name,\n        \"credentials\": list(named or []),\n    }\n"
+    tests:
+      - test_coding_credentials.py::test_session_egress_hands_over_credentials_only_for_hosts_that_the_policy_names
+      - test_coding_credentials.py::test_admission_hands_the_proxy_the_credentials_that_the_snapshot_names_and_the_sandbox_none
+    rationale: "The answer to the sandbox service names the hosts that carry a credential, so the session's service learns which hosts the owner has one for."
+
+  - id: M-COD29-17
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "    if host is not None:\n        request[\"host\"] = host\n"
+        replace: "    if host is not None:\n        pass\n"
+    tests: [test_coding_credentials.py::test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted]
+    rationale: "The replacement of one host's credential drops the owner's credentials for every host from the sessions."
+
+  - id: M-COD29-18
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "    request: dict[str, Any] = {\"op\": \"forget\", \"owner\": owner_hash(owner_id)}\n"
+        replace: "    request: dict[str, Any] = {\"op\": \"forget\", \"owner\": owner_id}\n"
+    tests:
+      - test_coding_credentials.py::test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted
+      - test_coding_credentials.py::test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials
+    rationale: "Core names the owner to the proxy by the account's id instead of its hash, so the proxy refuses it and every session keeps the credential."
+
+  - id: M-COD29-19
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        credentials=coding_credentials.session_credentials,\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_admission_hands_the_proxy_the_credentials_that_the_snapshot_names_and_the_sandbox_none]
+    rationale: "Admission never reads the owner's credentials, so the proxy is handed none and the requests go without one."
+
+  - id: M-COD29-20
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    close_owner_later(user_id)\n    forget_owner_later(user_id)\n"
+        replace: "    close_owner_later(user_id)\n"
+    tests: [test_coding_credentials.py::test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials]
+    rationale: "An owner whose erasure begins keeps their credentials in the proxy's sessions until the sessions end."
+
+  - id: M-COD29-21
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    threading.Thread(target=forget_owner, args=(owner_id,), daemon=True).start()\n"
+        replace: "    threading.Thread(target=forget_owner, args=(\"\",), daemon=True).start()\n"
+    tests: [test_coding_credentials.py::test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials]
+    rationale: "The erasure's quarantine tells the proxy to forget nobody."
+
+  - id: M-COD29-22
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/credential_service.py
+    edits:
+      - find: "        if credential_id is None:\n"
+        replace: "        if True:\n"
+    tests: [test_coding_credentials.py::test_a_credential_is_stored_encrypted_under_an_id_derived_from_its_owner_and_host]
+    rationale: "A credential gets a random id, so an owner's credential for a host is no longer the one row that the id names and a second one can be stored."
+
+  - id: M-COD29-23
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    digest = hashlib.sha256(f\"{owner_id}\\0{host}\".encode(\"utf-8\")).hexdigest()\n"
+        replace: "    digest = hashlib.sha256(f\"{host}\".encode(\"utf-8\")).hexdigest()\n"
+    tests:
+      - test_coding_credentials.py::test_a_credential_is_stored_encrypted_under_an_id_derived_from_its_owner_and_host
+      - test_coding_credentials.py::test_another_owner_reads_lists_replaces_and_deletes_nothing_of_a_credential
+    rationale: "The row of a credential is named by its host alone, so two owners of one host share it."
+
+  - id: M-COD29-24
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if config.credentials <= 0 or not egress_policy.owner_permitted(config, owner_id):\n"
+        replace: "    if not egress_policy.owner_permitted(config, owner_id):\n"
+    tests: [test_coding_credentials.py::test_nothing_is_stored_unless_the_operator_allows_it_for_the_owner_but_it_can_always_be_removed]
+    rationale: "An owner stores a credential although the operator has credentials off."
+
+  - id: M-COD29-25
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if config.credentials <= 0 or not egress_policy.owner_permitted(config, owner_id):\n"
+        replace: "    if config.credentials <= 0:\n"
+    tests:
+      - test_coding_credentials.py::test_an_owner_whom_the_operator_denies_stores_nothing_and_a_denied_host_takes_none
+      - test_coding_credentials.py::test_nothing_is_stored_unless_the_operator_allows_it_for_the_owner_but_it_can_always_be_removed
+    rationale: "An owner whom the operator does not permit network stores a credential."
+
+  - id: M-COD29-26
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if not exact_name(host) or host in config.denied_hosts:\n        raise CredentialFailure(422, TEXT_HOST)\n"
+        replace: "    if host in config.denied_hosts:\n        raise CredentialFailure(422, TEXT_HOST)\n"
+    tests: [test_coding_credentials.py::test_a_host_that_is_not_an_exact_name_is_refused_and_is_not_there_to_read_or_delete]
+    rationale: "A credential is stored for something that is not an exact host name: an address, a wildcard, a path."
+
+  - id: M-COD29-27
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if not exact_name(host) or host in config.denied_hosts:\n        raise CredentialFailure(422, TEXT_HOST)\n"
+        replace: "    if not exact_name(host):\n        raise CredentialFailure(422, TEXT_HOST)\n"
+    tests: [test_coding_credentials.py::test_an_owner_whom_the_operator_denies_stores_nothing_and_a_denied_host_takes_none]
+    rationale: "A credential is stored for a host that the operator denies."
+
+  - id: M-COD29-28
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if not wire_rules.fields_valid(kind, username, header, value):\n        raise CredentialFailure(422, TEXT_FIELDS)\n"
+        replace: "    if False:\n        raise CredentialFailure(422, TEXT_FIELDS)\n"
+    tests: [test_coding_credentials.py::test_a_body_that_is_not_valid_is_refused_in_fixed_words_that_never_repeat_it]
+    rationale: "A credential that is not valid is stored: a value with a line break, a header that frames a request."
+
+  - id: M-COD29-29
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "        require_mutable_user(db, owner_id)\n"
+        replace: "        pass\n"
+    tests: [test_coding_credentials.py::test_an_account_that_is_being_erased_stores_nothing_more]
+    rationale: "An account that is being erased stores a credential that its erasure has already passed."
+
+  - id: M-COD29-30
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "            if held >= config.credentials:\n"
+        replace: "            if held > config.credentials:\n"
+    tests: [test_coding_credentials.py::test_an_owner_stores_at_most_the_operators_count_and_a_replacement_or_a_delete_always_works]
+    rationale: "An owner stores one credential more than the operator's number."
+
+  - id: M-COD29-31
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "                .filter(Credential.owner_id == owner_id, Credential.kind == KIND)\n                .scalar()\n"
+        replace: "                .filter(Credential.owner_id == owner_id)\n                .scalar()\n"
+    tests: [test_coding_credentials.py::test_an_owner_stores_at_most_the_operators_count_and_a_replacement_or_a_delete_always_works]
+    rationale: "The owner's provider keys and other credentials count against the network credentials that the owner may store."
+
+  - id: M-COD29-32
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "        created = row is None\n"
+        replace: "        created = True\n"
+    tests:
+      - test_coding_credentials.py::test_a_credential_is_stored_encrypted_under_an_id_derived_from_its_owner_and_host
+      - test_coding_credentials.py::test_an_owner_stores_at_most_the_operators_count_and_a_replacement_or_a_delete_always_works
+    rationale: "A replacement is answered as a new credential."
+
+  - id: M-COD29-33
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if not created:\n        # The sessions that hold the old value drop it now.\n        coding_egress.forget(owner_id, host)\n"
+        replace: "    if not created:\n        pass\n"
+    tests: [test_coding_credentials.py::test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted]
+    rationale: "A replaced credential stays in the proxy's sessions, which go on adding the old secret."
+
+  - id: M-COD29-34
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if username is not None:\n        payload[\"username\"] = username\n"
+        replace: "    if username is not None:\n        pass\n"
+    tests:
+      - test_coding_credentials.py::test_a_credential_is_stored_encrypted_under_an_id_derived_from_its_owner_and_host
+      - test_coding_credentials.py::test_a_session_reads_the_owners_rows_that_its_snapshot_names_and_no_other
+    rationale: "The username of basic credentials is not stored, so the proxy adds a header for a user who is nobody."
+
+  - id: M-COD29-35
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    answer[\"created_at\"] = _stamp(row.created_at)\n"
+        replace: "    answer[\"value\"] = payload.get(\"value\")\n    answer[\"created_at\"] = _stamp(row.created_at)\n"
+    tests: [test_coding_credentials.py::test_an_owner_is_shown_what_they_stored_and_never_its_value]
+    rationale: "What an owner is shown of a credential includes its value."
+
+  - id: M-COD29-36
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if row is None or payload is None:\n        raise CredentialFailure(404, TEXT_MISSING)\n"
+        replace: "    if row is None:\n        raise CredentialFailure(404, TEXT_MISSING)\n"
+    tests: [test_coding_credentials.py::test_a_credential_that_cannot_be_read_is_answered_as_missing_and_left_out]
+    rationale: "A credential whose ciphertext cannot be read is answered with a crash instead of the 404 that a missing one gets."
+
+  - id: M-COD29-37
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "        .order_by(Credential.created_at, Credential.id)\n"
+        replace: "        .order_by(Credential.created_at.desc(), Credential.id)\n"
+    tests: [test_coding_credentials.py::test_an_owner_is_shown_what_they_stored_and_never_its_value]
+    rationale: "The owner's list is not oldest first."
+
+  - id: M-COD29-38
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    if not deleted:\n        raise CredentialFailure(404, TEXT_MISSING)\n    coding_egress.forget(owner_id, host)\n"
+        replace: "    coding_egress.forget(owner_id, host)\n"
+    tests:
+      - test_coding_credentials.py::test_another_owner_reads_lists_replaces_and_deletes_nothing_of_a_credential
+      - test_coding_credentials.py::test_a_host_that_is_not_an_exact_name_is_refused_and_is_not_there_to_read_or_delete
+    rationale: "A delete of a credential that is not there is answered as done, and another tenant learns nothing less than the owner does."
+
+  - id: M-COD29-39
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "        raise CredentialFailure(404, TEXT_MISSING)\n    coding_egress.forget(owner_id, host)\n"
+        replace: "        raise CredentialFailure(404, TEXT_MISSING)\n"
+    tests: [test_coding_credentials.py::test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted]
+    rationale: "A deleted credential stays in the proxy's sessions, which go on adding it."
+
+  - id: M-COD29-40
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    names = sorted(set(hosts))[: wire_rules.MAX_DECLARED]\n"
+        replace: "    names = sorted(set(hosts))\n"
+    tests: [test_coding_credentials.py::test_a_session_reads_the_owners_rows_that_its_snapshot_names_and_no_other]
+    rationale: "A session is handed the credentials of more than eight hosts."
+
+  - id: M-COD29-41
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "            if payload is None or host is None or payload.get(\"host\") != host:\n"
+        replace: "            if payload is None or host is None:\n"
+    tests: [test_coding_credentials.py::test_a_session_reads_the_owners_rows_that_its_snapshot_names_and_no_other]
+    rationale: "A row whose payload names another host than its id is used, so a credential that was copied between rows is added to the wrong host."
+
+  - id: M-COD29-42
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "            if not wire_rules.fields_valid(kind, username, header, value):\n                log.warning(\"A network credential is not valid and is not used.\")\n                continue\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_a_session_reads_the_owners_rows_that_its_snapshot_names_and_no_other]
+    rationale: "A stored credential that is not valid is handed to the proxy, which then refuses every credential of the call."
+
+  - id: M-COD29-43
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "    return sorted(by_id[row[0]] for row in found if row[0] in by_id)\n"
+        replace: "    return sorted(by_id.values())\n"
+    tests: [test_coding_credentials.py::test_which_hosts_have_a_credential_is_read_from_the_rows_alone]
+    rationale: "The instruction block says that every host that the Run names has the owner's credential, whether the owner stored one or not."
+
+  - id: M-COD29-44
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/routers/coding_credentials_router.py
+    edits:
+      - find: "    if not isinstance(document, dict) or set(document) - FIELDS:\n"
+        replace: "    if not isinstance(document, dict):\n"
+    tests: [test_coding_credentials.py::test_a_body_that_is_not_valid_is_refused_in_fixed_words_that_never_repeat_it]
+    rationale: "A body with a field that no credential has is accepted."
+
+  - id: M-COD29-45
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/routers/coding_credentials_router.py
+    edits:
+      - find: "    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK\n"
+        replace: "    response.status_code = status.HTTP_200_OK if created else status.HTTP_201_CREATED\n"
+    tests:
+      - test_coding_credentials.py::test_a_credential_is_stored_encrypted_under_an_id_derived_from_its_owner_and_host
+      - test_coding_credentials.py::test_an_owner_stores_at_most_the_operators_count_and_a_replacement_or_a_delete_always_works
+    rationale: "A new credential is answered as a replacement and the reverse."
+
+  - id: M-COD29-46
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/routers/coding_credentials_router.py
+    edits:
+      - find: "@router.put(\n    \"/{host}\", response_model=NetworkCredential, response_model_exclude_none=True\n)"
+        replace: "@router.put(\"/{host}\", response_model=NetworkCredential)"
+    tests: [test_coding_credentials.py::test_an_owner_is_shown_what_they_stored_and_never_its_value]
+    rationale: "The answer to a store names a username and a header that the credential does not have."
+
+  - id: M-COD29-47
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/routers/coding_credentials_router.py
+    edits:
+      - find: "    if len(data) > MAX_BODY:\n        raise _refused(invalid)\n"
+        replace: "    if False:\n        raise _refused(invalid)\n"
+    tests: [test_coding_credentials.py::test_a_body_that_does_not_say_how_long_it_is_is_cut_at_the_same_limit]
+    rationale: "A body of any length is read when its length is not declared."
+
+  - id: M-COD29-48
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/routers/__init__.py
+    edits:
+      - find: "api_router.include_router(\n    coding_credentials_router, tags=[\"Coding network credentials\"]\n)\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_the_routes_are_mounted_and_need_a_key_and_a_stored_value_needs_the_credential_key]
+    rationale: "The routes of the owner's credentials are not served."
+
+  - id: M-COD29-49
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    if kind == BEARER:\n        return username is None and header is None\n"
+        replace: "    if kind == BEARER:\n        return True\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A bearer credential carries a username and a header's name that it never uses."
+
+  - id: M-COD29-50
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "        return username_valid(username) and header is None\n"
+        replace: "        return username_valid(username)\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "Basic credentials carry a header's name that they never use."
+
+  - id: M-COD29-51
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    return username is None and header_name_valid(header)\n"
+        replace: "    return header_name_valid(header)\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A header credential carries a username that it never uses."
+
+  - id: M-COD29-52
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "_USERNAME = re.compile(r\"[\\x21-\\x39\\x3b-\\x7e]+(?: [\\x21-\\x39\\x3b-\\x7e]+)*\")\n"
+        replace: "_USERNAME = re.compile(r\"[\\x21-\\x7e]+(?: [\\x21-\\x7e]+)*\")\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A username with a colon is accepted, so the user and the secret of basic credentials run together."
+
+  - id: M-COD29-53
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "MAX_VALUE = 4096\n"
+        replace: "MAX_VALUE = 4097\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A value of 4,097 characters is accepted."
+
+  - id: M-COD29-54
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "_VALUE = re.compile(r\"[\\x21-\\x7e]+(?: [\\x21-\\x7e]+)*\")\n"
+        replace: "_VALUE = re.compile(r\"[\\x20-\\x7e]+\")\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A value with a leading, a trailing or a double space is accepted."
+
+  - id: M-COD29-55
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "        \"cookie\",\n        \"set-cookie\",\n"
+        replace: "        \"set-cookie\",\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A credential may be a Cookie header, which the guest's own requests may not carry through the proxy."
+
+  - id: M-COD29-56
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "        \"host\",\n        \"connection\",\n"
+        replace: "        \"connection\",\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A credential may be a Host header, which names another host than the tunnel's."
+
+  - id: M-COD29-57
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "        \"content-length\",\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A credential may be a Content-Length header, which changes a request's framing."
+
+  - id: M-COD29-58
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "REFUSED_PREFIXES = (\"proxy-\", \"if-\", \"sec-\")\n"
+        replace: "REFUSED_PREFIXES = (\"proxy-\", \"sec-\")\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A credential may be an If-* header, which makes a request conditional."
+
+  - id: M-COD29-59
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    lowered = name.lower()\n    return lowered not in REFUSED_NAMES and not lowered.startswith(REFUSED_PREFIXES)\n"
+        replace: "    return name not in REFUSED_NAMES and not name.startswith(REFUSED_PREFIXES)\n"
+    tests: [test_coding_credentials.py::test_a_credential_holds_a_bearer_token_basic_credentials_or_one_header_and_nothing_else]
+    rationale: "A header name is judged in the case that the owner wrote it, so Content-Length passes."
+
+  - id: M-COD29-60
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "        return \"authorization\", \"Bearer \" + value\n"
+        replace: "        return \"authorization\", \"Bearer\" + value\n"
+    tests:
+      - test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds
+      - test_coding_credentials.py::test_each_kind_of_credential_reaches_the_host_as_its_one_header
+    rationale: "A bearer token is sent without the space of its scheme."
+
+  - id: M-COD29-61
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "        pair = f\"{username}:{value}\".encode(\"ascii\")\n"
+        replace: "        pair = f\"{value}:{username}\".encode(\"ascii\")\n"
+    tests:
+      - test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds
+      - test_coding_credentials.py::test_each_kind_of_credential_reaches_the_host_as_its_one_header
+    rationale: "Basic credentials are sent as the secret and then the username."
+
+  - id: M-COD29-62
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    return header.lower(), value\n"
+        replace: "    return header, value\n"
+    tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
+    rationale: "A header credential keeps the case that the owner wrote, which the proxy does not compare."
+
+  - id: M-COD30-01
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        credential = session.credentials.get(host)\n"
+        replace: "        credential = next(iter(session.credentials.values()), None)\n"
+    tests: [test_coding_credentials.py::test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only]
+    rationale: "The proxy adds a host's credential to the requests for every host of the session."
+
+  - id: M-COD30-02
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            forwarded = [\n                (name, value) for name, value in forwarded if name != credential.name\n            ]\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_a_header_of_the_guest_with_the_credentials_name_is_replaced_never_added_to]
+    rationale: "A header of the guest's with the credential's name goes to the host too, so the host sees two and takes the guest's."
+
+  - id: M-COD30-03
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            forwarded.append((credential.name, credential.value))\n"
+        replace: "            forwarded.append((credential.name, credential.name))\n"
+    tests:
+      - test_coding_credentials.py::test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only
+      - test_coding_credentials.py::test_each_kind_of_credential_reaches_the_host_as_its_one_header
+    rationale: "The proxy adds the credential's header with its name as the value."
+
+  - id: M-COD30-04
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            return credential is not None and counted[\"sent\"] > 0\n"
+        replace: "            return credential is not None\n"
+    tests: [test_coding_credentials.py::test_a_request_that_never_left_does_not_say_that_it_carried_a_credential]
+    rationale: "A request that was cut before it was written is recorded as one that carried the credential."
+
+  - id: M-COD30-05
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                counted[\"sent\"] = 1\n"
+        replace: "                counted[\"sent\"] = 0\n"
+    tests: [test_coding_credentials.py::test_the_log_says_that_a_request_carried_a_credential_and_never_what_it_was]
+    rationale: "A request that was written with the credential is recorded as one that carried none."
+
+  - id: M-COD30-06
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if credential:\n            line[\"credential\"] = True\n"
+        replace: "        if True:\n            line[\"credential\"] = True\n"
+    tests: [test_coding_credentials.py::test_the_log_says_that_a_request_carried_a_credential_and_never_what_it_was]
+    rationale: "Every request's log line says that it carried a credential."
+
+  - id: M-COD30-07
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                carried(),\n            )\n            return False\n        except TimeoutError:\n"
+        replace: "            )\n            return False\n        except TimeoutError:\n"
+    tests: [test_coding_credentials.py::test_the_log_says_that_a_request_carried_a_credential_and_never_what_it_was]
+    rationale: "A request cut by a budget is recorded without saying that it carried the credential."
+
+  - id: M-COD30-08
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                \"time\",\n                counted[\"in\"],\n                counted[\"out\"],\n                started,\n                carried(),\n"
+        replace: "                \"time\",\n                counted[\"in\"],\n                counted[\"out\"],\n                started,\n"
+    tests: [test_coding_credentials.py::test_the_log_says_that_a_request_carried_a_credential_and_never_what_it_was]
+    rationale: "A request that timed out is recorded without saying that it carried the credential."
+
+  - id: M-COD30-09
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                \"aborted\",\n                counted[\"in\"],\n                counted[\"out\"],\n                started,\n                carried(),\n"
+        replace: "                \"aborted\",\n                counted[\"in\"],\n                counted[\"out\"],\n                started,\n"
+    tests: [test_coding_credentials.py::test_the_log_says_that_a_request_carried_a_credential_and_never_what_it_was]
+    rationale: "A request whose connection broke is recorded without saying that it carried the credential."
+
+  - id: M-COD30-10
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            \"forwarded\",\n            counted[\"in\"],\n            counted[\"out\"],\n            started,\n            carried(),\n"
+        replace: "            \"forwarded\",\n            counted[\"in\"],\n            counted[\"out\"],\n            started,\n"
+    tests: [test_coding_credentials.py::test_the_log_says_that_a_request_carried_a_credential_and_never_what_it_was]
+    rationale: "A request that was answered is recorded without saying that it carried the credential."
+
+  - id: M-COD30-11
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if not isinstance(entries, list) or len(entries) > MAX_DECLARED:\n            return None\n"
+        replace: "        if not isinstance(entries, list):\n            return None\n"
+    tests: [test_coding_credentials.py::test_a_session_holds_at_most_eight_credentials_and_the_proxy_counts_them_again]
+    rationale: "The proxy holds more than eight credentials for a session."
+
+  - id: M-COD30-12
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                or credential.host in held\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_the_proxy_checks_again_what_core_hands_it_and_opens_no_session_for_a_bad_one]
+    rationale: "Two credentials for one host are taken, the second replacing the first."
+
+  - id: M-COD30-13
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                or credential.host not in names\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_the_proxy_checks_again_what_core_hands_it_and_opens_no_session_for_a_bad_one]
+    rationale: "A credential is taken for a host that the session's list does not hold."
+
+  - id: M-COD30-14
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if held is None:\n                return {\"ok\": False, \"error\": \"credentials\"}\n"
+        replace: "            held = held or {}\n"
+    tests: [test_coding_credentials.py::test_the_proxy_checks_again_what_core_hands_it_and_opens_no_session_for_a_bad_one]
+    rationale: "A call whose credentials are not valid opens a session without them, so the requests go without a credential and nobody is told."
+
+  - id: M-COD30-15
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    session.credentials = held\n                    return {\"ok\": True, \"session\": session.session_id}\n"
+        replace: "                    return {\"ok\": True, \"session\": session.session_id}\n"
+    tests: [test_coding_credentials.py::test_a_kept_session_takes_the_credentials_of_each_call_and_forget_drops_them]
+    rationale: "A kept session goes on with the credentials of its first call: a replaced one is never in effect and a deleted one is never gone."
+
+  - id: M-COD30-16
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    session_id, owner, hosts, key=key, private=private, credentials=held\n"
+        replace: "                    session_id, owner, hosts, key=key, private=private\n"
+    tests: [test_coding_credentials.py::test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only]
+    rationale: "A session that is opened is not handed the credentials of the call that opened it."
+
+  - id: M-COD30-17
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            credentials=dict(credentials or {}),\n"
+        replace: "            credentials={},\n"
+    tests: [test_coding_credentials.py::test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only]
+    rationale: "A session does not keep the credentials that it was handed."
+
+  - id: M-COD30-18
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if not isinstance(owner, str) or not OWNER_HASH.fullmatch(owner):\n            return {\"ok\": False, \"error\": \"owner\"}\n        if host is not None and not exact_name(host):\n"
+        replace: "        if host is not None and not exact_name(host):\n"
+    tests: [test_coding_credentials.py::test_a_forget_that_is_not_valid_changes_nothing]
+    rationale: "A forget with an owner that is not a hash is taken, and drops nothing or everything."
+
+  - id: M-COD30-19
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if host is not None and not exact_name(host):\n            return {\"ok\": False, \"error\": \"host\"}\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_a_forget_that_is_not_valid_changes_nothing]
+    rationale: "A forget for a host that is not an exact name is taken."
+
+  - id: M-COD30-20
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if session.owner != owner:\n                continue\n"
+        replace: ""
+    tests: [test_coding_credentials.py::test_a_kept_session_takes_the_credentials_of_each_call_and_forget_drops_them]
+    rationale: "A forget for one owner drops the credentials of every owner's sessions."
+
+  - id: M-COD30-21
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                if host is not None and name != host\n"
+        replace: "                if host is not None and name == host\n"
+    tests: [test_coding_credentials.py::test_a_kept_session_takes_the_credentials_of_each_call_and_forget_drops_them]
+    rationale: "A forget for one host keeps only that host's credential."
+
+  - id: M-COD30-22
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                if host is not None and name != host\n"
+        replace: "                if name != host\n"
+    tests: [test_coding_credentials.py::test_a_kept_session_takes_the_credentials_of_each_call_and_forget_drops_them]
+    rationale: "A forget for an owner's every host drops nothing."
+
+  - id: M-COD14-30
+    invariant: INV-COD-14
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if op not in SANDBOX_OPS:\n            return {\"ok\": False, \"error\": \"op\"}\n"
+        replace: "        if op not in SANDBOX_OPS:\n            return await self.core_command(request)\n"
+    tests: [test_coding_credentials.py::test_nothing_that_the_sandbox_can_reach_holds_a_credential_or_changes_one]
+    rationale: "The sandbox service's socket opens sessions and sets or forgets credentials as Core's does."
+
+  - id: M-COD30-23
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    value: str = field(repr=False)\n"
+        replace: "    value: str\n"
+    tests: [test_coding_credentials.py::test_a_session_and_a_credential_never_show_their_value]
+    rationale: "A credential's representation, which a log line or an error may print, shows its value."
+
+  - id: M-COD30-24
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    if not isinstance(entry, Mapping) or set(entry) != _WIRE_KEYS:\n"
+        replace: "    if not isinstance(entry, Mapping):\n"
+    tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
+    rationale: "The proxy takes an entry that has fields besides the three of the wire."
+
+  - id: M-COD30-25
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    if not exact_name(host) or not header_name_valid(name):\n"
+        replace: "    if not header_name_valid(name):\n"
+    tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
+    rationale: "The proxy takes a credential for a host that is an address or a pattern."
+
+  - id: M-COD30-26
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    if not exact_name(host) or not header_name_valid(name):\n"
+        replace: "    if not exact_name(host):\n"
+    tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
+    rationale: "The proxy takes a credential whose header is one that frames or routes a request."
+
+  - id: M-COD30-27
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    if not value_valid(value, MAX_WIRE):\n"
+        replace: "    if not value_valid(value):\n"
+    tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
+    rationale: "The proxy refuses the credentials of a long username or secret because the header is longer than the secret."
+
+  - id: M-COD30-28
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "MAX_WIRE = 6 + 4 * ((MAX_USERNAME + 1 + MAX_VALUE + 2) // 3)\n"
+        replace: "MAX_WIRE = MAX_VALUE + 512\n"
+    tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
+    rationale: "The proxy's bound for a header is shorter than a basic credential of the longest username and secret."
+
+  - id: M-COD30-29
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/credentials.py
+    edits:
+      - find: "    return SessionCredential(host, name.lower(), value)\n"
+        replace: "    return SessionCredential(host, name, value)\n"
+    tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
+    rationale: "The proxy keeps a header's name as written and does not find the guest's header of the same name."
