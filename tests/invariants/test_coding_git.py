@@ -3377,11 +3377,15 @@ def test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_toke
         assert answer_["level"] == "push"
         return coding_git.attempt_key(run, attempt), github.tokens(contents="write")[-1]
 
-    def wait_closed(key):
+    def wait_ended(key, token):
+        """The erasure runs in a thread: it asks the proxy to close the socket, and only then
+        revokes the token that the proxy gave back, so the socket is gone before the revoke is."""
         deadline = time.time() + 10
-        while key in _live_keys(control) and time.time() < deadline:
+        while time.time() < deadline:
+            if key not in _live_keys(control) and token in github.revoked:
+                break
             time.sleep(0.05)
-        return key not in _live_keys(control)
+        return key not in _live_keys(control) and token in github.revoked
 
     # Unlinking closes the owner's sockets at once, and no one else's.
     key, token = open_for(owner)
@@ -3410,7 +3414,7 @@ def test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_toke
     # The owner's erasure closes them without waiting for its end.
     key, token = open_for(owner)
     assert begin_erasure(owner.id) == "pending"
-    assert wait_closed(key) and token in github.revoked
+    assert wait_ended(key, token)
     # An attempt's end closes its socket; a Run's end closes every attempt's, not another Run's.
     first, first_token = open_for(other, run="run_c", attempt="att_1")
     second, second_token = open_for(other, run="run_c", attempt="att_2")
