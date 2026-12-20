@@ -26,9 +26,6 @@ import sys
 
 import pytest
 
-from src.api.entities_api.agentegress.__main__ import wall_exceptions
-from src.api.entities_api.agentegress.settings import plane_settings_from_env
-
 from .conftest import REQUIRED
 from .test_egress_rules import (
     CORE_ROOT,
@@ -49,6 +46,12 @@ ORIGINS = {
 
 
 def exceptions_of(origins: dict) -> tuple[str, ...]:
+    # Imported here and not at the top of the module: the image job collects this directory inside
+    # the sandbox image, which holds the sandbox service and none of Core's code (it selects the
+    # tests that it runs by name), and a module that cannot be imported stops the whole run.
+    from src.api.entities_api.agentegress.__main__ import wall_exceptions
+    from src.api.entities_api.agentegress.settings import plane_settings_from_env
+
     settings = plane_settings_from_env(
         {"PROJECT_DAVID_MCP_PRIVATE_ORIGINS": json.dumps(origins)}
     )
