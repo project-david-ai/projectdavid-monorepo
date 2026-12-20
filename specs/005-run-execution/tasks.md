@@ -217,3 +217,7 @@ on purpose.
 run keeps its task, its request and whole exchanges, and an ordinary run's proof is GAP-53's strict
 expected failure, which turns into an unexpected pass, and fails the suite, when the legacy
 truncation is fixed or replaced. T009 (the MySQL admission race) stays open on purpose.
+
+## Phase 12: Coding calls on the Action routes (the coding agent's approve mode)
+
+- [X] T051 LOW: record what 016's approve mode (T045) changes on this context's Action routes, for coding calls only (Actions named `terminal` or `file_editor`): a Run's pending list (`GET /v1/runs/{run_id}/actions/pending`, which the SDK's tool runners read) leaves them out, so a call that waits for its owner's decision is never handed to a client's own function runner, and an owner's `PUT` or `DELETE` of one through `/v1/actions/{action_id}` is refused with 409 and a fixed text that names the decision route (`POST /v1/actions/{action_id}/decision`), since a coding call's Action is the engine's to write (016 research E56, D85). The rule is INV-COD-27 of the context `coding`; this context gains no invariant, test function or mutant, and other Actions are unchanged [done 2026-12-20] (016: T045)

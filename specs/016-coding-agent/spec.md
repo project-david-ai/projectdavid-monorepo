@@ -242,6 +242,10 @@ exports the diff, and checks that the diff holds exactly the change.
 4. **Given** a finished Run, **When** the owner exports the workspace as a diff, **Then** the diff is
    computed inside a sandbox against the imported baseline and stored as a file of the owner
    (INV-COD-03, INV-COD-04).
+5. **Given** an Assistant that declares `{"type": "coding", "mode": "approve"}` (tasks T045), **When**
+   the model runs a command or changes a file, **Then** the owner's stream shows what the call would
+   do and the call runs only after the owner approves it; a call that the owner declines, or that
+   nobody decides in time, never reaches the sandbox, and the model is told so (INV-COD-27).
 
 ---
 
@@ -476,6 +480,9 @@ nothing changes on disk before the editor's permission (`packages/sdk/tests/unit
    **When** the developer sends a prompt in build mode, **Then** the commands and edits appear as
    tool calls as they happen, and the workspace's changes reach the files only after the developer
    allows them in the editor (contracts/clients-and-self-hosting.md, section 6).
+4. **Given** `--approve` in a terminal, or the `approve` session mode in the editor (tasks T045),
+   **When** the agent wants to run a command or change a file in its sandbox, **Then** the developer
+   sees the command or the change first, and it runs only if the developer allows it.
 
 ---
 
@@ -727,7 +734,18 @@ Phase 2 (coding tools):
   `create` MUST NOT overwrite; `insert` MUST name a line that exists; every refusal MUST use a fixed
   text. Proposed invariant: INV-COD-08.
 - **FR-018** (modes): Plan mode MUST mount the workspace read-only and offer only read operations;
-  build mode offers all; the mode MUST be the Run's snapshot. Proposed invariant: INV-COD-09.
+  build mode offers all, and approve mode offers build mode's (FR-052); the mode MUST be the Run's
+  snapshot. Proposed invariant: INV-COD-09.
+- **FR-052** (approve mode; tasks T045, built on 2026-12-20): In approve mode each coding call but a
+  view MUST run only after the owner of its Run approves it: until then the Run MUST wait for its
+  client, the owner's stream MUST show what the call would do (capped, never stored), and Core's
+  admission MUST refuse the call. Only the Run's owner MUST be able to decide, once, while the call
+  waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
+  wait MUST be bounded by the operator's setting and MUST stop when the Run ends; a call that is
+  declined or not decided in time MUST NOT run, and the model MUST be told so in a fixed text.
+  Coding calls MUST NOT be handed to a client's tool runner, and an owner MUST NOT write them
+  through the Action routes. Contract: contracts/coding-tools.md, section 7. Invariant:
+  INV-COD-27.
 - **FR-019** (record): Every coding call MUST be an Action of the Run, recorded by the harness with
   tool, operation, outcome, exit code, sizes and durations, and never the command, a path, file
   content or output. Proposed invariant: INV-COD-10.
@@ -922,13 +940,13 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   link and a binding count only on the host they were made on, the deployment's (T072).
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
-- Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
-  **EnvironmentImage** (an operator's allow-listed guest toolset), **EgressPolicy** (a session's
-  network level, host list and bounds), **GitPolicy** and **GitGrant** (phase 2c: a session's git
-  level with its repository and branch, and what Core hands the git proxy for one session, the
-  token included), **CompletionRequest**, **ManagedModelCard** and
-  **ModelLimits** (a window and a completion cap for a model outside the managed registry; route
-  side, in the `accounting` context).
+- Value objects: **PermissionMode** (`plan`, `build` and, since T045, `approve`),
+  **ToolCallOutcome**, **EnvironmentImage** (an operator's allow-listed guest toolset),
+  **EgressPolicy** (a session's network level, host list and bounds), **GitPolicy** and
+  **GitGrant** (phase 2c: a session's git level with its repository and branch, and what Core
+  hands the git proxy for one session, the token included), **CompletionRequest**,
+  **ManagedModelCard** and **ModelLimits** (a window and a completion cap for a model outside the
+  managed registry; route side, in the `accounting` context).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
@@ -997,6 +1015,11 @@ the sandbox service nor a client can change (research D52). Full model:
   model; the official Anthropic client completes a tool round trip through
   `POST /anthropic/v1/messages`, streamed and not streamed; every call is admitted and settled
   once, and the refused one is released.
+- **SC-016** (tasks T045): In approve mode, against Core's real engine and admission with a stand-in
+  sandbox, a command and a change run only after their owner's yes, a declined one and one that
+  nobody decides in time never reach the sandbox, a Run cancelled during a wait stops at once, and
+  another tenant cannot decide; the CLI and its ACP mode ask before each such call and send the
+  answer.
 
 ## Assumptions
 
@@ -1040,9 +1063,9 @@ the sandbox service nor a client can change (research D52). Full model:
 
 ## Out of scope (later phases, recorded so that phases 1 to 4 leave room)
 
-- An approve mode in which edits and commands wait for the client's approval (`action_required`),
-  read-only explorer sub-runs through delegation, and steering a Run with messages that arrive at
-  turn boundaries (M13).
+- Read-only explorer sub-runs through delegation, steering a Run with messages that arrive at turn
+  boundaries, and coding Runs that go on when their stream closes (M13, tasks T079 to T081);
+  approve mode is built (T045, FR-052).
 - Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads and
   other writes from a session, and pushes other than phase 2c's (to another repository or branch,
   tags, deletions, forced updates); git over SSH; pull requests, issues and other calls to the git

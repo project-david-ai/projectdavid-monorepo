@@ -158,11 +158,17 @@ presents it to Core's admission endpoint, which answers yes only if, under the R
    attempt and a cancelled Run, before the call has its Action (GAP-56, research D84);
 2. the attempt named is the Run's newest attempt and its lease is held (INV-HRN-08);
 3. the Action named belongs to the Run and is open;
-4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread.
+4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread;
+5. in approve mode (task T045), the call is a view or its Action says that its owner approved it
+   (coding-tools.md, section 7; INV-COD-27). While a call waits, the Run is `action_required`, so
+   rule 1 refuses it too; after a decline or an expiry the Run is back in progress, and this rule
+   refuses the call until its Action ends, then rule 3. The rule does not rest on the engine: a
+   call is admitted only with the decision that Core holds.
 
 The answer carries the owner, the workspace, the mode and the environment taken from the Run's
-snapshot, and, in phase 2b, the session's EgressPolicy: `{"network": "none"}`, or `allowlist`
-with the session's hosts (the operator's default list less the deny list, plus the owner's
+snapshot (for an approve-mode Run the mode is `build`: the sandbox knows plan and build only),
+and, in phase 2b, the session's EgressPolicy: `{"network": "none"}`, or `allowlist` with the
+session's hosts (the operator's default list less the deny list, plus the owner's
 additions less the deny list) and the name of the socket that Core opened for them, or
 `{"network": "unavailable"}` when Core could not open one, after the operator's switch and owner
 gates as they are at that admission (egress-and-abuse.md, sections 2 and 4), and, in phase 2c, the

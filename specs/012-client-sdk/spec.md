@@ -140,3 +140,12 @@ Full model: [data-model.md](data-model.md).
   CLI's `--push` takes a remote on that host (`https://`, `ssh://` or the `user@host:` form) and
   refuses a remote on a host other than github.com that the owner's link is not on. No method, no
   status and no route is added, and PI-11 is unchanged.
+- Approve mode (016 T045, 2026-12-20): a coding call of an approve-mode Run that waits for its
+  owner's decision arrives as `CodingApprovalEvent` (the `coding_approval` frame: the call's id,
+  tool and operation, how long it waits, and the command or the change it would make), and
+  `actions.decide_coding_call(action_id, approve)` answers it through Core's
+  `POST /v1/actions/{action_id}/decision` (INV-COD-27 in the context `coding`); a call that did not
+  run ends with the outcome `declined` or `expired` in `CodingResultEvent`. The CLI's `--approve`
+  and the ACP mode's `approve` session mode ask the user before each such call. No status is
+  added, and PI-11 is unchanged; an older SDK skips the new frame, so a Run in approve mode needs
+  this release to be answered.

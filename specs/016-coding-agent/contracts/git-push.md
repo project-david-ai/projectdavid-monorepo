@@ -136,12 +136,12 @@ refused and nothing is kept.
 
 | Field | Rule |
 |---|---|
-| `git` | optional, phase 2c: `none` (default), `fetch` or `push`; any value but `none` needs `build` mode (a plan-mode session's workspace is read-only, so it could not fetch either) |
+| `git` | optional, phase 2c: `none` (default), `fetch` or `push`; any value but `none` needs `build` or `approve` mode (a plan-mode session's workspace is read-only, so it could not fetch either; in approve mode, task T045, `git push` is a command that waits for the owner's yes like any other) |
 
 Refused with 422 and a fixed text when the Assistant is created or updated, after the refusals of
 coding-tools.md, section 1: a value other than the three, or `fetch` or `push` while the operator's
 switch is off or the owner is not permitted (`Git for coding sessions is not enabled.`); `fetch` or
-`push` with `plan` (`The coding tool's git access needs build mode.`). As for network, an Assistant
+`push` with `plan` (`The coding tool's git access needs build or approve mode.`). As for network, an Assistant
 that declares git while its owner is not permitted can be updated only with `git` removed.
 
 **GitPolicy.** At each admission Core computes, from the Run's snapshot, the operator's settings,

@@ -138,7 +138,15 @@ runs no tool, loading none on demand (I, IV), and logs nothing of a request or a
 INV-INF-16 is catalogued under the aggregate InferenceUsageAttempt. Re-checked on 2026-12-20 for
 the fix of coding calls on every worker (tasks T078, GAP-56) against v5.0.0: it passes as the
 constitution stands, with no amendment; the attempt writes its Run's status through the canonical
-writer, which refuses a superseded attempt (X), and the admission's rule is unchanged (IX).*
+writer, which refuses a superseded attempt (X), and the admission's rule is unchanged (IX).
+Re-checked on 2026-12-20 for approve mode (tasks T045) against v5.0.0: it passes as the
+constitution stands, with no amendment, since no principle names the coding tool's modes; only the
+Run's owner decides a waiting call, another tenant being told what a missing call tells (I), an
+owner under erasure decides nothing (II), the decision is written through the coding approval
+service under the Run's and the Action's locks and the Action stays the engine's to write (III),
+the ledger records the decision with the tool, the outcome and the operation and never the call's
+content (IV), the model is told a fixed text (V), and Core's admission refuses a call without the
+yes whatever the engine does (IX); INV-COD-27 is catalogued under the aggregate WorkspaceSession.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -292,6 +300,7 @@ green, never merged by its author.
 | Later | `feat(core)`: the operator's git host (built on 2026-12-19, in the same pull request; tasks T072) | `CODING_GIT_GITHUB_URL` for a GHE.com subdomain or a GitHub Enterprise Server, with a server's networks and CA file; Core's client and the git proxy at the host's own addresses, links and bindings that count on that host only, the host carried to the session's git configuration and the clone; the CLI's remotes on that host. GitLab and Bitbucket wait for M20 (T075) | INV-COD-26 | phase 2c and T074 |
 | Later | `feat(core)`: Anthropic's Messages API on the route (built on 2026-12-20, in the same pull request; tasks T076) | `POST /anthropic/v1/messages` behind `ANTHROPIC_COMPAT_ENABLED`: the request checked into the route's own, deferred tools left out and tool references refused, the Message and its stream through the shared beginning; an effort that is only a hint is accepted and named on a model without one. Provider keys on the route (T077, M1) follow | INV-INF-16 (007) | phase 1 and T048 |
 | Later | `fix(core)`: coding calls on every worker (found and fixed on 2026-12-20, in the same pull request; tasks T078) | the attempt puts its Run back in progress before each coding call, since every worker leaves a turn with calls waiting for their answers; the proofs' stand-in for the worker does as every worker does | INV-COD-05 restated, GAP-56 closed (coding) | phase 2a |
+| Later | `feat(core)`, `feat(sdk)`: approve mode (built on 2026-12-20, in the same pull request; tasks T045) | the third mode of the declaration: each call but a view waits, bounded, for its owner's decision, the Run waiting for its client and the owner's stream told what the call would do; the decision route, its ledger event and Core's admission refusing a call without the yes; coding calls kept out of the pending list and the owner's Action writes; the SDK's event and method, the CLI's `--approve` and the ACP mode's `approve` session mode. Steering (T079), coding Runs that go on when their stream closes (T080) and explorer sub-runs (T081) follow | INV-COD-27; INV-COD-01, INV-COD-05 and INV-COD-19 restated | phase 2a and T078 |
 
 ## Project Structure
 
@@ -340,6 +349,9 @@ apps/core/src/api/entities_api/
 ├── routers/sandbox_auth_router.py           # 2a: admission by attempt for coding tokens; session events from the sandbox
 ├── services/runs_service.py                 # 2a: closes an attempt's session after the commit that ends it (with harness/hooks.py)
 ├── daemons/coding_tool_names_audit.py       # 2a: the read-only audit of functions named terminal or file_editor (M3)
+├── services/coding_approval.py              # T045: approve mode's wait, the owner's decision, the end of a wait, the admission's check
+├── routers/actions_router.py                # T045: POST /v1/actions/{action_id}/decision
+├── services/actions_service.py              # T045: coding calls kept out of the pending list and the owner's writes
 ├── services/coding_condensation.py          # phase 3: the window, the budget, the settings, the conversation's units, masking, the trusted summary
 ├── orchestration/mixins/condensation_mixin.py # phase 3: measure, mask, summarise, leave out, the summary call and its records, context_exhausted
 ├── orchestration/mixins/context_mixin.py    # phase 3: hands a coding Run's context to the condensation
@@ -385,15 +397,16 @@ apps/core/tests/sandbox_isolation/coding_git_network.py   # phase 2c: the CI job
 apps/core/docker/sandbox/                    # 2a: the image's `standard` coding environment, built by a stage of its own
 packages/sdk/src/projectdavid/
 ├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
-├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent
-├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events
+├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent; T045: CodingApprovalEvent
+├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events; T045: and coding_approval
+├── clients/actions_client.py                # T045: decide_coding_call
 └── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py)
 packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
 tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API; T076: INV-INF-16, the Anthropic Messages API
-tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
+tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host

@@ -18,15 +18,16 @@ An Assistant declares the coding tool in its `tools`:
 {"type": "coding", "mode": "plan", "environment": "standard"}
 {"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"]}
 {"type": "coding", "mode": "build", "git": "push"}
+{"type": "coding", "mode": "approve"}
 ```
 
 | Field | Rule |
 |---|---|
-| `mode` | required: `plan` or `build`; there is no default |
+| `mode` | required: `plan`, `build` or `approve` (tasks T045, section 7); there is no default |
 | `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
 | `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact host names of the owner |
-| `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` (git-push.md, section 3) |
+| `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` or `approve` (git-push.md, section 3) |
 
 Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
 and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
@@ -35,14 +36,14 @@ and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order)
 |---|---|
 | more than one `coding` entry | `An Assistant can declare the coding tool only once.` |
 | a field other than those above | `The coding tool has a field that it does not know.` |
-| a missing or unknown mode | `The coding tool needs a mode: plan or build.` |
+| a missing or unknown mode | `The coding tool needs a mode: plan, build or approve.` |
 | an environment the deployment does not have | `The coding tool names an environment that this deployment does not have.` |
 | `network` other than `none` or `allowlist`; `allowlist` while the operator's switch is off or the Assistant's owner is not permitted; `allowed_hosts` without `allowlist` | `Network for coding sessions is not enabled.` |
 | a host in `allowed_hosts` that is not an exact name (lower case, a dot, no wildcard, IP literal, port or user information), or `allowed_hosts` that is not a list | `A host in allowed_hosts is not a valid host name.` |
 | more distinct hosts than `CODING_EGRESS_MAX_OWNER_HOSTS` | `Too many hosts in allowed_hosts.` |
 | a host on the operator's deny list | `A host in allowed_hosts is not allowed.` |
 | (phase 2c) `git` other than `none`, `fetch` or `push`; `fetch` or `push` while the operator's git switch is off or the owner is not permitted | `Git for coding sessions is not enabled.` |
-| (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build mode.` |
+| (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build or approve mode.` |
 | a function of the Assistant's own named `terminal` or `file_editor` | `An Assistant that declares the coding tool cannot have a function named terminal or file_editor.` |
 | an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
 
@@ -72,6 +73,7 @@ research E32) is refused with the fixed text `The coding tool needs a model that
 |---|---|---|
 | `build` | all of it, workspace writable | `view`, `create`, `str_replace`, `insert`, `undo_edit` |
 | `plan` | all of it, workspace mounted read-only | `view` only |
+| `approve` | as in `build`, each command waiting for the owner's yes | as in `build`, each operation but `view` waiting for the owner's yes |
 
 And a short instruction block (the include list of the `coding` type): the workspace path, whether
 there is network and, if there is, the hosts it can download from, the mode, what the environment
@@ -233,4 +235,61 @@ outcome only (INV-COD-10).
 - **What a client sees (INV-COD-18).** Each call reaches the stream of the request that drives the
   Run as `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`, capped like
   the text the model sees and never stored
-  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 3).
+  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 3); in approve mode a call
+  that waits shows `coding_approval` between `coding_call` and the rest (section 7).
+
+## 7. Approve mode (tasks T045, built on 2026-12-20)
+
+A Run whose snapshot declares `{"type": "coding", "mode": "approve"}` is offered build mode's tools
+and works in a build session: the sandbox knows plan and build only, and Core's admission answers
+`build` for such a Run. Each of its calls but a `view` runs only after the owner of the Run says yes
+(INV-COD-27; research D85):
+
+1. The engine marks the call's Action as waiting (status `pending`, result
+   `{"operation": ..., "approval": "required"}`), writes the Run `action_required` (it waits for its
+   client), and sends the owner's stream, after the call's `coding_call` frame:
+
+   ```json
+   {"type": "coding_approval", "run_id": "...", "action_id": "...", "tool": "terminal",
+    "operation": "command", "seconds": 600, "command": "pytest -q"}
+   ```
+
+   A `file_editor` call carries `path` and, as the call has them, `file_text`, `old_str`, `new_str`
+   and `insert_line`. Each text is capped like a call's output; none is stored or logged.
+2. The owner decides, once, while the call waits:
+
+   ```http
+   POST /v1/actions/{action_id}/decision
+   {"decision": "approve"}            (or "decline"; nothing else is accepted)
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the call waits and the caller owns its Run | 200 `{"action_id": "...", "decision": "approved"}` (or `declined`) |
+   | no such Action, or another owner's | 404 `Action not found.` |
+   | the call does not wait: decided already, its wait over, a Run that is not in approve mode or has ended, an Action that is not an open coding call | 409 `This call does not wait for a decision.` |
+   | the owner's erasure has begun | 401 at the key check, or 409 when it began after the check, as every write of such an owner |
+   | a read-only key | 403, as every write |
+
+   The decision is taken under the User's, the Run's and the Action's locks, kept in the Action's
+   result (`approval`), and recorded in the Run's ledger as `coding_call_decided` with the tool,
+   the outcome and the operation.
+3. The engine reads the decision every half second, at most `CODING_APPROVAL_SECONDS` (600; any
+   value is held between 10 and 3600), and stops at once when the Run is cancelled or its stream
+   closes (research E31). A wait that runs out ends under the same locks as a decision, so only
+   one of them wins.
+4. After the wait, whatever its end, the Run is back in progress. An approved call runs as in build
+   mode and its facts carry `"approval": "approved"`. A declined call never reaches the sandbox:
+   its Action ends `cancelled`, with the facts `{"operation", "outcome": "declined", "output_chars":
+   0, "truncated": false, "duration_ms": 0, "approval": "declined"}`, its `coding_result` says
+   `declined`, and the model is told `The user declined this call, so it was not run.` A call that
+   nobody decided in time ends the same way, `expired`, with `No decision on this call came in
+   time, so it was not run.` The Run works on.
+
+Core's admission of an approve-mode call that is not a view refuses it unless its Action says
+`approved`, whatever the engine did. A coding call's Action is the engine's: the pending list of a
+Run (`GET /v1/runs/{run_id}/actions/pending`) leaves coding calls out, so no client's tool runner
+picks one up, and an owner's `PUT` or `DELETE` of one through the Action routes is refused with 409
+`A coding call's Action is written only by the engine that runs it; decide a call that waits with
+POST /v1/actions/{action_id}/decision.` (research E56). Git is allowed in approve mode: `git push`
+is a command, and waits like any other.

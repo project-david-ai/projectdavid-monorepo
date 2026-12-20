@@ -344,6 +344,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n 'final_status = StatusEnum.pending_action.value' -- $C/orchestration/workers`;
   `git grep -n 'if status != "in_progress"' -- $C/routers/sandbox_auth_router.py`.
 
+- **E56** (found while T045's approve mode was built) Two routes would have let a client act on a
+  coding call that waits for its owner. An owner's write through the Action routes (`PUT
+  /v1/actions/{action_id}`, `DELETE`) reached every Action of the owner's Runs, a coding call's
+  included, so an owner could mark a waiting call approved without the decision's checks and
+  record, or write a command into an ended call's facts (INV-COD-10). And the pending list
+  (`GET /v1/runs/{run_id}/actions/pending`), which the SDK's `poll_and_execute_action`,
+  `watch_run_events` and the Run's event stream hand to the client's own tool executor, listed
+  every pending Action of a Run, so a call that waits, pending for minutes, would have been
+  handed to a client's function runner as if it were the client's own function. Before approve
+  mode a coding call was pending only between its Action and its first status write. Both are
+  closed by D85: an owner's write or delete of a coding call is refused with a fixed text (409)
+  that names the decision route, and the pending list leaves coding calls out.
+  `git grep -n '_refuse_an_owners_coding_call\|CODING_TOOL_NAMES' -- $C/services/actions_service.py`.
+
 ## 3. Outside facts (read 2026-12-17)
 
 - **O1** OpenHands software agent SDK, MIT (`LICENSE` of
@@ -1461,20 +1475,60 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   approve mode needs that state to mean that nothing runs); one write per turn before the batch (a
   platform tool in the same batch marks the Run waiting again before the next coding call).
 
+- **D85 Approve mode: each change waits, bounded, for its owner's yes (T045, 2026-12-20).** The
+  declaration's third mode, `{"type": "coding", "mode": "approve"}`, is offered build mode's
+  tools and works in a build session (the sandbox knows plan and build only, `session_mode`),
+  and each of its calls but a `view` waits for its owner's decision before it runs. The wait
+  stays in the attempt that made the call: the engine marks the Action as waiting (`pending`,
+  `result.approval` `required`), writes the Run `action_required` (it waits for its client, D84),
+  sends the owner's stream a `coding_approval` frame with what the call would do (the command, or
+  the path and the text to write or replace, each capped like a call's output and never stored),
+  and reads the decision every half second, at most `CODING_APPROVAL_SECONDS` (600; 10 to 3600),
+  checking each time that the Run is still active, so a cancelled Run or a closed stream (E31)
+  stops the wait at once. The lease is renewed meanwhile, as during any long call; a worker lost
+  in a wait leaves a stalled attempt whose recovery fails the open Action, and nothing runs. The
+  owner decides with `POST /v1/actions/{action_id}/decision` (`approve` or `decline`), once,
+  under the User's, the Run's and the Action's locks: another tenant and a missing call get the
+  same 404, a call that does not wait 409, and an owner under erasure nothing; the decision is
+  kept in the Action's result and recorded in the ledger as `coding_call_decided` with the tool,
+  the outcome and the operation. A wait that runs out ends under the same locks, so it and a
+  decision cannot both win. After the wait, whatever its end, the Run is back in progress; an
+  approved call runs as in build mode and its facts say `approval: approved`; a declined call's
+  Action ends `cancelled`, an undecided one's `expired`, with the outcome and no output, the model
+  is told so in a fixed text and the Run works on. Core's admission refuses an approve-mode call
+  that is not a view and was not approved (`refused_at_admission`), so the yes is checked where a
+  call reaches its session, not only where the engine waits. Coding calls are kept away from
+  clients' tool runners and from owners' writes (E56). Git is allowed in approve mode, where `git
+  push` is a command and waits like any other. Clients: the SDK's `CodingApprovalEvent` and
+  `actions.decide_coding_call`, the CLI's `--approve` (it shows the change, asks, and answers;
+  it needs a terminal, and `--yes` answers none of these questions) and the ACP mode's `approve`
+  session mode, which asks through `session/request_permission` for each call. Rules:
+  INV-COD-27 (WorkspaceSession); INV-COD-01, INV-COD-05 and INV-COD-19 restated. No principle
+  changes (the modes are the coding tool's, which no principle names), so the constitution stays
+  at 5.0.0. Cost: a waiting call holds its attempt, its session and a worker's task for at most
+  the setting, and two reads a second. Alternatives: handing the call to the client like a
+  client tool and ending the attempt (`pending_action` with a released lease, continued by a new
+  stream after the decision): the session would close or idle between streams, the CLI and the
+  editor would reattach for every call, and the Run would depend on Runs that go on without their
+  stream (T080); asking from the sandbox (it has no channel to the owner); a pub/sub channel for
+  the decision (two reads a second need nothing new); approving through the Action routes (no
+  ownership or state checks, no record, and an owner could write anything into a coding call's
+  Action, E56).
+
 ## 5. Relation to each bounded context
 
 | Context (spec) | What the design uses | What changes when it is built |
 |---|---|---|
 | identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c) |
 | conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c) |
-| agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2) |
-| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3) |
-| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c) |
+| agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2); a third mode, `approve` (T045) |
+| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045) |
+| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c); `coding_call_decided` (T045) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048); INV-INF-16, the Anthropic Messages API on the route (T076) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); a CLI and its ACP mode later |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045) |
 | sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
@@ -1502,6 +1556,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the `workflows` permission (O25); git honours the push advertisement that the git proxy rewrites
   (O26); and a session can hold its git socket beside its egress socket. Phase 2c measures them with
   a test app and a test repository before git is offered (tasks T071).
+
+- The order of the later phases (M13) was chosen without a sign-off, on 2026-12-20: approve mode
+  first (T045, built), then steering (T079), coding Runs that go on when their stream closes
+  (T080) and explorer sub-runs (T081). Approve mode came first because it needs nothing of the
+  others, and steering before Runs that go on without their stream because both clients already
+  hold a stream open for the whole Run.
 
 ## 7. Left to the maintainer
 
@@ -1563,7 +1623,8 @@ M20 while the operator's git host was built the same day (T072).
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs
-  that go on when their stream closes (E31).
+  that go on when their stream closes (E31). Approve mode was built on 2026-12-20 (T045, D85); the
+  rest follow as T079 to T081 in the order of section 6 unless the maintainer reorders them.
 - **M14** Billing of a session's compute and egress. Accepted on 2026-12-17 as proposed: this work
   meters them, recorded per session from phases 2a and 2b, and they are charged only when the
   billing service offers a rate for them, since Core holds no monetary rates (D22). The commercial

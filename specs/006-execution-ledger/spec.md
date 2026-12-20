@@ -237,7 +237,10 @@ Full model: [data-model.md](data-model.md).
   `summary_message_id`, `tokens_before`, `tokens_after` and `usage_attempt_id`: message ids,
   token counts and the summary call's usage attempt, never a text; a summary's SHA-256 is the
   event's evidence digest, which is what makes the engine trust the summary (016: INV-COD-12,
-  INV-COD-13).
+  INV-COD-13). Since 016's T045 an approve-mode Run records its owner's decision on a waiting call
+  (`coding_call_decided`, with the call's Action) in the decision's own transaction; its details
+  are keys the allow-list already holds (`tool_name`, `outcome`, `operation`), so it names the
+  decision and never the call's content (016: INV-COD-27).
 - The delegation links, the epochs that sit under a root and the owner-scoped lineage are the
   controls that keep a delegated Run inside its parent's owner ([015](../015-execution-authority/spec.md),
   research row 7); that context changes none of them. The keys that name a child Run's parent and

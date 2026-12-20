@@ -163,7 +163,22 @@ print(client.workspaces.download_diff(thread.id))  # apply it on your side
 ```
 
 For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
-thread: it sees the same workspace, read-only. The harness progress route
+thread: it sees the same workspace, read-only. To see each command and change before it runs, use
+`{"type": "coding", "mode": "approve"}` (tasks T045): each call but a view waits, at most
+`CODING_APPROVAL_SECONDS` (600), for the owner's decision, which the stream asks for with a
+`coding_approval` frame:
+
+```python
+from projectdavid import CodingApprovalEvent
+
+for event in stream.stream_events(model=model):
+    if isinstance(event, CodingApprovalEvent):  # after the call's CodingCallEvent
+        print(event.command or event.path, event.new_str or event.file_text or "")
+        client.actions.decide_coding_call(event.action_id, approve=input("Run it? ") == "y")
+```
+
+A declined call, or one that nobody decided in time, never reaches the sandbox, and the model is
+told so ([contracts/coding-tools.md](contracts/coding-tools.md), section 7). The harness progress route
 (`GET /v1/runs/{run_id}/harness`) shows how far the Run has got; the coding events are ledger events
 of its attempt and hold no content.
 
@@ -377,6 +392,7 @@ projectdavid-code "now add a test for it" --continue              # the same thr
 
 It shows each command with its output and each edit as a diff, then the diff's summary, and
 applies the diff only after you answer `y`; it never commits or pushes. `--plan` changes no file,
+`--approve` asks before each command and each change in the sandbox and runs only what you allow,
 `--network` lets the session download from the deployment's allow-listed hosts, and `--push` works
 on a clone of the checkout's GitHub remote and prints the branch that the session pushed; with
 `--pull-request` as well, a Run that completes ends with a pull request from that branch into the
@@ -386,8 +402,9 @@ Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, 
 through an ACP client extension) start its ACP mode (T046) as their agent: install it with
 `pip install 'projectdavid[acp]'`, and give the editor the command `projectdavid-code` with the
 arguments `--acp --model <model>` and the two settings above in its environment. Each session
-works on a new workspace of the session's repository, with build and plan as its modes, and the
-editor shows the workspace's changes file by file before they are applied.
+works on a new workspace of the session's repository, with build, approve and plan as its modes
+(in approve mode the editor asks before each command and each change), and the editor shows the
+workspace's changes file by file before they are applied.
 
 ## 7. Change the design
 

@@ -60,6 +60,13 @@ The callback page that receives the code belongs to the client (a page of a UI, 
 CLI on the user's own machine) and is the address that the operator registered for the app; the
 client completes the link with the owner's own key, never with another's.
 
+Task T045 adds the decision on a call of an approve-mode Run that waits (coding-tools.md,
+section 7):
+
+| Method | What it does | Returns |
+|---|---|---|
+| `client.actions.decide_coding_call(action_id, approve)` | `POST /v1/actions/{action_id}/decision` with `{"decision": "approve"}` or `{"decision": "decline"}`; an id that is not one call's is refused before any request; Core's 404 and 409 reach the caller as the SDK's HTTP errors | `{"action_id": ..., "decision": ...}`, the decision `approved` or `declined` |
+
 Used as they are: `client.assistants.create_assistant(..., tools=[{"type": "coding", "mode":
 "build"}], agent_mode=True)`, the thread, message, file and Run methods, and the event stream
 (`stream_events`). The `coding` type joins the shared list of platform tools in
@@ -76,7 +83,8 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | `coding_call` | `action_id`, `tool`, `operation`, `mode`, and `command` (for `terminal`) or `path` (for `file_editor`) | `CodingCallEvent` |
 | `coding_output` | `action_id`, `content`: a piece of the command's output, terminal control sequences removed | `CodingOutputEvent` |
 | `coding_edit` | `action_id`, `path`, `operation`, `diff`: the change as a unified diff | `CodingEditEvent` |
-| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call; in phase 2c `pushes`: one entry per push of the call, with the branch, the outcome (`pushed`, `refused`, `rejected` or `failed`) and the old and new commit ids | `CodingResultEvent` |
+| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call; in phase 2c `pushes`: one entry per push of the call, with the branch, the outcome (`pushed`, `refused`, `rejected` or `failed`) and the old and new commit ids; since T045 the outcome `declined` or `expired` for an approve-mode call that did not run | `CodingResultEvent` |
+| `coding_approval` (T045) | `action_id`, `tool`, `operation`, `seconds` (how long the call waits), and `command` (for `terminal`) or `path` with, as the call has them, `file_text`, `old_str`, `new_str` and `insert_line` (for `file_editor`): what an approve-mode call would do; it follows the call's `coding_call` and waits for `actions.decide_coding_call` | `CodingApprovalEvent` |
 
 - The frames go only to the stream of the request that drives the Run, whose key is the Run's
   owner's, as every frame does today. They are never stored or logged; the record keeps only the
@@ -398,13 +406,13 @@ Docker Desktop.
 A reference command-line client in the SDK package, a thin layer over sections 2 and 3:
 
 ```text
-projectdavid-code "make the failing test in tests/test_parser.py pass" [--plan] [--network] [--model <name>] [--continue]
+projectdavid-code "make the failing test in tests/test_parser.py pass" [--plan | --approve] [--network] [--model <name>] [--continue]
 ```
 
 1. Packs the current repository (`upload_directory`), creates or continues a thread for it, and
    imports the workspace.
-2. Creates or reuses a coding Assistant (build, or plan with `--plan`), sends the request and
-   starts the Run.
+2. Creates or reuses a coding Assistant (build, or plan with `--plan`, or approve with `--approve`),
+   sends the request and starts the Run.
 3. Shows the coding events as they arrive: each command and its output, each edit as a diff, and the
    model's text.
 4. At the end, exports the diff, shows its summary, and applies it to the local checkout with
@@ -439,11 +447,17 @@ As built (research D77):
   `[push pushed: <branch> <old>..<new>]`); notices and the question go to standard error.
 - `-y` (`--yes`) applies without asking. With no terminal to ask and no `--yes`, nothing is
   applied, and the diff stays where the CLI said.
+- `--approve` (task T045) declares approve mode: before each command and each change in the
+  sandbox, the CLI shows the command, or the change as `-` and `+` lines (at most 40 lines of each
+  text), asks `Run it?` or `Make this change?` with the seconds left to answer, and sends the
+  answer; a call that no longer waits when the answer comes (its time ran out) is said not to have
+  run. It needs a terminal, `--yes` answers none of these questions, and it does not go with
+  `--plan`. `--push` goes with it: `git push` waits like any command.
 - A thread's diff holds every change since the workspace's import, so after `--continue` the part
   applied before is taken back first and put back if the new diff does not apply; a checkout whose
   files changed since refuses the new diff and stays as it is.
 - `--push` takes the current branch's upstream remote (else `origin`), on GitHub, and the upstream
-  branch as the base; it needs build mode and a new thread. A remote on a host other than
+  branch as the base; it needs build or approve mode and a new thread. A remote on a host other than
   github.com is taken only when the owner's link is on that host (a GHE.com subdomain or a GitHub
   Enterprise Server that the deployment serves; git-push.md, section 11), and refused before the
   thread is made otherwise.
@@ -468,10 +482,11 @@ stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent
 | ACP | The coding agent (as built) |
 |---|---|
 | `initialize`, `session/new` | the CLI's start: pack the session's directory (the repository it is in) into the workspace of a new thread; the session's id is the thread's. No `session/load`: each session starts a new thread, and `--continue` does not go with `--acp` |
-| `session/set_mode` | `build` (the first mode, or `plan` with `--plan`) or `plan`, the coding mode of the session's next Runs; `--network` declares the allow-listed network for all of them |
+| `session/set_mode` | `build` (the first mode, or `plan` with `--plan`, or `approve` with `--approve`), `approve` or `plan`, the coding mode of the session's next Runs; `--network` declares the allow-listed network for all of them |
 | `session/prompt` | the prompt as a message on the thread (a link to a file of the session's directory becomes its path in the workspace) and a Run; `session/cancel` closes the stream, which cancels the Run (research E31), and the prompt ends as `cancelled` |
 | `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`; for `file_editor`, `read` for a view and `edit` for a change, with the file's location here), a command's `coding_output` as text content, a `coding_edit` as a diff in text content, and its `coding_result` as `completed` or `failed` (a refusal, a failure or an exit code other than 0) |
-| `session/request_permission`, then `git apply` | in build mode, the workspace's changes as one `edit` tool call with each file's text before and after; applied only after the user allows it, all of them or none, and nothing is committed or pushed. An editor that can read files is asked for the buffers of the files that would change, and nothing is applied while one has changes that are not saved |
+| `session/request_permission` for a call (T045) | in approve mode, each call that waits: its tool call goes `pending` with what it would do (the command, or the change as a diff of the text it replaces), and the editor is asked with the options `Run` or `Make the change` (allow once) and `Don't run` or `Don't change` (reject once); the answer goes to Core, and a call that the user rejected ends `failed` with `[declined]` under the change that was not made. A call answered too late ends `[expired]`, and the agent says so |
+| `session/request_permission`, then `git apply` | in build and approve mode, the workspace's changes as one `edit` tool call with each file's text before and after; applied only after the user allows it, all of them or none, and nothing is committed or pushed. An editor that can read files is asked for the buffers of the files that would change, and nothing is applied while one has changes that are not saved |
 
 - Reach (research O16, O17): Zed and JetBrains IDEs natively, Neovim and Emacs through plugins, and
   VS Code, Cursor and Windsurf through the ACP client extensions on the Marketplace and Open VSX.
