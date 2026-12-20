@@ -4955,19 +4955,38 @@ def test_a_run_that_does_not_declare_explorers_runs_none(
 def test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads(
     db, make, sandbox, no_pause, monkeypatch
 ):
+    from projectdavid_orm import Thread
+
     monkeypatch.delenv("CODING_EXPLORERS", raising=False)
     bundle = _explore_bundle(db, make)
     explorers = _Explorers(
         db, {1: [("call", "rg -n add"), ("hang",)], 2: [("call", "ls"), ("hang",)]}
     )
     calling: set = set()
+    closing: list = []
+    cleaning: list = []
 
     def both_call(frame):
         # closed once both explorers work, each in a call (they start in parallel)
         if frame.get("event") == "explorer_call":
             calling.add(frame["explorer"])
-        return calling == {1, 2}
+        if calling == {1, 2}:
+            closing.append(asyncio.current_task())
+            return True
+        return False
 
+    # The close must do the explorers' cleanup itself, in the task that closes the stream. An
+    # engine that leaves the explorers to the collector's finalizer, or to the loop's shutdown,
+    # has them cleaned a moment later in a task of their own, or not at all; the state found
+    # after the loop has shut down cannot tell the two apart, because the shutdown then ends
+    # the explorers in much the same way.
+    delete_assistant = coding_explore.delete_assistant
+
+    async def noting_delete(*args, **kwargs):
+        cleaning.append(asyncio.current_task())
+        return await delete_assistant(*args, **kwargs)
+
+    monkeypatch.setattr(coding_explore, "delete_assistant", noting_delete)
     frames, run, engine = _explore_play(
         db,
         bundle,
@@ -4977,8 +4996,7 @@ def test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads(
         close_after=both_call,
     )
     assert _status(run) == "cancelled"
-    from projectdavid_orm import Thread
-
+    assert len(closing) == 1 and cleaning == closing
     assert len(explorers.requests) == 2
     for request in explorers.requests:
         assert _status(db.get(Run, request.payload["run_id"])) == "cancelled"
