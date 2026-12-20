@@ -139,6 +139,10 @@ def _engine_class():
                     for i, (name, arguments) in enumerate(calls)
                 ]
             )
+            # As every worker ends a turn with calls: the Run waits for their answers.
+            await self._native_exec.update_run_status(
+                run_id, ValidationInterface.StatusEnum.pending_action.value
+            )
 
         def _get_client_instance(self, api_key):
             return object()
@@ -898,6 +902,62 @@ def test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs(
     (call,) = sandbox.default.calls
     assert call.claims["attempt_id"] != lost.epoch_id
     assert isinstance(call.admitted, dict)
+
+
+@pytest.mark.invariant("INV-COD-05")
+def test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """Every worker ends a turn with calls by leaving the Run ``action_required`` (GAP-56)."""
+    from projectdavid_common.validation import StatusEnum
+
+    from src.api.entities_api.services.runs_service import RunService
+
+    written: list = []
+    write = RunService.update_run_status
+
+    def recorded(self, run_id, new_status, **kwargs):
+        written.append(new_status)
+        return write(self, run_id, new_status, **kwargs)
+
+    monkeypatch.setattr(RunService, "update_run_status", recorded)
+    before: list = []
+
+    def answer(tool, arguments):
+        # the Run's status writes when the sandbox asked Core to admit the call
+        before.append(list(written))
+        yield from _ok(tool, arguments)
+
+    double = sandbox(answer=answer)
+    bundle = _bundle(db, make)
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [
+            (
+                "calls",
+                [
+                    ("terminal", {"command": "ls"}),
+                    ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
+                ],
+            ),
+            ("answer",),
+        ],
+    )
+
+    # both calls of the turn were admitted, although the worker had left the Run waiting for
+    # their answers: before each call, its attempt put the Run back in progress
+    assert [isinstance(call.admitted, dict) for call in double.calls] == [True, True]
+    assert before[0][-2:] == [
+        StatusEnum.pending_action.value,
+        StatusEnum.in_progress.value,
+    ]
+    assert before[1][-1] == StatusEnum.in_progress.value
+    actions = [db.get(Action, call.claims["action_id"]) for call in double.calls]
+    assert [action.status for action in actions] == ["completed", "completed"]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == ["hello\n[exit code: 0]", "     1\tprint('hi')\n"]
+    assert _status(run) == "completed"
 
 
 # --- INV-COD-07: an unknown outcome is never executed again -------------------------------------

@@ -324,6 +324,24 @@ mutants:
     tests: [test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one]
     rationale: A Run that is queued or waits for its client still gets coding calls admitted.
 
+  - id: M-COD05-07
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers]
+    rationale: The attempt runs its coding calls with the Run left waiting for their answers, so Core's admission refuses every call on every worker (GAP-56).
+
+  - id: M-COD05-08
+    invariant: INV-COD-05
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)\n"
+        replace: "        await self._native_exec.update_run_status(run_id, StatusEnum.pending_action.value)\n"
+    tests: [test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers]
+    rationale: The attempt marks its Run as waiting for its client before each coding call, so Core's admission refuses the call (GAP-56).
+
   - id: M-COD06-01
     invariant: INV-COD-06
     file: apps/core/src/api/sandbox/services/coding/helper.py

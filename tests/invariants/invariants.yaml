@@ -2076,14 +2076,17 @@ invariants:
       A workspace has at most one live session, and a session belongs to one attempt of one Run.
       A call is admitted only while its attempt is the Run's newest, its lease is held and its
       Run is in progress, checked under the Run's row lock with values from the Run, never from
-      the request; the first call of a newer attempt closes the older attempt's session first, and
-      a call of a superseded or ended attempt executes nothing and closes its session. An owner
-      has at most the configured number of live sessions.
+      the request; since a worker leaves a turn with calls waiting for their answers, the attempt
+      puts its Run back in progress before each call, through the writer that refuses a
+      superseded attempt and a cancelled Run. The first call of a newer attempt closes the older
+      attempt's session first, and a call of a superseded or ended attempt executes nothing and
+      closes its session. An owner has at most the configured number of live sessions.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
       - apps/core/src/api/sandbox/services/coding/service.py::call
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
   - id: INV-COD-06
     kind: aggregate
     context: coding
@@ -4280,3 +4283,36 @@ gaps:
     regression_tests:
       - test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker
       - test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine
+  - id: GAP-56
+    severity: high
+    status: closed
+    title: Every coding call of a Run on a real worker was refused by Core's admission
+    invariants: [INV-COD-05]
+    observed:
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+    impact: >-
+      Core's admission says yes to a coding call only while its Run is in progress, and every
+      worker ends a turn with tool calls by leaving the Run waiting for their answers
+      (``action_required``) before the engine runs them. Nothing put the Run back in progress in
+      between, so on every worker each ``terminal`` and ``file_editor`` call of a coding Run was
+      refused before it reached its session: the model was told that the workspace was
+      unavailable, and a coding Run could run no command and make no edit. The proofs played
+      the turns with a stand-in for the worker that never wrote the Run's status, and so never
+      saw it. The refusal failed closed: nothing ran outside the rule.
+    remediation: >-
+      Let the attempt put its Run back in progress before each coding call, under the Run's row
+      lock, and keep the admission's rule as it is.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-20 (spec 016 T045, found while approve mode was designed): before a coding
+      call gets its Action, the attempt writes its Run's status ``in_progress`` through the
+      canonical writer, which refuses a superseded attempt and a cancelled Run, as a platform
+      tool's own status write comes before its Action. The admission still admits nothing to a
+      Run that is queued or waits for its client, and the proofs' stand-in for the worker now
+      leaves the Run waiting after a turn with calls, as every worker does.
+    regression_tests:
+      - test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers
+      - test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs
