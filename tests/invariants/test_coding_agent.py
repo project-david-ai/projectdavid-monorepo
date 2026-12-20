@@ -1964,6 +1964,798 @@ def test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs(
     assert list(keys) == [coding_steering.queue_key(other.id, "run_c")]
 
 
+# --- PI-21: a coding Run that keeps running when its stream closes -------------------------------
+
+
+def _order(entry_id):
+    base, number = str(entry_id).split("-")
+    return int(base), int(number)
+
+
+class _Streams:
+    """Redis as the Runs' frame buffers use it: streams under keys, with their expiry.
+
+    A transaction runs every command it queued, and then raises the first error, as Redis does.
+    """
+
+    def __init__(self):
+        self.entries: dict = {}
+        self.ttl: dict = {}
+        self.down = False
+        # The frames whose write is lost, as a lost connection loses a write.
+        self.lose: set = set()
+        self._waiters: list = []
+
+    def check(self):
+        if self.down:
+            from redis.exceptions import ConnectionError as RedisConnectionError
+
+            raise RedisConnectionError("the buffer is down")
+
+    def pipeline(self, transaction=True):
+        assert transaction
+        return _StreamsPipe(self)
+
+    def apply(self, ops):
+        from redis.exceptions import ConnectionError as RedisConnectionError
+        from redis.exceptions import ResponseError
+
+        self.check()
+        for name, args, kwargs in ops:
+            number = _order(kwargs["id"])[1] if name == "xadd" else None
+            if number in self.lose and "f" in args[1]:
+                self.lose.discard(number)
+                raise RedisConnectionError("the write was lost")
+        errors = []
+        for name, args, kwargs in ops:
+            key = args[0]
+            if name == "delete":
+                self.entries.pop(key, None)
+                self.ttl.pop(key, None)
+            elif name == "xadd":
+                stream = self.entries.setdefault(key, [])
+                if stream and _order(kwargs["id"]) <= _order(stream[-1][0]):
+                    errors.append(ResponseError("The ID specified in XADD is smaller"))
+                    continue
+                stream.append((kwargs["id"], dict(args[1])))
+            elif name == "xtrim":
+                # Exactly, never by whole nodes of the stream.
+                assert kwargs["approximate"] is False
+                least = _order(kwargs["minid"])
+                self.entries[key] = [
+                    e for e in self.entries.get(key, []) if _order(e[0]) >= least
+                ]
+            elif name == "pexpire":
+                if key in self.entries:
+                    self.ttl[key] = args[1]
+            else:
+                raise AssertionError(name)
+        for waiter in self._waiters:
+            if not waiter.done():
+                waiter.set_result(None)
+        self._waiters.clear()
+        if errors:
+            raise errors[0]
+
+    def ids(self, key):
+        return [entry_id for entry_id, _ in self.entries.get(key, [])]
+
+    async def xrange(self, key, count=None):
+        self.check()
+        return list(self.entries.get(key, [])[:count])
+
+    async def xread(self, streams, count=None, block=None):
+        self.check()
+        ((key, cursor),) = streams.items()
+        while True:
+            found = [
+                e for e in self.entries.get(key, []) if _order(e[0]) > _order(cursor)
+            ]
+            if found:
+                return [[key, found[:count]]]
+            waiter = asyncio.get_running_loop().create_future()
+            self._waiters.append(waiter)
+            try:
+                await asyncio.wait_for(waiter, block / 1000)
+            except asyncio.TimeoutError:
+                return []
+
+
+class _StreamsPipe:
+    def __init__(self, store):
+        self.store = store
+        self.ops: list = []
+
+    def __getattr__(self, name):
+        def queued(*args, **kwargs):
+            self.ops.append((name, args, kwargs))
+            return self
+
+        return queued
+
+    async def execute(self):
+        self.store.apply(self.ops)
+
+
+@pytest.fixture
+def frame_store(monkeypatch):
+    """The Runs' frame buffers in memory, in place of Redis. A follower waits a tenth of a second
+    at a time, and looks at the Run's attempt after two waits without a frame."""
+    from src.api.entities_api.services import coding_frames
+
+    store = _Streams()
+    monkeypatch.setattr(coding_frames, "redis_client", lambda: store)
+    monkeypatch.setattr(coding_frames, "_KEPT", set())
+    monkeypatch.setattr(coding_frames, "BLOCK_MILLISECONDS", 100)
+    monkeypatch.setattr(coding_frames, "IDLE_SECONDS", 0.2)
+    return store
+
+
+class _GatedSandbox(_Sandbox):
+    """The sandbox double whose n-th call waits until the test opens its gate."""
+
+    def __init__(self, gate_at, **kwargs):
+        super().__init__(**kwargs)
+        self.gate_at = gate_at
+        self.gate = asyncio.Event()
+        self.reached = asyncio.Event()
+
+    async def stream_call(self, token, tool, arguments):
+        if len(self.calls) + 1 == self.gate_at:
+            self.reached.set()
+            await self.gate.wait()
+        async for message in super().stream_call(token, tool, arguments):
+            yield message
+
+
+SCRIPT_TWO_CALLS = [
+    ("call", "terminal", {"command": "ls"}),
+    ("call", "terminal", {"command": "pytest -x"}),
+    ("answer",),
+]
+
+
+def _route(monkeypatch, db, bundle, script, **request):
+    """The completions route over the scripted engine; returns (engine, ask)."""
+    from unittest.mock import MagicMock
+
+    from redis import Redis
+
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    inference_router = importlib.import_module(
+        "src.api.entities_api.routers.inference_router"
+    )
+    attrs = {"script": list(script), "played": [], "on_turn": None}
+    engine = type("ScriptedEngine", (_engine_class(),), attrs)(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+    engine.stub_config = _AssistantConfig([DECLARED], agent_mode=True)
+
+    class Selector:
+        def __init__(self, arbiter):
+            pass
+
+        def select_provider(self, model_id):
+            return engine, "model-x"
+
+    async def no_provider_key(**kwargs):
+        return None
+
+    monkeypatch.setattr(inference_router, "InferenceArbiter", lambda redis: None)
+    monkeypatch.setattr(inference_router, "InferenceProviderSelector", Selector)
+    monkeypatch.setattr(inference_router, "_resolve_provider_api_key", no_provider_key)
+    key = ApiKeyService(db).create_key(bundle.owner.id)[0]
+    fields = {
+        "model": "invariant/scripted-model",
+        "thread_id": bundle.thread.id,
+        "message_id": "message_any",
+        "run_id": bundle.run.id,
+        "assistant_id": bundle.assistant.id,
+        "stream": True,
+        "keep_running": True,
+    }
+    fields.update(request)
+
+    def ask():
+        body = inference_router.StatefulCompletionRequest(**fields)
+        return inference_router.completions(
+            body, redis=MagicMock(spec=Redis), project_api_key=key
+        )
+
+    return engine, ask
+
+
+def _frame_ids(texts):
+    return [
+        found[1]
+        for found in (re.match(r"id: (\d+-\d+)\n", text) for text in texts)
+        if found
+    ]
+
+
+def _numbers(ids):
+    return [int(entry_id.split("-")[1]) for entry_id in ids]
+
+
+def _datas(texts):
+    """What each text carries after its id: the SSE data line(s) of the frame."""
+    return [re.sub(r"^id: \S+\n", "", text) for text in texts]
+
+
+@pytest.mark.invariant("PI-21", "INV-HRN-06")
+def test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes(
+    db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+    from src.api.entities_api.services import request_activity as activity
+
+    bundle = _bundle(db, make)
+    gated = _GatedSandbox(gate_at=2)
+    monkeypatch.setattr(coding_tool, "stream_call", gated.stream_call)
+    engine, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS)
+    key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+    seen: dict = {}
+
+    async def go():
+        # The request runs inside its own activity, as the API's middleware runs it.
+        request = activity._RequestActivity(activity.request_activity)
+        token = activity._current_request.set(request)
+        try:
+            response = await ask()
+            # As if the buffer's hour had run out: each frame written gives it another.
+            frame_store.ttl[key] = -1
+            reader, read = response.body_iterator, []
+            async for text in reader:
+                read.append(text)
+                if '"coding_result"' in text:
+                    break
+            # The client goes away, and with it the request.
+            await reader.aclose()
+        finally:
+            activity.request_activity._close(request)
+            activity._current_request.reset(token)
+        await gated.reached.wait()
+        # The Run goes on in a task of its own, counted as its owner's activity.
+        db.expire_all()
+        seen["while"] = (
+            _status(db.get(Run, bundle.run.id)),
+            [task.done() for task in coding_frames._KEPT],
+            activity.request_activity.active_count(bundle.owner.id),
+            frame_store.ttl[key],
+        )
+        gated.gate.set()
+        await asyncio.wait_for(coding_frames.kept_runs(), 30)
+        seen["after"] = activity.request_activity.active_count(bundle.owner.id)
+        seen["read"] = read
+        # The owner follows the Run's buffer after the last frame they read.
+        followed = await coding_frames.follow(
+            bundle.owner.id, bundle.run.id, _frame_ids(read)[-1]
+        )
+        seen["followed"] = [text async for text in followed]
+        # From the start, the follower gets every frame of the stream, in order.
+        whole = await coding_frames.follow(bundle.owner.id, bundle.run.id, None)
+        seen["whole"] = [text async for text in whole]
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+
+    assert seen["while"] == ("in_progress", [False], 1, 3600 * 1000)
+    assert seen["after"] == 0
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "completed"
+    assert len(engine.played) == 3
+    assert [call.arguments["command"] for call in gated.calls] == ["ls", "pytest -x"]
+    assert all(isinstance(call.admitted, dict) for call in gated.calls)
+    # Each frame read carries its id: the stream's, numbered from 1.
+    read_ids = _frame_ids(seen["read"])
+    assert len(read_ids) == len(seen["read"])
+    assert _numbers(read_ids) == list(range(1, len(read_ids) + 1))
+    # The follower gets the rest, to the stream's end, and nothing it had read.
+    followed_ids = _frame_ids(seen["followed"])
+    assert len(followed_ids) == len(seen["followed"])
+    assert _numbers(followed_ids) == list(
+        range(len(read_ids) + 1, len(read_ids) + 1 + len(followed_ids))
+    )
+    assert _datas(seen["followed"])[-1] == "data: [DONE]\n\n"
+    assert any('"coding_result"' in text for text in seen["followed"])
+    assert seen["whole"] == seen["read"] + seen["followed"]
+    # The buffer holds the stream's start, its frames and its end, and expires soon after.
+    numbers = _numbers(frame_store.ids(key))
+    assert numbers == list(range(0, len(read_ids) + len(followed_ids) + 2))
+    assert frame_store.entries[key][0][1] == {"start": "1"}
+    assert frame_store.entries[key][-1][1] == {"end": "1"}
+    assert frame_store.ttl[key] == 600 * 1000
+    assert key == f"coding:frames:{bundle.owner.id}:{bundle.run.id}"
+
+
+@pytest.mark.invariant("PI-21", "INV-HRN-06")
+def test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes(
+    db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+
+    def refused(bundle, **request):
+        _, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS, **request)
+        return answer(ask, asked=(bundle.run.id,))
+
+    # A Run that does not stream, or that is not a coding Run, does not keep running.
+    assert refused(_bundle(db, make), stream=False) == (
+        422,
+        coding_frames.TEXT_NEEDS_STREAM,
+    )
+    assert refused(_bundle(db, make, declared=False)) == (
+        422,
+        coding_frames.TEXT_CODING_ONLY,
+    )
+    assert refused(_bundle(db, make, agent_mode=False)) == (
+        422,
+        coding_frames.TEXT_CODING_ONLY,
+    )
+    # Another tenant's Run answers as a missing one, whatever the request asks.
+    bundle = _bundle(db, make)
+    stranger = make.user()
+    _, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS)
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    stranger_key = ApiKeyService(db).create_key(stranger.id)[0]
+    inference_router = importlib.import_module(
+        "src.api.entities_api.routers.inference_router"
+    )
+
+    def foreign():
+        body = inference_router.StatefulCompletionRequest(
+            model="invariant/scripted-model",
+            thread_id=bundle.thread.id,
+            message_id="message_any",
+            run_id=bundle.run.id,
+            assistant_id=bundle.assistant.id,
+            stream=True,
+            keep_running=True,
+        )
+        return inference_router.completions(
+            body, redis=None, project_api_key=stranger_key
+        )
+
+    assert answer(foreign, asked=(bundle.run.id,)) == (404, "Run not found")
+    # While a worker holds the Run, a second stream that would keep running is refused, and
+    # nothing runs and nothing is written.
+    held = _bundle(db, make)
+    asyncio.run(open_session(held.run.id, budget=200))
+    engine, ask = _route(monkeypatch, db, held, SCRIPT_TWO_CALLS)
+    assert answer(ask, asked=(held.run.id,)) == (409, coding_frames.TEXT_RUNNING)
+    assert engine.played == []
+    # A buffer that cannot be opened: refused, and nothing runs.
+    frame_store.down = True
+    down = _bundle(db, make)
+    engine, ask = _route(monkeypatch, db, down, SCRIPT_TWO_CALLS)
+    assert answer(ask, asked=(down.run.id,)) == (503, coding_frames.TEXT_UNAVAILABLE)
+    assert engine.played == []
+    assert frame_store.entries == {}
+    frame_store.down = False
+
+    # A coding Run streamed without keep_running is cancelled when its stream closes, and has
+    # no buffer (INV-HRN-06).
+    plain = _bundle(db, make)
+    gated = _GatedSandbox(gate_at=2)
+    monkeypatch.setattr(coding_tool, "stream_call", gated.stream_call)
+    engine, ask = _route(monkeypatch, db, plain, SCRIPT_TWO_CALLS, keep_running=False)
+
+    async def go():
+        response = await ask()
+        reader = response.body_iterator
+        async for text in reader:
+            assert not text.startswith("id:")
+            if '"coding_result"' in text:
+                break
+        await reader.aclose()
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+    db.expire_all()
+    assert _status(db.get(Run, plain.run.id)) == "cancelled"
+    assert len(gated.calls) == 1
+    assert frame_store.entries == {}
+
+
+@pytest.mark.invariant("PI-21")
+def test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running(
+    db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    from src.api.entities_api.app import create_app
+    from src.api.entities_api.services import coding_frames
+    from src.api.entities_api.services.runs_service import RunService
+
+    monkeypatch.setattr(coding_frames, "STOP_SECONDS", 5)
+
+    def kept(bundle, stop):
+        gated = _GatedSandbox(gate_at=2)
+        monkeypatch.setattr(coding_tool, "stream_call", gated.stream_call)
+        engine, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS)
+
+        async def go():
+            response = await ask()
+            await response.body_iterator.aclose()
+            await gated.reached.wait()
+            await stop(gated)
+            await asyncio.wait_for(coding_frames.kept_runs(), 15)
+
+        asyncio.run(asyncio.wait_for(go(), 60))
+        db.expire_all()
+        key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+        return engine, gated, frame_store.entries[key], frame_store.ttl[key]
+
+    # The owner's cancel: the Run stops at its next step, and its buffer ends.
+    cancelled = _bundle(db, make)
+
+    async def owners_cancel(gated):
+        await asyncio.to_thread(
+            RunService().cancel_run, cancelled.run.id, user_id=cancelled.owner.id
+        )
+        gated.gate.set()
+
+    engine, gated, entries, ttl = kept(cancelled, owners_cancel)
+    assert _status(db.get(Run, cancelled.run.id)) == "cancelled"
+    assert len(engine.played) == 2
+    assert entries[-1][1] == {"end": "1"} and ttl == 600 * 1000
+
+    # A stop of the process cancels the Runs that keep running in it, as it cancels a Run whose
+    # stream is open; the call that ran is ended, and the buffer ends.
+    stopped = _bundle(db, make)
+
+    async def process_stop(gated):
+        await coding_frames.stop_all()
+
+    engine, gated, entries, ttl = kept(stopped, process_stop)
+    assert _status(db.get(Run, stopped.run.id)) == "cancelled"
+    assert len(engine.played) == 2
+    assert entries[-1][1] == {"end": "1"} and ttl == 600 * 1000
+    # The API stops them when its process stops.
+    assert coding_frames.stop_all in create_app(init_db=False).router.on_shutdown
+
+
+async def _frames(*texts):
+    for text in texts:
+        yield text
+
+
+def _data(n, size=0):
+    return f'data: {{"type": "content", "content": "frame {n}{"x" * size}"}}\n\n'
+
+
+def _note(text):
+    """The ``coding_stream`` note a follower got in place of frames."""
+    assert text.startswith("data: ") and not text.startswith("id:"), text
+    return json.loads(text[len("data: ") :])
+
+
+@pytest.mark.invariant("PI-21")
+def test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost(
+    db, make, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+
+    owner = make.user().id
+    # Run ids of one length, so that a note of a frame's size has one length too.
+    run = {name: f"run_{name:x<22}" for name in ("gap", "cap", "slow", "long")}
+
+    async def keep(run_id, texts, read):
+        started = await coding_frames.start(owner, run_id, _frames(*texts))
+        # The buffer holds the stream's start, for an hour, before any frame.
+        assert frame_store.entries[started.key] == [
+            (started.frame_id(0), {"start": "1"})
+        ]
+        assert frame_store.ttl[started.key] == 3600 * 1000
+        if not read:
+            # A reader that does not read while the Run streams.
+            await coding_frames.kept_runs()
+        return [text async for text in started.read()]
+
+    def kept(run_id, texts, *, read=True):
+        return asyncio.run(asyncio.wait_for(keep(run_id, texts, read), 30))
+
+    async def following(run_id, after):
+        followed = await coding_frames.follow(owner, run_id, after)
+        return [text async for text in followed]
+
+    def follow(run_id, after=None):
+        return asyncio.run(asyncio.wait_for(following(run_id, after), 30))
+
+    # The write of a frame is lost: the Run goes on, and a follower is told of the gap.
+    frame_store.lose = {2}
+    read = kept(run["gap"], [_data(n) for n in (1, 2, 3)])
+    assert _datas(read) == [_data(n) for n in (1, 2, 3)]
+    whole = follow(run["gap"])
+    assert _datas(whole[:1]) == [_data(1)]
+    assert _note(whole[1]) == {
+        "type": "coding_stream",
+        "run_id": run["gap"],
+        "status": "lost",
+        "frames": 1,
+    }
+    assert _datas(whole[2:]) == [_data(3)]
+    assert _frame_ids(whole) == _frame_ids(read)[0:1] + _frame_ids(read)[2:]
+    assert follow(run["gap"], _frame_ids(read)[0])[1:] == whole[2:]
+    assert follow(run["gap"], _frame_ids(read)[-1]) == []
+
+    # The buffer keeps the newest frames within its bytes; a frame too long for it is kept as
+    # a note of its size, while the request that started the Run gets it whole.
+    monkeypatch.setattr(coding_frames, "MAX_BYTES", 300)
+    monkeypatch.setattr(coding_frames, "MAX_FRAME_BYTES", 200)
+    texts = [_data(n, 60) for n in range(1, 8)]
+    texts[5] = _data(6, 300)
+    read = kept(run["cap"], texts)
+    assert _datas(read) == texts
+    key = coding_frames.frames_key(owner, run["cap"])
+    held = [fields.get("f", "") for _, fields in frame_store.entries[key]]
+    assert sum(len(text.encode()) for text in held) <= 300
+    assert _numbers(frame_store.ids(key)) == [6, 7, 8]
+    whole = follow(run["cap"])
+    assert _note(whole[0]) == {
+        "type": "coding_stream",
+        "run_id": run["cap"],
+        "status": "lost",
+        "frames": 5,
+    }
+    assert _numbers(_frame_ids(whole[1:])) == [6, 7]
+    assert _note(_datas(whole[1:2])[0]) == {
+        "type": "coding_stream",
+        "run_id": run["cap"],
+        "status": "omitted",
+        "bytes": len(texts[5].encode()),
+    }
+    assert _datas(whole[2:]) == [texts[6]]
+
+    # A reader that falls further behind than it may is let go with a note, and follows the
+    # buffer instead; the Run went on to its end.
+    monkeypatch.setattr(coding_frames, "READER_BYTES", 300)
+    read = kept(run["slow"], [_data(n, 60) for n in range(1, 8)], read=False)
+    assert [_note(text) for text in read] == [
+        {"type": "coding_stream", "run_id": run["slow"], "status": "behind"}
+    ]
+    key = coding_frames.frames_key(owner, run["slow"])
+    assert frame_store.entries[key][-1][1] == {"end": "1"}
+    assert _numbers(_frame_ids(follow(run["slow"])[1:])) == [6, 7]
+    # A reader that keeps up gets a frame longer than that whole.
+    assert _datas(kept(run["long"], [_data(1, 300)])) == [_data(1, 300)]
+
+    # A new stream of the Run replaces its buffer; an id of the stream it replaced tells the
+    # follower that frames are gone, how many is not known.
+    old = _frame_ids(follow(run["gap"]))
+    time.sleep(0.005)
+    read = kept(run["gap"], [_data(9)])
+    assert follow(run["gap"]) == read and _datas(read) == [_data(9)]
+    other = follow(run["gap"], old[-1])
+    assert _note(other[0]) == {
+        "type": "coding_stream",
+        "run_id": run["gap"],
+        "status": "lost",
+    }
+    assert other[1:] == read
+    # An after that names no frame is refused; a Run without a buffer has no stream.
+    for after in ("5", "x-1", "1-2-3", "-1-2", "1-" + "9" * 21):
+        with pytest.raises(HTTPException) as refused:
+            follow(run["gap"], after)
+        assert (refused.value.status_code, refused.value.detail) == (
+            422,
+            coding_frames.TEXT_AFTER,
+        )
+    with pytest.raises(HTTPException) as refused:
+        follow("run_missing")
+    assert (refused.value.status_code, refused.value.detail) == (
+        404,
+        coding_frames.TEXT_NO_STREAM,
+    )
+    frame_store.down = True
+    with pytest.raises(HTTPException) as refused:
+        follow(run["gap"])
+    assert (refused.value.status_code, refused.value.detail) == (
+        503,
+        coding_frames.TEXT_UNAVAILABLE,
+    )
+
+
+@pytest.mark.invariant("PI-21")
+def test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more(
+    db, make, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+
+    real_state = coding_frames._lease_state
+
+    def buffer(bundle, *, base=1000):
+        key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+        frame_store.entries[key] = [
+            (f"{base}-0", {"start": "1"}),
+            (f"{base}-1", {"f": _data(1)}),
+        ]
+        return key
+
+    def follow(bundle, on_look=None):
+        """Follow from the start; ``on_look(n)`` runs at the n-th look at the attempt."""
+        looks = []
+
+        def state(run_id):
+            looks.append(run_id)
+            if on_look is not None:
+                on_look(len(looks))
+            return real_state(run_id)
+
+        monkeypatch.setattr(coding_frames, "_lease_state", state)
+
+        async def go():
+            followed = await coding_frames.follow(bundle.owner.id, bundle.run.id, None)
+            return [text async for text in followed]
+
+        return asyncio.run(asyncio.wait_for(go(), 30)), len(looks)
+
+    def told(texts, run_id):
+        return _datas(texts[:1]) == [_data(1)] and texts[1:] and _note(texts[-1])
+
+    # The worker that executed the Run was lost: its lease stalled.
+    lost = _bundle(db, make)
+    buffer(lost)
+    opened = asyncio.run(open_session(lost.run.id, budget=200))
+    _set(
+        db,
+        RunExecutionEpoch,
+        opened.session.epoch_id,
+        last_seen_at=int(time.time()) - lease.stall_seconds() - 5,
+    )
+    texts, looks = follow(lost)
+    assert told(texts, lost.run.id) == {
+        "type": "coding_stream",
+        "run_id": lost.run.id,
+        "status": "worker_lost",
+    }
+    assert looks == 1
+
+    # The attempt ended without the stream's end: the follower looks twice, a stream's end
+    # being written just after its attempt ends, and then is told.
+    ended = _bundle(db, make)
+    buffer(ended)
+    texts, looks = follow(ended)
+    assert told(texts, ended.run.id) == {
+        "type": "coding_stream",
+        "run_id": ended.run.id,
+        "status": "ended",
+    }
+    assert looks == 2
+    late = _bundle(db, make)
+    key = buffer(late)
+    texts, looks = follow(
+        late, lambda n: frame_store.entries[key].append(("1000-2", {"end": "1"}))
+    )
+    assert _datas(texts) == [_data(1)] and looks == 1
+
+    # While its worker holds the Run, a quiet stream is waited for, however long.
+    working = _bundle(db, make)
+    key = buffer(working)
+    asyncio.run(open_session(working.run.id, budget=200))
+
+    def more(n):
+        if n == 3:
+            frame_store.entries[key] += [
+                ("1000-2", {"f": _data(2)}),
+                ("1000-3", {"end": "1"}),
+            ]
+
+    texts, looks = follow(working, more)
+    assert _datas(texts) == [_data(1), _data(2)] and looks == 3
+
+    # The buffer expired, or a newer stream of the Run replaced it.
+    for replace in (
+        lambda key: frame_store.entries.pop(key),
+        lambda key: frame_store.entries.__setitem__(
+            key, [("2000-0", {"start": "1"}), ("2000-1", {"f": _data(9)})]
+        ),
+    ):
+        gone = _bundle(db, make)
+        key = buffer(gone)
+        texts, _ = follow(gone, lambda n: replace(key))
+        assert told(texts, gone.run.id) == {
+            "type": "coding_stream",
+            "run_id": gone.run.id,
+            "status": "gone",
+        }
+    # A newer stream that replaced it while frames were read: told at its first frame.
+    newer = _bundle(db, make)
+    key = buffer(newer)
+    frame_store.entries[key].append(("2000-1", {"f": _data(9)}))
+    texts, looks = follow(newer)
+    assert told(texts, newer.run.id)["status"] == "gone" and looks == 0
+
+
+@pytest.mark.invariant("PI-21", "INV-IAM-08")
+def test_only_the_runs_owner_follows_its_stream(db, make, frame_store):
+    from src.api.entities_api.services import coding_frames
+
+    runs_router = importlib.import_module("src.api.entities_api.routers.runs_router")
+    bundle = _bundle(db, make)
+    key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+    frame_store.entries[key] = [
+        ("1000-0", {"start": "1"}),
+        ("1000-1", {"f": _data(1)}),
+        ("1000-2", {"f": _data(2)}),
+        ("1000-3", {"end": "1"}),
+    ]
+
+    def follow(run_id, caller, after=None, last_event_id=None):
+        async def go():
+            response = await runs_router.follow_run_stream(
+                run_id,
+                after=after,
+                last_event_id=last_event_id,
+                auth_key=principal(caller.id),
+            )
+            return [text async for text in response.body_iterator]
+
+        return answer(go, asked=(run_id,))
+
+    # Another tenant is told what a missing Run tells, and reads nothing.
+    missing = follow("run_missing", bundle.owner)
+    assert missing == (404, "Run not found")
+    assert follow(bundle.run.id, make.user()) == missing
+    # The owner follows after the frame named by the query, or by the header SSE clients send.
+    told, texts = follow(bundle.run.id, bundle.owner, after="1000-1")
+    assert told is None and texts == [f"id: 1000-2\n{_data(2)}"]
+    assert follow(bundle.run.id, bundle.owner, last_event_id="1000-1") == (None, texts)
+    assert (
+        follow(bundle.run.id, bundle.owner, after="1000-0", last_event_id="1000-1")[1]
+        == [f"id: 1000-1\n{_data(1)}"] + texts
+    )
+    # A Run of the owner's with no buffer has no stream to follow.
+    unbuffered = _bundle(db, make)
+    assert follow(unbuffered.run.id, unbuffered.owner) == (
+        404,
+        coding_frames.TEXT_NO_STREAM,
+    )
+
+
+@pytest.mark.invariant("PI-21")
+def test_an_owners_erasure_removes_the_buffers_of_their_runs(db, make, monkeypatch):
+    from src.api.entities_api.services import account_erasure, coding_frames
+
+    owner, other = make.user(), make.user()
+    keys = {
+        coding_frames.frames_key(owner.id, "run_a"): ["a"],
+        coding_frames.frames_key(owner.id, "run_b"): ["b"],
+        coding_frames.frames_key(other.id, "run_c"): ["c"],
+    }
+
+    class _Keys:
+        """Redis as account erasure uses it, holding the buffers above."""
+
+        def scan_iter(self, match, count):
+            import fnmatch
+
+            return iter([key for key in list(keys) if fnmatch.fnmatchcase(key, match)])
+
+        def delete(self, *names):
+            for name in names:
+                keys.pop(name, None)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        account_erasure,
+        "Redis",
+        SimpleNamespace(from_url=lambda *args, **kwargs: _Keys()),
+    )
+    monkeypatch.setattr(account_erasure, "require_sandbox_drain", lambda user_id: None)
+    from unittest.mock import Mock
+
+    account_erasure.erase_user(Mock(), owner.id)
+    assert list(keys) == [coding_frames.frames_key(other.id, "run_c")]
+    # An owner id with Redis's glob characters matches only itself.
+    assert (
+        coding_frames.owner_pattern("a*b?[c]\\")
+        == "coding:frames:a\\*b\\?\\[c\\]\\\\:*"
+    )
+
 
 # --- INV-COD-07: an unknown outcome is never executed again -------------------------------------
 

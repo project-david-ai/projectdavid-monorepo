@@ -1510,10 +1510,11 @@ invariants:
     aggregate: AgentSession
     rule: >-
       Cancellation is honoured from any process and is final. When the owner cancels an Agent Mode
-      Run, or the client that streams it goes away, the Run is cancelled, its open Actions are
-      cancelled, its attempt ends as cancelled with the reason code cancelled and its actor is
-      retired; the engine stops at its next check, starts no Action after the cancel and records
-      nothing after the outcome; a cancelled Run gets no session and cannot be revived.
+      Run, or the client that streams it goes away (unless it is a coding Run streamed to keep
+      running, PI-21), the Run is cancelled, its open Actions are cancelled, its attempt ends as
+      cancelled with the reason code cancelled and its actor is retired; the engine stops at its
+      next check, starts no Action after the cancel and records nothing after the outcome; a
+      cancelled Run gets no session and cannot be revived.
     status: enforced
     code:
       - apps/core/src/api/entities_api/harness/hooks.py::run_transitioned
@@ -2362,13 +2363,16 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       The coding frames of a Run's stream (`coding_call`, `coding_output`, `coding_edit`,
-      `coding_result`) go only to the stream of the request that drives the Run, carry output and
-      diffs capped like the model's view, and are never stored or logged; the record of a coding
-      call stays what INV-COD-10 allows.
+      `coding_result`) go only to the Run's owner: to the stream of the request that drives the
+      Run and, for a Run that keeps running when its stream closes, to its buffer (PI-21), which
+      only the owner follows, which expires and which the owner's erasure removes. They carry
+      output and diffs capped like the model's view, and are never stored in a table or logged;
+      the record of a coding call stays what INV-COD-10 allows.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_Budget
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+      - apps/core/src/api/entities_api/services/coding_frames.py::KeptRun
   - id: INV-COD-19
     kind: aggregate
     context: coding
@@ -2685,6 +2689,41 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+  - id: PI-21
+    kind: process
+    context: coding
+    spans: [coding, runs, harness, identity]
+    rule: >-
+      A coding Run (an Agent Mode Run whose own snapshot declares the coding tool) that its owner
+      streams may be asked to keep running when its stream closes; no other Run, and no Run that
+      is not streamed, may be asked so, and such a Run is cancelled when its stream closes
+      (INV-HRN-06). The request is refused while a worker holds the Run, and when the Run's buffer
+      cannot be opened; nothing runs then. The Run's attempt runs in a task of its own in the
+      process that started it, apart from the request: its owner counts as active for account
+      erasure until it ends, the owner's cancel stops it at its next check from any process, and
+      a stop of the process cancels it, as it cancels a Run whose stream is open. Each frame of its
+      stream is numbered and written to its buffer: a stream of frames under its owner's key that
+      holds the newest 8 MiB of frames (a frame of more than 1 MiB as a note of its size), that
+      expires an hour after its last frame and ten minutes after its end, that a new stream of the
+      Run replaces and that the owner's erasure removes; a write that fails leaves a gap, never a
+      stop of the Run. The request that started the Run gets every frame whole, with its number,
+      until it falls more than 8 MiB behind, when it is let go with a note. Only the owner follows
+      the buffer, from any process, after the last frame they read: another tenant is told what a
+      missing Run tells. A follower is told how many of the frames it asked for are gone (or that
+      some are, when that cannot be known), and why a stream that went quiet brings nothing more:
+      its worker was lost, its attempt ended without the stream's end, or the buffer expired or
+      was replaced.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_frames.py::start
+      - apps/core/src/api/entities_api/services/coding_frames.py::KeptRun
+      - apps/core/src/api/entities_api/services/coding_frames.py::follow
+      - apps/core/src/api/entities_api/services/coding_frames.py::stop_all
+      - apps/core/src/api/entities_api/services/request_activity.py::create_account_task
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+      - apps/core/src/api/entities_api/routers/runs_router.py::follow_run_stream
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/app.py::create_app
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture

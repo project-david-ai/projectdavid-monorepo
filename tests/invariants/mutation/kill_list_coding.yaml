@@ -4011,3 +4011,382 @@ mutants:
         replace: "    return f\"coding:steering:{run_id}\"\n"
     tests: [test_coding_agent.py::test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages, test_coding_agent.py::test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs]
     rationale: "A queue's key does not name its owner, so the owner's erasure cannot find it."
+
+  # ---------------------------------------------------------------- coding Runs that keep running (spec 016 T080)
+  - id: M-PI21-01
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            if not stream_request.stream:\n                raise HTTPException(\n                    status_code=422, detail=coding_frames.TEXT_NEEDS_STREAM\n                )\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes]
+    rationale: "A Run that is not streamed keeps running: no stream holds it, and nothing tells its owner that it was asked to."
+
+  - id: M-PI21-02
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            if not coding_frames.is_coding_run(run.id):\n"
+        replace: "            if False:\n"
+    tests: [test_coding_agent.py::test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes]
+    rationale: "Any Run keeps running when its stream closes, an ordinary chat Run too, which no cancel of a closed stream ends (INV-HRN-06)."
+
+  - id: M-PI21-03
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        body = stream_generator()\n        if stream_request.keep_running:\n"
+        replace: "        body = stream_generator()\n        if False:\n"
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "A coding Run streamed to keep running is cancelled when its stream closes, as any other is."
+
+  - id: M-PI21-04
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        if state == lease.HELD:\n            raise HTTPException(status_code=409, detail=TEXT_RUNNING)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes]
+    rationale: "A second stream that keeps running starts while a worker holds the Run and replaces the buffer of the stream its owner follows."
+
+  - id: M-PI21-05
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        except RedisError:\n            raise HTTPException(status_code=503, detail=TEXT_UNAVAILABLE) from None\n    except BaseException:\n"
+        replace: "        except RedisError:\n            pass\n    except BaseException:\n"
+    tests: [test_coding_agent.py::test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes]
+    rationale: "A Run keeps running without a buffer: when its stream closes, its owner can follow nothing of it."
+
+  - id: M-PI21-06
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/request_activity.py
+    edits:
+      - find: "    context.run(_current_request.set, None)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "The Run's task keeps the request's activity, which closes with the request: the Run's next offloaded step fails once its client is gone."
+
+  - id: M-PI21-07
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/request_activity.py
+    edits:
+      - find: "    release = request_activity.retain_account(user_id)\n    context = copy_context()\n"
+        replace: "    release = lambda: None  # noqa: E731\n    context = copy_context()\n"
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "An owner whose Run keeps running counts as inactive, so their erasure begins while the Run still writes to their account."
+
+  - id: M-PI21-08
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/request_activity.py
+    edits:
+      - find: "        raise\n    task.add_done_callback(lambda _: release())\n"
+        replace: "        raise\n"
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "A Run that ended keeps its owner counted as active, so their erasure waits forever."
+
+  - id: M-PI21-09
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        pipe.xadd(self.key, {_FRAME: held}, id=self.frame_id(number))\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes, test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "The buffer holds no frame: an owner whose stream closed can follow nothing."
+
+  - id: M-PI21-10
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        while total > MAX_BYTES and len(kept) > 1:\n"
+        replace: "        while False:\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A Run's buffer grows without bound in Redis while the Run goes on."
+
+  - id: M-PI21-11
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            pipe.xtrim(self.key, minid=self.frame_id(kept[0][0]), approximate=False)\n"
+        replace: "            pipe.xtrim(self.key, minid=self.frame_id(kept[0][0]))\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "The buffer is trimmed by whole nodes only (Redis's default), which leaves a short stream untrimmed: it grows past its bound."
+
+  - id: M-PI21-12
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            text if size <= MAX_FRAME_BYTES else note(self.run_id, OMITTED, bytes=size)\n"
+        replace: "            text\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A frame of any length is written to the buffer, one frame can take all of it."
+
+  - id: M-PI21-13
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            return\n"
+        replace: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            raise\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A write to the buffer that fails stops the Run, which a lost connection to Redis would do to every Run that keeps running."
+
+  - id: M-PI21-14
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        pipe.pexpire(self.key, TTL_SECONDS * 1000)\n        try:\n            await _write(pipe)\n"
+        replace: "        try:\n            await _write(pipe)\n"
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "Frames do not renew the buffer's hour: a Run that streams for longer loses its buffer while it runs."
+
+  - id: M-PI21-15
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        pipe.xadd(self.key, {_START: \"1\"}, id=self.frame_id(0))\n        pipe.pexpire(self.key, TTL_SECONDS * 1000)\n"
+        replace: "        pipe.xadd(self.key, {_START: \"1\"}, id=self.frame_id(0))\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A buffer opened for a Run that writes no frame never expires."
+
+  - id: M-PI21-16
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        pipe.pexpire(self.key, END_TTL_SECONDS * 1000)\n"
+        replace: "        pipe.pexpire(self.key, TTL_SECONDS * 1000)\n"
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "The buffer of a Run that ended is kept an hour, not ten minutes."
+
+  - id: M-PI21-17
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        pipe.xadd(self.key, {_END_MARK: \"1\"}, id=self.frame_id(self._number + 1))\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes, test_coding_agent.py::test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running]
+    rationale: "The buffer never says that the stream ended: a follower waits, then is told that the stream stopped without its end."
+
+  - id: M-PI21-18
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        pipe.delete(self.key)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A new stream of a Run is written after the frames of the one it replaced, so a follower from the start reads a stream that is no longer the Run's."
+
+  - id: M-PI21-19
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        if self._queued and self._queued + size > READER_BYTES:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A reader that does not read holds every frame of the Run in memory."
+
+  - id: M-PI21-20
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        if self._queued and self._queued + size > READER_BYTES:\n"
+        replace: "        if self._queued + size > READER_BYTES:\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A frame longer than the reader's bound lets go of a reader that is not behind at all."
+
+  - id: M-PI21-21
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "                yield f\"id: {frame_id}\\n{text}\"\n"
+        replace: "                yield text\n"
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "The frames carry no id, so a client whose stream closed cannot say where to follow from."
+
+  - id: M-PI21-22
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    for task in tasks:\n        task.cancel()\n"
+        replace: "    for task in tasks:\n        pass\n"
+    tests: [test_coding_agent.py::test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running]
+    rationale: "A stop of the process leaves the Runs that keep running in it to be dropped without their cancel: their Actions stay open and their buffers never end."
+
+  - id: M-PI21-23
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    app.add_event_handler(\"shutdown\", coding_frames.stop_all)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running]
+    rationale: "The API never cancels the Runs that keep running when its process stops."
+
+  - id: M-PI21-24
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "    await run_tracked_sync(RunService().retrieve_run, run_id, user_id=owner_id)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_only_the_runs_owner_follows_its_stream]
+    rationale: "Whether another tenant's Run exists is told by the follow route (it says there is no stream, not that there is no Run)."
+
+  - id: M-PI21-25
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    return f\"coding:frames:{user_id}:{run_id}\"\n"
+        replace: "    return f\"coding:frames:{run_id}\"\n"
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes, test_coding_agent.py::test_an_owners_erasure_removes_the_buffers_of_their_runs]
+    rationale: "A buffer's key does not name its owner, so the owner's erasure cannot find it."
+
+  - id: M-PI21-26
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    escaped = \"\".join(\"\\\\\" + c if c in \"*?[]\\\\\" else c for c in user_id)\n"
+        replace: "    escaped = user_id\n"
+    tests: [test_coding_agent.py::test_an_owners_erasure_removes_the_buffers_of_their_runs]
+    rationale: "An owner id with Redis's glob characters matches other owners' buffers, which that owner's erasure removes."
+
+  - id: M-PI21-27
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "            keys += list(cache.scan_iter(match=frames_pattern(user_id), count=100))\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_owners_erasure_removes_the_buffers_of_their_runs]
+    rationale: "An erased owner's buffers, with their Runs' output, outlive the erasure for an hour."
+
+  - id: M-PI21-28
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            if expected is None or number > expected:\n"
+        replace: "            if expected is None:\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A follower is not told that frames are gone when the buffer dropped or lost them."
+
+  - id: M-PI21-29
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "                    run_id, LOST, frames=None if expected is None else number - expected\n"
+        replace: "                    run_id, LOST, frames=None if expected is None else number - expected + 1\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A follower is told a wrong count of the frames that are gone."
+
+  - id: M-PI21-30
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if position is not None and position[0] == base:\n"
+        replace: "    if position is not None:\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "An id of a stream that a newer one replaced is read as an id of the newer stream: frames are skipped and nothing says so."
+
+  - id: M-PI21-31
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            if stream != base:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_agent.py::test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more]
+    rationale: "A follower reads on into a newer stream of the Run as if it were the one it followed."
+
+  - id: M-PI21-32
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if state == lease.STALLED:\n        return WORKER_LOST\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more]
+    rationale: "A follower whose Run's worker was lost is told only later, and wrongly, that the Run ended."
+
+  - id: M-PI21-33
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if state == lease.HELD:\n        return None\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more]
+    rationale: "A follower of a Run that works quietly, a long command, is told that the stream ended."
+
+  - id: M-PI21-34
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            if stop == ENDED and quiet < 2:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_agent.py::test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more]
+    rationale: "A follower is told that the stream stopped without its end when its end was on its way."
+
+  - id: M-PI21-35
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if not first or _parse(first[0][0])[0] != base:\n        return GONE\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more]
+    rationale: "A follower whose buffer expired or was replaced is told that the Run ended."
+
+  - id: M-PI21-36
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if match is None:\n        raise HTTPException(status_code=422, detail=TEXT_AFTER)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "An after that is no frame id fails as a server error, not as the caller's mistake."
+
+  - id: M-PI21-37
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "_ID = re.compile(r\"(\\d{1,20})-(\\d{1,20})\")\n"
+        replace: "_ID = re.compile(r\"(\\d+)-(\\d+)\")\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "An after of any length is taken, beyond what a Redis id can be."
+
+  - id: M-PI21-38
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if not first:\n        raise HTTPException(status_code=404, detail=TEXT_NO_STREAM)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost, test_coding_agent.py::test_only_the_runs_owner_follows_its_stream]
+    rationale: "A Run without a buffer fails as a server error, not as a Run with no stream to follow."
+
+  - id: M-PI21-39
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        first = await client.xrange(key, count=1)\n    except RedisError:\n        raise HTTPException(status_code=503, detail=TEXT_UNAVAILABLE) from None\n"
+        replace: "        first = await client.xrange(key, count=1)\n    except RedisError:\n        raise\n"
+    tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "A follow while Redis cannot be read fails as a server error instead of saying it is unavailable."
+
+  - id: M-PI21-40
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            if _END_MARK in values:\n                return\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes]
+    rationale: "A follower reads past the stream's end, waits, and is told that the stream stopped without its end."
+
+  - id: M-PI21-41
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            if _FRAME not in values:\n                continue\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes, test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
+    rationale: "The stream's start, which carries no frame, breaks every follow from the start."
+
+  - id: M-PI21-42
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "    frames = await coding_frames.follow(\n        owner_id, run_id, after if after is not None else last_event_id\n    )\n"
+        replace: "    frames = await coding_frames.follow(owner_id, run_id, after)\n"
+    tests: [test_coding_agent.py::test_only_the_runs_owner_follows_its_stream]
+    rationale: "A client that follows with the Last-Event-ID header, as SSE clients do, gets the whole stream again."
