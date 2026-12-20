@@ -92,6 +92,7 @@ from projectdavid.cli.code import (
     FileChange,
     _http_failure,
     apply_diff,
+    declaration_of,
     explore_line,
     find_root,
     mode_of,
@@ -289,11 +290,15 @@ class CodingAcpAgent:
         network: bool = False,
         mode: str = "build",
         explore: bool = False,
+        hosts: Tuple[str, ...] = (),
+        credentials: Tuple[str, ...] = (),
     ) -> None:
         self.coding = coding
         self.model = model
         self.network = network
         self.explore = explore
+        self.hosts = hosts
+        self.credentials = credentials
         self.initial_mode = mode
         self.sessions: Dict[str, _Session] = {}
         self.can_read = False
@@ -401,7 +406,11 @@ class CodingAcpAgent:
 
     async def _turn(self, session: _Session, text: str) -> PromptResponse:
         declaration = Declaration(
-            mode=session.mode, network=self.network, explore=self.explore
+            mode=session.mode,
+            network=self.network,
+            explore=self.explore,
+            hosts=self.hosts,
+            credentials=self.credentials,
         )
 
         def start() -> Tuple[str, str, str]:
@@ -976,13 +985,16 @@ def serve(
     stderr: TextIO,
 ) -> int:
     """Serve the editor until it closes the connection."""
+    wanted = declaration_of(options, mode_of(options))
     client, state, model = open_deployment(options, environ, client_factory)
     agent = CodingAcpAgent(
         CodingAgent(client, state),
         model=model,
-        network=options.network,
-        mode=mode_of(options),
-        explore=options.explore,
+        network=wanted.network,
+        mode=wanted.mode,
+        explore=wanted.explore,
+        hosts=wanted.hosts,
+        credentials=wanted.credentials,
     )
     saved = sys.stdout
     # Standard output is the protocol's: what the SDK prints goes to standard error with

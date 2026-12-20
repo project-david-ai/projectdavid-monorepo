@@ -13,7 +13,11 @@ shows what the call would do, asks, and tells the platform the answer (tasks T04
 a line typed while the Run works is a message to the agent, which reads it after its current step
 (steering, tasks T079); messages that came too late for the Run are offered as the next request.
 With ``--explore`` the agent may send read-only explorers to answer questions about the code in
-parallel (tasks T081); the CLI shows what each explorer runs, marked with its number.
+parallel (tasks T081); the CLI shows what each explorer runs, marked with its number. With
+``--allow-host`` the owner adds an exact host to the session's allow-list, and with
+``--credential`` the platform's egress proxy adds the owner's stored credential for that host to
+the session's requests for it (tasks T047): the credential is stored apart (``client.
+network_credentials``), never typed here, and the session never holds it.
 
 The work runs in Core's session sandbox, never on this machine. The same command works against
 the hosted platform and a self-hosted Core: the base URL and the key are the SDK's settings
@@ -625,6 +629,10 @@ class Declaration:
     network: bool = False
     push: bool = False
     explore: bool = False
+    #: Exact host names that the owner adds to the session's allow-list (tasks T047).
+    hosts: Tuple[str, ...] = ()
+    #: Hosts whose requests carry the owner's stored credential, added by the egress proxy.
+    credentials: Tuple[str, ...] = ()
 
     @property
     def kind(self) -> str:
@@ -636,12 +644,20 @@ class Declaration:
             parts.append("push")
         if self.explore:
             parts.append("explore")
+        if self.hosts:
+            parts.append("hosts-" + _digest(self.hosts))
+        if self.credentials:
+            parts.append("credentials-" + _digest(self.credentials))
         return "+".join(parts)
 
     def tool(self) -> Dict[str, Any]:
         tool: Dict[str, Any] = {"type": "coding", "mode": self.mode}
         if self.network:
             tool["network"] = "allowlist"
+        if self.hosts:
+            tool["allowed_hosts"] = sorted(self.hosts)
+        if self.credentials:
+            tool["credentials"] = sorted(self.credentials)
         if self.push:
             tool["git"] = "push"
         if self.explore:
@@ -663,9 +679,70 @@ class Declaration:
             and (tool.get("network", "none") == "allowlist") == self.network
             and (tool.get("git", "none") == "push") == self.push
             and (tool.get("explore") is True) == self.explore
-            and not tool.get("allowed_hosts")
+            and _listed(tool.get("allowed_hosts")) == sorted(self.hosts)
+            and _listed(tool.get("credentials")) == sorted(self.credentials)
             and tool.get("environment") in (None, "default")
         )
+
+
+def _listed(value: Any) -> Optional[List[str]]:
+    """The sorted names of a declared list: ``[]`` when it is absent, ``None`` when it is not a
+    list of text (no declaration equals that)."""
+    if value is None:
+        return []
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return sorted(value)
+    return None
+
+
+def _digest(names: Tuple[str, ...]) -> str:
+    """A short name for a set of hosts, in the name of an Assistant that declares them."""
+    return hashlib.sha256(",".join(sorted(names)).encode("utf-8")).hexdigest()[:8]
+
+
+#: An exact host name, as the platform's allow-list holds one: lower case, at least one dot,
+#: labels of letters, digits and hyphens, and a last label that is not a number.
+HOST_NAME = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+"
+)
+
+
+def hosts_of(values: Optional[List[str]], flag: str) -> Tuple[str, ...]:
+    """The exact host names that an option was given, lower case, sorted, without repeats.
+
+    A value that is not a host name is refused without being repeated: someone who gives
+    ``--credential`` a secret by mistake must not see it echoed.
+    """
+    names = set()
+    for value in values or []:
+        name = value.strip().lower() if isinstance(value, str) else ""
+        if (
+            not HOST_NAME.fullmatch(name)
+            or len(name) > 253
+            or name.rsplit(".", 1)[-1].isdigit()
+        ):
+            raise CodeError(
+                f"{flag} takes the exact name of a host, such as registry.example.com "
+                "(never a secret: store a credential with the SDK's network_credentials).",
+                EXIT_USAGE,
+            )
+        names.add(name)
+    return tuple(sorted(names))
+
+
+def declaration_of(options: argparse.Namespace, mode: str) -> Declaration:
+    """The coding tool that the options ask for: its hosts and credentials make it a network
+    session, whether or not ``--network`` was given."""
+    hosts = hosts_of(getattr(options, "allow_host", None), "--allow-host")
+    credentials = hosts_of(getattr(options, "credential", None), "--credential")
+    return Declaration(
+        mode=mode,
+        network=bool(options.network or hosts or credentials),
+        push=bool(getattr(options, "push", False)),
+        explore=bool(getattr(options, "explore", False)),
+        hosts=hosts,
+        credentials=credentials,
+    )
 
 
 def _status_of(response: Optional[httpx.Response]) -> Tuple[Optional[int], str]:
@@ -1301,6 +1378,28 @@ def parser() -> argparse.ArgumentParser:
         help="let the session download from the deployment's allow-listed hosts",
     )
     parse.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help=(
+            "add an exact host name to the session's allow-list, such as a private registry "
+            "(repeat it for more; it turns --network on; the deployment may refuse it)"
+        ),
+    )
+    parse.add_argument(
+        "--credential",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help=(
+            "have the platform's proxy add your stored credential for HOST to the session's "
+            "requests for it (repeat it for more; it turns --network on; HOST must be on the "
+            "allow-list; the credential is stored with the SDK, never given here, and the "
+            "session never holds it)"
+        ),
+    )
+    parse.add_argument(
         "--explore",
         action="store_true",
         help=(
@@ -1464,12 +1563,7 @@ class CodeCommand:
         self, agent: CodingAgent, state: State, root: Path, is_git: bool, model: str
     ) -> int:
         options, ui = self.options, self.ui
-        declaration = Declaration(
-            mode=mode_of(options),
-            network=options.network,
-            push=options.push,
-            explore=options.explore,
-        )
+        declaration = declaration_of(options, mode_of(options))
         repository = None
         thread_id: Optional[str] = None
         if options.resume:

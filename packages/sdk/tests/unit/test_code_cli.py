@@ -1314,3 +1314,170 @@ def test_explore_declares_explorers_and_shows_what_each_explorer_does(
 )
 def test_an_explore_event_is_put_in_one_line(fields, said):
     assert code.explore_line(CodingExploreEvent(run_id="run_1", **fields)) == said
+
+
+CREDENTIAL_HOST = "registry.owner-example.net"
+FILES_HOST = "files.owner-example.net"
+
+
+def test_hosts_and_credentials_are_declared_and_make_it_a_network_session(
+    repo, deployment, cli
+):
+    """Network credentials (tasks T047): the CLI names hosts, and never takes a secret."""
+    deployment.diffs = [b""]
+    declared = (
+        ("--allow-host", CREDENTIAL_HOST.upper()),  # a name is lower case
+        ("--allow-host", FILES_HOST),
+        ("--allow-host", CREDENTIAL_HOST),  # a repeat
+        ("--credential", CREDENTIAL_HOST),
+    )
+    flags = [flag for pair in declared for flag in pair]
+    assert cli("install", *flags, "--model", "m", "-y", cwd=repo) == 0
+    (assistant,) = deployment.assistants.values()
+    # No --network was given: naming a host makes the session one that reaches the network.
+    assert assistant["tools"] == [
+        {
+            "type": "coding",
+            "mode": "build",
+            "network": "allowlist",
+            "allowed_hosts": [FILES_HOST, CREDENTIAL_HOST],
+            "credentials": [CREDENTIAL_HOST],
+        }
+    ]
+    # The same hosts in another order, with --network too, are the same tool: one Assistant.
+    again = [
+        "--network",
+        "--credential",
+        CREDENTIAL_HOST,
+        "--allow-host",
+        CREDENTIAL_HOST,
+        "--allow-host",
+        FILES_HOST,
+    ]
+    assert cli("again", *again, "-y", cwd=repo) == 0
+    assert len(deployment.assistants) == 1
+    # Any other set of hosts or credentials has an Assistant of its own, and so has a session
+    # that names none.
+    assert cli("again", "--allow-host", CREDENTIAL_HOST, "-y", cwd=repo) == 0
+    assert (
+        cli(
+            "again",
+            "--allow-host",
+            CREDENTIAL_HOST,
+            "--credential",
+            FILES_HOST,
+            "-y",
+            cwd=repo,
+        )
+        == 0
+    )
+    assert cli("again", "--network", "-y", cwd=repo) == 0
+    assert len(deployment.assistants) == 4
+    names = {item["name"] for item in deployment.assistants.values()}
+    assert len(names) == 4
+    assert all(CREDENTIAL_HOST not in name for name in names)
+    # An Assistant whose tool no longer declares the credentials is made again.
+    assistant["tools"][0].pop("credentials")
+    assert cli("again", *flags, "-y", cwd=repo) == 0
+    assert len(deployment.assistants) == 5
+
+
+@pytest.mark.parametrize("flag", ["--allow-host", "--credential"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "tok-4242424242 and more",
+        "Bearer abc.def.ghi",
+        "https://registry.owner-example.net",
+        "registry.owner-example.net/v2",
+        "ci:secret@registry.owner-example.net",
+        "registry.owner-example.net:5000",
+        "*.owner-example.net",
+        "intranet",
+        "192.0.2.10",
+        "registry..owner-example.net",
+        "x" * 64 + ".example.net",
+        "",
+        " ",
+    ],
+)
+def test_what_is_not_a_host_name_is_refused_without_being_repeated(
+    repo, deployment, cli, flag, value
+):
+    """Someone who types a secret where a host belongs must not see it echoed, and nothing of
+    the repository leaves the machine."""
+    status = cli("install", flag, value, "--model", "m", "-y", cwd=repo)
+
+    assert status == code.EXIT_USAGE
+    assert flag in cli.err
+    for part in (value.strip(), value.split()[0] if value.split() else ""):
+        if part:
+            assert part not in cli.err, cli.err
+    assert deployment.requests == []
+
+
+def test_a_declaration_is_matched_by_its_own_hosts_and_credentials_only():
+    declaration = code.Declaration(
+        network=True,
+        hosts=(CREDENTIAL_HOST, FILES_HOST),
+        credentials=(CREDENTIAL_HOST,),
+    )
+    tool = declaration.tool()
+    assert declaration.declared_by([tool])
+    assert declaration.declared_by(
+        [{**tool, "allowed_hosts": [CREDENTIAL_HOST, FILES_HOST]}]
+    )
+    for changed in (
+        {"allowed_hosts": [CREDENTIAL_HOST]},
+        {"allowed_hosts": None},
+        {"allowed_hosts": "files"},
+        {"allowed_hosts": [FILES_HOST, 7]},
+        {"credentials": []},
+        {"credentials": [FILES_HOST]},
+        {"credentials": [CREDENTIAL_HOST, FILES_HOST]},
+        {"credentials": {CREDENTIAL_HOST: 1}},
+    ):
+        assert not declaration.declared_by([{**tool, **changed}]), changed
+    # A declaration that names none is not matched by a tool that names some, nor the reverse.
+    plain = code.Declaration(network=True)
+    assert plain.declared_by([plain.tool()])
+    assert not plain.declared_by([tool])
+    assert not declaration.declared_by([plain.tool()])
+
+
+def test_each_set_of_hosts_has_its_own_kind_and_the_kind_names_no_host():
+    base = code.Declaration(network=True)
+    one = code.Declaration(network=True, hosts=(CREDENTIAL_HOST,))
+    other = code.Declaration(network=True, hosts=(FILES_HOST,))
+    both = code.Declaration(
+        network=True, hosts=(FILES_HOST, CREDENTIAL_HOST), credentials=(FILES_HOST,)
+    )
+    flipped = code.Declaration(
+        network=True, hosts=(CREDENTIAL_HOST, FILES_HOST), credentials=(FILES_HOST,)
+    )
+    assert base.kind == "build+network"
+    assert len({base.kind, one.kind, other.kind, both.kind}) == 4
+    assert both.kind == flipped.kind
+    assert one.kind.startswith("build+network+hosts-")
+    assert "+credentials-" in both.kind
+    assert not any(
+        name in declaration.kind
+        for declaration in (one, other, both)
+        for name in (CREDENTIAL_HOST, FILES_HOST)
+    )
+
+
+def test_a_name_whose_label_starts_or_ends_with_a_dash_is_not_a_host():
+    # (On the command line argparse takes a value that starts with a dash for an option.)
+    for value in ("-registry.owner-example.net", "registry-.owner-example.net"):
+        with pytest.raises(code.CodeError) as refused:
+            code.hosts_of([value], "--credential")
+        assert refused.value.code == code.EXIT_USAGE
+        assert value not in str(refused.value)
+
+
+def test_hosts_are_taken_as_names_sorted_and_without_repeats():
+    assert code.hosts_of(None, "--credential") == ()
+    assert code.hosts_of([], "--credential") == ()
+    given = [f" {CREDENTIAL_HOST.upper()} ", FILES_HOST, CREDENTIAL_HOST]
+    assert code.hosts_of(given, "--allow-host") == (FILES_HOST, CREDENTIAL_HOST)

@@ -362,6 +362,54 @@ def test_plan_on_the_command_line_is_the_first_mode(repo, deployment, agent):
     ]
 
 
+def test_hosts_and_credentials_on_the_command_line_are_declared_for_every_session(
+    repo, deployment, agent
+):
+    """Network credentials (tasks T047): the editor's command line names the hosts."""
+    editor = Editor()
+    host, other = "registry.owner-example.net", "files.owner-example.net"
+
+    async def scenario():
+        async with agent.connected(
+            editor, "--allow-host", host, "--allow-host", other, "--credential", host
+        ) as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            return await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="look")]
+            )
+
+    reply = run(scenario)
+
+    assert reply.stop_reason == "end_turn"
+    # No --network was given: naming a host makes it a session that reaches the network.
+    (assistant,) = deployment.assistants.values()
+    assert assistant["tools"] == [
+        {
+            "type": "coding",
+            "mode": "build",
+            "network": "allowlist",
+            "allowed_hosts": [other, host],
+            "credentials": [host],
+        }
+    ]
+
+
+def test_a_secret_given_for_a_host_is_refused_without_being_repeated(repo, tmp_path):
+    err = io.StringIO()
+
+    status = code.run(
+        ["--acp", "--credential", "tok-4242424242 secret"],
+        environ={"ENTITIES_API_KEY": "pd-key", code.HOME_ENV: str(tmp_path)},
+        cwd=repo,
+        stdout=io.StringIO(),
+        stderr=err,
+    )
+
+    assert status == code.EXIT_USAGE
+    assert "--credential takes the exact name of a host" in err.getvalue()
+    assert "tok-4242424242" not in err.getvalue()
+
+
 @pytest.mark.parametrize("chosen", ["command line", "session mode"])
 def test_approve_mode_asks_the_editor_before_each_command_and_change(
     repo, deployment, agent, chosen

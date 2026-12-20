@@ -17,6 +17,7 @@ from .clients.inference_client import InferenceClient
 from .clients.mcp_client import McpClient
 from .clients.messages_client import MessagesClient
 from .clients.models_client import ModelsClient
+from .clients.network_credentials_client import NetworkCredentialsClient
 from .clients.provider_keys_client import ProviderKeysClient
 from .clients.registry_client import RegistryClient
 from .clients.runs import RunsClient
@@ -95,6 +96,7 @@ class Entity:
         self._deployments_client: Optional[DeploymentsClient] = None
         self._workspaces_client: Optional[WorkspacesClient] = None
         self._git_client: Optional[GitClient] = None
+        self._network_credentials_client: Optional[NetworkCredentialsClient] = None
 
         # Utils
         self._run_monitor: Optional[HttpRunMonitor] = None
@@ -174,6 +176,15 @@ class Entity:
         if self._git_client is None:
             self._git_client = GitClient(base_url=self.base_url, api_key=self.api_key)
         return self._git_client
+
+    @property
+    def network_credentials(self) -> NetworkCredentialsClient:
+        """The owner's credentials for hosts that coding sessions reach (spec 016)."""
+        if self._network_credentials_client is None:
+            self._network_credentials_client = NetworkCredentialsClient(
+                base_url=self.base_url, api_key=self.api_key
+            )
+        return self._network_credentials_client
 
     @property
     def usage(self) -> UsageClient:
