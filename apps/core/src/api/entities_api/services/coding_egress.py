@@ -18,7 +18,7 @@ import logging
 import os
 import re
 import socket
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 log = logging.getLogger(__name__)
 
@@ -110,6 +110,7 @@ def session_egress(
     run_id: str,
     attempt_id: str,
     environ: Optional[Mapping[str, str]] = None,
+    credentials: Optional[Callable[[str, list[str]], list[dict[str, str]]]] = None,
 ) -> dict[str, Any]:
     """After the admission's transaction: the EgressPolicy that the sandbox service gets, with
     the attempt's socket opened, kept or closed to match it.
@@ -118,6 +119,11 @@ def session_egress(
     back with the name of the attempt's socket for exactly the policy's hosts, or as
     ``{"network": "unavailable"}`` when the proxy cannot give one: the session then opens
     without network and says so, and nothing is ever sent another way.
+
+    A policy that names ``credentials`` (tasks T047) hands the proxy the owner's stored
+    credentials for those hosts, which ``credentials(owner_id, hosts)`` reads: they go to the
+    proxy on its control socket and nowhere else, so the answer to the sandbox service names
+    no credential, nor a host that has one (INV-COD-29).
     """
     control = _control(environ)
     key = attempt_key(run_id, attempt_id)
@@ -142,6 +148,11 @@ def session_egress(
         request["private"] = (
             list(private) if isinstance(private, (list, tuple)) else private
         )
+    named = policy.get("credentials")
+    if named and isinstance(named, (list, tuple)) and credentials is not None:
+        # The owner's credentials for the hosts that the Run's snapshot names (T047): the
+        # proxy adds each to the requests for its own host and to no other.
+        request["credentials"] = credentials(owner_id, [str(host) for host in named])
     answer = control.ask(request)
     name = (answer or {}).get("session")
     if (
@@ -153,6 +164,20 @@ def session_egress(
         log.warning("The egress proxy did not open a coding session's socket.")
         return {"network": UNAVAILABLE}
     return {"network": "allowlist", "hosts": list(hosts), "socket": name}
+
+
+def forget(owner_id: str, host: Optional[str] = None) -> None:
+    """The proxy drops the owner's credential for ``host`` (or every credential of the owner's)
+    from the sessions that hold it, at once: a credential that its owner deleted, replaced or
+    erased stops being added to requests without waiting for the next call (tasks T047).
+    """
+    control = _control()
+    if not owner_id or control is None or not control.present():
+        return
+    request: dict[str, Any] = {"op": "forget", "owner": owner_hash(owner_id)}
+    if host is not None:
+        request["host"] = host
+    control.ask(request)
 
 
 def close_attempt(run_id: str, attempt_id: Optional[str] = None) -> None:

@@ -27,7 +27,12 @@ import jwt
 
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
-from src.api.entities_api.services import coding_egress, coding_explore, coding_git
+from src.api.entities_api.services import (
+    coding_credentials,
+    coding_egress,
+    coding_explore,
+    coding_git,
+)
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +52,16 @@ EDITOR_COMMANDS = {
     "plan": ["view"],
 }
 DECLARATION_FIELDS = frozenset(
-    {"type", "mode", "environment", "network", "allowed_hosts", "git", "explore"}
+    {
+        "type",
+        "mode",
+        "environment",
+        "network",
+        "allowed_hosts",
+        "credentials",
+        "git",
+        "explore",
+    }
 )
 TOKEN_SECONDS = 60
 TOKEN_TYPE = "coding"  # nosec B105 - a token type, not a secret
@@ -238,6 +252,11 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
         result["allowed_hosts"] = egress_policy.normalised_hosts(
             entry.get("allowed_hosts")
         )
+        credentials = egress_policy.normalised_hosts(entry.get("credentials"))
+        if credentials:
+            # Only a Run that names hosts for the owner's credentials carries the field
+            # (tasks T047): nothing changes for the others.
+            result["credentials"] = credentials
     else:
         result["network"] = egress_policy.NONE
     git = coding_git.declared_level(entry)
@@ -282,9 +301,10 @@ def load_run_declaration(run_id: str) -> Optional[dict[str, Any]]:
         if coding is None:
             return None
         owner_id = getattr(run, "user_id", None)
-        return {
+        policy = egress(coding, owner_id)
+        loaded = {
             **coding,
-            "egress": egress(coding, owner_id),
+            "egress": policy,
             # What the instruction block says of git (phase 2c): never a token.
             "git_access": coding_git.instruction_access(
                 db,
@@ -293,6 +313,13 @@ def load_run_declaration(run_id: str) -> Optional[dict[str, Any]]:
                 thread_id=getattr(run, "thread_id", None) or "",
             ),
         }
+        if policy.get("credentials"):
+            # The hosts that the owner has a credential for, from the rows alone (tasks T047):
+            # what the instruction block says, never a value.
+            loaded["credential_hosts"] = coding_credentials.present_hosts(
+                db, owner_id, policy["credentials"]
+            )
+        return loaded
 
 
 def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
@@ -423,12 +450,21 @@ def network_line(coding: Mapping[str, Any]) -> str:
             )
         return "There is no network: nothing can be downloaded or uploaded."
     hosts = [str(host) for host in coding["egress"]["hosts"]]
-    return (
+    line = (
         "Downloads over HTTPS work through the configured proxy from these hosts only: "
         + ", ".join(hosts)
         + ". Nothing can be uploaded or pushed through it, no credential can be sent, and "
         "every other host, address or protocol is refused."
     )
+    held = [str(host) for host in coding.get("credential_hosts") or ()]
+    if held:
+        # The proxy adds the owner's stored credential (tasks T047): the session never has it.
+        line += (
+            " The proxy adds the owner's own credential to requests for "
+            + ", ".join(held)
+            + ", so do not look for one, ask for one or put one in a URL."
+        )
+    return line
 
 
 def git_level(coding: Mapping[str, Any]) -> str:

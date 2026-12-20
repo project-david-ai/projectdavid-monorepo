@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
+from .credentials import MAX_DECLARED, MAX_STORED
 from .hosts import DEFAULT_HOSTS, HostList, HostListError, exact_name, parse_entries
 from .private import PrivateOrigins, PrivateOriginsError, parse_private_origins
 
@@ -36,6 +37,13 @@ TEXT_NETWORK = "Network for coding sessions is not enabled."
 TEXT_HOST_INVALID = "A host in allowed_hosts is not a valid host name."
 TEXT_HOST_COUNT = "Too many hosts in allowed_hosts."
 TEXT_HOST_DENIED = "A host in allowed_hosts is not allowed."
+# Network credentials (tasks T047, contracts/network-credentials.md, section 3).
+TEXT_CREDENTIAL_HOST = (
+    "A host in credentials is not a valid host name, is not allowed or is not on the "
+    "session's allow-list."
+)
+TEXT_CREDENTIAL_COUNT = "Too many hosts in credentials."
+TEXT_CREDENTIALS_OFF = "Network credentials for coding sessions are not enabled."
 
 
 class EgressConfigError(ValueError):
@@ -54,6 +62,9 @@ class EgressConfig:
     #: The operator's private origins (tasks T058): their hosts join every session's list as
     #: the operator's own entries, marked, and only Core marks them.
     private_origins: PrivateOrigins = PrivateOrigins()
+    #: The most network credentials one owner may store (tasks T047); 0 is off, and with it
+    #: no declaration names a credential and the proxy is handed none.
+    credentials: int = 0
 
 
 OFF = EgressConfig()
@@ -126,6 +137,15 @@ def egress_config_from_env(environ: Mapping[str, str]) -> EgressConfig:
         )
     except PrivateOriginsError as error:
         raise EgressConfigError(str(error)) from None
+    raw_credentials = (environ.get("CODING_EGRESS_CREDENTIALS") or "").strip()
+    if not raw_credentials:
+        credentials = 0
+    elif raw_credentials.isdecimal() and int(raw_credentials) <= MAX_STORED:
+        credentials = int(raw_credentials)
+    else:
+        raise EgressConfigError(
+            f"CODING_EGRESS_CREDENTIALS must be an integer from 0 to {MAX_STORED}."
+        )
     return EgressConfig(
         enabled=enabled,
         owners=owners,
@@ -135,6 +155,7 @@ def egress_config_from_env(environ: Mapping[str, str]) -> EgressConfig:
         denied_hosts=denied_hosts,
         max_owner_hosts=max_owner_hosts,
         private_origins=private_origins,
+        credentials=credentials,
     )
 
 
@@ -170,22 +191,52 @@ def declaration_refusal(
 
     ``allowlist`` needs the switch on and the owner permitted; ``allowed_hosts`` comes only
     with ``allowlist`` and holds at most ``max_owner_hosts`` exact names, none on the deny list.
+    ``credentials`` (tasks T047) comes only with ``allowlist`` too, needs the operator's setting,
+    and holds at most ``MAX_DECLARED`` exact names, each on the list that the session gets.
     """
     network, hosts = declared_network(entry)
+    credentials = entry.get("credentials")
     if network not in LEVELS:
         return TEXT_NETWORK
     if network == NONE:
-        return TEXT_NETWORK if hosts not in (None, []) else None
+        return (
+            TEXT_NETWORK
+            if hosts not in (None, []) or credentials not in (None, [])
+            else None
+        )
     if not owner_permitted(config, owner_id):
         return TEXT_NETWORK
-    if hosts is None:
+    if hosts is not None:
+        if not isinstance(hosts, list) or not all(exact_name(host) for host in hosts):
+            return TEXT_HOST_INVALID
+        if len(set(hosts)) > config.max_owner_hosts:
+            return TEXT_HOST_COUNT
+        if any(host in config.denied_hosts for host in hosts):
+            return TEXT_HOST_DENIED
+    if credentials is None:
         return None
-    if not isinstance(hosts, list) or not all(exact_name(host) for host in hosts):
-        return TEXT_HOST_INVALID
-    if len(set(hosts)) > config.max_owner_hosts:
-        return TEXT_HOST_COUNT
-    if any(host in config.denied_hosts for host in hosts):
-        return TEXT_HOST_DENIED
+    return credentials_refusal(credentials, hosts, config)
+
+
+def credentials_refusal(
+    credentials: Any, added: Any, config: EgressConfig
+) -> Optional[str]:
+    """The declaration's ``credentials``: exact names, few, each on the session's list (the
+    operator's default list and private origins and the owner's additions, less the deny
+    list) and none of them denied."""
+    if credentials == []:
+        return None
+    if config.credentials <= 0:
+        return TEXT_CREDENTIALS_OFF
+    if not isinstance(credentials, list) or not all(
+        exact_name(host) for host in credentials
+    ):
+        return TEXT_CREDENTIAL_HOST
+    if len(set(credentials)) > MAX_DECLARED:
+        return TEXT_CREDENTIAL_COUNT
+    on_list = session_hosts(added, config)
+    if any(host not in on_list or host in config.denied_hosts for host in credentials):
+        return TEXT_CREDENTIAL_HOST
     return None
 
 
@@ -194,6 +245,22 @@ def normalised_hosts(hosts: Any) -> list[str]:
     if not isinstance(hosts, list):
         return []
     return sorted({host for host in hosts if exact_name(host)})
+
+
+def session_hosts(added: Any, config: EgressConfig) -> HostList:
+    """The list of a session: the operator's default list, less the deny list, plus the hosts of
+    the operator's private origins and the owner's additions, less the deny list, at most
+    ``max_owner_hosts`` of the owner's."""
+    kept = [
+        host for host in normalised_hosts(added) if host not in config.denied_hosts
+    ][: config.max_owner_hosts]
+    listed = config.default_hosts.without(config.denied_hosts)
+    private = [
+        host for host in config.private_origins.hosts if host not in config.denied_hosts
+    ]
+    return HostList(
+        frozenset(set(listed.names) | set(kept) | set(private)), listed.suffixes
+    )
 
 
 def session_policy(
@@ -217,20 +284,23 @@ def session_policy(
         return {"network": NONE}
     if not owner_permitted(config, owner_id):
         return {"network": NONE}
-    added = [
-        host
-        for host in normalised_hosts(declaration.get("allowed_hosts"))
-        if host not in config.denied_hosts
-    ][: config.max_owner_hosts]
-    listed = config.default_hosts.without(config.denied_hosts)
     private = sorted(
         host for host in config.private_origins.hosts if host not in config.denied_hosts
     )
-    names = set(listed.names) | set(added) | set(private)
-    hosts = HostList(frozenset(names), listed.suffixes)
+    hosts = session_hosts(declaration.get("allowed_hosts"), config)
     if not hosts:
         return {"network": NONE}
     policy: dict[str, Any] = {"network": ALLOWLIST, "hosts": hosts.entries()}
     if private:
         policy["private"] = private
+    # The hosts whose requests carry the owner's credential (tasks T047): the declaration's,
+    # the operator's setting on, each still on the list and not denied, as they are now.
+    if config.credentials > 0:
+        named = [
+            host
+            for host in normalised_hosts(declaration.get("credentials"))
+            if host in hosts and host not in config.denied_hosts
+        ][:MAX_DECLARED]
+        if named:
+            policy["credentials"] = named
     return policy

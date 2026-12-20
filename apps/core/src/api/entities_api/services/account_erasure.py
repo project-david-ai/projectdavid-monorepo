@@ -20,6 +20,7 @@ from src.api.entities_api.models.models import (
     User,
 )
 
+from .coding_credentials import forget_owner_later
 from .coding_frames import owner_pattern as frames_pattern
 from .coding_git import close_owner_later, delete_owner_facts
 from .coding_steering import owner_pattern as steering_pattern
@@ -136,8 +137,10 @@ def begin_erasure(user_id: str) -> str:
         db.commit()
 
     # The git sockets of the owner's coding sessions close now, which revokes their tokens
-    # (spec 016 phase 2c); nothing waits for it.
+    # (spec 016 phase 2c), and the egress proxy drops the owner's network credentials from
+    # the sessions that hold them (T047); nothing waits for either.
     close_owner_later(user_id)
+    forget_owner_later(user_id)
     return PENDING
 
 

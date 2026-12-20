@@ -44,6 +44,7 @@ from typing import Any, Awaitable, Callable, Optional
 import h11
 
 from .ca import EgressCA
+from .credentials import MAX_DECLARED, SessionCredential, session_credential
 from .hosts import HostList, exact_name, operator_entry
 from .private import IPNetwork, PrivateOrigins
 from .rules import (
@@ -231,6 +232,10 @@ class Session:
     #: networks (T058).
     marked: tuple = ()
     private: frozenset = frozenset()
+    #: The owner's credentials for hosts of the list, as Core handed them (tasks T047): the
+    #: header that the proxy adds to the requests for each host, held in memory for the
+    #: session's life and never shown, logged or written.
+    credentials: dict = field(default_factory=dict, repr=False)
     server: Any = None
     tasks: set = field(default_factory=set)
     window: collections.deque = field(default_factory=collections.deque)
@@ -445,13 +450,19 @@ class EgressProxy:
                 or not all(exact_name(host) and host in hosts for host in private)
             ):
                 return {"ok": False, "error": "private"}
+            # The owner's credentials for hosts of the list, each checked again (T047).
+            held = self._held(request.get("credentials", []), hosts)
+            if held is None:
+                return {"ok": False, "error": "credentials"}
             for session in self._of_key(key):
                 if (
                     session.owner == owner
                     and session.listed == tuple(hosts)
                     and session.marked == tuple(private)
                 ):
-                    # The attempt's socket for the same list: kept.
+                    # The attempt's socket for the same list: kept, with the credentials of
+                    # this call (a replaced one is in effect, a deleted one is gone).
+                    session.credentials = held
                     return {"ok": True, "session": session.session_id}
             # Another list, or none yet: the attempt's older socket closes first.
             for session in self._of_key(key):
@@ -459,12 +470,14 @@ class EgressProxy:
             session_id = secrets.token_hex(16)
             try:
                 await self.open_session(
-                    session_id, owner, hosts, key=key, private=private
+                    session_id, owner, hosts, key=key, private=private, credentials=held
                 )
             except OSError:
                 log.error("A coding session's egress socket could not be made.")
                 return {"ok": False, "error": "socket"}
             return {"ok": True, "session": session_id}
+        if op == "forget":
+            return self._forget(request.get("owner"), request.get("host"))
         if op == "close_key":
             key = request.get("key")
             if not isinstance(key, str) or not ATTEMPT_KEY.fullmatch(key):
@@ -484,6 +497,46 @@ class EgressProxy:
     def _of_key(self, key: str) -> list[Session]:
         return [session for session in self.sessions.values() if session.key == key]
 
+    @staticmethod
+    def _held(entries: Any, hosts: list[str]) -> Optional[dict[str, SessionCredential]]:
+        """Core's credentials for a session's list, each checked again: at most
+        ``MAX_DECLARED``, each for an exact name of the list, none twice. None when any of them
+        is not valid (INV-COD-30)."""
+        if not isinstance(entries, list) or len(entries) > MAX_DECLARED:
+            return None
+        names = HostList.of(hosts)
+        held: dict[str, SessionCredential] = {}
+        for entry in entries:
+            credential = session_credential(entry)
+            if (
+                credential is None
+                or credential.host in held
+                or credential.host not in names
+            ):
+                return None
+            held[credential.host] = credential
+        return held
+
+    def _forget(self, owner: Any, host: Any) -> dict[str, Any]:
+        """The credential for ``host`` (or every credential) of an owner's sessions is dropped
+        at once: its owner deleted, replaced or erased it."""
+        if not isinstance(owner, str) or not OWNER_HASH.fullmatch(owner):
+            return {"ok": False, "error": "owner"}
+        if host is not None and not exact_name(host):
+            return {"ok": False, "error": "host"}
+        dropped = 0
+        for session in self.sessions.values():
+            if session.owner != owner:
+                continue
+            kept = {
+                name: credential
+                for name, credential in session.credentials.items()
+                if host is not None and name != host
+            }
+            dropped += len(session.credentials) - len(kept)
+            session.credentials = kept
+        return {"ok": True, "dropped": dropped}
+
     # -- sessions ------------------------------------------------------------------------------
 
     async def open_session(
@@ -494,6 +547,7 @@ class EgressProxy:
         *,
         key: str = "",
         private: list[str] | tuple[str, ...] = (),
+        credentials: Optional[dict[str, SessionCredential]] = None,
     ) -> Session:
         directory = os.path.join(self.sessions_dir, session_id)
         # Mounted alone into the session's sandbox, read-only: the runtime's user lists it and
@@ -510,6 +564,7 @@ class EgressProxy:
             marked=tuple(private),
             # Core's marks, and only those that this proxy's own setting lists as well.
             private=frozenset(private) & self.private.hosts,
+            credentials=dict(credentials or {}),
         )
         try:
             certificate = os.path.join(directory, CA_FILE)
@@ -602,8 +657,11 @@ class EgressProxy:
         bytes_in: int,
         bytes_out: int,
         started: float,
+        credential: bool = False,
     ) -> None:
-        """One log line per request, and the session's counts (INV-COD-17)."""
+        """One log line per request, and the session's counts (INV-COD-17). ``credential`` is
+        true for a request that carried the owner's credential: the line says so, never what it
+        was (INV-COD-30)."""
         session.requests += 1
         shown = shown_host(host)
         if outcome in REASONS:
@@ -636,6 +694,8 @@ class EgressProxy:
         }
         if count != 1:
             line["count"] = count
+        if credential:
+            line["credential"] = True
         log.info(json.dumps(line, separators=(",", ":")))
 
     # -- a tunnel --------------------------------------------------------------------------------
@@ -853,9 +913,22 @@ class EgressProxy:
             if name not in REQUEST_DROPPED and name not in _connection_tokens(headers)
         ]
         forwarded.insert(0, ("host", host))
+        credential = session.credentials.get(host)
+        if credential is not None:
+            # The owner's credential for this tunnel's own host and no other (INV-COD-30), added
+            # after every check above: a header of the guest's with the same name goes.
+            forwarded = [
+                (name, value) for name, value in forwarded if name != credential.name
+            ]
+            forwarded.append((credential.name, credential.value))
         if method == "POST":
             forwarded.append(("content-length", str(len(body))))
-        counted = {"in": 0, "out": 0}
+        counted = {"in": 0, "out": 0, "sent": 0}
+
+        def carried() -> bool:
+            """Whether the request was written to the host with the owner's credential."""
+            return credential is not None and counted["sent"] > 0
+
         status = 0
         try:
             async with asyncio.timeout(self.bounds.request_seconds):
@@ -880,6 +953,7 @@ class EgressProxy:
                 counted["in"],
                 counted["out"],
                 started,
+                carried(),
             )
             return False
         except TimeoutError:
@@ -892,6 +966,7 @@ class EgressProxy:
                 counted["in"],
                 counted["out"],
                 started,
+                carried(),
             )
             return False
         except (ConnectionError, ssl.SSLError, h11.ProtocolError, OSError):
@@ -904,6 +979,7 @@ class EgressProxy:
                 counted["in"],
                 counted["out"],
                 started,
+                carried(),
             )
             return False
         self._record(
@@ -915,6 +991,7 @@ class EgressProxy:
             counted["in"],
             counted["out"],
             started,
+            carried(),
         )
         return True
 
@@ -1047,6 +1124,7 @@ class EgressProxy:
             if session.bytes_out + len(data) > bounds.bytes_out:
                 raise _Cut(BUDGET)
             try:
+                counted["sent"] = 1
                 uwriter.write(data)
                 await uwriter.drain()
                 session.bytes_out += len(data)

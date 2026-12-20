@@ -19,6 +19,7 @@ from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run, Thread, User
 from src.api.entities_api.services import (
     coding_approval,
+    coding_credentials,
     coding_egress,
     coding_explore,
     coding_git,
@@ -455,6 +456,9 @@ def _admit_coding_call(claims: dict):
         owner_id=answer["owner_id"],
         run_id=answer["run_id"],
         attempt_id=answer["attempt_id"],
+        # The owner's credentials for the hosts that the Run's snapshot names go to the proxy
+        # on its control socket and nowhere else: the answer below names none (INV-COD-29).
+        credentials=coding_credentials.session_credentials,
     )
     track_authenticated_request(answer["owner_id"])
     return answer
