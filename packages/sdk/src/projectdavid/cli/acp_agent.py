@@ -96,6 +96,7 @@ from projectdavid.cli.code import (
     open_deployment,
     preview_diff,
     result_facts,
+    settle_apply,
     write_private,
 )
 from projectdavid.clients.workspaces_client import WorkspaceTooLarge
@@ -702,6 +703,9 @@ class CodingAcpAgent:
             return
         exported = state.diff_file(session.thread_id)
         applied = state.diff_file(session.thread_id, applied=True)
+        settled = await asyncio.to_thread(settle_apply, session.root, applied)
+        if settled is not None:
+            await self._say(session, f"An earlier apply stopped half way: {settled}.")
         previous = applied if applied.is_file() else None
         write_private(exported, diff)
         if previous is not None and previous.read_bytes() == diff:
@@ -762,7 +766,7 @@ class CodingAcpAgent:
         refused = await self._unsaved(session, changes)
         if refused is None:
             refused = await asyncio.to_thread(
-                apply_diff, session.root, exported, previous
+                apply_diff, session.root, exported, previous, record=applied
             )
         if refused is not None:
             await self._update(
@@ -774,7 +778,6 @@ class CodingAcpAgent:
                 f"{exported}.",
             )
             return
-        write_private(applied, diff)
         await self._update(
             session, ToolCallProgress(tool_call_id=call_id, status="completed")
         )

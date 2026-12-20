@@ -358,12 +358,30 @@ def _uninterrupted() -> Iterator[None]:
         signal.signal(signal.SIGINT, previous)
 
 
+def journal_of(record: Path) -> Path:
+    """Where an apply notes the diff that it applies, beside ``record`` (the thread's applied
+    diff), until that diff becomes the record."""
+    return record.with_name(record.name + ".applying")
+
+
+def aside_of(record: Path) -> Path:
+    """Where the record waits while its diff is taken back and the next one is applied."""
+    return record.with_name(record.name + ".taken")
+
+
+def _dropped(journal: Optional[Path], reason: str) -> str:
+    if journal is not None:
+        journal.unlink(missing_ok=True)
+    return reason
+
+
 def apply_diff(
     root: Path,
     diff: Path,
     previous: Optional[Path],
     *,
     environ: Optional[Mapping[str, str]] = None,
+    record: Optional[Path] = None,
 ) -> Optional[str]:
     """Apply ``diff`` to the checkout: ``None`` once applied, otherwise why not.
 
@@ -371,19 +389,35 @@ def apply_diff(
     section 2), so a diff of the same thread that was applied before (``previous``) is taken back
     first and put back when the new one does not apply. Each ``git apply`` applies all of its
     patch or none of it, so a refusal leaves the checkout as it was.
+
+    With ``record`` (where the thread's applied diff is kept; ``previous`` is then that record or
+    ``None``), applying is safe to repeat after a crash: the diff is noted beside the record
+    before anything changes, the record is set aside once its diff is taken back, and the note
+    becomes the record in one step once the new diff is applied, all while Ctrl-C waits. What a
+    crash between the steps leaves, :func:`settle_apply` works out before the next apply.
     """
+    if record is not None and previous is not None and previous != record:
+        raise ValueError("previous must be the record")
+    journal = None if record is None else journal_of(record)
+    aside = None if record is None else aside_of(record)
     with _uninterrupted():
         try:
+            if journal is not None:
+                write_private(journal, diff.read_bytes())
             if previous is not None:
                 check = _git(["apply", "--check", "-R", str(previous)], root, environ)
                 if check.returncode != 0:
-                    return (
+                    return _dropped(
+                        journal,
                         "the files that the last applied diff changed have changed since: "
-                        + _err(check)
+                        + _err(check),
                     )
                 taken = _git(["apply", "-R", str(previous)], root, environ)
                 if taken.returncode != 0:
-                    return _err(taken)
+                    return _dropped(journal, _err(taken))
+                if aside is not None:
+                    os.replace(previous, aside)
+                    previous = aside
             for step in (["apply", "--check", str(diff)], ["apply", str(diff)]):
                 done = _git(step, root, environ)
                 if done.returncode != 0:
@@ -391,14 +425,82 @@ def apply_diff(
                     if previous is not None:
                         back = _git(["apply", str(previous)], root, environ)
                         if back.returncode != 0:
-                            reason += (
-                                f"; and the diff applied before could not be put back "
-                                f"({_err(back)}): it is at {previous}"
+                            return (
+                                reason
+                                + f"; and the diff applied before could not be put "
+                                f"back ({_err(back)}): it is at {previous}"
                             )
-                    return reason
+                        if aside is not None and record is not None:
+                            os.replace(aside, record)
+                    return _dropped(journal, reason)
+            if journal is not None and record is not None:
+                os.replace(journal, record)
+                if aside is not None:
+                    aside.unlink(missing_ok=True)
         except OSError as exc:
             return f"git could not be run: {exc}"
     return None
+
+
+def settle_apply(
+    root: Path, record: Path, *, environ: Optional[Mapping[str, str]] = None
+) -> Optional[str]:
+    """What an apply that stopped half way left, settled before the next one: a note for the
+    user, or ``None`` when there was nothing to settle.
+
+    :func:`apply_diff`'s note beside ``record`` outlives an apply only when it stopped between
+    its steps (a crash, or a diff taken back that could not be put back). Where the record is
+    tells which steps can have run, and git's checks which did: the noted diff becomes the record
+    once it is applied, the record stays while its diff is, and when neither is and the
+    recorded diff was taken back, no diff counts as applied, so that the next one applies whole.
+    """
+    journal, aside = journal_of(record), aside_of(record)
+    if not journal.is_file():
+        if aside.is_file() and record.is_file():
+            aside.unlink()  # the apply ended; only this step was left
+        return None
+
+    def applies(*arguments: str) -> bool:
+        return _git(["apply", "--check", *arguments], root, environ).returncode == 0
+
+    applied = "the diff it applied counts as applied"
+    nothing = "it had changed nothing"
+    none = "it had taken back the diff applied before, so none counts as applied"
+    with _uninterrupted():
+        try:
+            if aside.is_file():
+                # The record's diff was taken back; the noted one may have been applied since,
+                # or the record's put back.
+                if applies("-R", str(journal)):
+                    os.replace(journal, record)
+                    aside.unlink()
+                    return applied
+                journal.unlink()
+                if applies("-R", str(aside)):
+                    os.replace(aside, record)
+                    return nothing
+                if applies(str(aside)):
+                    aside.unlink()
+                    return none
+                # Its files changed since: back as the record, and the next apply says so.
+                os.replace(aside, record)
+                return None
+            if record.is_file():
+                # Nothing was applied yet: the record's diff is applied, or was just taken back.
+                journal.unlink()
+                if applies("-R", str(record)):
+                    return nothing
+                if applies(str(record)):
+                    record.unlink()
+                    return none
+                return None
+            if applies("-R", str(journal)):
+                os.replace(journal, record)
+                return applied
+            journal.unlink()
+            return nothing
+        except OSError as exc:
+            return f"git could not be run: {exc}"
 
 
 @dataclass(frozen=True)
@@ -1417,23 +1519,24 @@ class CodeCommand:
 
         The question is asked on this thread, the stream's: the Run waits for the answer, and
         an interrupt here closes the stream like any other. What was typed before the question
-        is sent to the agent first; an answer other than y or n declines the call and is sent to
-        the agent too (steering, tasks T079).
+        is sent to the agent first; an answer other than y or n is sent to the agent too, before
+        it declines the call, so that the Run, which goes on once the call is declined, finds it
+        at its next step (steering, tasks T079).
         """
         if steering is not None:
             steering.flush()
         answer = self.ui.ask(approval_question(event))
         approved = answer.lower() in ("y", "yes")
-        if not agent.decide(str(event.action_id), approved):
-            self.ui.note(
-                "The call no longer waited (its time ran out), so it did not run."
-            )
         if (
             steering is not None
             and answer
             and answer.lower() not in ("y", "yes", "n", "no")
         ):
             steering.send(answer)
+        if not agent.decide(str(event.action_id), approved):
+            self.ui.note(
+                "The call no longer waited (its time ran out), so it did not run."
+            )
 
     def _report_branch(self, agent: CodingAgent, thread_id: str, code: int) -> int:
         ui = self.ui
@@ -1481,6 +1584,9 @@ class CodeCommand:
         diff = agent.diff(thread_id)
         exported = state.diff_file(thread_id)
         applied = state.diff_file(thread_id, applied=True)
+        settled = settle_apply(root, applied)
+        if settled is not None:
+            ui.note(f"An earlier apply stopped half way: {settled}.")
         previous = applied if applied.is_file() else None
         if not diff.strip():
             ui.note("The workspace has no changes.")
@@ -1510,12 +1616,11 @@ class CodeCommand:
             )
             ui.note(f"Not applied ({reason}). The diff is at {exported}.")
             return code
-        refused = apply_diff(root, exported, previous)
+        refused = apply_diff(root, exported, previous, record=applied)
         if refused is not None:
             ui.note(f"Not applied: {refused}")
             ui.note(f"The checkout is unchanged; the diff is at {exported}.")
             return EXIT_FAILED
-        write_private(applied, diff)
         ui.note("Applied. Nothing was committed: review the change with `git diff`.")
         return code
 

@@ -799,6 +799,137 @@ def test_a_missing_key_is_a_usage_error(repo, deployment, cli):
     assert "ENTITIES_API_KEY" in cli.err
 
 
+def test_an_apply_becomes_the_record_in_one_step_and_a_refusal_leaves_no_note(
+    repo, tmp_path
+):
+    diffs = tmp_path / "diffs"
+    diffs.mkdir()
+    (diffs / "fix.diff").write_bytes(FIX)
+    (diffs / "both.diff").write_bytes(FIX + NOTES)
+    record = tmp_path / "state" / "thread.applied.diff"
+    leftovers = (code.journal_of(record), code.aside_of(record))
+
+    assert code.apply_diff(repo, diffs / "fix.diff", None, record=record) is None
+    assert record.read_bytes() == FIX and not any(p.exists() for p in leftovers)
+    assert oct(record.stat().st_mode & 0o777) == oct(0o600)
+    assert code.apply_diff(repo, diffs / "both.diff", record, record=record) is None
+    assert record.read_bytes() == FIX + NOTES and not any(p.exists() for p in leftovers)
+    assert (repo / "NOTES.md").read_text() == "add() adds.\n"
+    # A diff that does not apply: the record and the checkout stay as they were, no note.
+    (diffs / "clash.diff").write_bytes(
+        FIX.replace(b"-    return a - b", b"-    return 0")
+    )
+    refused = code.apply_diff(repo, diffs / "clash.diff", record, record=record)
+    assert refused is not None
+    assert record.read_bytes() == FIX + NOTES and not any(p.exists() for p in leftovers)
+    assert (repo / "NOTES.md").exists()
+    assert code.settle_apply(repo, record) is None
+    with pytest.raises(ValueError):
+        code.apply_diff(repo, diffs / "fix.diff", diffs / "both.diff", record=record)
+
+
+def test_an_apply_cut_short_at_any_step_is_settled_from_what_the_checkout_holds(
+    repo, tmp_path
+):
+    """Applying is safe to repeat after a crash: whichever step a crash cut short, the next
+    apply finds out from git what the checkout holds, and neither applies a diff twice nor
+    leaves a diff of the thread behind."""
+    diffs = tmp_path / "diffs"
+    diffs.mkdir()
+    fix, both = diffs / "fix.diff", diffs / "both.diff"
+    fix.write_bytes(FIX)
+    both.write_bytes(FIX + NOTES)
+    record = tmp_path / "state" / "thread.applied.diff"
+    journal, aside = code.journal_of(record), code.aside_of(record)
+    start = (repo / "calc.py").read_text()
+
+    def holds(*patches):
+        """The checkout holds exactly these diffs: calc.py fixed or not, NOTES.md or not."""
+        fixed = (repo / "calc.py").read_text() != start
+        return (fixed, (repo / "NOTES.md").exists()) == (
+            any(p in (fix, both) for p in patches),
+            both in patches,
+        )
+
+    def cut(recorded, noting, applied, *, set_aside=False):
+        """The state that a crash leaves: ``recorded`` (bytes or None) at the record or set
+        aside, the diff being applied noted, and the checkout holding ``applied``."""
+        for path in (record, journal, aside):
+            path.unlink(missing_ok=True)
+        git(repo, "checkout", "--", ".")
+        git(repo, "clean", "-fdq")
+        if recorded is not None:
+            code.write_private(aside if set_aside else record, recorded)
+        code.write_private(journal, noting.read_bytes())
+        if applied is not None:
+            git(repo, "apply", str(applied))
+
+    # The record's diff was not taken back yet: it still counts, even where the noted diff's
+    # changes are part of it.
+    cut(FIX + NOTES, fix, both)
+    assert code.settle_apply(repo, record) == "it had changed nothing"
+    assert record.read_bytes() == FIX + NOTES and not journal.exists() and holds(both)
+    # It was taken back, and the crash came before the record was set aside.
+    cut(FIX, both, None)
+    assert code.settle_apply(repo, record) == (
+        "it had taken back the diff applied before, so none counts as applied"
+    )
+    assert not record.exists() and not journal.exists()
+    assert code.apply_diff(repo, both, None, record=record) is None and holds(both)
+    # Set aside, the next diff not applied yet.
+    cut(FIX, both, None, set_aside=True)
+    assert code.settle_apply(repo, record).startswith("it had taken back")
+    assert not any(p.exists() for p in (record, journal, aside)) and holds()
+    # Set aside and the next diff applied, the crash before it became the record.
+    cut(FIX, both, both, set_aside=True)
+    assert code.settle_apply(repo, record) == "the diff it applied counts as applied"
+    assert record.read_bytes() == FIX + NOTES and not journal.exists()
+    assert not aside.exists() and holds(both)
+    # The next apply takes back what the checkout holds: nothing is left behind.
+    assert code.apply_diff(repo, fix, record, record=record) is None and holds(fix)
+    # The next diff did not apply, the one before was put back, and the crash came before
+    # it was the record again.
+    cut(FIX, both, fix, set_aside=True)
+    assert code.settle_apply(repo, record) == "it had changed nothing"
+    assert record.read_bytes() == FIX and not aside.exists() and holds(fix)
+    # Nothing applied before: the noted diff was applied, or not.
+    cut(None, both, both)
+    assert code.settle_apply(repo, record) == "the diff it applied counts as applied"
+    assert record.read_bytes() == FIX + NOTES and holds(both)
+    cut(None, both, None)
+    assert code.settle_apply(repo, record) == "it had changed nothing"
+    assert not record.exists() and not journal.exists() and holds()
+    # The files changed since: the record stays, and the next apply says why it refuses.
+    cut(FIX, both, None, set_aside=True)
+    (repo / "calc.py").write_text("def add(a, b):\n    return b + a  # mine\n")
+    assert code.settle_apply(repo, record) is None
+    assert record.read_bytes() == FIX and not aside.exists() and not journal.exists()
+    assert code.apply_diff(repo, both, record, record=record).startswith(
+        "the files that the last applied diff changed have changed"
+    )
+    # Only the set-aside record was left after a whole apply: it goes.
+    code.write_private(aside, FIX)
+    assert code.settle_apply(repo, record) is None and not aside.exists()
+
+
+def test_the_cli_settles_an_apply_cut_short_before_it_applies_the_next_diff(
+    repo, deployment, cli, tmp_path
+):
+    assert cli("fix it", "--model", "m", "--yes", cwd=repo) == 0
+    (record,) = (tmp_path / "home" / "diffs").glob("*.applied.diff")
+    # A crash after the fix was taken back and set aside, before the next diff was applied.
+    git(repo, "apply", "-R", str(record))
+    os.replace(record, code.aside_of(record))
+    code.write_private(code.journal_of(record), FIX + NOTES)
+    deployment.diffs = [FIX + NOTES]
+    assert cli("now write notes", "--continue", "--yes", cwd=repo) == 0, cli.err
+    assert "An earlier apply stopped half way: it had taken back" in cli.err
+    assert (repo / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+    assert (repo / "NOTES.md").read_text() == "add() adds.\n"
+    assert record.read_bytes() == FIX + NOTES
+    assert not code.journal_of(record).exists() and not code.aside_of(record).exists()
+
+
 def test_the_preview_works_on_copies_and_takes_back_the_diff_applied_before(
     repo, tmp_path
 ):
