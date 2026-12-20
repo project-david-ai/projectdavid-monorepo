@@ -10,9 +10,14 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Mapping
 
+from src.api.entities_api.outbound.private import (
+    PrivateOrigins,
+    PrivateOriginsError,
+    parse_private_origins,
+)
+
 from .cache import MAX_CACHE_MB
 from .policy import EgressConfigError, switch_from_env
-from .private import PrivateOrigins, PrivateOriginsError, parse_private_origins
 
 KIB = 1024
 MIB = 1024 * KIB

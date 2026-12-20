@@ -65,7 +65,7 @@ import errno, json, socket, struct, sys
 
 request = json.loads(sys.argv[1])
 sys.path.insert(0, request["core_root"])
-from src.api.entities_api.egress import wall
+from src.api.entities_api.outbound import wall
 
 REQUEST, ACK, EXCL, CREATE = 1, 4, 0x200, 0x400
 RTM_NEWLINK, RTM_NEWROUTE, IFF_UP, RTA_OIF = 16, 24, 1, 4

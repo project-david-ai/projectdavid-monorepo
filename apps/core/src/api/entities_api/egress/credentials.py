@@ -19,7 +19,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
-from .hosts import exact_name
+from src.api.entities_api.outbound.hosts import exact_name
 
 BEARER = "bearer"
 BASIC = "basic"

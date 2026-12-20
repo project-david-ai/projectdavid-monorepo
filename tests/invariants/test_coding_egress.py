@@ -67,21 +67,20 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from invariant_support import COMPOSE_SOURCES, every_compose_document
-from src.api.entities_api.egress import hosts as egress_hosts
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.egress import proxy as proxy_module
-from src.api.entities_api.egress import rules, wall
+from src.api.entities_api.egress import rules
 from src.api.entities_api.egress.ca import CAError, EgressCA, create_ca, ensure_ca
-from src.api.entities_api.egress.private import (
+from src.api.entities_api.egress.proxy import EgressProxy
+from src.api.entities_api.outbound import destinations
+from src.api.entities_api.outbound import hosts as egress_hosts
+from src.api.entities_api.outbound import wall
+from src.api.entities_api.outbound.destinations import Unresolved, public_destination
+from src.api.entities_api.outbound.private import (
     MAX_NETWORKS,
     PRIVATE_RANGES,
     PrivateOriginsError,
     parse_private_origins,
-)
-from src.api.entities_api.egress.proxy import (
-    EgressProxy,
-    Unresolved,
-    public_destination,
 )
 from src.api.entities_api.egress.settings import (
     DEFAULT_CA_CERT_FILE,
@@ -662,7 +661,7 @@ def test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again(
         return ["93.184.215.14"]
 
     monkeypatch.setattr(principle_vi, "resolve_addresses", addresses)
-    monkeypatch.setattr(proxy_module, "RESOLVE_SECONDS", 0.2)
+    monkeypatch.setattr(destinations, "RESOLVE_SECONDS", 0.2)
     deployed = start_proxy(resolve=public_destination)
     session = deployed.open()
     for host in ("pypi.org", "files.pythonhosted.org"):
@@ -867,7 +866,7 @@ def test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_fo
         return list(found)
 
     monkeypatch.setattr(principle_vi, "resolve_addresses", addresses)
-    monkeypatch.setattr(proxy_module, "RESOLVE_SECONDS", 0.2)
+    monkeypatch.setattr(destinations, "RESOLVE_SECONDS", 0.2)
     table = [
         (["10.20.0.5"], networks, "10.20.0.5"),
         (["fd12:3456::5", "10.20.0.6"], networks, "10.20.0.6"),  # IPv4 first
@@ -882,7 +881,7 @@ def test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_fo
     ]
     for found, given, pinned in table:
         answers["now"] = found
-        lookup = proxy_module.private_destination("pypi.internal.example", given)
+        lookup = destinations.private_destination("pypi.internal.example", given)
         if pinned is None:
             with pytest.raises(principle_vi.OutboundPolicyError):
                 asyncio.run(lookup)
@@ -896,11 +895,11 @@ def test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_fo
         answers["now"] = failed
         with pytest.raises(Unresolved):
             asyncio.run(
-                proxy_module.private_destination("pypi.internal.example", networks)
+                destinations.private_destination("pypi.internal.example", networks)
             )
     # The same through a proxy that resolves the operator's origins as a deployment does.
     deployed = start_proxy(private=parse_private_origins(PRIVATE_SETTING))
-    assert deployed.proxy.resolve_private is proxy_module.private_destination
+    assert deployed.proxy.resolve_private is destinations.private_destination
     session = deployed.open(
         hosts=LISTED + PRIVATE_NAMES, private=["pypi.internal.example"]
     )
@@ -955,8 +954,8 @@ def test_the_operators_ca_vouches_for_its_private_origins_and_never_for_another_
     assert (answer.status, answer.text) == (502, TEXT[rules.UNREACHABLE])
     # A deployment's context for its private origins: the public roots and the operator's CA,
     # verified for the host's name, from TLS 1.2.
-    public = proxy_module.upstream_context()
-    context = proxy_module.upstream_context(operator_pki.root)
+    public = destinations.upstream_context()
+    context = destinations.upstream_context(operator_pki.root)
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
     assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
     assert (
@@ -1889,7 +1888,7 @@ def test_the_proxy_excepts_exactly_its_private_origins_networks_and_reads_their_
     settings = proxy_settings_from_env(environ)
     asyncio.run(deployed_serve(settings, EgressCA(*pki.egress), operator_pki.root))
     assert made["private"] == parse_private_origins(PRIVATE_SETTING)
-    public = proxy_module.upstream_context().cert_store_stats()["x509_ca"]
+    public = destinations.upstream_context().cert_store_stats()["x509_ca"]
     assert made["private_upstream"].cert_store_stats()["x509_ca"] == public + 1
     made.clear()
     asyncio.run(deployed_serve(settings, EgressCA(*pki.egress)))
@@ -2336,6 +2335,8 @@ def test_the_proxy_creates_its_ca_once_and_never_replaces_it(tmp_path):
 EGRESS_SERVICE = "coding-egress"
 EGRESS_NETWORK = "coding_egress_network"
 EGRESS_SOURCE = "apps/core/src/api/entities_api/egress"
+#: The outbound planes' shared core (spec 017), which the proxy runs as well.
+OUTBOUND_SOURCE = "apps/core/src/api/entities_api/outbound"
 #: What the proxy needs as root before it drops to its user, and nothing more.
 EGRESS_CAPABILITIES = {"NET_ADMIN", "CHOWN", "SETUID", "SETGID"}
 
@@ -2505,7 +2506,8 @@ def test_every_compose_file_that_starts_the_sandbox_is_checked_and_no_other_runs
 def test_the_proxy_runs_from_the_api_image_with_only_its_pinned_libraries(code_root):
     allowed = {"h11", "cryptography", "certifi"}
     imported = set()
-    for path in sorted((code_root / EGRESS_SOURCE).glob("*.py")):
+    sources = [code_root / EGRESS_SOURCE, code_root / OUTBOUND_SOURCE]
+    for path in sorted(path for source in sources for path in source.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text("utf-8"))):
             if isinstance(node, ast.Import):
                 imported |= {alias.name.split(".")[0] for alias in node.names}

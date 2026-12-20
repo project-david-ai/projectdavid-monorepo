@@ -2,7 +2,7 @@
 
 It starts as root in a container of its own, reads the operator's CA for a GitHub Enterprise
 Server that has one (``host.py``), puts the egress proxy's network rules in place in its own
-namespace (``egress/wall.py``: no private, link-local or metadata address, with an exception for
+namespace (``outbound/wall.py``: no private, link-local or metadata address, with an exception for
 exactly the networks that the operator listed for a server), gives its two volumes to the
 unprivileged user, gives up every privilege and only then listens, on Unix sockets only. With
 git off (``CODING_GIT_ENABLED``) it serves nothing and waits. A setting or a rule that is not
@@ -18,7 +18,7 @@ import os
 import signal
 import sys
 
-from src.api.entities_api.egress.wall import (
+from src.api.entities_api.outbound.wall import (
     UNPRIVILEGED,
     WallError,
     drop_privileges,

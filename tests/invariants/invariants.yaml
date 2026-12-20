@@ -2319,19 +2319,19 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::tunnel_refusal
-      - apps/core/src/api/entities_api/egress/hosts.py::HostList
-      - apps/core/src/api/entities_api/egress/private.py::parse_private_origins
+      - apps/core/src/api/entities_api/outbound/hosts.py::HostList
+      - apps/core/src/api/entities_api/outbound/private.py::parse_private_origins
       - apps/core/src/api/entities_api/egress/policy.py::session_policy
-      - apps/core/src/api/entities_api/egress/proxy.py::public_destination
-      - apps/core/src/api/entities_api/egress/proxy.py::private_destination
+      - apps/core/src/api/entities_api/outbound/destinations.py::public_destination
+      - apps/core/src/api/entities_api/outbound/destinations.py::private_destination
       - apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_operator_destination
-      - apps/core/src/api/entities_api/egress/proxy.py::upstream_context
+      - apps/core/src/api/entities_api/outbound/destinations.py::upstream_context
       - apps/core/src/api/entities_api/egress/proxy.py::_pin
       - apps/core/src/api/entities_api/egress/proxy.py::_context
       - apps/core/src/api/entities_api/egress/ca.py::ensure_ca
-      - apps/core/src/api/entities_api/egress/wall.py::exception_networks
-      - apps/core/src/api/entities_api/egress/wall.py::install
-      - apps/core/src/api/entities_api/egress/wall.py::verify
+      - apps/core/src/api/entities_api/outbound/wall.py::exception_networks
+      - apps/core/src/api/entities_api/outbound/wall.py::install
+      - apps/core/src/api/entities_api/outbound/wall.py::verify
   - id: INV-COD-16
     kind: aggregate
     context: coding

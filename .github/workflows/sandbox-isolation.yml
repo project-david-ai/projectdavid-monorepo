@@ -33,6 +33,7 @@ on:
       - apps/core/src/api/sandbox/**
       - apps/core/src/api/entities_api/egress/**
       - apps/core/src/api/entities_api/gitproxy/**
+      - apps/core/src/api/entities_api/outbound/**
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**
@@ -48,6 +49,7 @@ on:
       - apps/core/src/api/sandbox/**
       - apps/core/src/api/entities_api/egress/**
       - apps/core/src/api/entities_api/gitproxy/**
+      - apps/core/src/api/entities_api/outbound/**
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
       - apps/core/tests/sandbox_isolation/**
       - apps/core/docker/sandbox/**

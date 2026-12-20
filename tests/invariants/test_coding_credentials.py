@@ -51,12 +51,12 @@ from invariant_support import principal
 from projectdavid_orm import Run
 from projectdavid_orm.projectdavid_orm.models import Credential
 from src.api.entities_api.egress import credentials as wire_rules
-from src.api.entities_api.egress import hosts as egress_hosts
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.egress import rules
 from src.api.entities_api.egress.ca import EgressCA, create_ca
 from src.api.entities_api.egress.proxy import EgressProxy, Unresolved
 from src.api.entities_api.egress.settings import EgressBounds
+from src.api.entities_api.outbound import hosts as egress_hosts
 from src.api.entities_api.services import coding_credentials, coding_egress, coding_tool
 from src.api.entities_api.services import outbound_network_policy as principle_vi
 

@@ -1,11 +1,12 @@
-"""The proxy's second wall and its privileges (spec 016, contracts/egress-and-abuse.md, 2).
+"""A plane's second wall and its privileges (spec 016, contracts/egress-and-abuse.md, 2).
 
-Principle VI's policy is the proxy's first wall: it checks every address before a connection.
-The second does not depend on the proxy's own code: before it serves anything, the proxy puts
-routing rules in its container's network namespace that refuse private, shared, link-local
-(the cloud's metadata service included), multicast and reserved destinations, checks that they
-refuse, and then gives up root, every capability and any way back to them. Loopback stays
-reachable: the container's resolver listens there.
+Every outbound plane uses it (spec 017, contracts/shared-core.md). Principle VI's policy is a
+plane's first wall: it checks every address before a connection. The second does not depend on
+the plane's own code: before it serves anything, the plane puts routing rules in its
+container's network namespace that refuse private, shared, link-local (the cloud's metadata
+service included), multicast and reserved destinations, checks that they refuse, and then gives
+up root, every capability and any way back to them. Loopback stays reachable: the container's
+resolver listens there.
 
 Rules are written with netlink directly (``ip rule add to <net> prohibit``), so the image needs
 no network tool. A rule is evaluated before the routing tables, so it also covers the network

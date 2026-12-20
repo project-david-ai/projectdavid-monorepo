@@ -40,7 +40,6 @@ from typing import Any, Iterable, Mapping, Optional
 from sqlalchemy import delete as sql_delete
 from sqlalchemy import select
 
-from src.api.entities_api.egress.hosts import exact_name
 from src.api.entities_api.gitproxy.host import (
     GITHUB_COM,
     GitHost,
@@ -48,6 +47,7 @@ from src.api.entities_api.gitproxy.host import (
     host_from_env,
     read_ca,
 )
+from src.api.entities_api.outbound.hosts import exact_name
 from src.api.entities_api.services import github_app
 from src.api.entities_api.services.github_app import (
     App,

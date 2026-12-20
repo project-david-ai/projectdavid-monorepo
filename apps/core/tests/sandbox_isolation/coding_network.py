@@ -406,7 +406,7 @@ print(json.dumps({name: answer.get("socket", "") for name, answer in answers.ite
 
 PROXY_SIDE = r"""
 import json, socket, time
-from src.api.entities_api.egress.wall import REFUSED_NETWORKS, refused, verify
+from src.api.entities_api.outbound.wall import REFUSED_NETWORKS, refused, verify
 status = dict(line.split(":", 1) for line in open("/proc/1/status") if ":" in line)
 result = {
     "uid": status["Uid"].split(),

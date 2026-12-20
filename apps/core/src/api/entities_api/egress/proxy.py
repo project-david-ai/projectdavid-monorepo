@@ -48,11 +48,19 @@ from typing import Any, Awaitable, Callable, Optional
 
 import h11
 
+from src.api.entities_api.outbound.destinations import (
+    Unresolved,
+    private_destination,
+    public_destination,
+    upstream_context,
+)
+from src.api.entities_api.outbound.hosts import HostList, exact_name, operator_entry
+from src.api.entities_api.outbound.private import IPNetwork, PrivateOrigins
+from src.api.entities_api.outbound.record import shown_host, shown_method
+
 from .ca import EgressCA
 from .cache import Capture, EgressCache, Hit, request_key
 from .credentials import MAX_DECLARED, SessionCredential, session_credential
-from .hosts import HostList, exact_name, operator_entry
-from .private import IPNetwork, PrivateOrigins
 from .rules import (
     ANSWERS,
     BUDGET,
@@ -89,11 +97,11 @@ HEAD_LIMIT = 64 * 1024
 READ_SIZE = 64 * 1024
 CONTROL_LIMIT = 1024 * 1024
 #: Seconds for a tunnel's first line, the guest's TLS handshake, a keep-alive gap between two
-#: requests, the name's resolution and the upstream's connection with its handshake.
+#: requests and the upstream's connection with its handshake (a name's resolution has its own,
+#: in the shared core's ``destinations.py``).
 HEAD_SECONDS = 30
 HANDSHAKE_SECONDS = 30
 IDLE_SECONDS = 120
-RESOLVE_SECONDS = 10
 CONNECT_SECONDS = 30
 CONTROL_SECONDS = 10
 #: The reason phrases of the proxy's own answers (section 7).
@@ -104,8 +112,6 @@ REASON_PHRASES = {
 }
 #: The most distinct (host, reason) pairs of refusals kept between two calls of a session.
 MAX_PENDING = 64
-#: The longest host and method that a log line or a fact line shows.
-MAX_SHOWN = 253
 
 # Never forwarded upstream: hop-by-hop headers, the authority (the tunnel's own), the framing
 # (made again from what was read) and cookies (section 3, step 4).
@@ -154,74 +160,6 @@ class _Cut(Exception):
         super().__init__(outcome)
         self.outcome = outcome
         self.status = status
-
-
-class Unresolved(Exception):
-    """The name did not resolve, or not in time: no address was found, so none was refused.
-    The host cannot be reached now, and the next request resolves the name again."""
-
-
-async def public_destination(host: str) -> str:
-    """Principle VI's policy: every address of the name is public; one is pinned. A lookup that
-    fails or does not end in time raises ``Unresolved``."""
-    from src.api.entities_api.services.outbound_network_policy import (
-        DestinationUnresolved,
-        resolve_public_destination,
-    )
-
-    try:
-        return await asyncio.wait_for(
-            resolve_public_destination(("https", host, 443)), RESOLVE_SECONDS
-        )
-    except (DestinationUnresolved, asyncio.TimeoutError):
-        raise Unresolved(host) from None
-
-
-async def private_destination(host: str, networks: tuple[IPNetwork, ...]) -> str:
-    """Principle VI for an operator's private origin: every address of the name lies in the
-    networks that the operator listed for it; one is pinned. A lookup that fails or does not end
-    in time raises ``Unresolved``, as for any name."""
-    from src.api.entities_api.services.outbound_network_policy import (
-        DestinationUnresolved,
-        resolve_operator_destination,
-    )
-
-    lookup = resolve_operator_destination(("https", host, 443), networks)
-    try:
-        return await asyncio.wait_for(lookup, RESOLVE_SECONDS)
-    except (asyncio.TimeoutError, DestinationUnresolved):
-        raise Unresolved(host) from None
-
-
-def upstream_context(operator_ca: bytes = b"") -> ssl.SSLContext:
-    """TLS to the allowed host, verified against public roots for the host's name; with
-    ``operator_ca``, the context for the operator's private origins, which trusts the operator's
-    own CA certificates as well."""
-    import certifi
-
-    context = ssl.create_default_context(cafile=certifi.where())
-    if operator_ca:
-        context.load_verify_locations(cadata=operator_ca.decode("ascii"))
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.set_alpn_protocols(["http/1.1"])
-    return context
-
-
-def shown_host(value: str) -> str:
-    """What a log line and a fact line may show of a host that the guest named."""
-    if exact_name(value):
-        return value
-    if (
-        value
-        and len(value) <= MAX_SHOWN
-        and all(c.isalnum() or c in ".:[]-" for c in value)
-    ):
-        return value  # an IP literal or a name with a port: shown as it was asked for
-    return "(not a host name)"
-
-
-def shown_method(value: str) -> str:
-    return value if value.isalpha() and len(value) <= 16 else "OTHER"
 
 
 @dataclass

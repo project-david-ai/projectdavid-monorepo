@@ -33,7 +33,7 @@ import ssl
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
-from src.api.entities_api.egress.private import (
+from src.api.entities_api.outbound.private import (
     MAX_NETWORKS_PER_ORIGIN,
     IPNetwork,
     origin_host,

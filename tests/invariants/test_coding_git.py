@@ -4259,7 +4259,7 @@ def test_core_trusts_the_operators_ca_for_a_server_and_public_roots_for_the_rest
 def test_a_server_on_the_operators_network_is_resolved_inside_its_listed_networks_only(
     monkeypatch,
 ):
-    from src.api.entities_api.egress import proxy as egress_proxy
+    from src.api.entities_api.outbound import destinations as egress_proxy
     from src.api.entities_api.gitproxy import proxy as git_proxy
     from src.api.entities_api.services import outbound_network_policy as principle_vi
 
@@ -4756,9 +4756,9 @@ def test_every_compose_file_that_starts_the_sandbox_is_checked_and_no_other_runs
 
 @pytest.mark.invariant("INV-COD-23")
 def test_the_git_proxy_imports_no_part_of_core_that_could_read_the_apps_key(code_root):
-    # The proxy runs from the API image with h11 alone of its own (the egress proxy's module,
-    # which it reuses, has its own pinned libraries) and imports nothing of Core but that
-    # module: not the settings, the database or the services where the app's key is read.
+    # The proxy runs from the API image with h11 alone of its own (the outbound planes' shared
+    # core, which it reuses, has its own pinned libraries) and imports nothing of Core but that
+    # core: not the settings, the database or the services where the app's key is read.
     imported, core = set(), set()
     for path in sorted((code_root / GIT_SOURCE).glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text("utf-8"))):
@@ -4774,7 +4774,7 @@ def test_the_git_proxy_imports_no_part_of_core_that_could_read_the_apps_key(code
     third_party = imported - set(sys.stdlib_module_names) - {"src"}
     assert third_party == {"h11"}, sorted(third_party)
     assert core and all(
-        name.startswith("src.api.entities_api.egress.") for name in core
+        name.startswith("src.api.entities_api.outbound.") for name in core
     ), core
     # The image's pins are read from the repository: the kill list's copies hold only code.
     pinned = (REPO_ROOT / "apps/core/api_reqs_hashed.txt").read_text("utf-8")
@@ -4785,8 +4785,8 @@ def test_the_git_proxy_imports_no_part_of_core_that_could_read_the_apps_key(code
 def test_the_git_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
     tmp_path, monkeypatch
 ):
-    from src.api.entities_api.egress import wall
     from src.api.entities_api.gitproxy import __main__ as entry
+    from src.api.entities_api.outbound import wall
     from src.api.entities_api.gitproxy.settings import proxy_settings_from_env
 
     environ = {

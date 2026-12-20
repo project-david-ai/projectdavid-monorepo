@@ -884,7 +884,7 @@ mutants:
 
   - id: M-COD15-04
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/proxy.py
+    file: apps/core/src/api/entities_api/outbound/destinations.py
     edits:
       - find: "        return await asyncio.wait_for(\n            resolve_public_destination((\"https\", host, 443)), RESOLVE_SECONDS\n        )\n"
         replace: "        from src.api.entities_api.services.outbound_network_policy import (\n            resolve_addresses,\n        )\n\n        return (await resolve_addresses(host, 443))[0]\n"
@@ -902,7 +902,7 @@ mutants:
 
   - id: M-COD15-06
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/proxy.py
+    file: apps/core/src/api/entities_api/outbound/destinations.py
     edits:
       - find: "    context = ssl.create_default_context(cafile=certifi.where())\n"
         replace: "    context = ssl.create_default_context(cafile=certifi.where())\n    context.check_hostname = False\n    context.verify_mode = ssl.CERT_NONE\n"
@@ -920,7 +920,7 @@ mutants:
 
   - id: M-COD15-08
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/wall.py
+    file: apps/core/src/api/entities_api/outbound/wall.py
     edits:
       - find: "    \"169.254.0.0/16\",\n"
         replace: ""
@@ -983,7 +983,7 @@ mutants:
 
   - id: M-COD15-15
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/proxy.py
+    file: apps/core/src/api/entities_api/outbound/destinations.py
     edits:
       - find: "    except (DestinationUnresolved, asyncio.TimeoutError):\n        raise Unresolved(host) from None\n"
         replace: "    except asyncio.TimeoutError:\n        raise Unresolved(host) from None\n"
@@ -992,7 +992,7 @@ mutants:
 
   - id: M-COD15-16
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/proxy.py
+    file: apps/core/src/api/entities_api/outbound/destinations.py
     edits:
       - find: "    except (DestinationUnresolved, asyncio.TimeoutError):\n        raise Unresolved(host) from None\n"
         replace: "    except DestinationUnresolved:\n        raise Unresolved(host) from None\n"
@@ -1010,7 +1010,7 @@ mutants:
 
   - id: M-COD15-18
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/private.py
+    file: apps/core/src/api/entities_api/outbound/private.py
     edits:
       - find: "        parsed.scheme != \"https\"\n        or parsed.username is not None\n"
         replace: "        parsed.username is not None\n"
@@ -1019,7 +1019,7 @@ mutants:
 
   - id: M-COD15-19
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/private.py
+    file: apps/core/src/api/entities_api/outbound/private.py
     edits:
       - find: "        or not exact_name(host)\n    ):\n        raise PrivateOriginsError(TEXT_ORIGIN)\n"
         replace: "    ):\n        raise PrivateOriginsError(TEXT_ORIGIN)\n"
@@ -1028,7 +1028,7 @@ mutants:
 
   - id: M-COD15-20
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/private.py
+    file: apps/core/src/api/entities_api/outbound/private.py
     edits:
       - find: "        network.version == allowed.version and network.subnet_of(allowed)  # type: ignore[arg-type]\n"
         replace: "        True\n"
@@ -1037,7 +1037,7 @@ mutants:
 
   - id: M-COD15-21
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/private.py
+    file: apps/core/src/api/entities_api/outbound/private.py
     edits:
       - find: "        network = ipaddress.ip_network(value, strict=True)\n"
         replace: "        network = ipaddress.ip_network(value, strict=False)\n"
@@ -1046,7 +1046,7 @@ mutants:
 
   - id: M-COD15-22
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/private.py
+    file: apps/core/src/api/entities_api/outbound/private.py
     edits:
       - find: "    if len(parsed.networks()) > MAX_NETWORKS:\n"
         replace: "    if False:\n"
@@ -1055,7 +1055,7 @@ mutants:
 
   - id: M-COD15-23
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/private.py
+    file: apps/core/src/api/entities_api/outbound/private.py
     edits:
       - find: "        if host in {listed for listed, _networks in origins}:\n"
         replace: "        if False:\n"
@@ -1119,7 +1119,7 @@ mutants:
 
   - id: M-COD15-30
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/proxy.py
+    file: apps/core/src/api/entities_api/outbound/destinations.py
     edits:
       - find: "    except (asyncio.TimeoutError, DestinationUnresolved):\n        raise Unresolved(host) from None\n"
         replace: "    except DestinationUnresolved:\n        raise Unresolved(host) from None\n"
@@ -1155,7 +1155,7 @@ mutants:
 
   - id: M-COD15-34
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/wall.py
+    file: apps/core/src/api/entities_api/outbound/wall.py
     edits:
       - find: "            net.version == allowed.version and net.subnet_of(allowed)  # type: ignore[arg-type]\n"
         replace: "            True\n"
@@ -1164,7 +1164,7 @@ mutants:
 
   - id: M-COD15-35
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/wall.py
+    file: apps/core/src/api/entities_api/outbound/wall.py
     edits:
       - find: "    if len(exceptions) > MAX_EXCEPTIONS:\n"
         replace: "    if False:\n"
@@ -1173,7 +1173,7 @@ mutants:
 
   - id: M-COD15-36
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/wall.py
+    file: apps/core/src/api/entities_api/outbound/wall.py
     edits:
       - find: "            if inside and not excepted(neighbour) and not refused(str(neighbour)):\n"
         replace: "            if False:\n"
@@ -1182,7 +1182,7 @@ mutants:
 
   - id: M-COD15-37
     invariant: INV-COD-15
-    file: apps/core/src/api/entities_api/egress/wall.py
+    file: apps/core/src/api/entities_api/outbound/wall.py
     edits:
       - find: "            if excepted(address):\n"
         replace: "            if True:\n"

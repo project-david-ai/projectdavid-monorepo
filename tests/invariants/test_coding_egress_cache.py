@@ -49,13 +49,13 @@ from src.api.entities_api.egress import rules
 from src.api.entities_api.egress.ca import EgressCA, create_ca
 from src.api.entities_api.egress.cache import EgressCache
 from src.api.entities_api.egress.policy import EgressConfigError
-from src.api.entities_api.egress.private import parse_private_origins
 from src.api.entities_api.egress.proxy import EgressProxy
 from src.api.entities_api.egress.settings import (
     EgressBounds,
     ProxySettings,
     proxy_settings_from_env,
 )
+from src.api.entities_api.outbound.private import parse_private_origins
 
 MIB = 1024 * 1024
 OWNER = "owner_cache_a"

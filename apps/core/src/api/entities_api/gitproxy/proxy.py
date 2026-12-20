@@ -40,13 +40,13 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 import h11
 
-from src.api.entities_api.egress.proxy import (
+from src.api.entities_api.outbound.destinations import (
     Unresolved,
     private_destination,
     public_destination,
-    shown_method,
     upstream_context,
 )
+from src.api.entities_api.outbound.record import shown_method
 
 from . import pack, rules
 from .host import GITHUB_COM, GitHost

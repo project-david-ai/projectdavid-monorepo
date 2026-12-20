@@ -24,7 +24,7 @@ from sqlalchemy import func
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.egress import credentials as wire_rules
 from src.api.entities_api.egress import policy as egress_policy
-from src.api.entities_api.egress.hosts import exact_name
+from src.api.entities_api.outbound.hosts import exact_name
 from src.api.entities_api.services import coding_egress
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,

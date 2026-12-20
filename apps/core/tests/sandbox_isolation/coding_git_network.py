@@ -83,7 +83,7 @@ print(data.decode().strip())
 #: Run in the proxy's container: its process, its wall and its resolver.
 PROXY_SIDE = r"""
 import json, socket, time
-from src.api.entities_api.egress.wall import refused, verify
+from src.api.entities_api.outbound.wall import refused, verify
 status = dict(line.split(":", 1) for line in open("/proc/1/status") if ":" in line)
 result = {
     "uid": status["Uid"].split(),

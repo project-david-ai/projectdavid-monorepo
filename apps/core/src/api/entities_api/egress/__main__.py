@@ -19,12 +19,20 @@ import signal
 import ssl
 import sys
 
+from src.api.entities_api.outbound.destinations import upstream_context
+from src.api.entities_api.outbound.wall import (
+    UNPRIVILEGED,
+    WallError,
+    drop_privileges,
+    install,
+    verify,
+)
+
 from .ca import CAError, EgressCA, ensure_ca
 from .cache import EgressCache
 from .policy import EgressConfigError
-from .proxy import EgressProxy, upstream_context
+from .proxy import EgressProxy
 from .settings import ProxySettings, proxy_settings_from_env
-from .wall import UNPRIVILEGED, WallError, drop_privileges, install, verify
 
 log = logging.getLogger("coding.egress")
 

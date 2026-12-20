@@ -17,9 +17,20 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
+from src.api.entities_api.outbound.hosts import (
+    DEFAULT_HOSTS,
+    HostList,
+    HostListError,
+    exact_name,
+    parse_entries,
+)
+from src.api.entities_api.outbound.private import (
+    PrivateOrigins,
+    PrivateOriginsError,
+    parse_private_origins,
+)
+
 from .credentials import MAX_DECLARED, MAX_STORED
-from .hosts import DEFAULT_HOSTS, HostList, HostListError, exact_name, parse_entries
-from .private import PrivateOrigins, PrivateOriginsError, parse_private_origins
 
 log = logging.getLogger(__name__)
 
