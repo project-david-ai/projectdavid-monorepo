@@ -477,3 +477,18 @@ that is T028.
 | The new image runs with the old container settings (the shell in the runtime); an image from before this change runs the code interpreter with the new settings but cannot start its shell | **Inferred** from the code of both images, not run |
 | Docker Engine before 28.0, rootless Docker, Docker Desktop, a network with IPv6 turned on (`enable_ipv6`) | **Not run** |
 | What a deployment with a compose file of its own runs | **Not verified** (T029 needs its operator) |
+
+## 10. The coding sessions' egress proxy (2026-12-19)
+
+Phase 2b of the coding agent ([016](../016-coding-agent/contracts/egress-and-abuse.md)) adds one
+service to every compose file that the platform ships, `coding-egress`, which runs Core's code from
+the API image on a network of its own, and gives the sandbox container one read-only mount of the
+proxy's sockets (`coding_egress:/run/coding-egress:ro`) and one listed name
+(`CODING_EGRESS_RUN_DIR`). The sandbox container stays on `sandbox_network` with nothing else; its
+one way out is those sockets, through which only HTTPS downloads from public addresses pass, for the
+coding sessions whose Run turns the allow-list on. Network is off until the operator turns it on.
+The exact change for a deployment with a compose file of its own, its read-only checks, the
+credentials (none to rotate) and the rollback are in
+[016 clients-and-self-hosting.md](../016-coding-agent/contracts/clients-and-self-hosting.md),
+section 4. An upgraded stack of the platform package needs the sandbox's mount by hand, because the
+launcher's reconciliation adds no item to a list of an existing service (016 research E45).

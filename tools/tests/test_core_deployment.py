@@ -28,7 +28,7 @@ resolver = load('resolve-core-release')
 MANIFEST = json.loads((ROOT / 'tools/deploy/core-1.74.1-bootstrap.json').read_text())
 DIGESTS = {s: MANIFEST['images'][host.REPO + s] for s in host.SERVICES}
 BASE = ''.join(f'  {s}:\n    image: {host.REPO}{s}:1.72.0\n' for s in host.SERVICES)
-BASE += '  ingestion-worker:\n    image: thanosprime/projectdavid-core-ingestion-worker:1.70\n'
+BASE += '  inference-worker:\n    image: thanosprime/projectdavid-core-inference-worker:1.70\n'
 
 
 class DeploymentTests(unittest.TestCase):
@@ -55,12 +55,12 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual((after.st_uid, after.st_gid), (before.st_uid, before.st_gid))
             self.assertEqual(list(Path(directory).iterdir()), [path])
 
-    def test_only_three_image_pins_change(self):
+    def test_only_four_image_pins_change(self):
         targets = host.refs('1.74.1', DIGESTS)
         result = host.replace_images(BASE, targets)
         for ref in targets.values():
             self.assertIn(ref, result)
-        self.assertIn('ingestion-worker:1.70', result)
+        self.assertIn('inference-worker:1.70', result)
         self.assertEqual(host.replace_images(result, targets), result)
 
     def test_reject_missing_or_duplicate_pin(self):
@@ -81,6 +81,32 @@ class DeploymentTests(unittest.TestCase):
             host.recreate('api')
             compose.assert_called_once_with('up', '-d', '--no-deps', '--pull', 'never',
                                             '--force-recreate', 'api', timeout=240)
+        with patch.object(host, 'compose') as compose:
+            host.recreate('ingestion-worker')
+            compose.assert_called_once_with('up', '-d', '--no-deps', '--pull', 'never',
+                                            '--force-recreate', 'ingestion-worker', timeout=900)
+
+    def test_healthy_checks_ingestion_worker_programs_and_port(self):
+        expected = {s: f'id-{s}' for s in host.SERVICES}
+        responses = [
+            '{"status": "healthy", "database": true}',
+            'ok',
+            'fastapi   RUNNING   pid 10, uptime 0:01:00',
+            '',
+            'document_worker   RUNNING   pid 20, uptime 0:01:00\nquery_worker   RUNNING   pid 21, uptime 0:01:00',
+            '',
+        ]
+        with (patch.object(host, 'live_id', side_effect=expected.__getitem__),
+              patch.object(host, 'container', side_effect=lambda s: f'cid-{s}'),
+              patch.object(host, 'run', side_effect=responses) as run_mock):
+            host.healthy(expected)
+        self.assertIn("('ingestion-worker',9011)", run_mock.call_args_list[-1].args[-1])
+        bad_responses = [*responses[:4], 'document_worker   RUNNING\nquery_worker   FATAL']
+        with (patch.object(host, 'live_id', side_effect=expected.__getitem__),
+              patch.object(host, 'container', side_effect=lambda s: f'cid-{s}'),
+              patch.object(host, 'run', side_effect=bad_responses)):
+            with self.assertRaisesRegex(RuntimeError, 'query_worker health failed'):
+                host.healthy(expected)
 
     def test_preflight_and_apply_fail_closed_on_migration_change(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -93,7 +119,7 @@ class DeploymentTests(unittest.TestCase):
                   patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
                   patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
                   patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
-                  patch.object(host, 'run', side_effect=['', '', '', 'oldhash', '', '', '', 'newhash', 'f2b7c91e4a63 (head)']),
+                  patch.object(host, 'run', side_effect=['', '', '', '', 'oldhash', '', '', '', '', 'newhash', 'f2b7c91e4a63 (head)']),
                   patch.object(host, 'recreate') as recreate):
                 with self.assertRaisesRegex(RuntimeError, 'Migration files or head changed'):
                     host.deploy('1.74.1', DIGESTS, apply=True)
@@ -109,7 +135,7 @@ class DeploymentTests(unittest.TestCase):
                 before = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
                 after = {'services': {s: {'image': ref} for s, ref in host.refs('1.74.1', DIGESTS).items()}}
                 old = {s: f'old-{s}' for s in host.SERVICES}
-                new = {**old, 'api': 'new-api', 'sandbox': 'new-sandbox'}
+                new = {**old, 'api': 'new-api', 'sandbox': 'new-sandbox', 'ingestion-worker': 'new-ingestion-worker'}
                 ids = {**{v['image']: old[s] for s, v in before['services'].items()},
                        **{v['image']: new[s] for s, v in after['services'].items()}}
                 calls = []
@@ -127,7 +153,7 @@ class DeploymentTests(unittest.TestCase):
                       patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
                       patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
                       patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
-                      patch.object(host, 'run', side_effect=['', '', '', 'hash', '', '', '', 'hash', 'f2b7c91e4a63 (head)']),
+                      patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash', 'f2b7c91e4a63 (head)']),
                       patch.object(host, 'recreate', side_effect=fake_recreate),
                       patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
                       patch.object(host, 'wait_healthy', side_effect=[RuntimeError('readiness'), None] if fail else None)):
@@ -135,11 +161,11 @@ class DeploymentTests(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, 'readiness'):
                             host.deploy('1.74.1', DIGESTS, apply=True)
                         self.assertEqual(base.read_text(), BASE)
-                        self.assertEqual(calls, ['sandbox', 'api', 'sandbox', 'api'])
+                        self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker', 'sandbox', 'api', 'ingestion-worker'])
                     else:
                         host.deploy('1.74.1', DIGESTS, apply=True)
                         self.assertEqual(base.read_text(), host.replace_images(BASE, host.refs('1.74.1', DIGESTS)))
-                        self.assertEqual(calls, ['sandbox', 'api'])
+                        self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker'])
 
     def test_manifest_binding(self):
         run = {'id': int(MANIFEST['run_id']), 'head_sha': 'a' * 40}
@@ -160,7 +186,10 @@ class DeploymentTests(unittest.TestCase):
 
     def test_ssm_document_accepts_no_shell_parameter(self):
         document = json.loads((ROOT / 'tools/deploy/core-ssm-document.json').read_text())
-        self.assertEqual(set(document['parameters']), {'Version', 'ApiDigest', 'RouterDigest', 'SandboxDigest'})
+        self.assertEqual(
+            set(document['parameters']),
+            {'Version', 'ApiDigest', 'RouterDigest', 'SandboxDigest', 'IngestionWorkerDigest'},
+        )
         for parameter in document['parameters'].values():
             self.assertNotRegex("1.2.3'; id; #", parameter['allowedPattern'])
         policy = json.loads((ROOT / 'tools/deploy/core-iam-policy.json').read_text())

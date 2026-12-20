@@ -29,6 +29,7 @@ from src.api.entities_api.orchestration.engine.inference_arbiter import Inferenc
 from src.api.entities_api.orchestration.engine.inference_provider_selector import (
     InferenceProviderSelector,
 )
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
 )
@@ -467,6 +468,13 @@ async def completions(
         effective_model = stream_request.model.strip()
         if not effective_model:
             raise HTTPException(status_code=422, detail="Inference model is required.")
+
+        # A coding Run needs a model that can call tools (spec 016, INV-COD-01): a chat-only
+        # route is refused before anything runs. Only a chat-only model costs the read.
+        if coding_tool.is_chat_only(effective_model) and (
+            coding_tool.load_run_declaration(run.id) is not None
+        ):
+            raise HTTPException(status_code=422, detail=coding_tool.TEXT_CHAT_ONLY)
 
     except HTTPException:
         raise

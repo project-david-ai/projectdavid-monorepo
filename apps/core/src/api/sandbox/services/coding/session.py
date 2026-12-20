@@ -1,0 +1,252 @@
+"""One coding session: a gVisor sandbox with the guest helper, for one attempt of one Run.
+
+The session's first process is the guest helper (``helper.py``), started by the isolation
+seam's session launch kind (gVisor only, INV-COD-02). The host speaks to it in JSON lines and
+bounds everything that comes back: a line, the output of a call and the time a call may take.
+Nothing the guest says is trusted, and the host never opens a path that the guest controls
+(INV-COD-03): what an edit replaced comes back as data.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from sandbox.services.isolation import Launched, terminate_process
+from sandbox.services.isolation.watchdog import process_tree
+
+from . import helper
+from .egress import guest_network_environment, relay_config
+from .environments import CodingEnvironment
+from .settings import CodingSettings
+
+# The texts given to the model (contracts/coding-tools.md, section 5).
+TEXT_IN_USE = "The workspace is in use by another run."
+TEXT_TOO_MANY = "Too many coding sessions are open for this account."
+TEXT_UNAVAILABLE = "The coding session is not available."
+TEXT_ENDED = "The coding session ended."
+TEXT_NO_UNDO = "There is no edit of this file to undo."
+TEXT_PLAN = helper.TEXT_PLAN
+TEXT_PARAMETER = helper.TEXT_PARAMETER
+
+#: The reasons a session closes (data-model.md, WorkspaceSession).
+CLOSE_REASONS = frozenset(
+    {
+        "run_ended",
+        "attempt_superseded",
+        "cancelled",
+        "erasure",
+        "idle",
+        "lifetime",
+        "limit",
+        "sandbox_error",
+        "network_changed",
+    }
+)
+#: How long the sandbox and the shell in it may take to come up.
+START_SECONDS = 60
+#: What a call may take beyond its own timeout before the host gives up on the guest.
+CALL_GRACE_SECONDS = 30
+HELPER_SOURCE = Path(helper.__file__).read_text(encoding="utf-8")
+GUEST_TMP = "/tmp"  # nosec B108 - the guest's own private tmpfs
+GUEST_HOME = "/tmp/home"  # nosec B108
+
+
+class SessionFailed(Exception):
+    """The sandbox or its helper failed; the session is closed with ``sandbox_error``."""
+
+
+def guest_environment(
+    environment: CodingEnvironment, *, network: bool = False
+) -> dict[str, str]:
+    """The whole environment of the guest: nothing of the host, no credential. A session with
+    network (phase 2b) also gets the proxy and CA variables, which point inside the guest.
+    """
+    values = {
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME": GUEST_HOME,
+        "TERM": "xterm",
+        "LANG": "C.UTF-8",
+        "PAGER": "cat",
+        "GIT_PAGER": "cat",
+        "PIP_NO_INPUT": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    if network:
+        values.update(guest_network_environment())
+    return values
+
+
+def helper_config(
+    environment: CodingEnvironment,
+    settings: CodingSettings,
+    mode: str,
+    *,
+    network: bool = False,
+) -> dict[str, Any]:
+    config: dict[str, Any] = {
+        "workspace": environment.workspace_path,
+        "mode": mode,
+        "tmp": GUEST_TMP,
+        "shell": environment.shell,
+        "env": guest_environment(environment, network=network),
+        "max_output_chars": settings.max_output_chars,
+        "no_output_seconds": settings.no_output_seconds,
+        "call_timeout_seconds": settings.call_timeout_seconds,
+        "max_call_timeout_seconds": settings.max_call_timeout_seconds,
+        "max_edit_bytes": settings.max_edit_bytes,
+    }
+    if network:
+        config["relay"] = relay_config()
+    return config
+
+
+def cpu_seconds(pid: int, proc_root: str = "/proc") -> float:
+    """CPU time of the sandbox's host processes, measured on the host (research E24)."""
+    ticks = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    total = 0
+    for member in process_tree(pid, proc_root):
+        try:
+            data = Path(proc_root, str(member), "stat").read_bytes()
+            fields = data.rsplit(b")", 1)[1].split()
+            # utime, stime, cutime, cstime: fields 14 to 17 of stat(5).
+            total += sum(int(value) for value in fields[11:15])
+        except (OSError, IndexError, ValueError):
+            continue
+    return total / ticks
+
+
+class HelperChannel:
+    """JSON lines to and from the guest helper, with a bound on every line and call."""
+
+    def __init__(self, process: Any):
+        self.process = process
+        self.next_id = 0
+
+    async def _write(self, data: bytes) -> None:
+        stdin = self.process.stdin
+        if stdin is None:
+            raise SessionFailed("no input")
+        try:
+            stdin.write(data)
+            await stdin.drain()
+        except (ConnectionError, RuntimeError, OSError) as error:
+            raise SessionFailed("input") from error
+
+    async def _read(self, deadline: float) -> dict[str, Any]:
+        stdout = self.process.stdout
+        remaining = deadline - time.monotonic()
+        if stdout is None or remaining <= 0:
+            raise SessionFailed("timeout")
+        try:
+            line = await asyncio.wait_for(stdout.readline(), timeout=remaining)
+        except asyncio.TimeoutError as error:
+            raise SessionFailed("timeout") from error
+        except (ValueError, asyncio.LimitOverrunError) as error:
+            raise SessionFailed("line") from error
+        if not line:
+            raise SessionFailed("closed")
+        try:
+            message = json.loads(line)
+        except ValueError as error:
+            raise SessionFailed("message") from error
+        if not isinstance(message, dict):
+            raise SessionFailed("message")
+        return message
+
+    async def start(self, config: dict[str, Any]) -> None:
+        await self._write(helper.bootstrap_message(HELPER_SOURCE, config))
+        deadline = time.monotonic() + START_SECONDS
+        message = await self._read(deadline)
+        if message.get("type") != "ready":
+            raise SessionFailed("start")
+
+    async def call(
+        self,
+        request: dict[str, Any],
+        *,
+        timeout: float,
+        limit: int,
+        on_output: Callable[[str], Awaitable[None]] | None = None,
+    ) -> dict[str, Any]:
+        self.next_id += 1
+        ident = self.next_id
+        payload = dict(request, id=ident)
+        await self._write(
+            (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+        )
+        deadline = time.monotonic() + timeout + CALL_GRACE_SECONDS
+        streamed = 0
+        while True:
+            message = await self._read(deadline)
+            if message.get("id") != ident:
+                continue
+            kind = message.get("type")
+            if kind == "output":
+                data = message.get("data")
+                if not isinstance(data, str) or streamed >= limit:
+                    continue
+                data = data[: limit - streamed]
+                streamed += len(data)
+                if on_output is not None and data:
+                    await on_output(data)
+            elif kind == "result":
+                return message
+
+
+@dataclass
+class CodingSession:
+    owner_id: str
+    thread_id: str
+    run_id: str
+    attempt_id: str
+    mode: str
+    environment: str
+    workspace_dir: str
+    launched: Launched
+    channel: HelperChannel
+    opened_at: float = field(default_factory=time.monotonic)
+    last_call_at: float = field(default_factory=time.monotonic)
+    #: ``none``, ``allowlist`` (its socket is open) or ``unavailable`` (the Run asks for
+    #: network and the proxy could not open the socket): phase 2b.
+    network: str = "none"
+    egress_id: str | None = None
+    #: The EgressPolicy that the session was opened under: a later admission that gives
+    #: another one closes the session (``network_changed``) before its call runs.
+    policy: tuple[str, tuple[str, ...]] = ("none", ())
+    calls: int = 0
+    cpu_seconds: float = 0.0
+    closed_reason: str | None = None
+    watchdog: Any = None
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    @property
+    def alive(self) -> bool:
+        return (
+            self.closed_reason is None
+            and getattr(self.launched.process, "returncode", None) is None
+        )
+
+    def measure_cpu(self) -> float:
+        pid = self.launched.accounting_pid
+        if pid:
+            self.cpu_seconds = max(self.cpu_seconds, cpu_seconds(pid))
+        return self.cpu_seconds
+
+    async def kill(self) -> None:
+        """Every process of the sandbox, then the runtime's own state."""
+        if self.watchdog is not None:
+            await self.watchdog.stop()
+        process = self.launched.process
+        terminate_process(process)
+        try:
+            await asyncio.wait_for(process.wait(), timeout=15)
+        except (asyncio.TimeoutError, ProcessLookupError):
+            pass
+        if self.launched.cleanup is not None:
+            await self.launched.cleanup()

@@ -12,6 +12,7 @@ from src.api.entities_api.dependencies import (
     get_protected_service_key,
 )
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.assistants_service import (
     AssistantService,
     SummaryFilters,
@@ -36,6 +37,12 @@ def create_assistant(
     )
     # A tenant's function may not take the name of an orchestration tool (INV-AUT-13).
     reject_reserved_function_names(assistant.tools)
+    # The coding tool needs Agent Mode and an explicit mode (spec 016, INV-COD-01).
+    refusal = coding_tool.declaration_refusal(
+        assistant.tools, agent_mode=assistant.agent_mode, owner_id=auth_key.user_id
+    )
+    if refusal is not None:
+        raise HTTPException(status_code=422, detail=refusal)
     service = AssistantService()
     try:
         return service.create_assistant(assistant, user_id=auth_key.user_id)

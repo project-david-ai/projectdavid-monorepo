@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Message, Thread, User
+from src.api.entities_api.services import coding_workspaces
 from src.api.entities_api.utilities.cache_utils import get_sync_message_cache
 
 logging_utility = LoggingUtility()
@@ -142,10 +143,15 @@ class ThreadService:
                 self._assert_owner(db_thread, user_id)
 
                 # 1. DB Cleanup
+                owner_id = db_thread.owner_id
                 db.query(Message).filter(Message.thread_id == thread_id).delete()
                 db_thread.participants = []
                 db.delete(db_thread)
                 db.commit()
+
+                # The thread's coding workspace goes with it, without waiting; one that a
+                # session still works on is removed by its retention (spec 016).
+                coding_workspaces.delete_after_thread(owner_id, thread_id)
 
                 # 2. Cache Invalidation
                 try:

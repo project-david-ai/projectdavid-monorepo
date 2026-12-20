@@ -22,9 +22,12 @@ import asyncio
 import importlib
 import json
 import re
+from types import SimpleNamespace
 
+import httpx
 import pytest
 
+from src.api.entities_api.clients import ollama_client
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 from src.api.entities_api.clients.vllm_raw_stream import VLLMRawStream, render_prompt
 from src.api.entities_api.orchestration.engine.orchestrator_core import (
@@ -165,9 +168,17 @@ def test_the_route_sends_a_clients_tool_exchange_to_a_local_model(base_url):
         "model": "vllm/Qwen/Qwen3-8B",
         "messages": [
             {"role": "user", "content": "Weather in Paris and London?"},
-            {"role": "assistant", "content": None, "tool_calls": [_call("c1", "Paris")]},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [_call("c1", "Paris")],
+            },
             {"role": "tool", "tool_call_id": "c1", "content": '{"temp_c": 18}'},
-            {"role": "assistant", "content": None, "tool_calls": [_call("c2", "London")]},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [_call("c2", "London")],
+            },
             {"role": "tool", "tool_call_id": "c2", "content": '{"temp_c": 11}'},
         ],
         "tools": [
@@ -184,6 +195,132 @@ def test_the_route_sends_a_clients_tool_exchange_to_a_local_model(base_url):
     prompt = _local_prompt(body, base_url)
 
     _assert_exchange_is_visible(prompt)
+
+
+def _capture_ollama(monkeypatch) -> list:
+    """Ollama's /api/chat behind the real client code: only the HTTP request is captured."""
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        done = {"message": {"role": "assistant", "content": "ok"}, "done": True}
+        return httpx.Response(200, content=(json.dumps(done) + "\n").encode())
+
+    def client(**kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(ollama_client, "httpx", SimpleNamespace(AsyncClient=client))
+    return sent
+
+
+def _post_to_ollama(messages: list) -> None:
+    async def drain():
+        stream = ollama_client.OllamaNativeStream()
+        async for _ in stream._stream_ollama_raw(
+            messages, "qwen3:8b", max_tokens=64, base_url="http://ollama.invalid:11434"
+        ):
+            pass
+
+    asyncio.run(drain())
+
+
+def _route_history(body: dict) -> list:
+    service = importlib.import_module(SERVICE)
+    return service.parse_request(json.dumps(body).encode()).text_messages()
+
+
+ROUTE_EXCHANGE = {
+    "model": "ollama/qwen3:8b",
+    "messages": [
+        {"role": "user", "content": "Weather in Paris and London?"},
+        {"role": "assistant", "content": None, "tool_calls": [_call("c1", "Paris")]},
+        {"role": "tool", "tool_call_id": "c1", "content": '{"temp_c": 18}'},
+        {"role": "assistant", "content": None, "tool_calls": [_call("c2", "London")]},
+        {"role": "tool", "tool_call_id": "c2", "content": '{"temp_c": 11}'},
+    ],
+}
+
+
+@pytest.mark.invariant("PI-17")
+@pytest.mark.parametrize("source", ["route", "run-path"])
+def test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named(
+    source, monkeypatch
+):
+    # GAP-51 (closed): Ollama's chat API takes a call's arguments only as a JSON object and
+    # refused the whole request when they came as the string that OpenAI clients and Core's
+    # saved history carry, so the turn after any tool call failed. The route's local source and
+    # the Run path's Ollama worker share the client that now sends the exchange in Ollama's own
+    # shape: each call with its id, name and arguments as an object, each result named after the
+    # tool of the call it answers, as Ollama's own OpenAI-compatible endpoint sends it.
+    if source == "route":
+        history = _route_history(ROUTE_EXCHANGE)
+    else:
+        history = ContextMixin._normalize_roles(SAVED_HISTORY)
+
+    sent = _capture_ollama(monkeypatch)
+    _post_to_ollama(history)
+
+    (body,) = sent
+    turns = [m for m in body["messages"] if m["role"] in ("assistant", "tool")]
+    assert [(m["role"], m.get("tool_calls"), m.get("tool_name")) for m in turns] == [
+        (
+            "assistant",
+            [
+                {
+                    "id": "c1",
+                    "function": {"name": "get_weather", "arguments": {"city": "Paris"}},
+                }
+            ],
+            None,
+        ),
+        ("tool", None, "get_weather"),
+        (
+            "assistant",
+            [
+                {
+                    "id": "c2",
+                    "function": {
+                        "name": "get_weather",
+                        "arguments": {"city": "London"},
+                    },
+                }
+            ],
+            None,
+        ),
+        ("tool", None, "get_weather"),
+    ]
+    assert [m["tool_call_id"] for m in turns if m["role"] == "tool"] == ["c1", "c2"]
+    assert [m["content"] for m in turns if m["role"] == "tool"] == [
+        '{"temp_c": 18}',
+        '{"temp_c": 11}',
+    ]
+
+
+@pytest.mark.invariant("PI-17")
+@pytest.mark.parametrize("arguments", ["not json", "[1, 2]", '"text"'])
+def test_arguments_that_ollama_cannot_read_are_never_sent(arguments, monkeypatch):
+    # Ollama's own OpenAI-compatible endpoint refuses such a call ("invalid tool call
+    # arguments"); the client refuses it before any request, and the route answers 400 naming
+    # `messages` (INV-INF-11), never a call with arguments that were dropped or made up.
+    history = [
+        {"role": "user", "content": "Weather?"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": "get_weather", "arguments": arguments},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": "error"},
+    ]
+    sent = _capture_ollama(monkeypatch)
+    with pytest.raises(ollama_client.OllamaHistoryError):
+        _post_to_ollama(history)
+    assert sent == []
 
 
 async def _normalised(text: str, size: int) -> list:

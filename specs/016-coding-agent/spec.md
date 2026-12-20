@@ -4,20 +4,26 @@
 
 **Created**: 2026-12-17
 
-**Status**: Approved, design only. Nothing in this folder is built. This change adds the design and
-nothing else: no code, route, setting or image, and no change to the constitution, the invariant
-catalogue, the tests or the kill list. The rules that the design needs are written as proposed
-invariants and two proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md).
-Each becomes a catalogued invariant, with its tests and required mutants, in the change that builds
-its phase (principle VIII), and the constitution amendment that the design needs (principles IX and
-VI) is proposed in [plan.md](plan.md), applied in two steps by the two pull requests of phase 2. The
-decisions that belong to the maintainer are M1 to M16 in [research.md](research.md); M4, network for
-sessions, was decided on 2026-12-17: an allow-list (research D17). M15 (a self-hosted route may also
-serve the open models the deployment runs itself) and M16 (an ACP mode of the CLI for editors) were
-decided the same day (research D31, D35). The review of this design approved it and its phased
-plan on 2026-12-17: it accepted M2, M3, the open parts of M4, M7, M10 and M14 as proposed, and the
-maintainer provides the model data of M8; M1, M5, M6, M9 and M11 to M13 stay open (research,
-section 7).
+**Status**: Approved on 2026-12-17. Phase 1 (the route) is built and merged into `dev` (2026-12-18);
+phase 2a (coding tools in gVisor sessions, no network) and phase 2b (an allow-listed network through
+the platform's egress proxy) are built by one pull request, which carries constitution 2.0.0 and
+3.0.0 and was merged into `dev` on 2026-12-19; phase 2c (pushes from sessions through a git proxy of
+the platform, decided on 2026-12-19), phases 3 and 4 and the later phases are design. The design
+changes themselves added no code, route, setting or image. The rules that the design needs are
+written as proposed invariants and two proposed gaps in
+[contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes a catalogued
+invariant, with its tests and required mutants, in the change that builds its phase (principle
+VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2a's and phase 2b's
+in the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
+amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
+phase 2: step 1 is version 2.0.0, step 2 version 3.0.0, and step 3, proposed for phase 2c, would be
+version 4.0.0. The decisions that belong to the maintainer are M1 to M19 in
+[research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
+(research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
+and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
+review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
+parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
+M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M19, added since, are open too.
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -36,6 +42,11 @@ attacks on other hosts, data exfiltration) is in [contracts/egress-and-abuse.md]
 Also added on 2026-12-17: client apps (a terminal CLI, a UI, an IDE) and self-hosted deployments,
 which reach the same coding agent through the SDK and whose route can also serve the open models
 they run themselves ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)).
+Revised on 2026-12-19: a coding session may push its work to the repository that its workspace was
+created from, as Claude Code's cloud sessions do, through a git proxy of the platform that holds
+the credential outside the session, to one branch that the platform names, created or
+fast-forwarded only ([contracts/git-push.md](contracts/git-push.md)); this supersedes the rule that
+results are only exported (research D18, D49).
 
 What exists, verified on `dev` at `cb63f42` (each fact with its source and a command that reproduces
 it in [research.md](research.md), section 2):
@@ -60,15 +71,17 @@ it in [research.md](research.md), section 2):
   resolver and the web reader use it. A coding session's requests can pass the same policy at a
   proxy.
 
-This context specifies the coding agent in four phases, the second in two pull requests, and a
-reference CLI as a later phase. Its proposed rules are `INV-COD-01` to `INV-COD-18` for the new
-context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `accounting`
+This context specifies the coding agent in four phases, the second in three pull requests (2a, 2b
+and 2c), and a reference CLI as a later phase. Its proposed rules are `INV-COD-01` to `INV-COD-24`
+for the new context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
 ([010](../010-training/spec.md)) and the process invariant `PI-16`, with two proposed gaps: `PG-01`
 for the legacy truncation and `PG-02` for fine-tuned models, which Core's inference path resolves
-without checking their owner. The ids are proposals: the catalogue gives the next free number
-of each context when a rule is catalogued.
+without checking their owner. The catalogued rules keep the proposed ids: phase 1's, phase 2a's
+`INV-COD-01` to `INV-COD-11`, `INV-COD-18` and `PI-16`, and phase 2b's `INV-COD-14` to
+`INV-COD-17`; `INV-COD-12` and `INV-COD-13` stay with phase 3 (research D40), and phase 2c's
+`INV-COD-19` to `INV-COD-24` are proposed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -87,7 +100,8 @@ which phase 4 runs the open-source baseline on the same model.
 **Independent Test** (planned, phase 1): a contract test drives the route with the official OpenAI
 Python client over a scripted managed provider, streamed and not streamed, through a three-turn
 tool-calling exchange; a second test replays the request shape that OpenHands sends (text as a list
-of parts, `tool_choice`, `stream_options`).
+of parts, `tool_choice`, `stream_options`, and the `prompt_cache_key` that it sends with every
+request, research O23).
 
 **Acceptance Scenarios**:
 
@@ -298,9 +312,11 @@ and an operator cannot prepare an environment for every project; but a session w
 would let any owner with credit mine, attack other hosts, or have their own code carried out by
 injected text.
 
-**Independent Test** (planned, phase 2b): the proxy's decisions over a table of requests, offline,
-and a real session with network on that installs a package and clones a repository while every
-probe of [contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8, fails.
+**Independent Test** (phase 2b, built): the proxy's decisions over a table of requests, offline
+(`tests/invariants/test_coding_egress.py`), the session's path in real gVisor with a stand-in proxy,
+and, on a real engine with the real internet (CI job `image`), a session that downloads a package
+and clones a repository through the stack's proxy while every probe of
+[contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 8, fails.
 
 **Acceptance Scenarios**:
 
@@ -416,6 +432,52 @@ checkout unchanged, and no commit or push is ever made.
 
 ---
 
+### User Story 12 - A coding session pushes its work to its own branch of the owner's repository, and nowhere else (Priority: P2, phase 2c)
+
+An owner links their GitHub account once, installs the operator's GitHub App on a repository and
+creates a thread's workspace from that repository. Their coding Assistant declares
+`"git": "push"`. The model commits its work and runs `git push`, which creates or fast-forwards the
+session's own branch (`projectdavid/<name>` by default) on GitHub, and the owner reviews the branch
+and opens a pull request from it. The session never holds a credential, and cannot push to another
+repository or branch, delete or rewrite a branch, or push a tag.
+
+**Why this priority**: a diff that the owner downloads and applies by hand is a step that coding
+agents on a git host usually spare their users; but a session that held a token for the owner's
+repositories would let injected text push wherever the token reaches, delete branches or rewrite
+history, which is why pushes waited for a design that keeps the credential outside the session
+(research D18, D49). The export of phase 2a stays for every other case.
+
+**Independent Test** (planned, phase 2c): over a stand-in git host behind the stack's git proxy, a
+workspace is cloned, a scripted Run commits and pushes a new branch and then a fast-forward; a
+deletion, a tag, another branch, a forced update and a push to another repository are refused with
+git's own report and leave the host's refs unchanged; a canary token is found nowhere in the guest,
+the sandbox service, the logs, the ledger or the frames.
+
+**Acceptance Scenarios**:
+
+1. **Given** a linked account that can read a repository on which the operator's app is installed,
+   **When** the owner creates a workspace from it, **Then** the workspace is a clone with the
+   session's branch checked out, and its binding names the repository, the branch and the commit it
+   started from; a repository that does not exist, lacks the app or that the account cannot read
+   gets one fixed text, whatever the reason (INV-COD-22).
+2. **Given** a Run whose snapshot declares `git` `push` and an account that can write the
+   repository, **When** the model commits and runs `git push`, **Then** the push creates or
+   fast-forwards the session's branch through the git proxy, and the call's `coding_result` frame
+   and a `coding_push_finished` event record it (INV-COD-19, INV-COD-21, INV-COD-24).
+3. **Given** the same session, **When** the model pushes a tag, another branch, a deletion or a
+   forced update, or pushes to another repository, **Then** it is refused before any of it reaches
+   the host, and git prints the reason (INV-COD-20, INV-COD-21).
+4. **Given** any session, **When** code in it reads its environment, its files or its memory,
+   **Then** it finds no credential, and a token pasted into a prompt cannot push through the egress
+   proxy either (INV-COD-16, INV-COD-19, INV-COD-23).
+5. **Given** an owner whose write access on GitHub was removed, **When** the session's token is
+   next replaced (at most 30 minutes after it was minted, at the next call), **Then** no token is
+   minted and the session can no longer push (INV-COD-23).
+6. **Given** a declaration without `git`, or the operator's switch off, **When** a session starts,
+   **Then** it has no git socket, and nothing in the Run can turn git on (INV-COD-19).
+
+---
+
 ### Edge Cases
 
 - A client disconnects in the middle of a streamed completion: the call is not cut short. It runs
@@ -437,7 +499,9 @@ checkout unchanged, and no commit or push is ever made.
 - A coding Assistant leaves its maximum completion tokens on Auto: coding Runs use the model's
   completion cap (16,384 for Qwen3 Coder Next), not 2,048 (FR-021).
 - The model's reply is cut by its completion budget in the middle of a tool call: the call is not
-  executed, and the model is told to make the change in smaller steps (INV-COD-11).
+  executed, and the model is told to make the change in smaller steps (INV-COD-11). As built in
+  phase 2a, a stream with strict native tool calls (the managed transport's native-only workers)
+  refuses such a reply itself and the Run fails before any call runs (research E42, tasks T055).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
   and says that the command is still running; the model may send input, send `C-c`, or read more.
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
@@ -447,9 +511,10 @@ checkout unchanged, and no commit or push is ever made.
 - The owner's account enters erasure while a session is live: the next admission check fails, the
   session closes, and the workspace is deleted by the erasure process (principle II).
 - A repository, a downloaded package or a fetched page contains text that tries to steer the model:
-  the session has no platform credential; with network on, the text cannot add a host, upload, push
-  or send a credential; and the result reaches the owner only as a diff that they review
-  (research.md, R5).
+  the session has no credential; with network on, the text cannot add a host, upload or send a
+  credential; without git it cannot push, and with git (phase 2c) it can push only to the session's
+  own branch of the bound repository, as a creation or a fast-forward; the result reaches the owner
+  as a diff or a branch that they review (research.md, R5 and R17).
 - A tool ignores the proxy variables: it gets no connection at all, because the guest has no network
   interface, never a direct one.
 - A package's install script reaches for a host off the list: the request is refused and the
@@ -476,6 +541,21 @@ checkout unchanged, and no commit or push is ever made.
   runs as plain chat (INV-COD-01).
 - A coding Run uses a model with no known window: condensation takes
   `CODING_DEFAULT_CONTEXT_WINDOW` (32,768 tokens).
+- A person pushes to the session's branch while the session works (phase 2c): the session's next
+  push is not a fast-forward and is refused, and git tells the model to fetch and merge; nothing of
+  the person's work is lost (INV-COD-21).
+- A push adds or changes a workflow file (phase 2c): GitHub refuses it, because the session's token
+  never has the `workflows` permission, and git prints GitHub's reason (research D55).
+- The bound repository is renamed or transferred (phase 2c): the binding keeps the repository's id
+  and the name that the session's git configuration uses; each new token's answer gives the current
+  full name, to which the git proxy sends; if the app or the account has lost access, the session's
+  git becomes unavailable.
+- The owner deletes their link, or loses access, during a session (phase 2c): Core closes the
+  session's git socket at once when the link goes, and at the next replacement of its token when
+  the access goes; the token is revoked and the next call closes the session with `git_changed`.
+- A repository with submodules or Git LFS files (phase 2c): the git proxy serves the bound
+  repository only, so a submodule elsewhere is fetched through the egress proxy when network is on
+  and the submodule is public, and LFS objects are not fetched; their pointer files stay.
 
 ## Requirements *(mandatory)*
 
@@ -560,12 +640,17 @@ Phase 2 (coding tools):
   tool, operation, outcome, exit code, sizes and durations, and never the command, a path, file
   content or output. Proposed invariant: INV-COD-10.
 - **FR-020** (cut-off calls): A tool call in a reply that ended because of its completion budget
-  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11.
+  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. As built
+  in phase 2a, the fixed text does not reach the model on a stream with strict native tool calls,
+  where the Run fails instead (research E42, tasks T055).
 - **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
   the model's completion cap. No invariant: a test of the request options (tasks.md).
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
-  baseline or as an archive, stored as a file of the owner through the Files service; the platform
-  MUST hold no git credential and push nothing. Covered by INV-COD-03 and INV-COD-04.
+  baseline or as an archive, stored as a file of the owner through the Files service. Covered by
+  INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as
+  `workspace-<thread id>.diff.txt`, because the Files service takes no `.diff` (research E40). As
+  built in phases 2a and 2b the platform holds no git credential and pushes nothing; from phase 2c
+  a session pushes only as FR-039 to FR-046 allow (research D49, which supersedes D18).
 
 Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
 
@@ -585,13 +670,56 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
 - **FR-026** (downloads only, no credential): The proxy MUST allow only `GET`, `HEAD` and a git fetch
   negotiation with a bounded body; it MUST refuse a push, any other method or body, a protocol
   upgrade, a `Host` that differs from the tunnel's name and any credential header from the guest;
-  it MUST add no credential. Proposed invariant: INV-COD-16.
+  it MUST add no credential. A push leaves a session only through the git proxy of phase 2c
+  (FR-042). Proposed invariant: INV-COD-16.
 - **FR-027** (bounds and record): A session's requests per minute, open connections, bytes each way
   and time per request MUST be bounded by default; every proxied request MUST be logged with its
   session, owner hash, host, method, status and sizes, and never a path, query, header value or
   body; the session's closing event MUST hold its totals and its CPU seconds; the operator MUST be
   able to withdraw network from one owner and from every session at once. Proposed invariant:
   INV-COD-17.
+
+Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed on 2026-12-19):
+
+- **FR-039** (link): An owner MUST be able to link one GitHub account, proved by GitHub's own
+  sign-in for the operator's app and completed only in a request of the same owner with a state
+  issued to that owner, used once and unexpired, and with that state's PKCE verifier; Core MUST keep
+  the account's id and login and no token of the user. Proposed invariant: INV-COD-22.
+- **FR-040** (repository): An owner MUST be able to create a thread's workspace from a repository
+  that their linked account can read and on which the operator's app is installed, cloned in a
+  sandbox; the workspace MUST be bound to that repository and to one branch that the platform names
+  (the operator's prefix and the owner's name for it) and that is not the repository's default
+  branch; only the owner, through Core, binds or rebinds, and a binding MUST be deleted with its
+  workspace. Proposed invariant: INV-COD-22.
+- **FR-041** (level): A session MUST reach its repository with a credential only when its Run's
+  snapshot declares `git` `fetch` or `push` (either in build mode only), the operator's switch is on
+  and the owner is permitted; nothing during a Run changes the level, and a live session whose
+  level, link or binding changed MUST close before its next call. Proposed invariant: INV-COD-19.
+- **FR-042** (path): A session's git traffic with a credential MUST go only through the platform's
+  git proxy, by a socket that Core opened for that session and that is mounted alone; no credential
+  MUST reach the guest, the sandbox service or the admission answer. Proposed invariant:
+  INV-COD-19.
+- **FR-043** (what is forwarded): The git proxy MUST forward only git's smart HTTP protocol for the
+  session's bound repository to the operator's git host, add the credential itself, refuse a
+  credential from the guest, another repository, path or host, Git LFS and the host's API, follow
+  no redirect, and pass every request through principle VI's policy. Proposed invariant:
+  INV-COD-20.
+- **FR-044** (refs): A push MUST be forwarded only when it holds one command that creates or
+  fast-forwards the session's own branch, proved from the pushed pack (and from the host's answer
+  where the pack's chain of parents leaves it) before any of the push reaches the host; deletions,
+  tags, other refs, forced or unproved updates, `shallow` lines, push options and signed pushes MUST
+  be refused with a reason that git prints. Proposed invariant: INV-COD-21.
+- **FR-045** (credential): The credential MUST be an installation token of the operator's app,
+  minted by Core for one session or clone, narrowed to the bound repository and to reading or
+  writing its contents, valid for at most an hour, minted after the linked account's access is
+  checked, handed only to the git proxy, never stored or logged, replaced within 30 minutes and
+  revoked when its session closes; the app's key MUST stay in Core's API. Proposed invariant:
+  INV-COD-23.
+- **FR-046** (bounds and record): A session's git requests, connections, bytes, push size, pushes
+  and time per request MUST be bounded by default; each git request MUST be logged without a path,
+  a repository's or branch's name or a token; each push MUST be a `coding_push_finished` event of
+  the call's attempt and an entry of the call's `coding_result` frame; the operator MUST be able to
+  withdraw git from one owner and from every session at once. Proposed invariant: INV-COD-24.
 
 Phase 3 (condensation):
 
@@ -615,8 +743,9 @@ Every phase:
 
 - **FR-032** (executable rules): The change that builds a phase MUST catalogue that phase's proposed
   invariants with tests and required mutants, update the specs of the contexts it touches (002, 007,
-  009, 011, 012, 013, 014 and this one), and, for each of the two pull requests of phase 2, amend
-  the constitution as proposed in plan.md, all in one pull request (the constitution's governance).
+  009, 011, 012, 013, 014 and this one), and, for each pull request of phase 2 (2a, 2b and 2c),
+  amend the constitution as proposed in plan.md, all in one pull request (the constitution's
+  governance).
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -648,28 +777,41 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   local checkout only after the user confirms, and MUST never commit or push; its Agent Client
   Protocol mode, the step after it for editors (decided on 2026-12-17, research D35), MUST apply the
   diff only through the editor's permission request and file writes. No invariant: later phases.
+- **FR-047** (self-host stack, phase 2c): The self-host stack MUST carry the git proxy on a network
+  of its own with its two volumes, mounted as contracts/git-push.md says, git off by default, and
+  the steps for an operator's own GitHub App. No invariant: the platform package's tests and the
+  shared check of every compose file (tasks.md).
 
 ### Key Entities *(include if feature involves data)*
 
 - **CodingWorkspace** (aggregate): the files of one thread's coding work: the tree that sessions
   mount, the baseline it was imported from and the undo history of the editor, owned by the thread's
-  owner, with a retention.
+  owner, with a retention; from phase 2c, the repository it was cloned from, if any, with the
+  session's branch and the commit it started from (its binding, held by Core).
 - **WorkspaceSession** (aggregate): one gVisor sandbox with one persistent shell, attached to a
   workspace for one attempt of one Run, with a socket to the egress proxy when its Run turns network
-  on; its states and the reasons it closes.
+  on and, from phase 2c, a git socket when its Run asks for git; its states and the reasons it
+  closes.
+- **GitAccountLink** (aggregate, phase 2c): an owner's link to one account on the git host, proved
+  by the host's sign-in: the host, the account's id and its login, and no token.
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
 - Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
   **EnvironmentImage** (an operator's allow-listed guest toolset), **EgressPolicy** (a session's
-  network level, host list and bounds), **CompletionRequest**, **ManagedModelCard** and
+  network level, host list and bounds), **GitPolicy** and **GitGrant** (phase 2c: a session's git
+  level with its repository and branch, and what Core hands the git proxy for one session, the
+  token included), **CompletionRequest**, **ManagedModelCard** and
   **ModelLimits** (a window and a completion cap for a model outside the managed registry; route
   side, in the `accounting` context).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
 
-No table and no column are added: the workspace and the session are files and sandbox state, their
-lease is the attempt, and their record is ledger events. Full model: [data-model.md](data-model.md).
+Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
+state, their lease is the attempt, and their record is ledger events. Phase 2c adds two tables, an
+owner's link and a workspace's binding, because both must be facts that Core holds and that neither
+the sandbox service nor a client can change (research D52). Full model:
+[data-model.md](data-model.md).
 
 ## Success Criteria *(mandatory)*
 
@@ -700,7 +842,8 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   public repository succeed, while a raw socket, a UDP datagram, a DNS query, an IP literal, the
   metadata address, an internal service name, a host off the list, an upload, a push and a credential
   header all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
-  path, query or body.
+  path, query or body. Built in phase 2b: the CI job `image` checks it on every change with the
+  stack's proxy and the real internet (`pip download`, which fetches what `pip install` fetches).
 - **SC-011** (phase 2a): A client built only on the SDK uploads a local directory, runs a coding Run,
   shows every command, its output and every edit as they happen, and downloads the diff; the
   frames' content appears in no table, ledger event or log line.
@@ -708,6 +851,14 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   a Hugging Face model, the OpenAI client completes a tool-calling exchange through the route, and a
   coding Run imports, edits, tests and exports a repository with that model, with no call to the
   managed billing service; another owner's fine-tuned model is refused on both paths.
+- **SC-013** (phase 2c): Through the stack's git proxy and a stand-in git host, a workspace is
+  cloned from a repository and a session with `git` `push` creates its branch and then fast-forwards
+  it, while a deletion, a tag, another branch, the default branch, a forced update, a push option,
+  `shallow` lines, a push to another repository, a credential from the guest and Git LFS are refused
+  before any byte reaches the host; a session with `fetch` cannot push; a `git push` through the
+  egress proxy is still refused; and a canary token appears in no guest, sandbox service, log line,
+  ledger event or frame. Before git is offered, one push to a test repository through a test GitHub
+  App confirms the token's narrowing and the refusal of a workflow file.
 
 ## Assumptions
 
@@ -727,9 +878,16 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
   benchmarks](../013-execution-sandbox/benchmarks.md)).
 - gVisor lets a sandbox with no network connect to a host socket mounted into it when started with
   `--host-uds=open`, and the package tools in use honour the proxy variables and a CA bundle given
-  by a variable (research.md, section 6); both are measured in phase 2b.
+  by a variable (research.md, section 6); both were measured in phase 2b (for pip, git and
+  Python's own client).
 - A self-hosted deployment runs the same Core and sandbox images as the hosted platform; what
   differs is its configuration and which model providers it has.
+- GitHub's installation tokens can be narrowed to one repository and to the `contents` permission,
+  last at most an hour and can be revoked, git over HTTPS takes them as `x-access-token`, and a push
+  that changes a workflow file without the `workflows` permission is refused (research O25); git
+  honours a push advertisement that adds `no-thin` and leaves out `delete-refs` and `push-options`
+  (O26); and gVisor lets a session hold its git socket beside its egress socket. These are read, not
+  measured; phase 2c measures them before git is offered (tasks T071).
 - Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam
   and the inference accounting that exist: [002](../002-identity-access/spec.md) (keys, erasure),
   [003](../003-conversation/spec.md) (threads and messages), [004](../004-agent-configuration/spec.md)
@@ -745,11 +903,15 @@ lease is the attempt, and their record is ledger events. Full model: [data-model
 - An approve mode in which edits and commands wait for the client's approval (`action_required`),
   read-only explorer sub-runs through delegation, and steering a Run with messages that arrive at
   turn boundaries (M13).
-- Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads,
-  pushes and other writes from a session; git over SSH.
-- Credentials for private registries and repositories, added by the egress proxy to requests for
-  the hosts they belong to (like Claude Code's network secrets, research O13), and a caching mirror
-  in front of the default registries (research R10).
+- Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads and
+  other writes from a session, and pushes other than phase 2c's (to another repository or branch,
+  tags, deletions, forced updates); git over SSH; pull requests, issues and other calls to the git
+  host's API from a session; git hosts other than github.com (GitHub Enterprise Server, GitLab,
+  Bitbucket) and pushes with an owner's own token (research D58).
+- Credentials for private registries, and for repositories other than a workspace's own (phase
+  2c), added by the egress proxy to requests for the hosts they belong to (like Claude Code's
+  network secrets, research O13), and a caching mirror in front of the default registries (research
+  R10).
 - The OpenAI Responses API and the Anthropic Messages API on the route; provider keys on the route,
   on the hosted platform and on self-hosted deployments (M1, M15).
 - A TypeScript SDK, a VS Code extension (after the ACP mode, if needed), and tools that run on the

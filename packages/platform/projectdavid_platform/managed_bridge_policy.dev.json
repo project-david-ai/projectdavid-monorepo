@@ -1,0 +1,74 @@
+{
+  "policies": [
+    {
+      "model": "bedrock/global.amazon.ergo-1.0",
+      "input_rate": 2500,
+      "output_rate": 7500,
+      "cache_read_rate": 75,
+      "cache_write_rate": 3125,
+      "rate_denominator": 2,
+      "input_token_ceiling": 1048576,
+      "output_token_ceiling": 131072
+    },
+    {
+      "model": "bedrock/openai.gpt-oss-120b-1:0",
+      "input_rate": 225,
+      "output_rate": 875,
+      "rate_denominator": 1,
+      "input_token_ceiling": 128000,
+      "output_token_ceiling": 16000
+    },
+    {
+      "model": "bedrock/openai.gpt-oss-20b-1:0",
+      "input_rate": 200,
+      "output_rate": 875,
+      "rate_denominator": 2,
+      "input_token_ceiling": 128000,
+      "output_token_ceiling": 16000
+    },
+    {
+      "model": "bedrock/global.moonshotai.kimi-k3.1",
+      "input_rate": 5000,
+      "output_rate": 25000,
+      "cache_read_rate": 250,
+      "cache_write_rate": 6250,
+      "rate_denominator": 1,
+      "input_token_ceiling": 1000000,
+      "output_token_ceiling": 2048
+    },
+    {
+      "model": "bedrock/global.moonshotai.kimi-k3",
+      "input_rate": 7500,
+      "output_rate": 37500,
+      "cache_read_rate": 750,
+      "cache_write_rate": 9375,
+      "rate_denominator": 2,
+      "input_token_ceiling": 1000000,
+      "output_token_ceiling": 2048
+    },
+    {
+      "model": "bedrock/qwen.qwen3-next-80b-a3b",
+      "input_rate": 450,
+      "output_rate": 3525,
+      "rate_denominator": 2,
+      "input_token_ceiling": 262144,
+      "output_token_ceiling": 8192
+    },
+    {
+      "model": "bedrock/qwen.qwen3-coder-next",
+      "input_rate": 975,
+      "output_rate": 2325,
+      "rate_denominator": 1,
+      "input_token_ceiling": 262144,
+      "output_token_ceiling": 16384
+    },
+    {
+      "model": "bedrock/qwen.qwen3-vl-235b-a22b",
+      "input_rate": 1550,
+      "output_rate": 7825,
+      "rate_denominator": 2,
+      "input_token_ceiling": 262144,
+      "output_token_ceiling": 2048
+    }
+  ]
+}

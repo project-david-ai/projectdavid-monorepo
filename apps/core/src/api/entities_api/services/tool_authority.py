@@ -16,7 +16,9 @@ An Assistant authorises a routed tool in one of two ways:
   Network Engineer registries declare them that way.
 
 A function definition never authorises a sandboxed or outbound tool (``code_interpreter``,
-``computer``, ``file_search`` and the web tools): those need their platform type.
+``computer``, ``file_search`` and the web tools): those need their platform type. The coding
+tool's functions (``terminal`` and ``file_editor``) are routed and gated like the others, but
+what authorises them is the Run's own snapshot, not the Assistant (spec 016, INV-COD-01).
 
 The orchestration names are the platform's: a tenant that creates or changes an Assistant through
 the API may not use one as the name of its own function, because the platform's handler would run
@@ -44,6 +46,11 @@ FUNCTION_DECLARABLE_TOOL_NAMES: frozenset[str] = (
     SCRATCHPAD_TOOL_NAMES | DELEGATION_TOOL_NAMES
 )
 
+# The coding tool's two functions (spec 016). No declaration of an Assistant authorises them,
+# neither a type nor a function definition: only the snapshot of an Agent Mode Run that declares
+# the coding tool does (INV-COD-01), and the dispatcher reads that from the Run itself.
+CODING_TOOL_NAMES: frozenset[str] = frozenset({"terminal", "file_editor"})
+
 
 def _function_names(definition: Any) -> frozenset[str]:
     definitions = definition if isinstance(definition, (list, tuple)) else [definition]
@@ -65,7 +72,9 @@ PLATFORM_TYPE_TOOL_NAMES: Mapping[str, frozenset[str]] = {
 # Every name the dispatcher routes to a platform handler. The dispatcher, the MCP alias
 # collision check and the tests all read this one set.
 ROUTED_TOOL_NAMES: frozenset[str] = (
-    frozenset().union(*PLATFORM_TYPE_TOOL_NAMES.values()) | DELEGATION_TOOL_NAMES
+    frozenset().union(*PLATFORM_TYPE_TOOL_NAMES.values())
+    | DELEGATION_TOOL_NAMES
+    | CODING_TOOL_NAMES
 )
 
 

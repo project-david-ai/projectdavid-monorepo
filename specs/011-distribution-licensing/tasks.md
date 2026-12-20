@@ -42,6 +42,10 @@ cannot be read, has no time zone or is dated more than a day ahead is no grace, 
 constant (the environment variable is no longer read). Deleting the marker still restarts the
 period: an offline check cannot prevent that.
 
+## Phase 3: The coding agent's services in the self-host stack (spec 016)
+
+- [X] T008 Record the self-host stack's coding services: the sandbox's workspaces' volume (016 phase 2a, T054) and the egress proxy's service, network and volumes (016 phase 2b, T037), and what an upgraded stack's reconciliation adds and leaves to the operator (016 research E45) [done 2026-12-19: spec.md, Assumptions; no rule of this context changes]
+
 ## Dependencies and execution order
 
 - Both phases are complete; T006 and T007 were independent.

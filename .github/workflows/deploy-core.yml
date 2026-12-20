@@ -28,6 +28,7 @@ jobs:
       api: ${{ steps.release.outputs.api }}
       router: ${{ steps.release.outputs.router }}
       sandbox: ${{ steps.release.outputs.sandbox }}
+      ingestion_worker: ${{ steps.release.outputs.ingestion_worker }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -62,6 +63,7 @@ jobs:
           API: ${{ needs.resolve.outputs.api }}
           ROUTER: ${{ needs.resolve.outputs.router }}
           SANDBOX: ${{ needs.resolve.outputs.sandbox }}
+          INGESTION_WORKER: ${{ needs.resolve.outputs.ingestion_worker }}
         run: |
           set -euo pipefail
           : "${AWS_REGION:?}" "${AWS_ROLE_ARN:?}" "${INSTANCE_ID:?}"
@@ -72,10 +74,10 @@ jobs:
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -er .value > "$token_file"
           export AWS_WEB_IDENTITY_TOKEN_FILE="$token_file"
           export AWS_ROLE_SESSION_NAME="core-deploy-$GITHUB_RUN_ID"
-          params="$(jq -cn --arg v "$VERSION" --arg a "$API" --arg r "$ROUTER" --arg s "$SANDBOX" \
-            '{Version:[$v],ApiDigest:[$a],RouterDigest:[$r],SandboxDigest:[$s]}')"
+          params="$(jq -cn --arg v "$VERSION" --arg a "$API" --arg r "$ROUTER" --arg s "$SANDBOX" --arg w "$INGESTION_WORKER" \
+            '{Version:[$v],ApiDigest:[$a],RouterDigest:[$r],SandboxDigest:[$s],IngestionWorkerDigest:[$w]}')"
           command_id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
-            --document-name ProjectDavid-CoreProductionDeploy --document-version 1 \
+            --document-name ProjectDavid-CoreProductionDeploy --document-version 2 \
             --timeout-seconds 600 --parameters "$params" --query Command.CommandId --output text)"
           echo "SSM command: $command_id"
           for ((i=0; i<240; i++)); do

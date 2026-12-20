@@ -397,3 +397,43 @@ is added and proved (PI-18 in `identity`), none encoded as an expected failure; 
 with its regression tests and 719 of 719 mutants are killed (the 7 new ones). No gap of any
 severity is open. The counts are 131 invariants, 721 invariant test cases, 1137 without the
 mutants, 1856 collected, 719 mutants and 50 gaps (0 open, 50 closed).
+
+## Phase 20: Coding sessions and thread workspaces (phase 2a of the coding agent, from a request)
+
+- [X] T093 HIGH [US4] Catalogue the context `coding` of spec 016 (aggregates CodingWorkspace, WorkspaceSession, ContextCondensation) with INV-COD-01 to INV-COD-11, INV-COD-18 and PI-16 (process, spanning `coding`, `harness` and `sandbox`), restate INV-AUT-01 and INV-AUT-02 for the coding tool's two routed names, prove them in `tests/invariants/test_coding_agent.py` (39 test functions, 55 test cases) and add the required mutants M-COD01-01 to M-COD18-04, M-PI16-01 to M-PI16-05 and M-AUT02-04 (56), and M-SBX10-14 for the image's new stage (INV-SBX-10's proof now reads every stage of the sandbox image), with constitution v2.0.0 (principles IX and X) [done in `apps/core`, `packages/sdk`, `packages/common` and the compose files, 2026-12-19: the coding tool is offered only by an Agent Mode Run's own snapshot, each call is admitted by the Run's current attempt under the Run's row lock, a session is one gVisor sandbox with no network that closes with its attempt, the guest helper starts the shell with every signal at its default (016 research E44), and the compose files that the platform ships keep the workspaces on a volume that only the sandbox mounts (016 T054)] (INV-COD-01 to INV-COD-11, INV-COD-18, PI-16, INV-AUT-01, INV-AUT-02) [context tasks: 016: T017 to T030; 015: the routed names]
+- [X] T094 LOW Bring the hand-written baseline documents in line: the counts and the coding row in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the context map, the coding aggregates and PI-16 in `data-model.md`, and the plans of 013, 014 and 016 [done 2026-12-19]
+
+**Checkpoint (2026-12-19, coding sessions and thread workspaces)**: thirteen invariants are added to
+the new context `coding` and proved, none encoded as an expected failure; 776 of 776 mutants are
+killed (the 57 new ones). No gap is registered: the rules were designed and built together. The
+counts are 144 invariants, 776 invariant test cases, 1236 without the mutants, 2012 collected,
+776 mutants and 50 gaps (0 open, 50 closed). Left for later (016 tasks): the end-to-end test
+through the SDK against a running deployment and a coding Run with a local model on the self-host
+stack (T030), the Code Interpreter's sweeps beside live sessions (T053), the fixed text on a strict
+native stream's cut-off reply (T055) and a streamed import (T056).
+
+## Phase 21: The OpenAI-compatible route with OpenHands (from running phase 1 of the coding agent)
+
+- [X] T095 HIGH [US5] GAP-52: accept OpenAI's prompt cache and safety hints (`prompt_cache_key`, `prompt_cache_retention`, `safety_identifier`) on the OpenAI-compatible route, apply none of them and name each one that was sent in `X-ProjectDavid-Ignored-Params`, as `user` is; OpenHands sends `prompt_cache_key` with every request, so the route refused all of them (016 research O23 and D43); one proof in `tests/invariants/test_openai_compat.py` and the required mutant M-INF11-07 [done 2026-12-19]
+- [X] T096 MEDIUM [US5] GAP-51: send a history to Ollama's chat API in its own shape, each call with its id, name and arguments as the object they encode and each result with the `tool_name` of its call, for the route's local source and the Run path's Ollama worker; arguments that encode no JSON object are refused before any request, and the route answers 400 `invalid_value` naming `messages`; PI-17 restated, three proofs in `tests/invariants/test_tool_history.py` and `tests/invariants/test_openai_compat.py`, and the required mutants M-PI17-07 to M-PI17-10 and M-INF11-08 [done 2026-12-19]
+- [X] T097 LOW Bring the documents in line: the counts and the rows of 005 and 007 in `spec.md`, `plan.md`, `quickstart.md` and `tests/invariants/README.md`, PI-17 in `data-model.md`, GAP-51 and GAP-52 in `gap-report.md`, the documents of 005, 007 and 016, and the rendered contracts [done 2026-12-19]
+
+**Checkpoint (2026-12-19, the route with OpenHands)**: no invariant is added; PI-17 is restated for
+Ollama's chat API. GAP-51 and GAP-52 are closed with their regression tests and 782 of 782 mutants
+are killed (the 6 new ones). No gap of any severity is open. The counts are 144 invariants, 783
+invariant test cases, 1246 without the mutants, 2028 collected, 782 mutants and 52 gaps (0 open,
+52 closed).
+
+## Phase 22: Network for coding sessions (phase 2b of the coding agent, from a request)
+
+- [X] T098 HIGH [US4] Catalogue INV-COD-14 to INV-COD-17 in `coding` (aggregate WorkspaceSession): a session has network only when its Run's snapshot declares the allow-list, the operator's switch is on and the owner is permitted, and then only through the platform's egress proxy, by a socket made for that session; the proxy forwards HTTPS downloads from the session's listed host names only, each address checked by principle VI's policy and pinned, with no credential, within bounds and with one content-free log line per request; restate INV-COD-01 and INV-COD-02; prove them in `tests/invariants/test_coding_egress.py` (30 test functions, 66 test cases; INV-COD-17 also on the session events proof of `test_coding_agent.py`) and add the required mutants M-COD14-01 to M-COD17-11 (50), with constitution v3.0.0 (principles VI and IX) [done in `apps/core`, `packages/sdk` and the compose files, 2026-12-19: the proxy is Core's code run from the API image by a service of its own on a network of its own, with rules in its own network namespace and no privilege once it serves (016 research D44 to D46); the shared compose helpers moved to `invariant_support.py`, so the search of INV-SBX-11 finds every compose file that starts the sandbox for INV-COD-14 too] (INV-COD-01, INV-COD-02, INV-COD-14 to INV-COD-17) [context tasks: 016: T031 to T038; 009, 011, 013: the proxy, its service and the session's socket]
+- [X] T099 LOW Bring the documents in line: the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the coding row and aggregate in `data-model.md`, the plans and specs of 009, 011, 013 and 016, and the rendered contracts [done 2026-12-19]
+
+**Checkpoint (2026-12-19, network for coding sessions)**: four invariants are added to the context
+`coding` and proved, none encoded as an expected failure; 832 of 832 mutants are killed (the 50 new
+ones). No gap is registered: the rules were designed and built together, and the one flaw that the
+CI job `image` found before the merge (a name that does not resolve was answered as a refused
+destination, 016 research E47) was fixed in the same tasks. The counts are 148 invariants, 849
+invariant test cases, 1338 without the mutants, 2170 collected, 832 mutants and 52 gaps (0 open, 52
+closed). Left for later (016 tasks): the operator's private origins for the proxy
+(T058) and a grant that Core signs for each session's host list (T059).

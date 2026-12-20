@@ -1,6 +1,7 @@
 # Contract: OpenAI-compatible chat completions (phase 1)
 
-Proposed; nothing here exists yet. The route is a client edge over Core's managed transport: it
+Built in phase 1 (merged into `dev` on 2026-12-18; the as-built notes are in
+[tasks.md](../tasks.md), T006 to T016). The route is a client edge over Core's managed transport: it
 speaks OpenAI Chat Completions to the caller and runs every completion as one accounted attempt of
 the key's owner. A self-hosted deployment may also serve its own open models through it (section 4,
 "The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
@@ -67,10 +68,13 @@ field below is checked before the attempt is claimed, so a refused request spend
 ### Accepted and not applied
 
 `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `seed`, `parallel_tool_calls`,
-`user`, `metadata`, `store`, `service_tier` and a message's `name`. The managed transport keeps each
-model's verified provider defaults (research E5), so these change nothing; the response names every
-one that was sent in the header `X-ProjectDavid-Ignored-Params`, so that nothing is dropped
-silently. Nothing is stored whatever `store` says.
+`user`, `metadata`, `store`, `service_tier`, `prompt_cache_key`, `prompt_cache_retention`,
+`safety_identifier` and a message's `name`. The managed transport keeps each model's verified
+provider defaults (research E5), so these change nothing; the response names every one that was
+sent in the header `X-ProjectDavid-Ignored-Params`, so that nothing is dropped silently. Nothing is
+stored whatever `store` says. The prompt cache and safety hints replace `user` in OpenAI's API and
+are treated as `user` is; OpenHands sends its conversation id as `prompt_cache_key` with every
+request (decided on 2026-12-19, research O23 and D43).
 
 ### Refused with 400 naming the parameter
 
@@ -122,9 +126,14 @@ For a model of the `local` source, steps 1 to 3, 6 and 9 are the same. Step 4 op
 scope with the owner and the model, with no provider key; step 5 calls the deployment's own
 inference through the worker that the Run path uses for that model (an active deployment from the
 registry, or the deployment's configured server), never through the managed transport and never an
-address the caller names. That worker writes the prompt as text itself: the client's tool calls and
-results reach the model in Core's text protocol, each call as an `<fc>` block in its assistant turn
-and each result in a user turn named after its tool, for every model family (PI-17, research E37).
+address the caller names. The client's tool calls and results reach the model in a form it reads
+(PI-17). The vLLM worker writes the prompt as text itself: each call as an `<fc>` block of Core's
+text protocol in its assistant turn and each result in a user turn named after its tool, for every
+model family (research E37). The Ollama worker sends the exchange through Ollama's chat API in
+Ollama's own shape, as Ollama's own OpenAI-compatible endpoint does: each call with its id, its name
+and its arguments as the JSON object they encode, and each result with the `tool_name` of the call
+it answers. Arguments that do not encode a JSON object are refused with 400 `invalid_value` naming
+`messages` before Ollama is called, as that endpoint refuses them (research O23).
 A fine-tuned model is resolved only for its owner (INV-TRN-03). There is no
 admission, settlement or rejection, so 402 never applies and `[DONE]` or the body is sent when the
 reply ends. The call is accounted as the Run path accounts a call to the deployment's own inference

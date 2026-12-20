@@ -14,6 +14,10 @@ class OutboundPolicyError(RuntimeError):
     """A destination could not be safely authorized."""
 
 
+class DestinationUnresolved(OutboundPolicyError):
+    """The name did not resolve: no address was found, so none was refused."""
+
+
 def public_address(value: str) -> bool:
     try:
         address = ipaddress.ip_address(value)
@@ -128,7 +132,7 @@ async def resolve_public_destination(target: tuple[str, str, int]) -> str:
     try:
         addresses = await resolve_addresses(host, port)
     except OSError:
-        raise OutboundPolicyError("Destination resolution failed") from None
+        raise DestinationUnresolved("Destination resolution failed") from None
     if not addresses or not all(public_address(address) for address in addresses):
         raise OutboundPolicyError("Destination is not permitted")
     return next((address for address in addresses if ":" not in address), addresses[0])

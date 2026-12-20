@@ -1,4 +1,99 @@
 <!--
+Sync Impact Report (3.0.0)
+- Version change: 2.0.0 -> 3.0.0 (MAJOR: principle IX relaxed in one point, a coding session's
+  network; principle VI's last sentence restated; nothing removed). It takes effect when the pull
+  request that carries it merges: phase 2b of the coding agent (spec 016), which shares its pull
+  request with phase 2a (2.0.0). This is step 2 of the amendment that the plan of 016 proposed, in
+  the words it proposed, with one addition for the sandbox's container.
+- Principle modified: IX. "no network" becomes "no network of its own", and a new sentence says
+  that a coding session whose Run's snapshot turns network on MAY reach the outside through the
+  platform's egress proxy only, by a socket made for that session: HTTPS downloads from
+  allow-listed host names, each request passing principle VI, with no credential and within
+  bounds; when the proxy stops, the session has no network at all. The sentence on the sandbox's
+  container names the one way out that it now has, the sockets of the egress proxy, which forward
+  only HTTPS downloads from public addresses, within bounds: a sandbox escape into that container
+  gets no more than that, but it could choose the hosts, since the sandbox service opens each
+  session's socket (spec 016, egress-and-abuse.md section 6; binding a list to its Run with a grant
+  that Core signs is task T059). The computer shell keeps no network. The invariants line gains INV-COD-14, INV-COD-16 and INV-COD-17.
+  Why: a coding agent that cannot install a dependency or fetch a repository cannot finish most
+  tasks (spec 016, research D17). Network for code that a model wrote is a weaker guarantee than
+  none, so the change is MAJOR, as accepted on 2026-12-17 (spec 016, research M7).
+- Principle modified: VI's last sentence now says that code that a model wrote has no network of
+  its own (principle IX), and that the requests a coding session makes through the platform's
+  egress proxy are outbound fetches of the platform: each passes this policy and the session's
+  allow-list, and an owner can never add a private address. Its invariants line gains INV-COD-15.
+  The proxy uses VI's own function on every address and pins the checked one; the operator's list
+  of private origins, which VI allows for MCP servers, is not offered to the proxy yet, so it
+  refuses every private address (spec 016, T058).
+- Invariants: INV-COD-14 to INV-COD-17 (context `coding`, aggregate WorkspaceSession) are
+  catalogued and enforced, with 30 proofs in tests/invariants/test_coding_egress.py (66 cases) and
+  INV-COD-17 on the session events proof of test_coding_agent.py, and 50 required mutants
+  (M-COD14-01 to M-COD17-11). INV-COD-01 is restated (a declaration with network that the
+  deployment does not allow its owner, or with hosts that are not exact names, too many or denied,
+  is refused) and INV-COD-02 too (no network of its own; the only way out is that of INV-COD-14).
+  The list of shipped compose files and the search that finds every other one are shared by the
+  checks of INV-SBX-09, INV-SBX-11, INV-COD-04 and INV-COD-14, so a compose file that starts the
+  sandbox is checked for its proxy as well (development workflow, since 1.7.0). No gap is
+  registered or closed (50 closed, none open).
+- Erasure (principle II, since 1.8.0): a proxied request belongs to a session's socket, and a
+  session closes with its attempt and with its owner's erasure; closing it ends its tunnels at
+  once, so no request of the proxy outlives erasure's wait.
+- Sections unchanged: principles I to V, VII, VIII, X and XI; Domain model and invariant
+  catalogue; Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013 and 016 and the gap report of 001 name the version;
+  spec 016 carries the network's rules (tasks T031 to T038), spec 009 the proxy as a caller of the
+  outbound policy, spec 011 the proxy's service, network and volumes in the self-host stack, and
+  spec 013 the session's socket and the sandbox container's one way out.
+-->
+
+<!--
+Sync Impact Report (2.0.0)
+- Version change: 1.8.0 -> 2.0.0 (MAJOR: principle IX weakened in one point, the life of a
+  sandbox; principle X extended by one sentence; nothing removed). It takes effect when the pull
+  request that carries it merges: phase 2a of the coding agent (spec 016). This is step 1 of the
+  amendment that the plan of 016 proposed; step 2 (a coding session's network through the egress
+  proxy) comes with phase 2b and is not part of this version.
+- Principle modified: IX's first sentence names the coding session among the runtimes it governs
+  and says what its one execution is: one attempt of one Agent Mode Run. Its sandbox is created at
+  the attempt's first coding call, admits a call only while that attempt is the Run's current one,
+  and is disposed of when the attempt ends, is superseded or is cancelled, or when it has been idle
+  or alive longer than its limits, whichever comes first; its workspace outlives it, holds only its
+  owner's files and is never mounted into a sandbox of another owner. Every other clause of IX
+  holds for a session unchanged: no credential of the platform, no network, no other tenant's
+  files, nothing of the host, bounded, refused rather than bypassed, and only the runtime that
+  separates tenants and hides the host. The invariants line gains INV-COD-02, INV-COD-05 and PI-16.
+  Why: a coding agent works in a shell whose state (the working directory, a process it started,
+  a package it installed) carries from one call to the next, and one sandbox per call would lose it
+  (spec 016, research D15). A sandbox that lives longer is a weaker guarantee than one that lives
+  for one execution, so the change is MAJOR, as accepted on 2026-12-17 (spec 016, research M7).
+- Principle modified: X gains one sentence: a coding session lives inside one attempt and is
+  closed with it. Its invariants line gains PI-16, which proves that sentence.
+- Invariants: the context `coding` is new (spec 016; aggregates CodingWorkspace,
+  WorkspaceSession, ContextCondensation) with INV-COD-01 to INV-COD-11, INV-COD-18 and PI-16
+  (process, spanning `coding`, `harness` and `sandbox`), all enforced, with 39 proofs
+  (tests/invariants/test_coding_agent.py, 55 cases) and 55 required mutants (M-COD01-01 to
+  M-COD18-04, M-PI16-01 to M-PI16-05). They keep the ids that the design allocated in one block
+  (spec 016, contracts/proposed-invariants.md); INV-COD-12 to INV-COD-17 stay allocated to phases 3
+  and 2b. INV-COD-04 also binds the compose files that the platform ships, as IX's "its workspace
+  outlives it" requires: they keep the workspaces on a volume that only the sandbox mounts (spec
+  016, T054). INV-AUT-01 and INV-AUT-02 are restated: the coding tool's two functions are authorised by
+  no declaration of an Assistant, only by the snapshot of an Agent Mode Run that declares the tool,
+  and they belong to the one set of routed names (one more required mutant, M-AUT02-04). INV-SBX-10's
+  proof now reads every stage of the sandbox image, which gains the root that coding sessions see
+  (one more required mutant, M-SBX10-14). No gap is registered or closed (50 closed, none open).
+- Sections unchanged: principles I to VIII and XI; Domain model and invariant catalogue;
+  Development workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the plans of 001, 013, 014 and 016 and the gap report of 001 name the
+  version; spec 016 carries the session's rules (tasks T017 to T030), spec 013 the session beside
+  the one-off execution, spec 014 the hook that closes a session with its attempt, spec 015 the
+  routed names, and 001 the summary.
+-->
+
+<!--
 Sync Impact Report (1.8.0)
 - Version change: 1.7.0 -> 1.8.0 (MINOR: principle II materially extended; nothing removed or
   weakened). It takes effect when the pull request that carries it merges, which is the pull
@@ -378,9 +473,10 @@ origin, HTTPS for public endpoints, every resolved address public (or inside an 
 allow-list for that exact origin), and a connection pinned to the vetted address. Rationale: the
 platform runs inside private networks and cloud hosts with metadata services; an unguarded
 fetch is a server-side request forgery.
-Code that a model wrote is not an outbound fetch of the platform: it has no network at all
-(principle IX).
-Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06.
+Code that a model wrote has no network of its own (principle IX). The requests that a coding
+session makes through the platform's egress proxy are outbound fetches of the platform: each
+passes this policy and the session's allow-list, and an owner can never add a private address.
+Invariants: INV-TOL-01 to 05, INV-AUT-05, PI-06, INV-COD-15.
 
 ### VII. One published language
 
@@ -401,14 +497,22 @@ rule.
 
 ### IX. Untrusted code runs only in a disposable, least-privilege sandbox
 
-Code that a model wrote or a tenant supplied (the Code Interpreter and any runtime of the same
-kind) MUST run in a sandbox that is created for that one execution and disposed of when it ends,
-whichever way it ends. The sandbox MUST give the code no credential of the platform (it receives
+Code that a model wrote or a tenant supplied (the Code Interpreter, a coding session and any
+runtime of the same kind) MUST run in a sandbox that is created for that one execution and
+disposed of when it ends, whichever way it ends. For a coding session the execution is one attempt
+of one Agent Mode Run (principle X): its sandbox is created at the attempt's first coding call,
+admits a call only while that attempt is the Run's current one, and is disposed of when the attempt
+ends, is superseded or is cancelled, or when it has been idle or alive longer than its limits,
+whichever comes first. Its workspace outlives it, holds only its owner's files and is never mounted
+into a sandbox of another owner. The sandbox MUST give the code no credential of the platform (it receives
 an allowlisted environment, never the service's), no view of another tenant's files and no
-network, and none of the host's files or processes; MUST bound what it can use (time, memory,
+network of its own, and none of the host's files or processes; MUST bound what it can use (time, memory,
 processes, disk, output) by default, whichever runtime is selected; and MUST be refused, not
-bypassed, when it cannot start: there is no fallback to a weaker runtime. A runtime states what it
-guarantees and never claims more. The default runtime, and the one that the configuration that
+bypassed, when it cannot start: there is no fallback to a weaker runtime. A coding session whose
+Run's snapshot turns it on MAY reach the outside through the platform's egress proxy only, by a
+socket made for that session: HTTPS downloads from allow-listed host names, each request passing
+principle VI, with no credential and within bounds; when the proxy stops, the session has no
+network at all. A runtime states what it guarantees and never claims more. The default runtime, and the one that the configuration that
 the platform generates selects, MUST be one that separates tenants from each other and hides the
 host. A runtime that does not (it shares tenants or shows the host) MAY run generated code only
 when the operator states, in a setting whose name and value say so and which no generated
@@ -421,9 +525,11 @@ to a shell (the computer tool) are code of this kind: they MUST run in the same 
 same allowlisted environment and no network, and there is no elevated shell. The container that
 holds the sandbox service MUST hold only the configuration that the service reads, never the
 platform's whole configuration, and MUST share a network only with the service that calls it, with
-no way to the platform's other services, the host or the internet; it is the second wall, for when
-the first one fails.
-Invariants: INV-SBX-01 to 11, PI-14.
+no way to the platform's other services, the host or the internet but the sockets of the egress
+proxy, which forward only HTTPS downloads from public addresses, within bounds; it is the second
+wall, for when the first one fails.
+Invariants: INV-SBX-01 to 11, PI-14, INV-COD-02, INV-COD-05, PI-16, INV-COD-14, INV-COD-16,
+INV-COD-17.
 
 ### X. Agent execution is explicit, bounded and durable
 
@@ -445,11 +551,12 @@ record states what happened and never what was said (no prompt, tool argument, t
 reasoning or error text). An Agent Mode Run never ends silently: it is terminal with a fixed text
 and a machine-readable reason code, or it waits for its client; its Actions and its attempt end
 in the transaction that ends the Run, whichever process ends it; its turn budget is the Run's and
-not the call's; and a cancel is honoured from any process and is final. Rationale: a Run that
+not the call's; and a cancel is honoured from any process and is final. A coding session
+(principle IX) lives inside one attempt and is closed with it. Rationale: a Run that
 loops for hundreds of turns, calls tools with side effects and can outlive the process that began
 it is where a lost process, a second worker or a silent stop does the most damage; these rules
 make it stoppable, attributable and recoverable without repeating anything.
-Invariants: INV-HRN-01 to 10, PI-15.
+Invariants: INV-HRN-01 to 10, PI-15, PI-16.
 
 ### XI. Authority is decided by the platform, never by the model or by a field a client can write
 
@@ -537,4 +644,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 1.8.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18
+**Version**: 3.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-19

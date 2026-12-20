@@ -8,6 +8,9 @@
 
 **Note**: Reviewed by the author against the code on `dev` at `cb63f42`. This is a design: nothing
 in it is built, and its rules are proposals ([contracts/proposed-invariants.md](../contracts/proposed-invariants.md)).
+The items of phase 2c (pushes from sessions, CHK024 to CHK026, and the revisions of CHK006, CHK010,
+CHK018 and CHK019) were reviewed against `dev` at `d06c25e` on 2026-12-19, when phases 1 to 2b were
+built.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -25,11 +28,11 @@ or for a later phase.
 ## Requirement completeness
 
 - [x] CHK005 Every functional requirement names the proposed rule that makes it testable, or says why none does (FR-009, FR-021, FR-031, FR-033, FR-036, FR-037, FR-038)
-- [x] CHK006 No `[NEEDS CLARIFICATION]` markers remain; the review of 2026-12-17 approved the design, decided M2, M3, M4, M7, M10 and M14 (M15 and M16 before it) and gave M8's data to the maintainer; what is open is M1, M5, M6, M9 and M11 to M13, each with a proposed answer, none of which blocks phase 1
+- [x] CHK006 No `[NEEDS CLARIFICATION]` markers remain; the review of 2026-12-17 approved the design, decided M2, M3, M4, M7, M10 and M14 (M15 and M16 before it) and gave M8's data to the maintainer; what is open is M1, M5, M6, M9, M11 to M13 and, added since, M17 to M19, each with a proposed answer, none of which blocks phase 1
 - [x] CHK007 Each phase is useful on its own, and its dependencies are stated (plan.md, tasks.md)
 - [x] CHK008 Every fact about the code has a command that reproduces it on `dev`; every outside fact names its source and the date it was read (research.md, sections 2 and 3)
 - [x] CHK009 Licences are checked: the OpenHands SDK, OpenCode and SWE-bench are MIT, the OpenHands application is MIT apart from its `enterprise/` directory (nothing taken from it), and the Claude Agent SDK is under commercial terms, so only its patterns are borrowed
-- [x] CHK010 What is out of scope is named (approve mode, sub-runs, steering, unrestricted network, uploads and pushes from a session, credentials added by the proxy and a caching mirror, other APIs, provider keys on the route, condensation for ordinary Runs, a TypeScript SDK, a VS Code extension and tools that run on the user's own machine)
+- [x] CHK010 What is out of scope is named (approve mode, sub-runs, steering, unrestricted network, uploads from a session and pushes other than phase 2c's (to another repository or branch, tags, deletions, forced updates), calls to the git host's API from a session, git hosts other than github.com, credentials added by the egress proxy and a caching mirror, other APIs, provider keys on the route, condensation for ordinary Runs, a TypeScript SDK, a VS Code extension and tools that run on the user's own machine); the exclusion of every push was lifted on 2026-12-19 for phase 2c's (research D49)
 
 ## Testability and traceability
 
@@ -43,8 +46,8 @@ or for a later phase.
 
 - [x] CHK016 No credential, personal name, production configuration or exploit-level recipe appears in the documents
 - [x] CHK017 Nothing from the private portal repositories or the private governance repository is copied here; the billing service is described only by the contract that Core's public code calls
-- [x] CHK018 The design adds no table, column or Run status; generated code has no network of its own, and a session's downloads go only through the egress proxy, to allow-listed hosts, with no credential
-- [x] CHK019 Abuse is answered threat by threat (crypto mining, attacks on other hosts, reaching the platform, theft of data, exfiltration of the owner's code, malicious downloads, cost, the proxy as a target), each with what stops it and what remains (contracts/egress-and-abuse.md, section 6)
+- [x] CHK018 The design adds no Run status, and no table or column before phase 2c, which adds two with their reason (research D52); generated code has no network of its own, a session's downloads go only through the egress proxy, to allow-listed hosts, with no credential, and its pushes only through the git proxy, to its own branch, with a credential that it never holds
+- [x] CHK019 Abuse is answered threat by threat (crypto mining, attacks on other hosts, reaching the platform, theft of data, exfiltration of the owner's code, malicious downloads, cost, the proxy as a target), each with what stops it and what remains (contracts/egress-and-abuse.md, section 6), and so are the threats of pushes (theft of the credential, pushes elsewhere, destroyed work, pushed code in the repository's automation, other owners' repositories, link confusion, a sandbox escape, abuse of the host, the git proxy as a target, a hostile repository; contracts/git-push.md, section 7)
 - [x] CHK020 The default host list, the owners' additions and the rollout (M4), and the billing of a session's compute and egress (M14), are decided by the maintainer before phase 2b (accepted on 2026-12-17)
 
 ## Clients and self-hosted deployments
@@ -52,3 +55,9 @@ or for a later phase.
 - [x] CHK021 A client app (a terminal CLI, a UI, an IDE) can drive the coding agent through the SDK on the hosted platform and on a self-hosted Core alike: workspace methods, typed events for the coding frames, the self-host stack and the route's own sources are specified with their rules (US9 to US11, FR-033 to FR-038, INV-COD-18, INV-INF-13, INV-TRN-03, contracts/clients-and-self-hosting.md)
 - [x] CHK022 The route's sources on self-hosted deployments (M15: managed models, plus the deployment's own open models when the operator turns them on; provider keys later) and the step after the CLI for editors (M16: an ACP mode of the CLI, left to this design by the maintainer) were decided on 2026-12-17
 - [x] CHK023 A gap found while designing is recorded with its fact and command and the phase that closes it (PG-02, research E34, INV-TRN-03 in phase 1), and the models a coding Run may use are stated, with the one route that cannot run coding tools refused (FR-010, research D36)
+
+## Pushes from sessions (phase 2c, designed on 2026-12-19)
+
+- [x] CHK024 Pushes from a session follow Claude Code's design where it is safe for a shared service (a proxy outside the session holds the credential; deletions and refs that are not branches are refused) and are narrower where it is not (one repository that its owner bound, one branch that the platform names, created or fast-forwarded only, a token per session for one repository's contents), with each difference and its reason recorded (research O24, D49 to D59)
+- [x] CHK025 The credential is the narrowest that GitHub issues (one repository, its contents, one hour, per session), reaches neither a session, the sandbox service, a table nor a log, and the maintainer's choices are recorded with their alternatives: the kind of credential (M18) and forced updates of the session's own branch (M19)
+- [x] CHK026 What a push can still do is named with what bounds it: code that the repository's own automation runs (R17), the git proxy as a holder of live tokens (R18), pushes attributed to the operator's app (R19), an escape into the sandbox's container reaching live sessions' branches (R20) and link confusion (R21)

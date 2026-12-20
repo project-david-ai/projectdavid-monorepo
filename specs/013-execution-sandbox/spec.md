@@ -244,7 +244,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 - The computer shell (`shell_session.py`) runs through the same seam as generated code
   (INV-SBX-10), so `DISABLE_FIREJAIL` chooses nothing anywhere and the generated configuration no
   longer carries it. The shell has no network: commands that download (`pip install`, `curl`) fail
-  in it until the egress allow-list of [016-coding-agent](../016-coding-agent/spec.md) exists.
+  in it. The egress allow-list of [016-coding-agent](../016-coding-agent/spec.md) (phase 2b,
+  2026-12-19) serves coding sessions only; giving it to the shell is T028.
   Elevated shells are refused; nothing in the image can become root.
 - The commands of a shell reach `bash` on its standard input, one at a time, with no terminal. A
   command that reads its input gets end of file, a syntax error ends the command and not the
@@ -328,6 +329,9 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   define the sandbox service or its network, run its image or put another service than the API on
   that network. A deployment that keeps a compose file of its own MUST be given the change, read-only
   checks, the rollback and the credentials to rotate by the migration plan (constitution v1.7.0).
+  Since constitution v3.0.0 the container's one way out is the coding sessions' egress proxy: its
+  sockets, mounted read-only from a volume that only the proxy and the sandbox mount, through which
+  only HTTPS downloads from public addresses pass (016, INV-COD-14).
   Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
 
 ### Key Entities *(include if feature involves data)*

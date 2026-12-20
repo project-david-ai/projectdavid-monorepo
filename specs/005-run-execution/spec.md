@@ -212,6 +212,11 @@ answers without the result; the run spends turns and gives a wrong answer with n
    dropped by a template that knows no `tool` role (PI-17; GAP-46 closed 2026-12-18).
 2. **Given** a client's tool exchange on the route's local source, **Then** the model sees the call,
    never `null`, and its result (PI-17).
+4. **Given** a history with a tool call and its result, **When** it is sent to a model that Ollama
+   serves (the Run path's Ollama worker or the route's local source), **Then** Ollama's chat API
+   receives the call with its arguments as the JSON object they encode and the result named after
+   its tool, and a call whose arguments encode no object is never sent (PI-17; GAP-51 closed
+   2026-12-19).
 3. **Given** a model that writes two calls with nothing between them, **When** the engine reads the
    stream, **Then** each call gets a block of its own and both run (PI-17; GAP-47 closed
    2026-12-18).
@@ -310,8 +315,8 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 11 invariants of this context (7 aggregate, 4 process) are proved by at least
-  one test (31 test functions); checked by `test_registry.py`.
-- **SC-002**: All 76 required run mutants are killed; checked by
+  one test (33 test functions); checked by `test_registry.py`.
+- **SC-002**: All 80 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
@@ -320,7 +325,10 @@ Full model: [data-model.md](data-model.md).
   and 21 required mutants guard it. GAP-46 and GAP-47 (medium: a prompt that Core wrote itself hid
   tool calls and dropped tool results, and two calls written back to back were lost) were found
   while the local source of [016](../016-coding-agent/spec.md) was checked, and closed with PI-17 on
-  2026-12-18; their regression tests and 6 required mutants guard them.
+  2026-12-18; their regression tests and 6 required mutants guard them. GAP-51 (medium: Ollama's
+  chat API refused every history that carried a tool call, because its arguments came as a string)
+  was found while OpenHands was run against that route and closed with PI-17 restated on
+  2026-12-19; its regression tests and 4 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

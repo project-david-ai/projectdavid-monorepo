@@ -116,8 +116,25 @@ attempt of the account, a managed call counts as its owner's activity until it e
 admitted work is recorded while erasure is pending, and an operator closes the attempt of a call
 that died, with proof (PI-18, T092); principle II says so since v1.8.0.
 
+On 2026-12-19 phase 2a of the coding agent ([016](../016-coding-agent/spec.md)) added the sixteenth
+context, `coding`. An Agent Mode Run whose snapshot declares the coding tool gets two functions,
+`terminal` and `file_editor`, that work in its thread's workspace through one session of the
+sandbox: gVisor only, no network, opened by the attempt's first coding call, admitting a call only
+while that attempt is the Run's current one, and closed when the attempt ends, is superseded or is
+cancelled, when its owner is erased, or when it has been idle or alive too long (INV-COD-01 to
+INV-COD-11, INV-COD-18 and PI-16, T093). Principle IX names that session and principle X says that
+it lives inside one attempt since v2.0.0, a MAJOR version, because a sandbox that lives for an
+attempt is a weaker guarantee than one that lives for one execution. No gap was registered. Phase
+2b, in the same pull request, gave such a session a network of its own kind: when the Run's
+snapshot turns the allow-list on, the operator's switch is on and the owner is permitted, the
+session reaches HTTPS downloads from listed host names through the platform's egress proxy only,
+by a socket made for it, each request passing principle VI, with no credential and within bounds,
+and the proxy runs Core's code with no privilege on a network of its own (INV-COD-14 to INV-COD-17,
+T098). Principles VI and IX say so since v3.0.0, a MAJOR version, because network for code that a
+model wrote is a weaker guarantee than none. No gap was registered.
+
 Each bounded context also has its own spec, `specs/002-identity-access` to
-`specs/015-execution-authority`, that narrows this baseline to one context with its own plan and
+`specs/016-coding-agent`, that narrows this baseline to one context with its own plan and
 tasks. This plan covers the shared method, the cross-cutting rules and the suite itself.
 
 ## Technical Context
@@ -155,7 +172,16 @@ seconds for the 676 mutants, and after the computer shell and tool history work 
 context it touched, and after INV-INF-14 209 seconds for the 1129 tests and 239 seconds for the
 42 mutants of the accounting context and the 2 identity mutants on the route's files, and after
 PI-18 252 seconds for the 1137 tests and 1040 seconds for the whole kill list of 719 mutants while
-other suites shared the machine (M-SBX07-02
+other suites shared the machine; on 2026-12-19, after phase 2a of the coding agent, 208 seconds for
+the 1235 tests and 932 seconds for the whole kill list of 772 mutants, which found the one mutant
+that the image's new stage had hidden from its proof (M-SBX10-13); with the proof reading every
+stage, it and the two other mutants of that proof were killed in a run of their own, and after the
+workspaces' volume 205 seconds for the 1236 tests and 4 seconds for its three mutants, and after
+the route's fixes for OpenHands 313 seconds for the 1246 tests while a model server shared the
+machine and 365 seconds for the 124 mutants of the runs and accounting contexts, the only ones
+they touched, and after phase 2b's network 240 seconds for the 1337 tests and 1221 seconds for the
+whole kill list of 828 mutants, and after the fix of 016 E47 231 seconds for the 1338 tests and
+1206 seconds for the whole kill list of 832 mutants, all with three jobs (M-SBX07-02
 survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
 539 on 2026-12-15 and 7 minutes 22 seconds for 436 on 2026-12-14), about 18 minutes for the whole
@@ -169,12 +195,12 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 15 contexts, 131 invariants, 721 invariant test cases (1856 with the registry, harness and kill-list cases), 719 mutants, 50 gaps (0 open, 50 closed)
+**Scale/Scope**: 16 contexts, 148 invariants, 849 invariant test cases (2170 with the registry, harness and kill-list cases), 832 mutants, 52 gaps (0 open, 52 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.8.0.*
+v3.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -183,11 +209,11 @@ v1.8.0.*
 | III Aggregates own their invariants | Passes | INV-RUN-04 and INV-IAM-09 enforced; GAP-05, GAP-13, GAP-11 (medium) and GAP-12 (low) closed 2026-12-12; PI-13 enforced and GAP-19 (medium, a model turn with no reply and no tool call completed its run) closed 2026-12-13; INV-AGT-05 enforced and GAP-26 (medium, the Playground assistant was created with a 2048-token cap that its owner never chose) closed 2026-12-14; INV-AUT-03 enforced and GAP-32 closed 2026-12-16 (the engine's bookkeeping keys in a Run's metadata cannot be written by a client); INV-AUT-14 enforced and GAP-39 (low) closed 2026-12-16 (nor can the turn counter); PI-17 enforced and GAP-46 and GAP-47 (medium, a prompt that Core writes itself lost a run's tool exchanges, and back-to-back calls were lost) closed 2026-12-18 |
 | IV Evidence append-only and verifiable | Passes | GAP-17 (medium, no anchor or verifier for the hash chain) closed 2026-12-12; INV-HRN-03 and INV-HRN-04 enforced and GAP-27 (high, an agent run left no durable, ordered, verifiable record of its steps) closed 2026-12-15 |
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18) |
-| VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05) |
+| VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05); since v3.0.0 a coding session's requests through the egress proxy pass this policy and its allow-list (INV-COD-15) |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 719 of 719 mutants killed; registry checks green |
-| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)) |
-| X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)) |
+| VIII Invariants are executable | Passes | every invariant has a test; 832 of 832 mutants killed; registry checks green |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)); INV-COD-02, INV-COD-05 and PI-16 enforced 2026-12-19: a coding session is created for one attempt, under gVisor only, and its workspace is never mounted for another owner; INV-COD-14, INV-COD-16 and INV-COD-17 enforced the same day: a session's network, when its Run turns it on, is downloads through the egress proxy only, and the sandbox's container reaches nothing but the proxy's sockets (see [016 plan](../016-coding-agent/plan.md)) |
+| X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
@@ -206,7 +232,11 @@ passes the same way: GAP-48 and GAP-49 were registered and closed in the change 
 Version 1.7.0 (the same day) changes no principle: it adds a rule to the development workflow for
 controls that live in deployment configuration, which the sandbox's compose files meet (T090).
 Version 1.8.0 (the same day) extends principle II, which passes the same way: GAP-50 was registered
-and closed in the change that extended it (T092).
+and closed in the change that extended it (T092). Version 2.0.0 (2026-12-19) changes principles IX
+and X for the coding session of spec 016, which pass: the session's rules are enforced and proved in
+the change that made them (INV-COD-02, INV-COD-05, PI-16), and no gap was registered (T093).
+Version 3.0.0 (the same day) changes principles VI and IX for that session's network, which pass the
+same way (INV-COD-14 to INV-COD-17), with no gap registered (T098).
 
 ## Project Structure
 
@@ -227,7 +257,7 @@ specs/001-platform-baseline/
 │   └── requirements.md          # spec quality checklist
 └── tasks.md                     # done baseline tasks + Convergence remediation tasks
 
-specs/002-identity-access/ ... specs/015-execution-authority/   # one spec per bounded context
+specs/002-identity-access/ ... specs/016-coding-agent/   # one spec per bounded context
 ├── spec.md, plan.md, data-model.md, tasks.md
 ├── checklists/requirements.md
 └── contracts/invariants.md      # generated: the context's invariants, gaps and mutants
@@ -246,12 +276,12 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 20 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18)
+├── test_<context>.py            # 22 modules proving the invariants (test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18, test_coding_agent.py INV-COD-01 to 11, INV-COD-18 and PI-16)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # 719 required mutants
+    ├── kill_list.yaml           # 832 required mutants
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

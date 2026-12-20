@@ -182,7 +182,7 @@ def test_retention_sweep_and_erasure_work_on_a_tree_that_code_made_hostile(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(workspaces, "namespace_idle", lambda: True)
-    monkeypatch.setattr(drain, "namespace_idle", lambda: True)
+    monkeypatch.setattr(drain, "namespace_idle", lambda **_: True)
     monkeypatch.setattr(drain.shutil.rmtree, "avoids_symlink_attacks", True)
     base = tmp_path / "account_executions"
     owner = owner_dir(base, "tenant")

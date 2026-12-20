@@ -69,8 +69,11 @@ shell)
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.2.0, which this work amends (see the Sync Impact Report in that file); rechecked against
-v1.6.0, which the computer shell and container work of 2026-12-18 amends, and against v1.7.0,
-which adds a rule to the development workflow for controls that live in deployment configuration.*
+v1.6.0, which the computer shell and container work of 2026-12-18 amends, against v1.7.0,
+which adds a rule to the development workflow for controls that live in deployment configuration,
+against v2.0.0 (2026-12-19), which names the coding session of spec 016 in principle IX, and
+against v3.0.0 (the same day), which gives that session the egress proxy's socket and names the
+sandbox container's one way out.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -81,7 +84,7 @@ which adds a rule to the development workflow for controls that live in deployme
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 125 of 125 mutants killed |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 126 of 126 mutants killed (M-SBX10-14 since 2026-12-19: no stage of the image, the coding sessions' root included, installs sudo) |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11 and PI-14; GAP-20 to GAP-25, GAP-48 and GAP-49 closed |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
@@ -94,6 +97,24 @@ finds those files by itself (INV-SBX-11 searches the tree since then, M-SBX11-10
 a deployment that keeps a compose file of its own gets the exact change, read-only checks, the
 rollback and the credentials to rotate from the migration plan (sections 9.2 to 9.5); the control is
 in place there only once those checks pass.
+
+Version 2.0.0 changes IX for the coding session of [016](../016-coding-agent/plan.md): a sandbox of
+this context's seam that lives for one attempt of an Agent Mode Run instead of one execution, under
+gVisor only (`launch_session`, which every other runtime refuses), with the allowlisted
+environment, no network and bounded limits; its rules are the coding context's (INV-COD-02,
+INV-COD-05, PI-16). The Code Interpreter's one-off execution and the computer shell are unchanged,
+and so are this context's invariants and mutants; the erasure drain now closes the owner's coding
+sessions first and runs beside the other owners' sessions (016 research D41).
+
+Version 3.0.0 changes IX for that session's network ([016](../016-coding-agent/contracts/egress-and-abuse.md)):
+a session whose Run turns the allow-list on gets one socket of the platform's egress proxy, its
+session's directory mounted alone and read-only at `/run/egress`, and gVisor's `--host-uds=open`,
+which only such sessions get; the runtime's own network stays off. The sandbox container gains the
+proxy's sockets volume, read-only, and one listed name (`CODING_EGRESS_RUN_DIR`), and stays on its
+internal network: its one way out is those sockets, through which only HTTPS downloads from public
+addresses pass (INV-COD-14 in the context `coding`; the search of INV-SBX-11 for compose files is
+shared with it). The Code Interpreter's one-off execution and the computer shell keep no network
+(T028), and this context's invariants and mutants are unchanged.
 
 Principle IX is new with this work and was widened when the gaps were closed (constitution
 v1.2.0): the default runtime is the isolating one, a runtime that does not isolate runs generated

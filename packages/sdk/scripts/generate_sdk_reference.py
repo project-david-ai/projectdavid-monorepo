@@ -89,6 +89,14 @@ CLIENTS = (
         "create_scratchpad retrieve_scratchpad retrieve_scratchpad_by_thread list_scratchpads update_scratchpad delete_scratchpad get_content set_content clear_content append_entry list_entries clear_entries clear_scratchpad",
     ),
     (
+        "workspaces",
+        "Coding Workspaces",
+        "workspaces",
+        "workspaces_client",
+        "WorkspacesClient",
+        "create import_archive upload_directory retrieve export download_diff delete",
+    ),
+    (
         "files",
         "Files",
         "files",
@@ -134,7 +142,8 @@ EVENTS = (
     "ToolCallRequestEvent WebStatusEvent ResearchStatusEvent ScratchpadEvent "
     "HotCodeEvent CodeExecutionOutputEvent CodeExecutionGeneratedFileEvent "
     "ComputerExecutionOutputEvent ComputerGeneratedFileEvent EngineerStatusEvent "
-    "ToolInterceptEvent CodeStatusEvent ShellStatusEvent"
+    "ToolInterceptEvent CodeStatusEvent ShellStatusEvent "
+    "CodingCallEvent CodingOutputEvent CodingEditEvent CodingResultEvent"
 ).split()
 LEDGER_MODELS = (
     "ExecutionActorRead ExecutionEpochRead RunDelegationRead "

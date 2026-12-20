@@ -27,6 +27,7 @@ from .clients.training_client import TrainingClient
 from .clients.usage_client import UsageClient
 from .clients.users_client import UsersClient
 from .clients.vectors import VectorStoreClient
+from .clients.workspaces_client import WorkspacesClient
 from .utils.run_monitor import HttpRunMonitor
 
 # Initialize logging utility.
@@ -91,6 +92,7 @@ class Entity:
         self._registry_client: Optional[RegistryClient] = None
         self._models_client: Optional[ModelsClient] = None
         self._deployments_client: Optional[DeploymentsClient] = None
+        self._workspaces_client: Optional[WorkspacesClient] = None
 
         # Utils
         self._run_monitor: Optional[HttpRunMonitor] = None
@@ -154,6 +156,15 @@ class Entity:
         if self._runs_client is None:
             self._runs_client = RunsClient(base_url=self.base_url, api_key=self.api_key)
         return self._runs_client
+
+    @property
+    def workspaces(self) -> WorkspacesClient:
+        """The coding workspace of a thread (spec 016)."""
+        if self._workspaces_client is None:
+            self._workspaces_client = WorkspacesClient(
+                base_url=self.base_url, api_key=self.api_key
+            )
+        return self._workspaces_client
 
     @property
     def usage(self) -> UsageClient:

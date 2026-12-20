@@ -61,7 +61,8 @@ program, 11 invariants, 4 gaps (all closed), 103 mutants
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.3.0, which this work amends (see the Sync Impact Report in that file).*
+v1.3.0, which this work amends (see the Sync Impact Report in that file); rechecked against
+v2.0.0 (2026-12-19), which adds one sentence to principle X for the coding session of spec 016.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -80,6 +81,13 @@ Principle X is new with this work and says what none of I to IX said: who may ex
 happens to the steps of a Run whose process dies, and that a Run which loops for hundreds of turns
 must leave a record and a way to stop it. Principle IV gets one cross-reference. The amendment is
 justified in the constitution's Sync Impact Report.
+
+Version 2.0.0 adds that a coding session ([016](../016-coding-agent/plan.md)) lives inside one
+attempt and is closed with it. The harness gains no table, status or process for it: the Run's end,
+its cancel and a takeover ask the sandbox to close the attempt's session once they have committed,
+a coding call is admitted only by the Run's current attempt, and a coding call's end is one more
+event of the attempt (`coding_call_finished`), written by the hook that records an Action's end
+(PI-16, INV-COD-10).
 
 ## Project Structure
 

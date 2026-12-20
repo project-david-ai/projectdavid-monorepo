@@ -125,6 +125,14 @@ Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the re
 - Closed gaps: GAP-29 (medium)
 - Mutants: M-PI15-01, M-PI15-02, M-PI15-03, M-PI15-04, M-PI15-05, M-PI15-06
 
+## Process invariants owned by other contexts
+
+This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
+
+| Invariant | Owner | Spans | Status | Gaps |
+|---|---|---|---|---|
+| PI-16 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, harness, sandbox | enforced | none |
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).

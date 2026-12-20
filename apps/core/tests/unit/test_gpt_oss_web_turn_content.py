@@ -95,6 +95,9 @@ def worker_factory():
             "_handle_chunk_accumulation": accumulate,
             "normalize_structured_function_calls": staticmethod(normalize),
             "set_structured_function_calls": route,
+            "_completion_budget": load_method(
+                "mixins/coding_mixin.py", "CodingMixin", "_completion_budget", {}
+            ),
         },
     )
 

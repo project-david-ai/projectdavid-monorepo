@@ -12,9 +12,24 @@ which records no usage attempt today (research E35, M17). PG-02 is catalogued as
 INV-INF-14 (a managed call runs to its end whoever stops reading it, research D38) was added on
 2026-12-18 while phase 1 was built, and the catalogued INV-INF-09 says that a caller who leaves
 does not cut the call short.
+**Phase 2a is catalogued (2026-12-19).** INV-COD-01 to 11, INV-COD-18 and PI-16 are in the context
+`coding` under the ids proposed here (research D40), with their proofs in
+`tests/invariants/test_coding_agent.py` and their required mutants; their texts as catalogued are in
+the generated [invariants.md](invariants.md) of the context, and INV-AUT-01 and INV-AUT-02 of spec
+015 now name the coding tool's two functions. **Phase 2b is catalogued (2026-12-19).** INV-COD-14
+to 17 are in the context `coding` under the ids proposed here, with their proofs in
+`tests/invariants/test_coding_egress.py` (INV-COD-17 also on the session events proof of
+`test_coding_agent.py`) and their required mutants; INV-COD-01 and INV-COD-02 were restated for the
+network. The catalogued INV-COD-15 differs in one point: the operator's private origins are not
+offered to the proxy yet, so it refuses every private address (tasks T058); INV-COD-14 also says
+where the proxy runs (its own network, a volume that only it and the sandbox mount, its own
+settings, no privilege once it serves) and INV-COD-17 that an operator can set only other positive
+bounds and that the model reads which hosts were refused. INV-COD-12 and 13 stay proposed
+below and keep their ids for phase 3. **Phase 2c is proposed (2026-12-19).** INV-COD-19 to 24, for
+pushes from coding sessions through the platform's git proxy ([git-push.md](git-push.md)), take the
+next free ids of the context, and the phase restates INV-COD-01, 02, 04, 14 and 16 (section below).
 Each later rule is catalogued, with at least one test and one required mutant, by the pull request
-that builds its phase (principle VIII); it then takes the next free number of its context, and
-this file is replaced by the generated `invariants.md` of the context `coding`.
+that builds its phase (principle VIII); this file is removed when the last of them is.
 
 ## Phase 1: the route
 
@@ -104,6 +119,53 @@ HTTP; skip principle VI's check for a host the owner added; drop the pin; allow 
 `git-receive-pack`; forward an `Authorization` header; skip the `Host` check; mount the socket into
 a session without network; start a session with network on gVisor's own network stack instead of
 `--network=none`; log the request's path; drop the byte bound.
+
+## Phase 2c: pushes through the git proxy (proposed on 2026-12-19)
+
+| Id | Aggregate | Phase | Rule |
+|---|---|---|---|
+| INV-COD-19 | WorkspaceSession | 2c | A session reaches a repository with a credential only when its Run's snapshot declares `git` `fetch` or `push` (either in build mode only), the operator's switch is on, the owner is permitted, its workspace is bound to a repository and the owner's account is linked; its only path is then the platform's git proxy, through a socket that Core opened for that session and that is mounted alone; the guest, the sandbox service and the admission answer never hold the credential; when the git proxy stops, Core closes the socket or the session closes, the session can neither fetch with a credential nor push. |
+| INV-COD-20 | WorkspaceSession | 2c | The git proxy forwards only git's smart HTTP protocol for the session's one bound repository, to the operator's git host, over verified HTTPS to addresses that pass principle VI, pinned; it adds the session's credential itself; it refuses a request that carries a credential from the guest, names another repository, path or host, or is neither a fetch nor (for a session that may push) a push; it follows no redirect; its only request of its own is INV-COD-21's question to the host about one commit's ancestry, with the session's token. |
+| INV-COD-21 | WorkspaceSession | 2c | A push reaches the host only when it holds exactly one command, on the session's own branch (the operator's prefix and the name bound with the workspace), that creates the branch or fast-forwards it, as proved from the commits of the pushed pack and, where their parents leave the pack, from the host's answer about that commit; a deletion, a tag, any other ref, an update that is not proved a fast-forward, `shallow` lines, push options and a signed push are refused before any byte of the push is forwarded, with a reason that git prints. |
+| INV-COD-22 | CodingWorkspace, GitAccountLink | 2c | A workspace is bound to a repository only by its owner through Core, when the owner's account on the host is linked by the host's own sign-in, completed in a request of the same owner with a state issued to that owner, used once and unexpired, and with that state's PKCE verifier, and the repository is public or readable by that account and has the operator's app installed, and to one branch under the operator's prefix that is not the repository's default branch; nothing in a Run, a tool call or a file binds, rebinds or widens a binding; links and bindings answer another owner like missing ones and are deleted with their owner, and a binding with its workspace and its thread. |
+| INV-COD-23 | WorkspaceSession | 2c | The credential is minted by Core for one session or one clone at a time, after the admission's transaction has ended: an installation token of the operator's app narrowed to the bound repository and to reading (fetch) or writing (push) its contents and nothing else, valid for at most an hour, minted only after the linked account's access (`write` or `admin` to push) is checked; it is handed only to the git proxy, never stored or logged, replaced once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old, and revoked when its session closes, its link is deleted, its owner enters erasure or the switch is turned off; the app's private key is read only by Core's API. |
+| INV-COD-24 | WorkspaceSession | 2c | A session's git requests per minute, open connections, bytes received, bytes per push, pushes and time per request are bounded by default, and passing a bound refuses the request; the git proxy logs each request with the session, the owner's hash, the repository's id, the service, the status, the outcome and the sizes (and, for a push, its old and new commit ids), never a token, a header value, a body, a path or a repository's or branch's name; Core records each push as a `coding_push_finished` event of the call's attempt, with no repository or branch name, and the session's closing event holds its git totals. |
+
+Restated when phase 2c is catalogued: INV-COD-01 (a declaration whose `git` level the deployment
+does not allow its owner, or that asks for git outside build mode, is refused); INV-COD-02 (no
+network of its own: the only ways out are those of INV-COD-14 and INV-COD-19, and no credential in
+the guest); INV-COD-04 (a workspace's repository binding is deleted with the workspace, in each of
+its ways); INV-COD-14 (a session's only other socket is its git socket, INV-COD-19); INV-COD-16
+(the egress proxy still refuses every push: a push leaves a session only through the git proxy,
+INV-COD-21). The proxy's compose rules join the shared check of every compose file that starts
+the sandbox (INV-SBX-11, INV-COD-04, INV-COD-14): its own network, no other member, its two
+volumes mounted by the API and the sandbox service as written, no `env_file`, no privilege once it
+serves.
+
+Planned proofs: `tests/invariants/test_coding_git.py` runs the real git proxy on real Unix sockets
+in front of a local stand-in host over TLS (git's own `git http-backend` behind a test CA), with
+packs that real git makes: the decision table of [git-push.md](git-push.md), sections 5 and 8; each
+refused push leaves the stand-in's refs unchanged and reaches it with no byte; a canary token
+appears upstream and nowhere else (the guest's environment and files, the admission answer, the
+sandbox service, the log, the ledger, the frames); a scripted GitHub API for the app's tokens
+(narrowing, the access checks, refresh, revocation on close, unlink, erasure and switch-off), the
+link's state rules and the owner scoping of links and bindings. The real-runtime suite checks that
+a session with git sees its git socket alone and that one without git has neither the socket nor
+the variables (19); the CI job `image` clones, commits and pushes through the stack's git proxy to
+a stand-in host and checks the refusals with git's own report (19 to 21).
+
+Required mutants (examples): mount the git socket into a session that does not declare git; pass the
+token in the admission answer; mint the token under the Run's row lock; let the sandbox service open
+a git socket; forward to the repository named in the request path instead of the grant's; forward a
+guest's `Authorization` header; serve Git LFS or the host's API; follow a redirect; skip principle
+VI's check for the git host; keep `delete-refs` in the advertisement; forward a deletion; forward a
+tag; forward a push to the default branch; accept a forced update; treat an unproved update as a
+fast-forward; take the host's `behind` or `diverged` answer as a proof; forward two commands;
+forward `shallow` lines or push options; forward before the whole push is read; mint a token with
+`workflows` or for every repository of the installation; skip the access check before a refresh;
+keep a token after the session's closing; complete a link with another owner's state; exchange a
+code without the state's PKCE verifier; let another owner read a binding; keep a binding after its
+thread is deleted; log the request's path or the branch's name; drop the push bound.
 
 ## Proposed gaps
 
