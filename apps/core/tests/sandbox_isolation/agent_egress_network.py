@@ -291,7 +291,7 @@ print(json.dumps(result))
 
 #: Whether a namespace has a route out, and what a direct connection and the relay answer.
 NAMESPACE_SIDE = r"""
-import json, socket, sys
+import json, socket, sys, time
 
 relay = sys.argv[1] == "relay"
 result = {}
@@ -312,16 +312,152 @@ try:
 except OSError as error:
     result["public_name"] = "unresolved"
 if relay:
+    # A public name gets a few tries, as in the other probes: a resolver's passing failure (the
+    # plane's 502, or its 504 when a connection hangs) says nothing of the relay or the wall. An
+    # answer of any other kind ends the tries, and the count is reported.
     for name in sys.argv[3:]:
-        with socket.create_connection(("127.0.0.1", 3128), timeout=30) as sock:
-            sock.sendall(f"CONNECT {name}:443 HTTP/1.1\r\nHost: {name}:443\r\n\r\n".encode())
-            answer = b""
-            while b"\r\n\r\n" not in answer:
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                answer += chunk
-            result["relay " + name] = answer.split(b"\r\n", 1)[0].decode("ascii", "replace")
+        for attempt in range(1, 6):
+            with socket.create_connection(("127.0.0.1", 3128), timeout=30) as sock:
+                sock.sendall(f"CONNECT {name}:443 HTTP/1.1\r\nHost: {name}:443\r\n\r\n".encode())
+                answer = b""
+                while b"\r\n\r\n" not in answer:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    answer += chunk
+            line = answer.split(b"\r\n", 1)[0].decode("ascii", "replace")
+            if line and not line.startswith(("HTTP/1.1 502", "HTTP/1.1 504")):
+                break
+            time.sleep(1)
+        result["relay " + name] = line
+        result["relay tries " + name] = attempt
+print(json.dumps(result))
+"""
+
+#: What a process finds by itself in the plane's namespace, for the engines' hosts: the
+#: resolver's lines and the namespace's own addresses and routes; for each name what each resolver
+#: (Docker's, then the two public ones) answers to a query of its own and how fast, what the
+#: lookup gives and how long it takes, whether each address is reached, and what the plane's own
+#: functions (its resolution, then its connection) make of the name. It runs only when the relay's
+#: check fails, so that a failure on a machine that this probe has not met says where it stopped
+#: (the plane's record has the same tunnels from its side).
+DIAGNOSE_SIDE = r"""
+import asyncio, json, socket, struct, sys, time
+
+KINDS = {1: "A", 5: "CNAME", 28: "AAAA"}
+
+
+def lines(path):
+    try:
+        return [text.strip() for text in open(path) if text.strip() and not text.startswith("#")]
+    except OSError as error:
+        return type(error).__name__
+
+
+def skip(data, offset):
+    while True:
+        size = data[offset]
+        if size & 0xC0 == 0xC0:
+            return offset + 2
+        if size == 0:
+            return offset + 1
+        offset += size + 1
+
+
+def ask(server, name, kind):
+    query = struct.pack("!HHHHHH", 0x5151, 0x0100, 1, 0, 0, 0)
+    query += b"".join(bytes([len(part)]) + part.encode() for part in name.split("."))
+    query += b"\x00" + struct.pack("!HH", kind, 1)
+    started = time.time()
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.settimeout(4)
+    try:
+        probe.sendto(query, (server, 53))
+        data = probe.recv(4096)
+        flags, questions, answers = struct.unpack("!HHH", data[2:8])
+        offset = 12
+        for _ in range(questions):
+            offset = skip(data, offset) + 4
+        found = {}
+        for _ in range(answers):
+            offset = skip(data, offset)
+            record, _class, _ttl, size = struct.unpack("!HHIH", data[offset : offset + 10])
+            offset += 10 + size
+            label = KINDS.get(record, record)
+            found[label] = found.get(label, 0) + 1
+        text = "%d bytes, rcode %d%s, %s" % (len(data), flags & 15, ", truncated" if flags & 0x200 else "", found)
+    except (OSError, struct.error, IndexError) as error:
+        text = type(error).__name__
+    finally:
+        probe.close()
+    return "%s in %.2f s" % (text, time.time() - started)
+
+
+async def plane_path(name):
+    try:
+        from src.api.entities_api.agentegress.plane import open_destination
+        from src.api.entities_api.outbound.destinations import public_destination
+    except ImportError as error:
+        return ["not run: " + str(error)]
+    started = time.time()
+    try:
+        address = await public_destination(name)
+    except BaseException as error:
+        return ["resolution: %s %s after %.2f s" % (type(error).__name__, error, time.time() - started)]
+    steps = ["resolution: pinned %s in %.2f s" % (address, time.time() - started)]
+    started = time.time()
+    try:
+        _reader, writer = await asyncio.wait_for(open_destination(address, 443), 10)
+        writer.close()
+        steps.append("connection: opened in %.2f s" % (time.time() - started))
+    except BaseException as error:
+        steps.append("connection: %s %s after %.2f s" % (type(error).__name__, error.args[:2], time.time() - started))
+    return steps
+
+
+result = {
+    "resolv.conf": lines("/etc/resolv.conf"),
+    "ipv6 addresses": lines("/proc/net/if_inet6"),
+    "ipv4 routes": lines("/proc/net/route"),
+}
+for name in sys.argv[1:]:
+    entry = {"resolvers": {}, "lookups": []}
+    for server in ("127.0.0.11", "1.1.1.1", "8.8.8.8"):
+        for kind in (1, 28):
+            entry["resolvers"]["%s %s" % (server, KINDS[kind])] = ask(server, name, kind)
+    addresses = []
+    for attempt in range(3):
+        started = time.time()
+        try:
+            found = socket.getaddrinfo(name, 443, socket.AF_UNSPEC, socket.SOCK_STREAM, socket.IPPROTO_TCP)
+            addresses = sorted({record[4][0] for record in found})
+            text = "answered %d records" % len(found)
+        except OSError as error:
+            text = type(error).__name__ + " " + str(error.args[:1])
+        entry["lookups"].append("%s in %.2f s" % (text, time.time() - started))
+    for label, family in (("A", socket.AF_INET), ("AAAA", socket.AF_INET6)):
+        started = time.time()
+        try:
+            found = sorted({record[4][0] for record in socket.getaddrinfo(name, 443, family, socket.SOCK_STREAM)})
+            text = "%d, %s" % (len(found), found[:3])
+        except OSError as error:
+            text = type(error).__name__ + " " + str(error.args[:1])
+        entry[label] = "%s in %.2f s" % (text, time.time() - started)
+    for address in [a for a in addresses if ":" not in a][:3] + [a for a in addresses if ":" in a][:2]:
+        started = time.time()
+        try:
+            probe = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM)
+            probe.settimeout(6)
+            try:
+                probe.connect((address, 443))
+                outcome = "connected"
+            finally:
+                probe.close()
+        except OSError as error:
+            outcome = type(error).__name__ + " " + str(error.errno)
+        entry[address] = "%s in %.2f s" % (outcome, time.time() - started)
+    entry["the plane's own path"] = asyncio.run(plane_path(name))
+    result[name] = entry
 print(json.dumps(result))
 """
 
@@ -579,6 +715,36 @@ class Stack:
             return {"error": (result.stdout + result.stderr).strip()[-600:]}
         return json.loads(lines[-1])
 
+    def in_container(
+        self, service: str, script: str, *arguments: str, seconds: float
+    ) -> dict:
+        """Python in the service's own container, as the unprivileged user that the plane is: its
+        files, its resolver and its network namespace, and its code in the working directory.
+        """
+        try:
+            result = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    "--user",
+                    "65534:65534",
+                    self.container(service),
+                    "python",
+                    "-c",
+                    script,
+                    *arguments,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=seconds,
+            )
+        except subprocess.TimeoutExpired:
+            return {"error": f"no answer within {seconds} seconds"}
+        lines = result.stdout.strip().splitlines()
+        if result.returncode != 0 or not lines:
+            return {"error": (result.stdout + result.stderr).strip()[-600:]}
+        return json.loads(lines[-1])
+
     def close(self) -> None:
         self.compose(
             "down", "--volumes", "--remove-orphans", "--timeout", "5", check=False
@@ -595,6 +761,42 @@ def records(log: str) -> list[dict]:
         if isinstance(record, dict) and record.get("event") == "agent_egress_tunnel":
             found.append(record)
     return found
+
+
+def explain_engines(stack: Stack) -> None:
+    """On a machine that this probe has not met, say where the engines' tunnels stopped: the
+    plane's record of them, its container's settings, and what its own user finds by itself in
+    its container, name by name (the plane's own resolution and connection included)."""
+    tunnels = [
+        {
+            key: record.get(key)
+            for key in ("host", "address_class", "outcome", "seconds", "bytes_out")
+        }
+        for record in records(stack.logs(PLANE))
+        if record.get("purpose") == "search" and record.get("host") in SEARCH_HOSTS
+    ]
+    print("the plane's record of those tunnels:", json.dumps(tunnels, sort_keys=True))
+    networks = stack.inspect(PLANE, "{{json .NetworkSettings.Networks}}")
+    docker = subprocess.run(
+        ["docker", "version", "--format", "{{.Server.Version}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    settings = {
+        "docker": docker.stdout.strip(),
+        "dns": stack.inspect(PLANE, "{{json .HostConfig.Dns}}"),
+        "networks": {
+            name: {
+                key: found.get(key)
+                for key in ("IPAddress", "Gateway", "GlobalIPv6Address", "IPv6Gateway")
+            }
+            for name, found in networks.items()
+        },
+    }
+    print("the plane's container settings:", json.dumps(settings, sort_keys=True))
+    found = stack.in_container(PLANE, DIAGNOSE_SIDE, *SEARCH_HOSTS, seconds=400)
+    print("the plane's container, name by name:", json.dumps(found, sort_keys=True))
 
 
 def host(arguments: argparse.Namespace) -> int:
@@ -796,12 +998,15 @@ def host(arguments: argparse.Namespace) -> int:
             str(searx.get(f"relay {OFF_LIST}")).startswith("HTTP/1.1 403"),
             searx.get(f"relay {OFF_LIST}"),
         )
+        engines_open = all(
+            str(searx.get(f"relay {name}")).startswith("HTTP/1.1 200")
+            for name in SEARCH_HOSTS
+        )
+        if not engines_open and not arguments.no_internet:
+            explain_engines(stack)
         verdict(
             "the plane opens the engines' hosts for SearxNG through the relay",
-            all(
-                str(searx.get(f"relay {name}")).startswith("HTTP/1.1 200")
-                for name in SEARCH_HOSTS
-            ),
+            engines_open,
             {name: searx.get(f"relay {name}") for name in SEARCH_HOSTS},
             internet=True,
         )
