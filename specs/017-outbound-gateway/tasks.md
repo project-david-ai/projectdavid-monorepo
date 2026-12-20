@@ -1,0 +1,81 @@
+# Tasks: Outbound gateway
+
+**Input**: Design documents from `/specs/017-outbound-gateway/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/
+
+**Tests**: requested (every proposed invariant needs its proofs and required mutants when it is
+catalogued).
+
+**Organization**: Phase 0 is the design (this change). Phase 1 is one build pull request into `dev`,
+after the pull request of spec 016's phases 2c and 3 merges, or inside it if the maintainer prefers
+(research D18, M2); it is green and not merged by its author. The later steps are recorded, not
+planned. The follow-ups are the maintainer's decisions M1 to M7 of [research.md](research.md).
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependency)
+- **[Story]**: the user story in spec.md (US1 to US6)
+
+## Phase 0: Design (this change)
+
+- [X] T001 Verify at `775cad8` the facts the design rests on, each with a command that reproduces it (research.md, section 2)
+- [X] T002 Read the outside facts: AgentCore Gateway's targets, credentials, policies and limits, Strands Box on AgentCore Runtime, Claude Code's cloud paths, agentgateway, Docker's MCP gateway, SearxNG's secret, cache and proxy settings, Compose's shared namespaces and httpcore's network backend (research.md, section 3)
+- [X] T003 Write spec.md (6 user stories, 14 requirements, 6 success criteria), plan.md (constitution check, the MINOR amendment of VI, one build pull request, the migration plan), data-model.md, quickstart.md and the contracts (agent-egress.md, network-placement.md, shared-core.md)
+- [X] T004 Write the proposed rules (INV-GWY-01 to 06, INV-ARC-04, the restatements) and the proposed gaps PG-03 to PG-08, each with its planned proof and required mutants (contracts/proposed-invariants.md); record D1 to D18, M1 to M7 and R1 to R8 (research.md)
+
+## Phase 1: one build pull request (US1 to US5)
+
+### The shared core (US5; first commit, no behaviour change)
+
+- [ ] T005 [US5] Run the kill list on the base and keep its result (the proof that the move changes nothing)
+- [ ] T006 [US5] Create `apps/core/src/api/entities_api/outbound/` and move into it the wall and privilege drop, the destinations and upstream TLS context, the private networks, and the shown values and record helpers (contracts/shared-core.md, section 1); `egress` and `gitproxy` import them from there and from nowhere else
+- [ ] T007 [US5] Move the catalogue's code locations of INV-COD-14, 15, 19 and 20 and the kill list's file paths with the code; `run_kill_list.py --check`; run the kill list again and compare with T005
+
+### The agent egress plane (US1, US4)
+
+- [ ] T008 [US1] Write `agentegress/`: settings (data-model.md), start (contracts/agent-egress.md, section 2), Core's socket with the head, the checks per purpose and the answers (section 3), forwarding with bounds (section 5) and the record (section 6), over the shared core's listeners, wall, bounds and record
+- [ ] T009 [US2] Write the search socket (section 4) and `agentegress/relay.py` (contracts/network-placement.md, section 4)
+- [ ] T010 [US1] Write Core's network backend and mode (`services/agent_egress_client.py`): the head from the transport's purpose, origin, owner pseudonym and Run; fail closed; `AGENT_EGRESS_UNSAFE_DIRECT` with its log lines; refusals mapped to today's classes and texts (research D16)
+- [ ] T011 [US1] Use the backend in `orchestration/mcp_outbound_transport.py` (`httpx2`), `services/web_egress.py` and `services/favicon_resolver.py` (`httpx`), passing the owner and Run from their callers; MCP discovery outside a Run sends `-`
+- [ ] T012 [US1] Write the closed list of outbound clients (research E12) where the scan of INV-GWY-01 reads it, each entry with its destination class
+
+### Placement and deployment (US2, US3)
+
+- [ ] T013 [P] [US2] Change `packages/platform/docker-compose.yml`, its packaged copy, `apps/core/docker-compose.dev.example.yml` and the generator: the networks, volumes, the plane, the relay, the browser's and SearxNG's networks, the API's networks and mount (contracts/network-placement.md)
+- [ ] T014 [P] [US2] Change the shipped SearxNG settings and their copies: the outgoing proxy, no Redis, no secret key; pass `SEARXNG_SECRET` in compose, the example environment file and the generator; derive the default search host list from the engines that the shipped settings enable, read from the pinned image
+- [ ] T015 [US3] Teach `tools/deploy/core-production.py` every service that runs a Core image: pin, recreate and health-check the plane with the API; refuse a missing or ambiguous pin; keep every other refusal; offline tests for the tool
+
+### Proofs (US1 to US5)
+
+- [ ] T016 [US1] Catalogue the context `gateway` (`invariants.yaml`: contexts, aggregates, spec) and INV-GWY-01 to 06 and INV-ARC-04 with their proofs in `tests/invariants/test_outbound_gateway.py` (contracts/proposed-invariants.md) and their required mutants in the kill list
+- [ ] T017 [US1] Add the real-kernel test of the plane's rules (a network namespace, as `apps/core/tests/sandbox_isolation/test_egress_rules.py`)
+- [ ] T018 [US2] Extend the real-image CI job: the stack with the plane; a web read, an MCP discovery against a local test server listed as an operator origin, and a SearxNG query, each through the plane and on its record; the browser cannot connect anywhere itself
+- [ ] T019 Restate PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18; register PG-03 to PG-08 as gaps, closed; regenerate the contracts of the contexts that change
+- [ ] T020 Run the fast subset, the kill list, Core's unit tests, the SDK's tests, the registry test on a clean export, pre-commit and the secret scan; record the counts and times
+
+### Documents
+
+- [ ] T021 Apply the amendment of principle VI (plan.md) with its Sync Impact Report, as a MINOR version
+- [ ] T022 [P] Mark this spec as built; write the measurements (research, section 10) and the migration plan's final commands into quickstart.md
+- [ ] T023 [P] Update the specs that name the changed rules: 001 (gap report, phases), 009 (the plane as a caller of the policy), 011 (the self-host stack's services and settings), 013 (the sandbox's network unchanged, the proxies' shared code), 015 (INV-AUT-18), 016 (the coding proxies' code locations)
+
+## Later (recorded, not planned; US6)
+
+- [ ] T024 [US6] Design a closed API: an API with no route to the internet, the operator's destinations (model providers, billing, the git host's API) through an operator plane, and the network of the API, the router and the web server laid out again
+- [ ] T025 [US6] Design an MCP-aware plane for an untrusted client (a coding session, an external agent) that injects the owner's credential, once such a client needs MCP tools
+
+## Dependencies
+
+- Phase 1 needs the pull request of spec 016's phases 2c and 3 merged (or joins it): T006 changes the git proxy's imports (research D18).
+- T005 before T006; T007 after T006. T008 and T009 after T006. T010 and T011 after T008's head format. T013 and T014 can run beside T008 to T012. T015 after T013. T016 to T018 after T008 to T015. T019 to T023 last.
+
+## Follow-ups for the maintainer (research.md, section 7)
+
+- M1 fail closed by default with the unsafe setting (proposed) or direct by default for one release
+- M2 one build pull request with the move first (proposed) or two
+- M3 SearxNG without a cache (proposed) or with a Valkey of its own
+- M4 the bounds' defaults, after measurement
+- M5 the search host list (proposed) or any public host at port 443
+- M6 the later steps stay design only (proposed)
+- M7 web reads to any port, as today (proposed), or a refused list
