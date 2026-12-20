@@ -10,6 +10,7 @@ from sqlalchemy.orm import joinedload
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
+from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
@@ -17,6 +18,14 @@ from src.api.entities_api.utilities.safe_errors import internal_error
 
 validator = ValidationInterface()
 logging_utility = LoggingUtility()
+
+# A coding call's Action (spec 016) is the engine's to write, and its owner decides a call that
+# waits through its own route (approve mode, INV-COD-27): a client never answers one, never
+# writes one and is never handed one to run.
+TEXT_CODING_CALL = (
+    "A coding call's Action is written only by the engine that runs it; decide a call "
+    "that waits with POST /v1/actions/{action_id}/decision."
+)
 
 
 class ActionService:
@@ -28,6 +37,15 @@ class ActionService:
         run = db.query(Run).filter(Run.id == run_id, Run.user_id == user_id).first()
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
+
+    @staticmethod
+    def _refuse_an_owners_coding_call(action: Action, user_id: Optional[str]) -> None:
+        """An owner's write through the API (``user_id`` given) never reaches a coding call."""
+        if (
+            user_id is not None
+            and action.tool_name in harness_vocabulary.CODING_TOOL_NAMES
+        ):
+            raise HTTPException(status_code=409, detail=TEXT_CODING_CALL)
 
     @staticmethod
     def _get_action_or_404(db, action_id: str, user_id: Optional[str] = None) -> Action:
@@ -238,6 +256,7 @@ class ActionService:
     ) -> validator.ActionRead:
         with SessionLocal() as db:
             action = self._get_action_or_404(db, action_id, user_id)
+            self._refuse_an_owners_coding_call(action, user_id)
 
             previous_status = action.status
             action.status = action_update.status
@@ -317,7 +336,13 @@ class ActionService:
             if run_id:
                 query = query.filter(Action.run_id == run_id)
 
-            actions = query.all()
+            # A coding call is never a client's to run, not even one that waits for its
+            # owner's decision (approve mode, INV-COD-27).
+            actions = [
+                action
+                for action in query.all()
+                if action.tool_name not in harness_vocabulary.CODING_TOOL_NAMES
+            ]
 
             # 3. Convert to Dictionary
             return [
@@ -337,5 +362,6 @@ class ActionService:
     def delete_action(self, action_id: str, *, user_id: Optional[str] = None) -> None:
         with SessionLocal() as db:
             action = self._get_action_or_404(db, action_id, user_id)
+            self._refuse_an_owners_coding_call(action, user_id)
             db.delete(action)
             db.commit()

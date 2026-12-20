@@ -17,7 +17,12 @@ from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.models.models import Action
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run, Thread, User
-from src.api.entities_api.services import coding_egress, coding_git, coding_tool
+from src.api.entities_api.services import (
+    coding_approval,
+    coding_egress,
+    coding_git,
+    coding_tool,
+)
 from src.api.entities_api.services.erasure_state import PENDING, erasure_state
 from src.api.entities_api.services.generated_artifact_registration import (
     ArtifactExecution,
@@ -282,9 +287,11 @@ def _admit_coding_call(claims: dict):
 
     Yes only when the Run is in progress and its owner is not under erasure, the attempt the
     token names is the Run's newest and its lease is held, the Action belongs to the Run and is
-    open, the Run's own snapshot declares the coding tool and the Run's owner owns the thread.
-    The answer's values come from the Run, never from the token or the request. A refusal
-    executes nothing; when the attempt is over, it also closes that attempt's session.
+    open, the Run's own snapshot declares the coding tool, the Run's owner owns the thread, and,
+    in approve mode, the call is a view or its owner approved it (INV-COD-27). The answer's
+    values come from the Run, never from the token or the request; its mode is the one that the
+    session enforces (approve mode's approved calls run in build mode). A refusal executes
+    nothing; when the attempt is over, it also closes that attempt's session.
     """
     if claims.get("type") != coding_tool.TOKEN_TYPE or claims.get("scopes") != [
         coding_tool.TOKEN_SCOPE
@@ -349,6 +356,9 @@ def _admit_coding_call(claims: dict):
             in harness_vocabulary.TERMINAL_ACTION_STATUSES
         ):
             _deny_sandbox()
+        if coding_approval.refused_at_admission(coding, action):
+            # Approve mode: a change or a command runs only with its owner's yes.
+            _deny_sandbox()
         thread = db.get(Thread, run.thread_id)
         if thread is None or thread.owner_id != run.user_id:
             _deny_sandbox()
@@ -358,7 +368,7 @@ def _admit_coding_call(claims: dict):
             "run_id": run.id,
             "attempt_id": newest.id,
             "action_id": action.id,
-            "mode": coding["mode"],
+            "mode": coding_tool.session_mode(coding["mode"]),
             "environment": coding["environment"],
             # The session's network (phase 2b): the Run's snapshot after the operator's
             # switch, owner gates and deny list, as they are now (INV-COD-14).

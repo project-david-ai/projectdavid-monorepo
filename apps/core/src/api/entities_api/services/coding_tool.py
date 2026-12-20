@@ -1,7 +1,7 @@
 """The coding tool of Agent Mode Runs (spec 016, phase 2a; contracts/coding-tools.md).
 
-An Assistant declares ``{"type": "coding", "mode": "plan" | "build"}`` (and optionally an
-``environment``). A Run snapshots its tools when it is created, and that snapshot alone decides
+An Assistant declares ``{"type": "coding", "mode": "plan" | "build" | "approve"}`` (and optionally
+an ``environment``). A Run snapshots its tools when it is created, and that snapshot alone decides
 what the Run is offered (INV-COD-01): the two tools ``terminal`` and ``file_editor``, the
 instruction block, and the mode. Nothing in a request switches them on or widens the mode, and
 a Run without the declaration is offered nothing new.
@@ -34,7 +34,12 @@ CODING_TYPE = "coding"
 TERMINAL = "terminal"
 FILE_EDITOR = "file_editor"
 CODING_TOOL_NAMES: frozenset[str] = frozenset({TERMINAL, FILE_EDITOR})
-MODES = ("plan", "build")
+#: Approve mode (tasks T045): build mode's tools and session, and each call but a ``view`` runs
+#: only after its owner's yes (``coding_approval``, INV-COD-27).
+APPROVE = "approve"
+MODES = ("plan", "build", APPROVE)
+#: The modes whose calls may change the workspace (approve mode's once approved).
+WRITE_MODES = ("build", APPROVE)
 DEFAULT_ENVIRONMENT = "standard"
 EDITOR_COMMANDS = {
     "build": ["view", "create", "str_replace", "insert", "undo_edit"],
@@ -49,7 +54,7 @@ TOKEN_SCOPE = "coding"  # nosec B105 - a scope name, not a secret
 
 # Fixed texts (contracts/coding-tools.md, sections 1, 5 and 6).
 TEXT_NEEDS_AGENT_MODE = "The coding tool needs Agent Mode."
-TEXT_MODE = "The coding tool needs a mode: plan or build."
+TEXT_MODE = "The coding tool needs a mode: plan, build or approve."
 TEXT_ENVIRONMENT = (
     "The coding tool names an environment that this deployment does not have."
 )
@@ -315,8 +320,16 @@ def has_network(coding: Optional[Mapping[str, Any]]) -> bool:
     )
 
 
+def session_mode(mode: Any) -> str:
+    """The mode that a session enforces: build for the modes that may write, else plan.
+
+    The sandbox knows plan and build only: an approve-mode call reaches it only once approved.
+    """
+    return "build" if mode in WRITE_MODES else "plan"
+
+
 def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]]:
-    commands = EDITOR_COMMANDS["build" if mode == "build" else "plan"]
+    commands = EDITOR_COMMANDS[session_mode(mode)]
     terminal = {
         "type": "function",
         "function": {
@@ -438,6 +451,12 @@ def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") 
     mode = coding.get("mode")
     if mode == "build":
         mode_line = "You are in build mode: you may change files in the workspace and run commands."
+    elif mode == APPROVE:
+        mode_line = (
+            "You are in approve mode: you may change files in the workspace and run commands, "
+            "but each command and each change runs only after the user approves it, and one "
+            "that the user declines is not run; viewing a file needs no approval."
+        )
     else:
         mode_line = (
             "You are in plan mode: the workspace is read-only. Read, search and run "

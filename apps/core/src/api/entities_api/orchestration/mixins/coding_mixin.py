@@ -16,18 +16,23 @@ The dispatcher reaches these handlers only for a Run whose own snapshot declares
    result (a capped output with its fact line, a numbered excerpt or a fixed refusal).
 
 A call that the sandbox cannot answer gets a fixed text and is not tried again (INV-COD-07).
+
+In approve mode (tasks T045) each call but a ``view`` first waits for its owner's decision,
+bounded in time, with the Run waiting for its client meanwhile; a call that is declined, or that
+nobody decides in time, is not run, and the model gets a fixed text (INV-COD-27).
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
 
 import httpx
 from projectdavid_common.validation import StatusEnum
 
-from src.api.entities_api.services import coding_git, coding_tool
+from src.api.entities_api.services import coding_approval, coding_git, coding_tool
 from src.api.entities_api.services.logging_service import LoggingUtility
 
 LOG = LoggingUtility()
@@ -41,6 +46,15 @@ _FACTS = (
     "truncated",
     "duration_ms",
 )
+
+#: What the model is told of an approve-mode call that did not run, by the decision.
+_NOT_RUN = {
+    coding_approval.DECLINED: coding_approval.TEXT_DECLINED,
+    coding_approval.EXPIRED: coding_approval.TEXT_NOT_DECIDED,
+}
+
+#: The arguments of a file_editor call that its approval frame shows, besides its path.
+_PROPOSED = ("file_text", "old_str", "new_str", "insert_line")
 
 
 def _refused_hosts(value: Any) -> list[str]:
@@ -218,8 +232,13 @@ class CodingMixin:
         # (``action_required``), and Core's admission says yes only to a Run in progress
         # (INV-COD-05). The attempt puts its Run back in progress first, under the Run's row
         # lock, and like a platform tool's own status write this one must succeed before the
-        # call has an Action (GAP-56).
-        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)
+        # call has an Action (GAP-56). A call that waits for its owner's yes (approve mode)
+        # leaves the Run waiting for its client until the yes comes (INV-COD-27).
+        waits = coding_approval.needs_approval(coding, tool, arguments)
+        await self._native_exec.update_run_status(
+            run_id,
+            StatusEnum.pending_action.value if waits else StatusEnum.in_progress.value,
+        )
 
         action = await self._native_exec.create_action(
             tool_name=tool,
@@ -245,6 +264,42 @@ class CodingMixin:
             path = arguments.get("path")
             call_fields["path"] = _capped(path if isinstance(path, str) else "", 4096)
         yield self._coding_frame("coding_call", run_id, action_id, **call_fields)
+
+        if waits:
+            approval = coding_approval.REQUIRED
+            if action_id:
+                await self._native_exec.update_action_status(
+                    action_id,
+                    StatusEnum.pending.value,
+                    result={"operation": operation, "approval": approval},
+                )
+                yield self._coding_frame(
+                    "coding_approval",
+                    run_id,
+                    action_id,
+                    tool=tool,
+                    operation=operation,
+                    seconds=coding_approval.approval_seconds(),
+                    **self._proposed(tool, arguments, limit),
+                )
+                approval = await self._coding_decision(run_id, action_id)
+            # The wait is over, whatever its end: the attempt works again, and an approved
+            # call runs as in build mode.
+            await self._native_exec.update_run_status(
+                run_id, StatusEnum.in_progress.value
+            )
+            if approval != coding_approval.APPROVED:
+                async for frame in self._not_run(
+                    run_id,
+                    thread_id=thread_id,
+                    assistant_id=assistant_id,
+                    tool_call_id=tool_call_id,
+                    action_id=action_id,
+                    operation=operation,
+                    approval=approval,
+                ):
+                    yield frame
+                return
 
         result: Optional[Dict[str, Any]] = None
         budget = _Budget(limit)
@@ -306,6 +361,8 @@ class CodingMixin:
             )
 
         facts = self._coding_facts(result, operation)
+        if waits:
+            facts["approval"] = coding_approval.APPROVED
         frame_fields: Dict[str, Any] = {}
         if coding.get("git") in (coding_git.FETCH, coding_git.PUSH):
             # The pushes that the session made during the call (phase 2c), read from the git
@@ -358,6 +415,102 @@ class CodingMixin:
                 action_id,
                 StatusEnum.failed.value if failed else StatusEnum.completed.value,
                 result=facts,
+            )
+
+    @staticmethod
+    def _proposed(
+        tool: str, arguments: Mapping[str, Any], limit: int
+    ) -> Dict[str, Any]:
+        """What an approve-mode call would do, for its owner's eyes only (INV-COD-18).
+
+        The command or the typed input of a terminal call; the path of a file_editor call and
+        the text that it would write or replace, each capped like a call's output.
+        """
+        if tool == coding_tool.TERMINAL:
+            command = arguments.get("command")
+            return {
+                "command": _capped(command if isinstance(command, str) else "", limit)
+            }
+        path = arguments.get("path")
+        proposed: Dict[str, Any] = {
+            "path": _capped(path if isinstance(path, str) else "", 4096)
+        }
+        for key in _PROPOSED:
+            value = arguments.get(key)
+            if key == "insert_line":
+                if isinstance(value, int) and not isinstance(value, bool):
+                    proposed[key] = value
+            elif isinstance(value, str):
+                proposed[key] = _capped(value, limit)
+        return proposed
+
+    async def _coding_decision(self, run_id: str, action_id: str) -> str:
+        """Wait for the owner's decision on a call: approved, declined, or expired at the end.
+
+        The wait is bounded (``CODING_APPROVAL_SECONDS``); a Run that is cancelled meanwhile
+        stops here like any other, and its stream's end cancels it as before (research E31).
+        """
+        deadline = time.monotonic() + coding_approval.approval_seconds()
+        while True:
+            decided = await asyncio.to_thread(coding_approval.decided, action_id)
+            if decided is not None:
+                return decided
+            if time.monotonic() >= deadline:
+                return await asyncio.to_thread(coding_approval.close_wait, action_id)
+            await self._native_exec.assert_execution_active(run_id)
+            await asyncio.sleep(coding_approval.POLL_SECONDS)
+
+    async def _not_run(
+        self,
+        run_id: str,
+        *,
+        thread_id: str,
+        assistant_id: str,
+        tool_call_id: Optional[str],
+        action_id: Optional[str],
+        operation: str,
+        approval: str,
+    ) -> AsyncGenerator[str, None]:
+        """An approve-mode call that its owner declined, or that nobody decided in time."""
+        approval = (
+            approval
+            if approval in (coding_approval.DECLINED, coding_approval.EXPIRED)
+            else coding_approval.EXPIRED
+        )
+        yield self._coding_frame(
+            "coding_result",
+            run_id,
+            action_id,
+            outcome=approval,
+            exit_code=None,
+            duration_ms=0,
+            truncated=False,
+            refused_hosts=[],
+        )
+        await self._native_exec.submit_tool_output(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            content=_NOT_RUN[approval],
+            action_id=action_id,
+            is_error=True,
+        )
+        if action_id:
+            await self._native_exec.update_action_status(
+                action_id,
+                (
+                    StatusEnum.cancelled.value
+                    if approval == coding_approval.DECLINED
+                    else StatusEnum.expired.value
+                ),
+                result={
+                    "operation": operation,
+                    "outcome": approval,
+                    "output_chars": 0,
+                    "truncated": False,
+                    "duration_ms": 0,
+                    "approval": approval,
+                },
             )
 
     @staticmethod

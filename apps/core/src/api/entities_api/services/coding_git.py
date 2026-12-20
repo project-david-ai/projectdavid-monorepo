@@ -87,7 +87,11 @@ _FALSE = frozenset({"", "0", "false", "no", "off"})
 # -- the fixed texts (contracts/git-push.md, sections 3 and 8) -----------------------------------
 
 TEXT_NOT_ENABLED = "Git for coding sessions is not enabled."
-TEXT_BUILD = "The coding tool's git access needs build mode."
+TEXT_BUILD = "The coding tool's git access needs build or approve mode."
+#: The declaration's modes whose calls may write, the only ones that git is given in (the same
+#: as ``coding_tool.WRITE_MODES``, which imports this module): build, and approve mode, whose
+#: every command, ``git push`` included, waits for its owner's yes (INV-COD-27).
+GIT_MODES = ("build", "approve")
 TEXT_SIGN_IN = "The sign-in could not be completed; start it again."
 TEXT_LINK_FIRST = "Link a GitHub account first."
 TEXT_LINK_MISSING = "Git account link not found"
@@ -440,15 +444,16 @@ def declaration_refusal(
         return None
     if not owner_permitted(config, owner_id):
         return TEXT_NOT_ENABLED
-    if entry.get("mode") != "build":
+    if entry.get("mode") not in GIT_MODES:
         return TEXT_BUILD
     return None
 
 
 def declared_level(entry: Mapping[str, Any]) -> str:
-    """The stored declaration's git level: ``fetch`` or ``push`` in build mode, else none."""
+    """The stored declaration's git level: ``fetch`` or ``push`` in build or approve mode, else
+    none."""
     level = entry.get("git", NONE)
-    if level in (FETCH, PUSH) and entry.get("mode") == "build":
+    if level in (FETCH, PUSH) and entry.get("mode") in GIT_MODES:
         return level
     return NONE
 

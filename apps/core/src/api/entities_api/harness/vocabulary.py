@@ -78,8 +78,16 @@ CODING_OPERATIONS = frozenset(
         "undo_edit",
     }
 )
-CODING_OUTCOMES = frozenset({"ok", "refused", "running", "failed"})
+# ``declined`` and ``expired``: an approve-mode call that its owner declined, or that nobody
+# decided in time, and that never ran (INV-COD-27).
+CODING_OUTCOMES = frozenset(
+    {"ok", "refused", "running", "failed", "declined", "expired"}
+)
+# The modes that a session enforces (an approve-mode call runs in a build session, once approved).
 CODING_MODES = frozenset({"plan", "build"})
+# The owner's decision on an approve-mode call (INV-COD-27): its outcome (``approved`` or
+# ``declined``), the call's operation and tool, never its content.
+CODING_CALL_DECIDED = "coding_call_decided"
 # A session's network (phase 2b): none, its own socket of the egress proxy, or asked for and
 # not available (the proxy could not open the socket).
 CODING_NETWORK_STATES = frozenset({"none", "allowlist", "unavailable"})
