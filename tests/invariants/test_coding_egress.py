@@ -2372,6 +2372,7 @@ def names_the_proxy_reads(code_root: Path) -> set[str]:
 
 @pytest.mark.invariant("INV-COD-14")
 @pytest.mark.invariant("INV-COD-15")
+@pytest.mark.invariant("INV-COD-31")
 def test_every_compose_file_runs_the_proxy_alone_on_its_own_network(code_root):
     proxy_reads = names_the_proxy_reads(code_root)
     assert {

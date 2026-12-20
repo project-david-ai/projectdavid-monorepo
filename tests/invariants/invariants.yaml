@@ -2343,8 +2343,9 @@ invariants:
       and a request that HTTP/1.1 does not read are refused in fixed words. The proxy adds no
       credential of its own: the only one that it adds is the owner's, for the tunnel's own host
       (INV-COD-30). It passes no cookie either way and drops the hop-by-hop headers; a redirect
-      goes back to the guest, whose next request is checked from the start. A push leaves a
-      session only through the git proxy (INV-COD-21).
+      goes back to the guest, whose next request is checked from the start. An answer that the
+      proxy's cache kept is given only to a request that passes all of these (INV-COD-31). A push
+      leaves a session only through the git proxy (INV-COD-21).
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::request_refusal
@@ -2360,7 +2361,9 @@ invariants:
       request are bounded by default, an operator can set only other positive bounds, and passing
       a bound refuses the request in fixed words or ends it. Each request that the proxy decides is
       one log line with the session, the owner's hash, the host, the method, the status, the
-      outcome and the sizes, never a path, a query, a header value or a body. After a call the
+      outcome and the sizes, never a path, a query, a header value or a body; an answer that the
+      cache gives again has the outcome `cached` and counts its bytes against the session's
+      (INV-COD-31). After a call the
       model reads which hosts were refused and why; the session's closing event holds its network
       level and its totals, and nothing else of its traffic is kept.
     status: enforced
@@ -2783,7 +2786,8 @@ invariants:
       request that carries it is still a download (INV-COD-16), a credential header of the
       guest's is still refused, a redirect goes back to the guest without one and the guest's
       next request is checked from the start, and a session never has the credential of
-      another. Nothing shows its value, not a session's representation, a log line, a refusal
+      another. A host for which a session carries a credential is neither answered from the
+      proxy's cache nor kept in it (INV-COD-31). Nothing shows its value, not a session's representation, a log line, a refusal
       or an error: a request's log line says only that it carried one, and only when it was
       written to the host with it.
     status: enforced
@@ -2800,6 +2804,49 @@ invariants:
       - apps/core/src/api/entities_api/egress/credentials.py::SessionCredential
       - apps/core/src/api/entities_api/egress/credentials.py::header_name_valid
       - apps/core/src/api/entities_api/egress/credentials.py::value_valid
+  - id: INV-COD-31
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      With a cache of the operator's size (`CODING_EGRESS_CACHE_MB`, off by default, read by the
+      proxy alone and named in the proxy's environment by every compose file), the egress proxy
+      keeps only what a session downloaded anonymously and its host made fit to keep, and gives
+      it only to the same owner's sessions. It keeps a `GET` for a
+      host of the session's list that is neither one of the operator's private origins nor one
+      for which the session carries the owner's credential (INV-COD-30), whose request has no
+      `Authorization`, `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range` or conditional
+      header and at most one `Accept` and one `Accept-Encoding`, and whose answer is a 200 that
+      its host gave a lifetime (`s-maxage`, else `max-age`, less its `Age`; a lifetime is never
+      guessed and never longer than an hour), that is not marked `no-store`, `no-cache` or
+      `private`, varies by nothing but `Accept`, `Accept-Encoding` and `Authorization` (no
+      request that is kept or served has one), has an end that is not the connection's, and is
+      not larger than one object may be; a cookie that it sets is neither kept nor given, as no
+      session is given one. The key is the owner's hash, the host, the request target and the
+      `Accept` and `Accept-Encoding` of the request: an answer is never given
+      to another owner's session, to another host's, or to a request that asks for another
+      target or representation. A kept answer is given only to a request that has passed the
+      tunnel's checks, the request's rules (INV-COD-16) and the session's bounds, before the name
+      is resolved; it counts its bytes against the session's bytes in as the download did and is
+      refused as the download is once they would pass the bound, it says its `Age`, and its log
+      line has the outcome `cached` and no path, query, header or body (INV-COD-17). The cache is
+      memory alone, never a file or a volume: at most the operator's size, no owner holding more
+      than a quarter of it (the owner's oldest go first, then the least recently used of all),
+      answers still arriving holding no more than that size again, expired answers swept out
+      each minute. Core's `forget` of an owner, sent when the account is erased, drops every
+      answer kept for that owner at once; one for a host drops none.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/egress/cache.py::request_key
+      - apps/core/src/api/entities_api/egress/cache.py::lifetime
+      - apps/core/src/api/entities_api/egress/cache.py::EgressCache
+      - apps/core/src/api/entities_api/egress/cache.py::Capture
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+      - apps/core/src/api/entities_api/egress/proxy.py::_serve_cached
+      - apps/core/src/api/entities_api/egress/proxy.py::_forward
+      - apps/core/src/api/entities_api/egress/proxy.py::_forget
+      - apps/core/src/api/entities_api/egress/settings.py::proxy_settings_from_env
+      - apps/core/src/api/entities_api/egress/__main__.py::serve
   - id: PI-16
     kind: process
     context: coding

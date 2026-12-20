@@ -6237,3 +6237,1103 @@ mutants:
         replace: "    return SessionCredential(host, name, value)\n"
     tests: [test_coding_credentials.py::test_a_credential_becomes_exactly_one_header_and_the_proxy_takes_what_core_builds]
     rationale: "The proxy keeps a header's name as written and does not find the guest's header of the same name."
+
+  # ---------------------------------------------------------------- the egress proxy's cache of anonymous downloads (spec 016, T083)
+  - id: M-COD31-01
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    if method != \"GET\" or len(target) > MAX_TARGET:\n"
+        replace: "    if len(target) > MAX_TARGET:\n"
+    tests:
+      - test_coding_egress_cache.py::test_only_a_get_has_a_key
+      - test_coding_egress_cache.py::test_a_head_request_is_never_answered_from_the_cache_and_keeps_nothing
+    rationale: "A HEAD or a POST has a key, so a request that is no download is answered from, or kept in, the cache."
+
+  - id: M-COD31-02
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    if method != \"GET\" or len(target) > MAX_TARGET:\n"
+        replace: "    if method != \"GET\" or len(target) > MAX_TARGET + 1:\n"
+    tests: [test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by]
+    rationale: "A target of 2,049 characters is kept, one more than the proxy takes into a key."
+
+  - id: M-COD31-03
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    if method != \"GET\" or len(target) > MAX_TARGET:\n"
+        replace: "    if method != \"GET\" or len(target) >= MAX_TARGET:\n"
+    tests: [test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by]
+    rationale: "A target of exactly 2,048 characters is not kept."
+
+  - id: M-COD31-04
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if name in UNCACHED_REQUEST:\n            return None\n"
+        replace: "        if name in UNCACHED_REQUEST:\n            continue\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_request_that_asks_something_of_a_cache_has_no_key
+      - test_coding_egress_cache.py::test_a_request_that_asks_something_of_a_cache_is_neither_answered_from_it_nor_kept
+    rationale: "A request that asks for a fresh answer, a part, a condition or a credential is answered from the cache like any other."
+
+  - id: M-COD31-05
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            if name in seen or len(value) > MAX_FIELD:\n"
+        replace: "            if len(value) > MAX_FIELD:\n"
+    tests:
+      - test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other
+    rationale: "A request with two Accept headers has a key made of the last, so it can be given the answer to another representation."
+
+  - id: M-COD31-06
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            if name in seen or len(value) > MAX_FIELD:\n"
+        replace: "            if name in seen or len(value) >= MAX_FIELD:\n"
+    tests: [test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by]
+    rationale: "An Accept of exactly 256 characters is refused a key."
+
+  - id: M-COD31-07
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            if name in seen or len(value) > MAX_FIELD:\n"
+        replace: "            if name in seen:\n"
+    tests: [test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by]
+    rationale: "An Accept or Accept-Encoding of any length goes into a key."
+
+  - id: M-COD31-08
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            seen[name] = value.strip()\n"
+        replace: "            seen[name] = value\n"
+    tests: [test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by]
+    rationale: "The same Accept with spaces around it is another representation, so the same download is kept twice."
+
+  - id: M-COD31-09
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    return (\n        owner,\n        host,\n"
+        replace: "    return (\n        \"\",\n        host,\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_owner_is_never_given_what_another_owners_session_downloaded
+      - test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by
+      - test_coding_egress_cache.py::test_an_owners_answers_go_at_once_and_no_other_owners
+    rationale: "The owner is not in the key, so a session is given what another owner's session downloaded, and learns by timing that it was."
+
+  - id: M-COD31-10
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        owner,\n        host,\n        target,\n"
+        replace: "        owner,\n        \"\",\n        target,\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other
+      - test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by
+    rationale: "The host is not in the key, so one host's answer is given for a request to another."
+
+  - id: M-COD31-11
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        target,\n        seen.get(\"accept\", \"\"),\n"
+        replace: "        target.split(\"?\")[0],\n        seen.get(\"accept\", \"\"),\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other
+      - test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by
+    rationale: "The query is not in the key, so a request with another query is given the answer to this one."
+
+  - id: M-COD31-12
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        seen.get(\"accept\", \"\"),\n        seen.get(\"accept-encoding\", \"\"),\n"
+        replace: "        \"\",\n        seen.get(\"accept-encoding\", \"\"),\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other
+      - test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by
+    rationale: "Accept is not in the key, so a client that asks for JSON is given the page that another asked for."
+
+  - id: M-COD31-13
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        seen.get(\"accept\", \"\"),\n        seen.get(\"accept-encoding\", \"\"),\n"
+        replace: "        seen.get(\"accept\", \"\"),\n        \"\",\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other
+      - test_coding_egress_cache.py::test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by
+    rationale: "Accept-Encoding is not in the key, so a client that cannot read gzip is given a body that it was not sent for."
+
+  - id: M-COD31-14
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    if status != 200:\n        return None\n    directives"
+        replace: "    if status >= 500:\n        return None\n    directives"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "A redirect, a not found or a partial answer that names a lifetime is kept and given to later sessions."
+
+  - id: M-COD31-15
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "ANSWER_VARIES = VARIED | {\"authorization\"}\n"
+        replace: "ANSWER_VARIES = VARIED\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "An answer that varies by Authorization is never kept, so the files that GitHub serves (and every host that says so) are asked for every time."
+
+  - id: M-COD31-16
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "ANSWER_VARIES = VARIED | {\"authorization\"}\n"
+        replace: "ANSWER_VARIES = VARIED | {\"authorization\", \"cookie\"}\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "An answer that varies by the client's cookie is kept and given to a session whose cookie is another."
+
+  - id: M-COD31-17
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        \"last-modified\",\n        \"vary\",\n"
+        replace: "        \"last-modified\",\n        \"set-cookie\",\n        \"vary\",\n"
+    tests:
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "A cookie that a host set for one session is given again to the owner's other sessions."
+
+  - id: M-COD31-18
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "                part.strip().lower() not in ANSWER_VARIES\n"
+        replace: "                part.strip() not in ANSWER_VARIES\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "A Vary written with capitals is taken to name a header that the key does not hold, so the answer is never kept."
+
+  - id: M-COD31-19
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "                part.strip().lower() not in ANSWER_VARIES\n                for part in value.split(\",\")\n                if part.strip()\n"
+        replace: "                part.strip().lower() not in ANSWER_VARIES and part.strip() != \"*\"\n                for part in value.split(\",\")\n                if part.strip()\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "An answer that varies by anything (Vary: *) is kept."
+
+  - id: M-COD31-20
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "                part.strip().lower() not in ANSWER_VARIES\n                for part in value.split(\",\")\n                if part.strip()\n"
+        replace: "                part.strip().lower() not in ANSWER_VARIES | {\"user-agent\"}\n                for part in value.split(\",\")\n                if part.strip()\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "An answer that varies by the client's agent is kept, and given to a client with another."
+
+  - id: M-COD31-21
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "                for part in value.split(\",\")\n                if part.strip()\n            ):\n                return None\n        elif name == \"age\":"
+        replace: "                for part in value.split(\",\")\n            ):\n                return None\n        elif name == \"age\":"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour]
+    rationale: "An empty Vary makes the answer not fit to keep."
+
+  - id: M-COD31-22
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            if not _SECONDS.fullmatch(value.strip()):\n                return None\n            age = int(value.strip())\n"
+        replace: "            age = int(value.strip()) if _SECONDS.fullmatch(value.strip()) else 0\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime]
+    rationale: "An Age that is not a number is read as none, so an answer with an age that nobody can tell is kept for its whole lifetime."
+
+  - id: M-COD31-23
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            age = int(value.strip())\n"
+        replace: "            age = 0\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour
+      - test_coding_egress_cache.py::test_the_age_that_its_host_gave_an_answer_is_kept_and_grows
+      - test_coding_egress_cache.py::test_an_answer_is_given_while_it_is_fresh_and_never_for_longer_than_an_hour
+    rationale: "The age that a cache before this one gave the answer is dropped, so it is kept for longer than its host allows."
+
+  - id: M-COD31-24
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "                if token in directives:\n                    return None  # said twice: not read\n"
+        replace: "                if token in directives:\n                    continue\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime]
+    rationale: "A directive that is said twice with two values is read as its first, so the answer is kept for the longer lifetime of the two."
+
+  - id: M-COD31-25
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "REFUSED_DIRECTIVES = frozenset({\"no-cache\", \"no-store\", \"private\"})\n"
+        replace: "REFUSED_DIRECTIVES = frozenset({\"no-cache\", \"no-store\"})\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+    rationale: "An answer that is private to one client is kept and given to the owner's later sessions."
+
+  - id: M-COD31-26
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "REFUSED_DIRECTIVES = frozenset({\"no-cache\", \"no-store\", \"private\"})\n"
+        replace: "REFUSED_DIRECTIVES = frozenset({\"no-cache\", \"private\"})\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "An answer that its host marked no-store is kept in memory."
+
+  - id: M-COD31-27
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "REFUSED_DIRECTIVES = frozenset({\"no-cache\", \"no-store\", \"private\"})\n"
+        replace: "REFUSED_DIRECTIVES = frozenset({\"no-store\", \"private\"})\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "An answer that its host marked no-cache, to be asked about each time, is given without asking."
+
+  - id: M-COD31-28
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    for token in (\"s-maxage\", \"max-age\"):\n"
+        replace: "    for token in (\"max-age\", \"s-maxage\"):\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour]
+    rationale: "A cache that serves several sessions reads max-age before the lifetime that the host named for shared caches."
+
+  - id: M-COD31-29
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    seconds = min(int(named) - age, MAX_LIFETIME)\n"
+        replace: "    seconds = int(named) - age\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour
+      - test_coding_egress_cache.py::test_an_answer_is_given_while_it_is_fresh_and_never_for_longer_than_an_hour
+    rationale: "An answer that its host says is good for a year is kept for a year."
+
+  - id: M-COD31-30
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    seconds = min(int(named) - age, MAX_LIFETIME)\n"
+        replace: "    seconds = min(int(named), MAX_LIFETIME)\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour
+      - test_coding_egress_cache.py::test_an_answer_is_given_while_it_is_fresh_and_never_for_longer_than_an_hour
+    rationale: "The age that the answer already has is not taken from its lifetime."
+
+  - id: M-COD31-31
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    return (seconds, age) if seconds > 0 else None\n"
+        replace: "    return (seconds, age) if seconds >= 0 else None\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime]
+    rationale: "An answer that is fresh for no time at all is kept."
+
+  - id: M-COD31-32
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    if not _SECONDS.fullmatch(named):\n        return None\n"
+        replace: "    if False:\n        return None\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime]
+    rationale: "A lifetime that is not a number is read as one, or ends the proxy's request in an error."
+
+  - id: M-COD31-33
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "_SECONDS = re.compile(r\"[0-9]{1,18}\")\n"
+        replace: "_SECONDS = re.compile(r\"\\d{1,18}\")\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_is_not_fit_to_keep_has_no_lifetime]
+    rationale: "A lifetime written in digits of another script is read as a number."
+
+  - id: M-COD31-34
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "_SECONDS = re.compile(r\"[0-9]{1,18}\")\n"
+        replace: "_SECONDS = re.compile(r\"[0-9]{1,9}\")\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_for_the_lifetime_its_host_named_and_never_over_an_hour]
+    rationale: "A lifetime of more than nine digits, which some hosts send for an answer that never changes, is not read, so it is not kept."
+
+  - id: M-COD31-35
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        return self.capacity // OWNER_PARTS\n"
+        replace: "        return self.capacity\n"
+    tests:
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_an_owners_oldest_answers_go_first_when_the_owners_share_is_full
+      - test_coding_egress_cache.py::test_the_cache_never_holds_more_than_its_size_and_an_owner_no_more_than_a_quarter
+    rationale: "One owner's answers may fill the whole cache, and push every other owner's out."
+
+  - id: M-COD31-36
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        return min(MAX_OBJECT, self.owner_limit - OVERHEAD)\n"
+        replace: "        return MAX_OBJECT\n"
+    tests:
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit
+    rationale: "An answer that is larger than an owner's share is held while it arrives and then refused room."
+
+  - id: M-COD31-37
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        return min(MAX_OBJECT, self.owner_limit - OVERHEAD)\n"
+        replace: "        return max(MAX_OBJECT, self.owner_limit - OVERHEAD)\n"
+    tests:
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit
+    rationale: "A cache of four gigabytes keeps answers of a gigabyte each."
+
+  - id: M-COD31-38
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if now >= entry.expires:\n            self._drop(key)\n            return None\n"
+        replace: "        if now > entry.expires:\n            self._drop(key)\n            return None\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+      - test_coding_egress_cache.py::test_the_age_that_its_host_gave_an_answer_is_kept_and_grows
+      - test_coding_egress_cache.py::test_an_answer_is_given_while_it_is_fresh_and_never_for_longer_than_an_hour
+    rationale: "An answer is given for one more instant after its lifetime is over."
+
+  - id: M-COD31-39
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if now >= entry.expires:\n            self._drop(key)\n            return None\n"
+        replace: "        if now >= entry.expires:\n            return None\n"
+    tests: [test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after]
+    rationale: "An answer that expired stays in memory, and counts against the owner's share, until something else pushes it out."
+
+  - id: M-COD31-40
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.entries.move_to_end(key)\n        age = entry.age"
+        replace: "        age = entry.age"
+    tests:
+      - test_coding_egress_cache.py::test_an_owners_oldest_answers_go_first_when_the_owners_share_is_full
+      - test_coding_egress_cache.py::test_the_least_recently_used_answer_goes_when_the_whole_cache_is_full
+    rationale: "An answer that is given again is no more recent than one that never was, so the answers that are used go first."
+
+  - id: M-COD31-41
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        age = entry.age + int(now - entry.stored)\n"
+        replace: "        age = int(now - entry.stored)\n"
+    tests: [test_coding_egress_cache.py::test_the_age_that_its_host_gave_an_answer_is_kept_and_grows]
+    rationale: "The age that the host gave the answer is not in the Age that the session reads."
+
+  - id: M-COD31-42
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        age = entry.age + int(now - entry.stored)\n"
+        replace: "        age = entry.age\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+      - test_coding_egress_cache.py::test_the_age_that_its_host_gave_an_answer_is_kept_and_grows
+      - test_coding_egress_cache.py::test_an_answer_is_given_while_it_is_fresh_and_never_for_longer_than_an_hour
+    rationale: "The Age of an answer does not grow while it is kept."
+
+  - id: M-COD31-43
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if cost > self.owner_limit:\n            return False\n"
+        replace: "        if cost >= self.owner_limit:\n            return False\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_cannot_fit_an_owners_share_is_not_put]
+    rationale: "An answer that exactly fills an owner's share is refused room."
+
+  - id: M-COD31-44
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if cost > self.owner_limit:\n            return False\n"
+        replace: "        if False:\n            return False\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_cannot_fit_an_owners_share_is_not_put]
+    rationale: "An answer larger than an owner's share is put, after every answer of the owner's and of others has gone to make room."
+
+  - id: M-COD31-45
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        now = self.clock()\n        self._sweep(now)\n        self._drop(key)\n"
+        replace: "        now = self.clock()\n        self._drop(key)\n"
+    tests: [test_coding_egress_cache.py::test_answers_that_expired_are_swept_out_of_memory_a_minute_after_the_last_sweep]
+    rationale: "Answers that expired stay in memory for as long as nothing asks for them."
+
+  - id: M-COD31-46
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self._sweep(now)\n        self._drop(key)\n        owner = key[0]\n"
+        replace: "        self._sweep(now)\n        owner = key[0]\n"
+    tests: [test_coding_egress_cache.py::test_the_least_recently_used_answer_goes_when_the_whole_cache_is_full]
+    rationale: "A new answer for a key that is already kept is counted beside the old one, which stays as the dead weight of the owner's share."
+
+  - id: M-COD31-47
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        while self.owned.get(owner, 0) + cost > self.owner_limit:\n"
+        replace: "        while self.owned.get(owner, 0) + cost >= self.owner_limit:\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_cannot_fit_an_owners_share_is_not_put]
+    rationale: "An owner whose answer exactly fills the share has to make room for it first, and there is nothing to remove."
+
+  - id: M-COD31-48
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            self._drop(next(k for k in self.entries if k[0] == owner))\n"
+        replace: "            self._drop(next(iter(self.entries)))\n"
+    tests: [test_coding_egress_cache.py::test_an_owners_oldest_answers_go_first_when_the_owners_share_is_full]
+    rationale: "An owner who has filled the share pushes out the oldest answer of all, which may be another owner's."
+
+  - id: M-COD31-49
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        while self.used + cost > self.capacity and self.entries:\n"
+        replace: "        while self.used + cost >= self.capacity and self.entries:\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_that_cannot_fit_an_owners_share_is_not_put]
+    rationale: "A cache that four owners fill exactly pushes an answer out before it is full."
+
+  - id: M-COD31-50
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            self._drop(next(iter(self.entries)))\n        self.entries[key]"
+        replace: "            self._drop(next(reversed(self.entries)))\n        self.entries[key]"
+    tests: [test_coding_egress_cache.py::test_the_least_recently_used_answer_goes_when_the_whole_cache_is_full]
+    rationale: "When the cache is full the answer that was used last goes first."
+
+  - id: M-COD31-51
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.entries[key] = _Entry(headers, body, now, now + seconds, age, cost)\n"
+        replace: "        self.entries[key] = _Entry(headers, body, now, now + seconds + 1, age, cost)\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+      - test_coding_egress_cache.py::test_the_age_that_its_host_gave_an_answer_is_kept_and_grows
+      - test_coding_egress_cache.py::test_an_answer_is_given_while_it_is_fresh_and_never_for_longer_than_an_hour
+    rationale: "An answer is given for a second longer than its lifetime."
+
+  - id: M-COD31-52
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.used += cost\n        self.owned[owner]"
+        replace: "        self.used += len(body)\n        self.owned[owner]"
+    tests:
+      - test_coding_egress_cache.py::test_an_owners_oldest_answers_go_first_when_the_owners_share_is_full
+      - test_coding_egress_cache.py::test_the_least_recently_used_answer_goes_when_the_whole_cache_is_full
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+    rationale: "The overhead of an entry is not counted, so many small answers hold more memory than the cache's size."
+
+  - id: M-COD31-53
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.owned[owner] = self.owned.get(owner, 0) + cost\n        return True\n"
+        replace: "        self.owned[owner] = cost\n        return True\n"
+    tests: [test_coding_egress_cache.py::test_an_owners_oldest_answers_go_first_when_the_owners_share_is_full]
+    rationale: "An owner's share counts only the last answer, so the owner can keep far more than a quarter."
+
+  - id: M-COD31-54
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        keys = [key for key in self.entries if key[0] == owner]\n"
+        replace: "        keys = [key for key in self.entries if key[0] != owner]\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_owners_answers_go_at_once_and_no_other_owners
+      - test_coding_egress_cache.py::test_a_forget_of_an_owner_drops_the_answers_kept_for_that_owner_and_one_for_a_host_none
+    rationale: "An owner who is erased leaves the answers kept for them, and every other owner's go."
+
+  - id: M-COD31-55
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            self._drop(key)\n        return len(keys)\n"
+        replace: "            self._drop(key)\n        return 0\n"
+    tests: [test_coding_egress_cache.py::test_an_owners_answers_go_at_once_and_no_other_owners]
+    rationale: "The proxy cannot tell how many answers an erased owner had."
+
+  - id: M-COD31-56
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.used -= entry.cost\n"
+        replace: "        self.used -= len(entry.body)\n"
+    tests: [test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after]
+    rationale: "The overhead of an answer that goes is not given back, so the cache fills with nothing."
+
+  - id: M-COD31-57
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if remaining > 0:\n            self.owned[key[0]] = remaining\n"
+        replace: "        if remaining >= 0:\n            self.owned[key[0]] = remaining\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+      - test_coding_egress_cache.py::test_an_owners_answers_go_at_once_and_no_other_owners
+    rationale: "An owner whose answers have all gone stays in the books of the cache for good."
+
+  - id: M-COD31-58
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if now - self.swept < SWEEP_SECONDS:\n            return\n"
+        replace: "        if now - self.swept <= SWEEP_SECONDS:\n            return\n"
+    tests: [test_coding_egress_cache.py::test_answers_that_expired_are_swept_out_of_memory_a_minute_after_the_last_sweep]
+    rationale: "The sweep of expired answers comes one tick later than a minute after the last."
+
+  - id: M-COD31-59
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.swept = now\n        for key in"
+        replace: "        for key in"
+    tests: [test_coding_egress_cache.py::test_answers_that_expired_are_swept_out_of_memory_a_minute_after_the_last_sweep]
+    rationale: "After the first sweep, every answer that is put sweeps the whole cache again."
+
+  - id: M-COD31-60
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        for key in [k for k, e in self.entries.items() if now >= e.expires]:\n"
+        replace: "        for key in [k for k, e in self.entries.items() if now > e.expires]:\n"
+    tests: [test_coding_egress_cache.py::test_answers_that_expired_are_swept_out_of_memory_a_minute_after_the_last_sweep]
+    rationale: "The sweep leaves an answer whose lifetime ends at that very moment."
+
+  - id: M-COD31-61
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    def response(self, status: int, headers: Iterable[tuple[bytes, bytes]]) -> None:\n        self.discard()\n"
+        replace: "    def response(self, status: int, headers: Iterable[tuple[bytes, bytes]]) -> None:\n"
+    tests: [test_coding_egress_cache.py::test_a_capture_holds_nothing_unless_its_head_made_the_answer_fit_to_keep]
+    rationale: "A second head on the same capture adds its body to the bytes that the first one held."
+
+  - id: M-COD31-62
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if kept is None:\n            return\n        lengths"
+        replace: "        if kept is None:\n            kept = (60, 0)\n        lengths"
+    tests:
+      - test_coding_egress_cache.py::test_a_capture_holds_nothing_unless_its_head_made_the_answer_fit_to_keep
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "An answer that is not fit to keep is kept for a minute."
+
+  - id: M-COD31-63
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        length = int(lengths[0]) if lengths and _LENGTH.fullmatch(lengths[0]) else None\n"
+        replace: "        length = int(lengths[0]) if lengths and _LENGTH.fullmatch(lengths[0]) else 0\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit]
+    rationale: "A length that is not a number is read as none, so the answer is kept, though nothing says where it ends."
+
+  - id: M-COD31-64
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if length is None and not chunked:\n            return  # its end is the connection's: a cut cannot be told from the end\n"
+        replace: "        if False:\n            return\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit
+      - test_coding_egress_cache.py::test_what_a_host_does_not_make_fit_to_keep_is_asked_for_again
+    rationale: "An answer that the end of the connection delimits is kept, and a body that was cut cannot be told from one that ended."
+
+  - id: M-COD31-65
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            name == \"transfer-encoding\" and \"chunked\" in value.lower()\n"
+        replace: "            name == \"transfer-encoding\" and \"chunked\" in value\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit]
+    rationale: "A Transfer-Encoding written with a capital is not read as chunked, so an answer with no length is not kept."
+
+  - id: M-COD31-66
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if length is not None and length > self.cache.object_limit:\n"
+        replace: "        if length is not None and length >= self.cache.object_limit:\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit]
+    rationale: "An answer that is exactly as long as an object may be is not kept."
+
+  - id: M-COD31-67
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if length is not None and length > self.cache.object_limit:\n            return\n"
+        replace: "        if False:\n            return\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit]
+    rationale: "An answer that says it is larger than an object may be is held while it arrives."
+
+  - id: M-COD31-68
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.seconds, self.age = kept\n"
+        replace: "        self.seconds, self.age = kept[0], 0\n"
+    tests: [test_coding_egress_cache.py::test_the_age_that_its_host_gave_an_answer_is_kept_and_grows]
+    rationale: "The age that the host gave an answer is lost when it is kept."
+
+  - id: M-COD31-69
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.headers = tuple(\n            (name, value) for name, value in named if name in KEPT_HEADERS\n        )\n"
+        replace: "        self.headers = tuple(named)\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+    rationale: "Every header of the host's answer is kept and given again: its Set-Cookie, its Server and the length that the proxy sets itself."
+
+  - id: M-COD31-70
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        \"etag\",\n        \"expires\",\n"
+        replace: "        \"expires\",\n"
+    tests:
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+    rationale: "A kept answer loses its ETag, so a client that asks again cannot ask whether it changed."
+
+  - id: M-COD31-71
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        \"vary\",\n    }\n)\n#: What an answer may say and not be kept"
+        replace: "    }\n)\n#: What an answer may say and not be kept"
+    tests:
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "A kept answer loses its Vary, and a client's own cache takes the representation for every one."
+
+  - id: M-COD31-72
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        \"content-encoding\",\n        \"content-language\",\n"
+        replace: "        \"content-language\",\n"
+    tests:
+      - test_coding_egress_cache.py::test_the_bounds_of_the_cache_are_the_ones_the_contract_names
+      - test_coding_egress_cache.py::test_a_kept_answer_is_given_back_with_its_age_while_it_is_fresh_and_not_after
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "A kept answer loses its Content-Encoding, so a client is given a compressed body that it takes for the plain one."
+
+  - id: M-COD31-73
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "    def add(self, data: bytes) -> None:\n        if not self.active:\n            return\n"
+        replace: "    def add(self, data: bytes) -> None:\n"
+    tests: [test_coding_egress_cache.py::test_a_capture_holds_nothing_unless_its_head_made_the_answer_fit_to_keep]
+    rationale: "A capture holds the bytes of an answer that its head said not to keep."
+
+  - id: M-COD31-74
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            self.size + len(data) > cache.object_limit\n"
+        replace: "            self.size + len(data) >= cache.object_limit\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit]
+    rationale: "An answer of exactly one object's limit, with no length given first, is discarded at its last piece."
+
+  - id: M-COD31-75
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            or cache.pending + len(data) > cache.capacity\n"
+        replace: "            or False\n"
+    tests: [test_coding_egress_cache.py::test_answers_still_arriving_hold_at_most_the_size_of_the_cache]
+    rationale: "Answers that are still arriving hold as much as they like, whatever the cache's size."
+
+  - id: M-COD31-76
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "            self.discard()\n            return\n        self.chunks.append(bytes(data))\n"
+        replace: "            return\n        self.chunks.append(bytes(data))\n"
+    tests:
+      - test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit
+      - test_coding_egress_cache.py::test_answers_still_arriving_hold_at_most_the_size_of_the_cache
+    rationale: "An answer that passed its limit is not let go: the pieces that follow are added, and the answer is kept with a hole in it."
+
+  - id: M-COD31-77
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.size += len(data)\n        cache.pending += len(data)\n"
+        replace: "        self.size += len(data)\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_capture_holds_nothing_unless_its_head_made_the_answer_fit_to_keep
+      - test_coding_egress_cache.py::test_answers_still_arriving_hold_at_most_the_size_of_the_cache
+    rationale: "The bytes of answers that are still arriving are not counted, so no bound on them is ever reached."
+
+  - id: M-COD31-78
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        if not self.active:\n            return False\n        body = b\"\".join(self.chunks)\n"
+        replace: "        body = b\"\".join(self.chunks)\n"
+    tests: [test_coding_egress_cache.py::test_a_capture_holds_nothing_unless_its_head_made_the_answer_fit_to_keep]
+    rationale: "A capture that was told not to keep an answer puts an empty one under the key."
+
+  - id: M-COD31-79
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        complete = self.length is None or self.length == len(body)\n"
+        replace: "        complete = True\n"
+    tests: [test_coding_egress_cache.py::test_an_answer_is_kept_only_when_it_arrived_whole_within_one_objects_limit]
+    rationale: "An answer that ends before, or after, the length that it said is kept."
+
+  - id: M-COD31-80
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.size = 0\n        self.active = False\n\n    close = discard"
+        replace: "        self.size = 0\n\n    close = discard"
+    tests:
+      - test_coding_egress_cache.py::test_a_capture_holds_nothing_unless_its_head_made_the_answer_fit_to_keep
+      - test_coding_egress_cache.py::test_answers_still_arriving_hold_at_most_the_size_of_the_cache
+    rationale: "A capture that was let go goes on taking pieces of the answer, and its end keeps a part of it."
+
+  - id: M-COD31-81
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/cache.py
+    edits:
+      - find: "        self.cache.pending -= self.size\n        self.chunks = []\n"
+        replace: "        self.chunks = []\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_capture_holds_nothing_unless_its_head_made_the_answer_fit_to_keep
+      - test_coding_egress_cache.py::test_answers_still_arriving_hold_at_most_the_size_of_the_cache
+      - test_coding_egress_cache.py::test_an_answer_that_ends_before_its_end_leaves_nothing_held_and_nothing_kept
+    rationale: "The bytes of an answer that was let go are never given back, so the room for answers that are arriving shrinks to none."
+
+  - id: M-COD31-82
+    invariant: INV-COD-30
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            and host not in session.credentials\n            and host not in session.private\n"
+        replace: "            and host not in session.private\n"
+    tests: [test_coding_egress_cache.py::test_a_host_that_carries_the_owners_credential_is_neither_given_from_the_cache_nor_kept]
+    rationale: "A host for which the session carries the owner's credential is answered from the cache, with what an anonymous session was given."
+
+  - id: M-COD31-83
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            and host not in session.credentials\n            and host not in session.private\n"
+        replace: "            and host not in session.credentials\n"
+    tests: [test_coding_egress_cache.py::test_an_operators_private_origin_is_neither_given_from_the_cache_nor_kept]
+    rationale: "An operator's private origin is answered from the cache, and the operator's internal answers are kept in memory."
+
+  - id: M-COD31-84
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            code is None\n            and self.cache is not None\n"
+        replace: "            self.cache is not None\n"
+    tests: [test_coding_egress_cache.py::test_a_kept_answer_is_given_only_to_a_request_that_passes_every_check]
+    rationale: "A kept answer is given to a request that a rule of the proxy refused, or that is over the session's bound on requests."
+
+  - id: M-COD31-85
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            code is None\n            and self.cache is not None\n            and host"
+        replace: "            code is None\n            and host"
+    tests: [test_coding_egress_cache.py::test_a_proxy_without_a_cache_asks_the_host_every_time_and_forgets_without_one]
+    rationale: "A proxy that the operator gave no cache stops answering downloads, with an error that the guest sees."
+
+  - id: M-COD31-86
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            key = request_key(\n                session.owner, host, method, _origin_form(target), headers\n            )\n"
+        replace: "            key = request_key(\n                session.session_id, host, method, _origin_form(target), headers\n            )\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+      - test_coding_egress_cache.py::test_one_tunnel_carries_a_kept_answer_between_two_that_come_from_the_host
+      - test_coding_egress_cache.py::test_an_owner_is_never_given_what_another_owners_session_downloaded
+    rationale: "The key names the session and not its owner, so an answer is given to no session but the one that downloaded it."
+
+  - id: M-COD31-87
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        capture = self.cache.begin(key) if key is not None else None\n"
+        replace: "        capture = None\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "Nothing is ever kept."
+
+  - id: M-COD31-88
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if capture is not None:\n                capture.close()\n        self._record("
+        replace: "            pass\n        self._record("
+    tests: [test_coding_egress_cache.py::test_an_answer_that_ends_before_its_end_leaves_nothing_held_and_nothing_kept]
+    rationale: "An answer that was cut while it arrived keeps its bytes in the books for good."
+
+  - id: M-COD31-89
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if capture is not None:\n                capture.response(response.status_code, response.headers)\n"
+        replace: "            pass\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "The head of an answer never reaches the capture, so nothing is kept."
+
+  - id: M-COD31-90
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    if capture is not None:\n                        capture.add(event.data)\n"
+        replace: "                    pass\n"
+    tests: [test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was]
+    rationale: "The pieces of an answer never reach the capture, so a chunked answer is kept with no body."
+
+  - id: M-COD31-91
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    if capture is not None:\n                        capture.finish()\n"
+        replace: "                    pass\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "The end of an answer never reaches the capture, so nothing is kept."
+
+  - id: M-COD31-92
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if session.bytes_in + len(hit.body) > self.bounds.bytes_in:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_egress_cache.py::test_a_kept_answer_counts_against_the_sessions_bytes_and_is_refused_once_they_are_spent]
+    rationale: "A kept answer is given to a session whose bytes in are spent, so the cache is a way past the session's bound."
+
+  - id: M-COD31-93
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if session.bytes_in + len(hit.body) > self.bounds.bytes_in:\n"
+        replace: "        if session.bytes_in > self.bounds.bytes_in:\n"
+    tests: [test_coding_egress_cache.py::test_a_kept_answer_counts_against_the_sessions_bytes_and_is_refused_once_they_are_spent]
+    rationale: "A kept answer is given to a session that it takes past its bytes in, by as much as the answer is large."
+
+  - id: M-COD31-94
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        session.bytes_in += len(data)\n        try:\n            writer.write(data)\n"
+        replace: "        try:\n            writer.write(data)\n"
+    tests: [test_coding_egress_cache.py::test_a_kept_answer_counts_against_the_sessions_bytes_and_is_refused_once_they_are_spent]
+    rationale: "A kept answer counts for nothing against the session's bytes in."
+
+  - id: M-COD31-95
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        headers = [*hit.headers, (\"content-length\", str(len(hit.body)))]\n"
+        replace: "        headers = [*hit.headers]\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+      - test_coding_egress_cache.py::test_what_a_host_makes_fit_to_keep_is_given_again_exactly_as_it_was
+    rationale: "A kept answer says nothing of its length, so its client reads to the end of the connection."
+
+  - id: M-COD31-96
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        self._record(session, host, \"GET\", 200, \"cached\", len(data), 0, started)\n"
+        replace: "        self._record(session, host, \"GET\", 200, \"forwarded\", len(data), 0, started)\n"
+    tests:
+      - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
+      - test_coding_egress_cache.py::test_a_kept_answer_counts_against_the_sessions_bytes_and_is_refused_once_they_are_spent
+    rationale: "The log says that a kept answer was forwarded, so an abuse report counts it as a request to the host."
+
+  - id: M-COD31-97
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        self._record(session, host, \"GET\", 200, \"cached\", len(data), 0, started)\n"
+        replace: "        self._record(session, host, \"GET\", 200, \"cached\", 0, 0, started)\n"
+    tests: [test_coding_egress_cache.py::test_a_kept_answer_counts_against_the_sessions_bytes_and_is_refused_once_they_are_spent]
+    rationale: "The log shows no bytes for a kept answer."
+
+  - id: M-COD31-98
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if host is None and self.cache is not None:\n            self.cache.forget(owner)  # T083, INV-COD-31\n"
+        replace: "        if self.cache is not None:\n            self.cache.forget(owner)  # T083, INV-COD-31\n"
+    tests: [test_coding_egress_cache.py::test_a_forget_of_an_owner_drops_the_answers_kept_for_that_owner_and_one_for_a_host_none]
+    rationale: "An owner who deletes one credential loses every answer kept for them."
+
+  - id: M-COD31-99
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        if host is None and self.cache is not None:\n            self.cache.forget(owner)  # T083, INV-COD-31\n"
+        replace: "        if host is None and self.cache is not None:\n            pass\n"
+    tests: [test_coding_egress_cache.py::test_a_forget_of_an_owner_drops_the_answers_kept_for_that_owner_and_one_for_a_host_none]
+    rationale: "An owner who is erased leaves the answers kept for them in the proxy's memory."
+
+  - id: M-COD31-100
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or len(value) > 6 or int(value) > maximum:\n"
+        replace: "    if not value.isdecimal() or len(value) > 6 or int(value) >= maximum:\n"
+    tests: [test_coding_egress_cache.py::test_the_cache_is_off_unless_the_operator_sets_whole_megabytes_up_to_4096]
+    rationale: "A cache of 4,096 megabytes, the most the operator may set, stops the proxy."
+
+  - id: M-COD31-101
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or len(value) > 6 or int(value) > maximum:\n"
+        replace: "    if not value.isdecimal() or int(value) > maximum:\n"
+    tests: [test_coding_egress_cache.py::test_the_cache_is_off_unless_the_operator_sets_whole_megabytes_up_to_4096]
+    rationale: "A size of thousands of digits ends the proxy with an error that is not the setting's fixed text."
+
+  - id: M-COD31-102
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or len(value) > 6 or int(value) > maximum:\n"
+        replace: "    if not value.isdigit() or len(value) > 6 or int(value) > maximum:\n"
+    tests: [test_coding_egress_cache.py::test_the_cache_is_off_unless_the_operator_sets_whole_megabytes_up_to_4096]
+    rationale: "A size written with a superscript digit passes the check and ends the proxy with an error that is not the setting's fixed text."
+
+  - id: M-COD31-103
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if not value.isdecimal() or len(value) > 6 or int(value) > maximum:\n"
+        replace: "    if not value.isdecimal() or len(value) > 6:\n"
+    tests: [test_coding_egress_cache.py::test_the_cache_is_off_unless_the_operator_sets_whole_megabytes_up_to_4096]
+    rationale: "A size of a million megabytes is taken."
+
+  - id: M-COD31-104
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "    if not value:\n        return 0\n    if not value.isdecimal()"
+        replace: "    if not value:\n        return 256\n    if not value.isdecimal()"
+    tests: [test_coding_egress_cache.py::test_the_cache_is_off_unless_the_operator_sets_whole_megabytes_up_to_4096]
+    rationale: "A proxy that the operator gave no size keeps 256 megabytes of downloads."
+
+  - id: M-COD31-105
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "        cache_bytes=cache_mb * MIB,\n"
+        replace: "        cache_bytes=cache_mb * 1000 * 1000,\n"
+    tests: [test_coding_egress_cache.py::test_the_cache_is_off_unless_the_operator_sets_whole_megabytes_up_to_4096]
+    rationale: "The operator's megabytes are millions of bytes, so the cache is 5% smaller than the setting says."
+
+  - id: M-COD31-106
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/settings.py
+    edits:
+      - find: "        raise EgressConfigError(f\"{name} must be a whole number from 0 to {maximum}.\")\n"
+        replace: "        raise EgressConfigError(f\"{name} must be a whole number from 0 to {maximum}, not {value}.\")\n"
+    tests: [test_coding_egress_cache.py::test_the_cache_is_off_unless_the_operator_sets_whole_megabytes_up_to_4096]
+    rationale: "The error that a wrong size causes repeats the value."
+
+  - id: M-COD31-107
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/__main__.py
+    edits:
+      - find: "        cache=EgressCache(settings.cache_bytes) if settings.cache_bytes else None,\n"
+        replace: "        cache=EgressCache(settings.cache_bytes),\n"
+    tests: [test_coding_egress_cache.py::test_the_proxy_starts_with_a_cache_only_when_the_operator_set_one]
+    rationale: "A proxy with no size from the operator starts a cache of no size, which keeps nothing and still takes the time to look."
+
+  - id: M-COD31-108
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/__main__.py
+    edits:
+      - find: "        cache=EgressCache(settings.cache_bytes) if settings.cache_bytes else None,\n"
+        replace: "        cache=None,\n"
+    tests: [test_coding_egress_cache.py::test_the_proxy_starts_with_a_cache_only_when_the_operator_set_one]
+    rationale: "The cache is never started, whatever the operator set."
+
+  - id: M-COD31-109
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - CODING_EGRESS_REQUEST_SECONDS\n      # The size of the cache of anonymous downloads, in memory (T083); 0 is off.\n      - CODING_EGRESS_CACHE_MB\n"
+        replace: "      - CODING_EGRESS_REQUEST_SECONDS\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: "The operator's size for the cache never reaches the proxy's container, so the cache stays off."
+
+  - id: M-COD31-110
+    invariant: INV-COD-31
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - CODING_EGRESS_REQUEST_SECONDS\n      # The size of the cache of anonymous downloads, in memory (T083); 0 is off.\n      - CODING_EGRESS_CACHE_MB\n"
+        replace: "      - CODING_EGRESS_REQUEST_SECONDS\n"
+    tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
+    rationale: "The compose file that the platform ships does not pass the cache's size on to the proxy."
