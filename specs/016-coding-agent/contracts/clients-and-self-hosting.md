@@ -191,6 +191,11 @@ server must hold the model's window itself, because Core sends it none (research
   hands it each session's credentials in its open request (network-credentials.md, section 4). An
   upgraded stack whose API lacks the proxy's control-socket mount has no proxy to hand them to, so its
   sessions have no network, and with it no credential.
+- Task T083: the env examples document `CODING_EGRESS_CACHE_MB` (0, off). The proxy reads it, so
+  every compose file that the platform ships and the generated one list the name in the proxy's
+  environment, after the others; an operator's own compose file that runs the proxy adds the name
+  to use the cache and changes nothing if it does not, since an unset name is 0 (egress-and-abuse.md,
+  section 9). The cache is memory alone: no volume, network or mount is added.
 - Phase 2b: every compose file that the platform ships (the root file, its packaged copy, the
   generated one and the development example) gains the service `coding-egress`, which runs the
   proxy from Core's API image on a network of its own (`coding_egress_network`), not the one network
@@ -273,7 +278,7 @@ without network. To give them the allow-list:
          CODING_EGRESS_CA_CERT_FILE, CODING_EGRESS_CA_KEY_FILE, CODING_EGRESS_REQUESTS_PER_MINUTE,
          CODING_EGRESS_MAX_CONNECTIONS, CODING_EGRESS_BYTES_IN, CODING_EGRESS_BYTES_OUT,
          CODING_EGRESS_REQUEST_SECONDS, CODING_EGRESS_PRIVATE_ORIGINS,
-         CODING_EGRESS_PRIVATE_CA_FILE]
+         CODING_EGRESS_PRIVATE_CA_FILE, CODING_EGRESS_CACHE_MB]
        dns: [1.1.1.1, 8.8.8.8]
        networks: [coding_egress_network]
    volumes:

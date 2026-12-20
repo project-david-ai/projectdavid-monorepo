@@ -15,7 +15,8 @@ pull requests from a session's branch that Core opens at the owner's request (ta
 deployment's own GitHub host (tasks T072), OpenAI's Responses API on the route (tasks T048) and
 Anthropic's Messages API on it (tasks T076); the operator's private origins for the egress proxy
 (tasks T058) carry 5.0.0 and the owner's network credentials that the egress proxy adds (tasks
-T047) carry 6.0.0; what remains of the later phases (tasks.md) is design. The design changes
+T047) carry 6.0.0, and the cache of anonymous downloads that the egress proxy keeps in memory (tasks
+T083) needs no amendment; what remains of the later phases (tasks.md) is design. The design changes
 themselves added no code, route, setting or image. The rules that the design needs are written as proposed invariants and two
 proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
 a catalogued invariant, with its tests and required mutants, in the change that builds its phase
@@ -24,16 +25,16 @@ the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). T
 amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
 phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0, and step 4 (the
 operator's private origins, T058) version 5.0.0 and step 5 (the owner's credentials that the egress
-proxy adds, T047) version 6.0.0. The decisions that belong to the maintainer are M1 to M21 in
+proxy adds, T047) version 6.0.0. The decisions that belong to the maintainer are M1 to M22 in
 [research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
 (research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
 and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
 review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
 parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
 M6, M9, M11 and M12 stay open (research, section 7; M13's later phases were all built on
-2026-12-20), and M17 to M21, added since, are open too:
-phase 2c is built with the proposed answers of M18 and M19, and the network credentials of T047 with
-that of M21, which the maintainer may still change,
+2026-12-20), and M17 to M22, added since, are open too:
+phase 2c is built with the proposed answers of M18 and M19, the network credentials of T047 with
+that of M21 and the cache of T083 with that of M22, which the maintainer may still change,
 phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided, and
 GitLab and Bitbucket are not served until M20 is.
 
@@ -359,7 +360,10 @@ hosts of the operator's default list, plus the few hosts the owner adds. They ca
 host, upload, push, send a credential of their own or go past their bounds. Where the owner stored
 a credential for a listed host and the Run names it (tasks T047), the egress proxy adds it to the
 requests for that host, so that a private registry works and the session never holds the secret.
-Without the declaration a session has no network at all.
+Where the operator gave the proxy a cache (tasks T083), what a session downloaded anonymously is
+kept in memory for that owner's other sessions while its host says that it is fresh, so that an
+owner's sessions do not each fetch the same files again from registries that see every session at
+the platform's shared addresses. Without the declaration a session has no network at all.
 
 **Why this priority**: most projects cannot run their tests without installing their dependencies,
 and an operator cannot prepare an environment for every project; but a session with open network
@@ -403,6 +407,15 @@ and clones a repository through the stack's proxy while every probe of
    any other host, a refused request and a redirect's next host get none, a push is refused as
    before, and the owner reads, replaces and deletes the credential without ever seeing its value
    (INV-COD-29, INV-COD-30).
+9. **Given** the operator's `CODING_EGRESS_CACHE_MB` above 0 (tasks T083) and a session of an owner
+   that downloaded a file whose host named a lifetime for it, **When** another session of the same
+   owner asks for the same URL within that lifetime (at most an hour), **Then** the proxy answers
+   from memory, after the same checks of the host, the request and the rate and within the session's
+   byte budget, with the file's `Age`, and its log line says `cached`; the host is not asked and
+   its name is not resolved. A session of another owner, a host for which the session carries the
+   owner's credential, an operator's private origin, a request that asks something of a cache (a
+   `Cache-Control`, a range or a condition), a `HEAD` and an answer that its host did not make fit
+   to keep are all sent to the host, and nothing is kept for them (INV-COD-31).
 
 ---
 
@@ -707,6 +720,23 @@ the sandbox service, the logs, the ledger or the frames.
   (T047): `Authorization` and `Proxy-Authorization` are refused as before, and a header of the
   session's with the credential's name is replaced by the credential for that host and left as it
   is for every other (INV-COD-30).
+- A host replaces a file within the lifetime that it named (T083): the owner's sessions are given
+  the old answer until that lifetime ends, at most an hour, or the proxy restarts. An answer whose
+  host named no lifetime, or said `no-store`, `no-cache` or `private`, is never kept, so a host that
+  cannot afford this says so (research R23).
+- A session asks with `Cache-Control: max-age=0`, a range or a condition, as pip does to revalidate
+  an index page, or with `HEAD` (T083): the request goes to the host and nothing is kept; the cache
+  never answers a request that asks something of a cache.
+- The session carries the owner's credential for a host, or the host is one of the operator's
+  private origins (T083): its requests neither look in the cache nor leave anything in it, so an
+  answer that came with the owner's rights is never kept for a session that has none (INV-COD-30).
+- The proxy restarts, or the owner's account is erased (T083): the cache is empty after a restart,
+  since nothing is written; an erasure drops the owner's answers at once, with the owner's
+  credentials in the proxy.
+- The operator sets a size that the proxy's container cannot hold (T083): the cache counts what it
+  holds, and answers that are still arriving hold up to as much again, so the container needs about
+  twice the setting beside the proxy's own use; a proxy that its container's limit kills takes
+  every session's network with it (research R23).
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
@@ -1082,6 +1112,29 @@ Every phase:
   CLI and its ACP mode MUST declare hosts and credentials, with no secret on a command line.
   Contract: contracts/network-credentials.md. Invariants: INV-COD-29, INV-COD-30; INV-COD-01,
   INV-COD-14 and INV-COD-16 restated; constitution 6.0.0 (principle IX).
+- **FR-058** (the cache of anonymous downloads; tasks T083, built on 2026-12-20): The egress proxy
+  MUST be able to keep, in its memory alone, the answers of anonymous downloads and give them again
+  to the same owner's sessions, up to the size that the operator sets (`CODING_EGRESS_CACHE_MB`,
+  whole megabytes from 0 to 4,096, default 0, which keeps nothing, read by the proxy alone); it MUST
+  write nothing to a file or a volume. It MUST answer a request from the cache only after every
+  check of FR-025 and FR-026 and the session's request, rate and byte bounds, MUST count the answer
+  against the session's bytes and refuse it as the download would be refused once they are spent,
+  and MUST send to the host a request that is not a `GET`, that carries `Authorization`,
+  `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range` or a conditional header, that has more
+  than one `Accept` or `Accept-Encoding` or a target over 2,048 characters, or whose host carries
+  the owner's credential in this session or is one of the operator's private origins. It MUST keep
+  an answer only when it is a 200 whose host named its lifetime (`s-maxage`, else `max-age`, less
+  its `Age`; never guessed), is not marked `no-store`, `no-cache` or `private`, varies by nothing
+  but `Accept`, `Accept-Encoding` and `Authorization`, arrived whole and is no larger than the
+  smaller of 64 MiB and a quarter of the cache less 1 KiB; MUST give it for no more than an hour,
+  whatever its host says, with its `Age` and no cookie; and MUST begin every key with the owner's
+  hash, so that no owner is given, or can tell by timing that another's session downloaded, what
+  another's session downloaded. One owner's answers MUST fill at most a quarter of the cache, the
+  owner's oldest going first and then the least recently used of all; answers that are still
+  arriving MUST hold at most the cache's size again; and an owner's erasure MUST drop the owner's
+  answers at once. A request that the cache answers MUST be one log line with the outcome `cached`
+  and no path, query or header. Contract: contracts/egress-and-abuse.md, section 9. Invariant:
+  INV-COD-31; INV-COD-16, INV-COD-17 and INV-COD-30 restated.
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -1155,15 +1208,18 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   frames of a coding Run that keeps running when its stream closes, which only its owner follows)
   and **Explorer** (T081: a Run of the same owner that an `explore` call starts on a thread of its
   own, bound by engine-owned metadata to the Run and the call, which reads the Run's workspace in a
-  read-only session of its own and answers with a report) and **SessionCredential** (T047: the one
-  header that the proxy holds in memory for a session's requests to one host).
+  read-only session of its own and answers with a report), **SessionCredential** (T047: the one
+  header that the proxy holds in memory for a session's requests to one host) and **CachedAnswer**
+  (T083: one answer to an anonymous download, which the proxy keeps in memory for one owner's
+  sessions for at most an hour).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
 
 Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
 state, their lease is the attempt, and their record is ledger events. The network credentials of
-T047 add none either: they are rows of the platform's credentials table. Phase 2c adds two tables, an
+T047 add none either: they are rows of the platform's credentials table, and the cache of T083 is
+memory alone. Phase 2c adds two tables, an
 owner's link and a workspace's binding, because both must be facts that Core holds and that neither
 the sandbox service nor a client can change (research D52). Full model:
 [data-model.md](data-model.md).
@@ -1276,6 +1332,21 @@ the sandbox service nor a client can change (research D52). Full model:
   or deleted credential is dropped from the live sessions at once; and the owner's erasure removes
   the rows and the proxy's copies. The SDK, the CLI and the ACP mode declare the hosts and the
   credentials.
+- **SC-022** (tasks T083): Against the real egress proxy on real Unix sockets with a local upstream
+  over TLS, with the cache on: a file that its host gave a lifetime is fetched once and given to the
+  owner's later sessions, through the same tunnel or another, with its `Age`, after the checks of
+  the host, the request and the rate and counted against the session's byte budget; nothing is kept
+  or given for another owner, for a host that carries the owner's credential or a private origin,
+  for a request that asks something of a cache or is not a `GET`, or for an answer that is not a
+  200, names no lifetime, says `no-store`, `no-cache` or `private`, varies by anything else, ends
+  with the connection, is cut short or is larger than an object may be; an answer is given for no
+  more than an hour and no longer than its host's lifetime less its age; the cache never holds more
+  than its size (answers that are still arriving included, up to as much again) nor an owner more
+  than a quarter of it, the owner's oldest answers going first; a cut answer leaves nothing held; an
+  owner's erasure drops its answers and no other's; a proxy with no size keeps nothing and asks the
+  host every time; the cache writes no file; the size is read as whole megabytes up to 4,096 and a
+  wrong value stops the proxy with a message that does not repeat it; and every compose file passes
+  the setting to the proxy.
 
 ## Assumptions
 
@@ -1306,6 +1377,12 @@ the sandbox service nor a client can change (research D52). Full model:
   to their registry (research O38). This was read in their documentation, not run against a
   private registry; each tool's own settings stay empty, and an owner whose host wants another
   form stores the header it wants (kind `header`).
+- The registries of the default list name how long their answers may be kept, except Maven Central:
+  their headers were read on 2026-12-20 (research O39): PyPI's index and files, npm's registry,
+  crates.io's index and files, Go's module proxy, RubyGems and GitHub's raw files name lifetimes from
+  one minute to many years, and npm's registry and Maven Central set a bot-management cookie of their
+  CDN on every answer. A cache that keeps only answers whose host named a lifetime therefore keeps
+  most of what a project installs, and none of Maven Central's, whose answers name none.
 - GitHub's installation tokens can be narrowed to one repository and to the `contents` permission,
   last at most an hour and can be revoked, git over HTTPS takes them as `x-access-token`, and a push
   that changes a workflow file without the `workflows` permission is refused (research O25); git
@@ -1337,7 +1414,10 @@ the sandbox service nor a client can change (research D52). Full model:
   request, T074, FR-048); git hosts other than GitHub's (GitLab and Bitbucket, M20, tasks T075;
   GitHub Enterprise Server and GHE.com are served, T072, FR-049) and pushes with an owner's own token
   (research D58).
-- A caching mirror in front of the default registries (research R10, tasks T083). Credentials for
+- A cache that owners share, one that survives a restart, the revalidation of a stale answer, a
+  cache for ranges, for `HEAD` or for a host that carries a credential, and a mirror service of the
+  operator's own in front of the registries (research R10, D91, M22). The cache of anonymous
+  downloads is built (T083, FR-058), for one owner's sessions and in memory. Credentials for
   private registries, and for repositories other than a workspace's own (phase 2c), which the egress
   proxy adds to requests for the hosts they belong to (like Claude Code's network secrets, research
   O13), are built (T047, FR-057); a credential that writes, and pushes with an owner's own

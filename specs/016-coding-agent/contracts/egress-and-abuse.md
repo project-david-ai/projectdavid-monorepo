@@ -13,7 +13,8 @@ pushes only its own branch of its workspace's repository, through a separate git
 the credential ([git-push.md](git-push.md)), and this proxy still refuses every push and every
 credential of the guest's; since task T047 it also adds the owner's own credential to a download
 from the exact host that the owner stored it for, and to nothing else
-([network-credentials.md](network-credentials.md)).
+([network-credentials.md](network-credentials.md)), and, where the operator sets a size, it keeps
+the anonymous downloads of an owner's sessions in memory for that owner's later sessions (section 9).
 
 ## 1. Levels and the declaration
 
@@ -176,6 +177,11 @@ that repeats a refused request slows itself down (research D47).
    counted while a response streams and cut when the budget is spent, and each request has its time
    (section 4).
 
+**The cache (T083).** Where the operator turned it on, a request that passed steps 1 to 4 and the
+request bound and byte budget of step 7 and may be answered from the cache (section 9) is answered
+at that point, instead of steps 5 and 6: no name is resolved and no host is asked. Every refusal
+above comes first, so the cache never answers what the proxy would have refused.
+
 ## 4. Bounds, record and switches (INV-COD-17)
 
 | Bound (per session) | Default | Setting | When it is passed |
@@ -197,7 +203,7 @@ without its bounds.
 
 **Record.** Each request that the proxy decides is one log line (`coding_egress_request`, JSON):
 the session, the owner as the SHA-256 of the owner's id, the host, the method, the status, the
-outcome (`forwarded`, or the refusal's code), the bytes each way and the duration; never a path, a
+outcome (`forwarded`, `cached` for an answer from the cache (T083), or the refusal's code), the bytes each way and the duration; never a path, a
 query, a header value or a body, and a host that is not a host name is shown as `(not a host
 name)`. A request that was written to its host with the owner's credential (T047) has
 `"credential": true` too, never the credential's value, header or kind. Over the request bound the log keeps one line a second, with the count of the requests it
@@ -221,6 +227,7 @@ whose CPU time is high while its Run makes few calls is visible there.
 | `CODING_EGRESS_CA_CERT_FILE`, `CODING_EGRESS_CA_KEY_FILE` | the proxy's own CA, created in its volume | an operator's own CA instead; both or neither |
 | `CODING_EGRESS_PRIVATE_ORIGINS` | empty (none) | the operator's private origins with their networks, as JSON (section 3, step 5); Core's API and the proxy both read it, and a value that is not valid turns network off for every session (Core) and stops the proxy |
 | `CODING_EGRESS_CREDENTIALS` | 0 | (T047) the network credentials that one owner may store, 0 to 50: 0 turns them off, so that no declaration names one and the proxy is handed none; only Core's API reads it, and the proxy gets each session's credentials from Core (network-credentials.md) |
+| `CODING_EGRESS_CACHE_MB` | 0 | (T083) the size of the proxy's cache of anonymous downloads in whole megabytes, 0 to 4,096: 0 keeps nothing; only the proxy reads it, and a value that is not a whole number in that range stops the proxy with a text that does not repeat it (section 9) |
 | `CODING_EGRESS_PRIVATE_CA_FILE` | empty (public roots only) | the operator's own CA certificates for its private origins only, as a path inside the proxy's container; a file that is not one stops the proxy |
 
 Core reads the switches, the lists, the private origins and the control directory (the API
@@ -264,6 +271,7 @@ for any name under it, so only domains the operator trusts belong there.
 | **Reaching an internal host** (an operator's private origin, T058) | Only the operator opens one, per exact HTTPS origin and per network inside the private and shared ranges; an owner's name is never resolved with those networks; every answer of the name must lie inside them; the operator's CA vouches for those hosts only; the proxy's rules let through exactly those networks and check that their neighbours still refuse. | Downloads from those hosts, as from any listed host, within the session's bounds; an operator who lists a network wider than the host's own lets the name resolve anywhere inside it. |
 | **A sandbox escape into the sandbox service's container** | The container's network still reaches only the API; its one way out is the proxy's sockets, through which only HTTPS downloads from public addresses, or from the operator's private origins at their networks, pass, within each session's bounds, each logged. It cannot open a socket: only Core opens one, for the list of a Run's admission, on a control socket in a volume that the container does not mount, and the sandbox service's own control socket refuses to (T059, research D76). | The sockets of the sessions that are live in that container, with the lists that their owners and the operator chose: data placed in download URLs to those hosts (R8), within the sessions' bounds. |
 | **A credential used against its owner** (T047) | Exact names only (a subdomain that anyone can create gets none); the Run names its hosts, the owner stores the secret and the operator's switch is off by default; one header on downloads only, so nothing is uploaded or pushed with it; the session cannot set `Authorization`; a redirect carries none; it exists in the proxy's memory for the session's life and in no log; a replacement or deletion reaches live sessions at once. | A host that reflects the request's headers shows the credential to the session; a `GET` that a host treats as a change acts with the owner's rights; a compromise of the proxy exposes the live sessions' credentials (research R22). |
+| **A cache that gives one owner what another downloaded, or an answer that is no longer true** (T083) | The owner's hash opens every key, so no owner is given or can tell by timing what another's session downloaded; only anonymous downloads are kept (nothing for a host whose credential the session carries, nothing for a private origin, nothing for a request that asks something of a cache), and only what the host made fit to keep, for the lifetime it named and an hour at most; a hit passes every check and counts its bytes; memory alone, bounded and off by default; an erasure drops the owner's answers. | An answer can be stale for up to an hour; a host that the owner listed can put a wrong answer in the owner's own cache, which only that owner's sessions are given; the proxy's container needs memory for the size, and answers still arriving count again (research R23). |
 | **Theft of the platform's or another tenant's data** | No credential of the platform in the guest; only the owner's workspace is mounted; nothing internal is reachable (row above). | Nothing of the platform's is reachable to take. |
 | **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials from the guest refused, so an attacker's token cannot authorise an upload (the owner's own credential, T047, is added to downloads only); git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
 | **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review, or, with git (phase 2c), as commits on the session's own branch, which the owner reviews before merging. | The owner's review of the diff or the branch (research R5). |
@@ -347,6 +355,81 @@ declaration are listed in coding-tools.md, section 1.
   link-local or metadata addresses nor resolve a name of the stack; its log lines name the host and
   never a path, a query or a header's value.
 - For the owner's credentials (T047): network-credentials.md, section 9.
+- For the cache of anonymous downloads (T083): section 9 below.
 - Measured in the same job, not checked: a `pip download` of three common packages and a full
   `git clone`, their requests, their pace and their bytes against the default bounds (research
   P5).
+
+## 9. The cache of anonymous downloads (task T083, INV-COD-31)
+
+Built on 2026-12-20 (research D91, E62, O39, R23, M22). Every session leaves from the platform's
+addresses, so a registry's limits for anonymous clients are shared by all sessions (research R10),
+and two sessions of one owner that install the same project fetch the same files twice. With the
+operator's size set, the proxy keeps what a session downloaded anonymously and its host made fit to
+keep, in its own memory, and gives it to the same owner's later sessions while it is fresh. Nothing
+else changes: a hit passes the same checks and counts the same bytes (INV-COD-16, INV-COD-17), and
+the cache is off unless the operator sets it.
+
+**The setting.** `CODING_EGRESS_CACHE_MB` is the size in whole megabytes, 0 to 4,096, default 0,
+which keeps nothing and takes no time. Only the proxy reads it; every compose file that starts the
+proxy passes the name on (the generated file, the development example, the root file and its
+packaged copy), and the three env examples document it. A value that is not a whole number from 0
+to 4,096 (a sign, a space, a fraction, a number over six characters) stops the proxy with
+`CODING_EGRESS_CACHE_MB must be a whole number from 0 to 4096.` and never the value. The proxy's
+container needs about twice the size beside its own use, since answers that are still arriving
+count too (research R23).
+
+**What may be looked up and kept (the request).** Only a `GET`, for a host on the session's list
+that is neither one of the operator's private origins nor one for which the session carries the
+owner's credential (INV-COD-30), with a target of at most 2,048 characters and at most one `Accept`
+and one `Accept-Encoding` of at most 256 characters each, and with none of `Authorization`,
+`Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range`, `If-Match`, `If-None-Match`,
+`If-Modified-Since`, `If-Unmodified-Since` or `If-Range`: a request that asks something of a cache
+is not answered by one, and nothing is kept for it. A `HEAD`, a `POST` and the rest never use the
+cache. The key is the owner's hash, the host, the origin-form target and the two headers, so an
+answer is never given to another owner, to another host or for another target or representation.
+
+**What may be kept (the answer).** A 200 whose host named a lifetime: `s-maxage`, else `max-age`,
+less the `Age` that the host (or a cache before it) gave it, which must be a plain number; a
+lifetime that was not named is never guessed. Not kept: an answer that says `no-store`, `no-cache` or
+`private`, one whose `Cache-Control` repeats a directive, one that varies (`Vary`) by anything but
+`Accept`, `Accept-Encoding` and `Authorization` (no request that is served or kept has the last),
+one with no length and no chunking (its end is the connection's, which a cut cannot be told from),
+one whose body is not as long as it said, and one larger than an object, the smaller of 64 MiB and
+a quarter of the cache less 1 KiB. A cookie that an answer sets does not matter: no cookie reaches
+a guest and none is kept (research E62). A lifetime of more than an hour is an hour, so that a
+mistake of a host is not kept for a year.
+
+**What a hit gives.** The kept headers of the host's answer (`Cache-Control`, `Content-Disposition`,
+`Content-Encoding`, `Content-Language`, `Content-Type`, `Date`, `ETag`, `Expires`, `Last-Modified`,
+`Vary`), then `Age` (the age that the host gave it plus the time that it has been here) and a
+`Content-Length`: a chunked answer is given with its length. It is answered after steps 1 to 4 of
+section 3, the request bound and the byte budget, in place of steps 5 and 6: the answer counts
+against the session's bytes in, and a hit that would pass the bound is refused with the budget's
+text (section 7), as the download would have been. Its log line has the outcome `cached`, the
+bytes of the answer in and none out, and no path, query or header (section 4).
+
+**How much.** At most the operator's size, the bodies and 1 KiB for each answer's key and headers;
+one owner's answers fill at most a quarter of it, and when they would pass it the owner's oldest go
+first, so one owner cannot push another's out; when the cache is full the least recently used goes;
+an answer that cannot fit an owner's share is not kept. Answers that are still arriving hold at
+most the size again (a capture that would pass it is let go, and a closed or cut one leaves
+nothing held). Answers that expired are swept at most once a minute, when an answer is added, and a
+lookup of one drops it. The owner's `forget` that the erasure sends the proxy (network-credentials.md,
+section 6) drops every answer kept for that owner; one that names a host drops none. Nothing is
+written to a file or a volume, and a restart empties the cache.
+
+**What it does not do.** Share an answer between owners (research M22); keep an answer for a host
+that carries a credential; revalidate (a stale answer is asked for again, whole); answer a range or
+a `HEAD`; or hold more than an hour.
+
+**What it proves** (`tests/invariants/test_coding_egress_cache.py`, INV-COD-31; the real proxy on
+real Unix sockets with a local upstream over TLS, a clock that the test moves and the cache's own
+rules): a download is kept and given again to the owner's later sessions, through the same tunnel
+and another, with its `Age`, after every check and counted against the budget; what a host makes
+fit and what it does not (a table of answers and of requests, with the registries' real headers
+among them); the key, the owner's isolation and the credential and private-origin bypasses; the
+lifetimes and the hour; the sizes (the cache, the owner's quarter, an object, the answers still
+arriving) and their order of going; a cut answer, a closed capture and an answer that grows past an
+object leave nothing; the `forget`; a proxy with no size; no file or socket in the module; the
+setting's table of values; and the entry point's wiring and the compose files' passthrough.

@@ -38,15 +38,17 @@ INV-COD-25 restated, no amendment; coding Runs that keep running when their stre
 INV-HRN-06 and INV-COD-18 restated, no amendment, no gap registered; explorer sub-runs of coding
 Runs: INV-COD-28, INV-COD-01, INV-COD-05, INV-COD-10 and INV-AUT-03 restated, no amendment, no gap
 registered; the owner's network credentials of the coding agent: INV-COD-29 and INV-COD-30,
-INV-COD-01, INV-COD-14 and INV-COD-16 restated, constitution v6.0.0, no gap registered) |
+INV-COD-01, INV-COD-14 and INV-COD-16 restated, constitution v6.0.0, no gap registered; the
+egress proxy's cache of anonymous downloads of the coding agent: INV-COD-31, INV-COD-16,
+INV-COD-17 and INV-COD-30 restated, no amendment, no gap registered) |
 **Constitution**: v6.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (167 invariants, 58 gaps: 1 open, 57 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (168 invariants, 58 gaps: 1 open, 57 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1411 of 1411 required mutants of those guards are killed by the suite. The
+enforced in code, and 1521 of 1521 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -2035,10 +2037,12 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1210 invariant test cases against the real production code (167 invariants,
-  16 contexts), 1411 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1359 invariant test cases against the real production code (168 invariants,
+  16 contexts), 1521 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
-  (540 seconds as an unprivileged user for the 1877 after network credentials on 2026-12-20, while the
+  (557 seconds as an unprivileged user for the 2033 after the cache of anonymous downloads on
+  2026-12-20, while the kill list ran beside it,
+  540 seconds for the 1877 after network credentials the same day, while the
   kill list ran beside them,
   472 seconds for the 1713 after explorer sub-runs the same day,
   472 seconds for the 1678 after coding Runs that keep running
@@ -2065,7 +2069,10 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 40 minutes (2386 seconds for the 1411
+  seconds for 931 on 2026-12-15) and the kill list 11 to 40 minutes (2220 seconds for the 1521
+  mutants after the cache of anonymous downloads, all killed, as an unprivileged user with three
+  jobs, while the suite ran beside it for its first nine minutes and Core's unit tests and the
+  platform's for part of the run, none timing out; 2386 seconds for the 1411
   mutants after network credentials, all killed, as an unprivileged user with three jobs, while the
   suite, Core's unit tests and the SDK's shared the machine for part of the run, one mutant that
   timed out under that load being killed on its own in 6 seconds; 2189

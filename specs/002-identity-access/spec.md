@@ -179,6 +179,11 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   owner), and the erasure's later step deletes the owner's credentials with the rest of their
   rows in the credentials table, so nothing of a secret that the owner chose outlives the
   account (016: INV-COD-29).
+- Erasure and the egress proxy's cache (016 T083): the same `forget` that drops an owner's network
+  credentials drops every answer that the proxy's cache kept for the owner (nothing waits for it),
+  so nothing that the owner's sessions downloaded outlives the account in the proxy's memory; the
+  cache is memory alone, so no later step of the erasure has anything of it to delete (016:
+  INV-COD-31).
 - Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own

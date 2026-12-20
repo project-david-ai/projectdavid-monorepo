@@ -305,6 +305,25 @@ once. The CLI declares the hosts, never a secret: `projectdavid-code --allow-hos
 test_coding_credentials.py`
 ([contracts/network-credentials.md](contracts/network-credentials.md), section 9).
 
+### Let an owner's sessions reuse what they downloaded (tasks T083)
+
+Sessions of one owner that install the same project download the same files again, from registries
+that see every session at the platform's addresses. The operator can give the egress proxy a cache
+by setting `CODING_EGRESS_CACHE_MB` to a whole number of megabytes from 1 to 4,096 in the stack's
+`.env` (0, the default, keeps nothing) and recreating the `coding-egress` service; only the proxy
+reads it. The proxy's container needs about twice that much memory beside its own use, since the
+answers that are still arriving count too. Nothing else changes for owners. A file whose host named
+a lifetime for it (PyPI's index and files, crates.io, Go's module proxy, RubyGems and npm's registry
+do; Maven Central's answers name none and are not kept) is kept by the first session that
+downloads it, and given from memory to the same owner's later sessions for as long as the host said,
+an hour at most, with its `Age`; the proxy's log shows the second request as `"outcome":"cached"`
+with `bytes_out` 0, and the host sees one request. Another owner's sessions never share it, a
+request that carries `Cache-Control`, a range or a condition (as pip's revalidation of an index page
+does) goes to the host, and so does every request for a host whose credential the session carries.
+An erasure drops the owner's answers. The proofs: `cd tests/invariants && python -m pytest
+test_coding_egress_cache.py`
+([contracts/egress-and-abuse.md](contracts/egress-and-abuse.md), section 9).
+
 ### Phase 2c: let the session push its branch
 
 The operator registers a GitHub App for the deployment (Contents read and write, nothing else, no

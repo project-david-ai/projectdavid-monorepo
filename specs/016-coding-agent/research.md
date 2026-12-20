@@ -448,6 +448,27 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n 'print it in an error' -- $C/egress/credentials.py` (the module's own words);
   `git grep -n 'def _body' -- $C/routers/coding_credentials_router.py`;
   `git grep -n 'config.denied_hosts' -- $C/egress/policy.py`.
+- **E62** (found while T083's cache was designed and built, 2026-12-20) Four facts.
+  - Two of the default registries set a cookie on every answer. npm's registry and Maven Central
+    set a bot-management cookie of their CDN (`__cf_bm`, O39), so a rule that kept no answer that
+    sets a cookie would have kept nothing of npm's. The proxy gives a guest no `Set-Cookie` and asks
+    every host without the guest's `Cookie`, so a cookie that an answer sets changes nothing about
+    what a later request is given; what is kept holds none (it keeps a list of headers, and the
+    cookie is not on it) and a hit gives none.
+  - An answer that varies by `Authorization` can be kept: GitHub's raw files say `Vary:
+    Authorization, Accept-Encoding`, and no request that is answered from the cache or kept in it
+    carries an `Authorization` (it asks something of a cache and has no key), so there is nothing
+    that the answer can vary by.
+  - The proxy writes an answer to the guest while it reads it from the host, so the answer is whole
+    in the cache only after the guest has read its last byte. A second request that follows at once
+    can still miss and ask the host, which is harmless; the tests wait for the write before they read
+    the cache or move the clock.
+  - h11 hands over a chunked body piece by piece with the chunking removed, and a body that the
+    connection's end delimits looks the same as one that was cut. The cache keeps an answer that has
+    a length or is chunked (its end is then the answer's own), gives it again with a `Content-Length`
+    and keeps none that the connection's end delimits.
+  `git grep -n 'ANSWER_VARIES' -- $C/egress/cache.py`;
+  `git grep -n 'def settled' -- tests/invariants/test_coding_egress_cache.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -844,6 +865,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the hosts listed (O13). A registry therefore takes its token as an `Authorization` header (basic
   or bearer) or one of its own, which the three kinds of D90 write; a token that a tool sends as a
   basic user name with no password is the word `Basic` and the base64 of the token and a colon.
+- **O39** (read 2026-12-20 while T083 was designed: the response headers of the default list's hosts,
+  one request each, and `src/pip/_internal/index/collector.py` of pypa/pip on
+  raw.githubusercontent.com) What the registries say about keeping their answers; the lifetimes
+  are what each host sent that day.
+  - pypi.org's `/simple/<name>/`: 200, `Cache-Control: max-age=600, public`, `Vary: Accept,
+    Accept-Encoding`, an `ETag` and no cookie; files.pythonhosted.org's wheels: `max-age=365000000,
+    immutable, public`, an `Age` and no cookie.
+  - registry.npmjs.org: a package's metadata `public, max-age=300` with `Vary: accept-encoding,
+    accept`; a tarball `public, immutable, max-age=31557600`; both with an `Age` and a `Set-Cookie` of
+    `__cf_bm`.
+  - index.crates.io `public,max-age=600`; static.crates.io `public,max-age=31536000,immutable`.
+  - proxy.golang.org's version list `public, max-age=60` and a module zip `public, max-age=10800`;
+    sum.golang.org `public, max-age=300`.
+  - rubygems.org's API `max-age=60, public`, index.rubygems.org's `/versions` (25 MB)
+    `max-age=60, public` and a gem `max-age=31536000`.
+  - raw.githubusercontent.com `max-age=300` with `Vary: Authorization,Accept-Encoding`.
+  - repo1.maven.org: a `.pom` and `maven-metadata.xml` answered 200 with an `ETag`, an `Age` and the
+    CDN's cookie but no `Cache-Control`; a `.jar` request from the machine that read these was
+    answered 429 with `Cache-Control: private, max-age=0, no-store, no-cache` (R10).
+  - pip sets `Cache-Control: max-age=0` on an index request that revalidates a cached page (its own
+    comment cites pypa/pip#5670), which a cache that answers only requests that ask nothing of it
+    leaves to the host.
+  Most of the default list names a lifetime and can be kept (npm's and Maven Central's carry a
+  cookie, E62); Maven Central's answers name none, and a lifetime is never guessed.
 
 ## 4. Decisions
 
@@ -1851,12 +1896,55 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   GitHub (each host has its own way to mint one, so it is not general; an owner who wants a
   short-lived token stores a new one when it changes); and a credential that may write (the proxy
   does not upload, and a push has the git proxy's credential, D49).
+- **D91 A cache of anonymous downloads in the egress proxy (T083, 2026-12-20).** Every session leaves
+  from the platform's addresses, so a registry's limits for anonymous clients are shared by all
+  sessions (R10; Maven Central answered one request with 429, O39), and two sessions of one owner
+  that install the same project fetch the same files twice. T047 left "a caching mirror in a volume
+  of its own" for this task. D91 builds the smaller thing that serves the purpose without a service,
+  a volume or a new place that holds every owner's downloads together: a cache inside the egress
+  proxy, in its memory, for one owner's sessions, off by default. The operator sets its size,
+  `CODING_EGRESS_CACHE_MB` (whole megabytes, 0 to 4,096; 0, the default, keeps nothing; only the
+  proxy reads it, and every compose file passes it on). A request is answered from it only when it
+  is a `GET` with at most one `Accept` and one `Accept-Encoding` and none of `Authorization`,
+  `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range` or a condition, for a host for which the
+  session carries no credential of the owner's and which is not one of the operator's private
+  origins; and only after every check of the tunnel and the request, the rate and the session's
+  byte budget, at the place where the proxy would otherwise resolve the name, so that a hit
+  asks no host and resolves nothing. The key is the owner's hash, the host, the request target and
+  the two headers, so no owner is given what another's session downloaded or can tell by timing
+  that it did (the web reader's cache is keyed by tenant too, INV-AUT-16). An answer is kept only
+  when its host made it fit: a 200 with a lifetime of its own (`s-maxage`, else `max-age`, less its
+  `Age`; one that is not named is not guessed), without `no-store`, `no-cache` or `private`, varying
+  by nothing but `Accept`, `Accept-Encoding` and `Authorization` (E62), complete (a length, or
+  chunked, and not cut) and no larger than an object, the smaller of 64 MiB and a quarter of the
+  cache less 1 KiB. It is given for at most an hour, whatever its host says, with its `Age`, a
+  `Content-Length` and a short list of the host's headers (type, encoding, language, disposition,
+  `ETag`, `Last-Modified`, `Date`, `Expires`, `Cache-Control`, `Vary`), no cookie; and it counts
+  against the session's bytes, so a session cannot read more through the cache than its bound
+  allows, and is refused as the download would be once they are spent. The cache holds at most its
+  size (answers that are still arriving, up to as much again), an owner's answers at most a quarter
+  of it, the owner's oldest first and then the least recently used of all; answers that expired are
+  swept at most once a minute when one is added; an owner's erasure drops the owner's answers (the
+  `forget` that T047 added, without a host). Nothing is written to a file. Rules: INV-COD-31
+  (WorkspaceSession, no new aggregate); INV-COD-16, INV-COD-17 and INV-COD-30 restated; no
+  constitution change, since a hit sends nothing to any address and what it gives was fetched under
+  the same checks for the same owner and host. Cost: per request one lookup in a dictionary; per
+  kept answer one copy of its body in the proxy's memory; per hit no connection and no name
+  resolution; per sweep one pass over the entries. What it does not do: share an answer between
+  owners (M22); keep an answer for a host that carries a credential; revalidate (a stale answer is
+  asked for again whole); answer a range or a `HEAD`; or outlive a restart. Alternatives: a mirror
+  service of the operator's own in the proxy's network (a second service to run, patch and secure,
+  outside the proxy's owner gates, bounds and log, which a session may already use as a private
+  origin, D79); a cache in a volume (it survives a restart but is a copy on disk of what owners
+  downloaded, which nothing deletes with an account without another path); a cache shared by every
+  owner for the default list's hosts (M22); and refusing to keep any answer that sets a cookie
+  (E62: it would keep nothing of npm's).
 
 ## 5. Relation to each bounded context
 
 | Context (spec) | What the design uses | What changes when it is built |
 |---|---|---|
-| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), removes the owner's waiting steering messages (T079), and the buffers of the owner's coding Runs that keep running (T080), which hold the owner as active until they end; the quarantine tells the egress proxy to forget the owner's network credentials, and the later step deletes them with the owner's other credentials (T047) |
+| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), removes the owner's waiting steering messages (T079), and the buffers of the owner's coding Runs that keep running (T080), which hold the owner as active until they end; the quarantine tells the egress proxy to forget the owner's network credentials, and the later step deletes them with the owner's other credentials (T047); the same forget drops the owner's kept downloads (T083) |
 | conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a working coding Run takes in are `user` messages of its thread, marked with the Run (T079) |
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2); a third mode, `approve` (T045) |
 | runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045); the steering route, whose messages a coding Run takes in at its turn boundaries (T079); a coding Run that keeps running when its stream closes, and the route that follows its stream (T080); explorers, Runs of the same owner that an explore call starts and binds by metadata that only the engine writes, and explore calls kept out of the pending list and the owner's Action writes (T081) |
@@ -1864,9 +1952,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048); INV-INF-16, the Anthropic Messages API on the route (T076) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b) and adds the owner's credential for a listed host's requests (T047), and the git proxy applies it to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
-| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c); `CODING_EGRESS_CREDENTIALS` in the env example (T047) |
+| distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c); `CODING_EGRESS_CREDENTIALS` in the env example (T047); `CODING_EGRESS_CACHE_MB` in the env example and in the proxy's environment in every compose file (T083) |
 | sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079); `keep_running`, `follow_run_stream` and `CodingStreamEvent`, and the CLI and its ACP mode following a lost stream and cancelling the Run themselves (T080); `CodingExploreEvent`, and explorers in the CLI and its ACP mode (T081); `network_credentials`, and `--allow-host` and `--credential` in the CLI and its ACP mode (T047) |
-| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c); an explorer's read-only session of its own on its Run's workspace, counted under that Run (T081); no change for network credentials, which the admission's answer never names (T047) |
+| sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c); an explorer's read-only session of its own on its Run's workspace, counted under that Run (T081); no change for network credentials, which the admission's answer never names (T047), nor for the egress proxy's cache of anonymous downloads, which lives in the proxy's memory (T083) |
 | harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2); the owner's messages written by the attempt that holds the Run, with their record; PI-20 (T079); a coding Run streamed to keep running is not cancelled when its stream closes (INV-HRN-06 restated, PI-21, T080) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions; the engine-owned metadata key `coding_explorer` (INV-AUT-03 restated, T081); the routes of network credentials refuse a read-only key (INV-AUT-11, T047) |
 
@@ -2018,6 +2106,16 @@ credentials were built on 2026-12-20 (T047).
   operator's own network, or by uploading what the session needs with the workspace; or secrets that
   the operator holds for all owners, as a service account. Built as proposed by the pull request on
   2026-12-20; the maintainer may still choose another.
+- **M22** The cache of anonymous downloads (tasks T083). Proposed, and built on 2026-12-20: one
+  owner's answers for that owner's sessions, in the proxy's memory, off by default, with no
+  constitution change. Alternatives: one cache shared by every owner for the hosts of the operator's
+  default list, which would lower the platform's load on the registries most (R10) at the price of
+  letting one owner tell by timing that another downloaded something and, if an answer were wrong or
+  poisoned, giving it to every owner (the web reader's cache is per tenant, INV-AUT-16); a
+  persistent cache in a volume, which survives a restart and is a copy on disk that an erasure must
+  also reach; and a mirror service of the operator's own, which D79's private origins already let a
+  session use. The answer changes the key, the bounds and the erasure, not the checks. Built as
+  proposed by the pull request on 2026-12-20; the maintainer may still choose another.
 
 ## 8. Risks
 
@@ -2059,8 +2157,9 @@ credentials were built on 2026-12-20 (T047).
 - **R10 Shared addresses.** Every session leaves from the platform's addresses, so an upstream's
   limits for anonymous clients are shared by all sessions, and one owner's abuse touches the
   reputation of all. Mitigations: per-session bounds, sessions per owner, the log for abuse reports,
-  the owner gates; since T047 the proxy adds the owner's credentials (D90), and later a caching
-  mirror in front of the registries (tasks T083).
+  the owner gates; since T047 the proxy adds the owner's credentials (D90), and since T083 it can
+  keep an owner's anonymous downloads for that owner's later sessions (D91), which saves the
+  registries the repeats of one owner and nothing across owners (M22).
 - **R11 Compute abuse.** A session can spend its CPU budget on work that is not the task, mining
   among it, with or without network. Mitigations: the bounds of D28, sessions only inside admitted
   Runs, CPU seconds recorded and visible beside the Run's calls, the owner gates, and charging for
@@ -2138,6 +2237,21 @@ credentials were built on 2026-12-20 (T047).
   sessions at once. What remains: the host's own behaviour. The owner stores a token that opens
   what the session needs and no more (read-only, one project), names only hosts that they trust
   with it and rotates it by storing a new one.
+- **R23 A cache that is stale or too large (T083).** The cache can give an answer that its host has
+  since replaced, for as long as the lifetime that the host named, at most an hour: a package that
+  was yanked or a file that was fixed in that hour is still given to the owner's other sessions.
+  It holds memory in the proxy's container: the setting counts what the cache holds (bodies and 1
+  KiB for each answer) and answers that are still arriving hold up to as much again, so the
+  container needs about twice the setting beside the proxy's own use, and a proxy that its
+  container's limit kills takes every session's network with it. A host that the owner listed can
+  put a wrong answer in the owner's own cache, since it is the host that answers; only the owner's
+  sessions are given it, and no other owner's cache holds it. It lowers the platform's load on a
+  registry only for the downloads that one owner repeats, since owners share nothing (M22).
+  Mitigations: the lifetimes are the hosts' own and an hour at most, an answer with no lifetime,
+  `no-store`, `no-cache` or `private` is never kept, the owner is in the key, a hit passes every
+  check and counts its bytes, the size is the operator's and is off by default. What remains: an
+  answer that is stale for up to an hour; the container's size, which the operator sets from the
+  setting; and the registries' view of the platform's addresses across owners.
 
 ## 9. Alternatives considered
 

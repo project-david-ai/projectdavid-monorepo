@@ -180,7 +180,9 @@ never holds the value, the header's name or the kind, and the counts of the sess
   and the value in it is one that the owner had stored a moment before.
 - **The account is erased.** The quarantine tells the proxy to forget every credential of the owner
   without waiting for its answer, and the erasure's later step deletes the rows with the owner's other
-  credentials. A `PUT` is refused from then on (409).
+  credentials. A `PUT` is refused from then on (409). The same `forget`, which names no host,
+  also drops the owner's answers from the proxy's cache of anonymous downloads when one is on
+  (egress-and-abuse.md, section 9; a `forget` for a host drops none of them).
 - **The operator turns the setting to 0, withdraws the owner's permission or denies the host.** Nothing
   is deleted. Admission hands the proxy no credential from the next call on, and a new declaration is
   refused, so nothing is added; the rows can be read and deleted.

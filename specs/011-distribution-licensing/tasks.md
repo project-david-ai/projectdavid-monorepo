@@ -50,6 +50,7 @@ period: an offline check cannot prevent that.
 - [X] T011 Record the egress proxy's two settings for the operator's private origins in the self-host stack: `CODING_EGRESS_PRIVATE_ORIGINS` and `CODING_EGRESS_PRIVATE_CA_FILE` in the proxy's environment list and the `.env` example, empty by default, with the CA file and any internal name in the operator's own compose override (016 T058) [done 2026-12-19: spec.md]
 - [X] T012 Record the git proxy's three settings for the operator's git host in the self-host stack: `CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS` and `CODING_GIT_GITHUB_CA_FILE` in the proxy's environment list and the `.env` examples, empty by default, with the CA file and any internal name in the operator's own compose override (016 T072) [done 2026-12-19: spec.md]
 - [X] T013 Record the one setting that the owner's network credentials add to the self-host stack: `CODING_EGRESS_CREDENTIALS`, read by the API alone, off (0) by default, in the three `.env` examples; no compose file, volume, network or service changes (016 T047) [done 2026-12-20: spec.md]
+- [X] T014 Record the one setting that the egress proxy's cache adds to the self-host stack: `CODING_EGRESS_CACHE_MB`, read by the proxy alone, 0 (off) by default, named in the proxy's environment list in the generated, the development and the platform package's two compose files and listed in the three `.env` examples; no service, volume, network or mount changes (016 T083) [done 2026-12-20: spec.md]
 
 ## Dependencies and execution order
 

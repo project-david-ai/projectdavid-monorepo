@@ -155,4 +155,9 @@ Full model: [data-model.md](data-model.md).
   most that an owner may store, 0 by default, which turns them off), which only the API reads and
   which the `.env` examples list; no service, volume, network or mount of the stack changes, since
   Core hands a credential to the egress proxy over the control socket that already exists.
+  Since 016 T083 the egress proxy's cache of anonymous downloads adds one more,
+  `CODING_EGRESS_CACHE_MB` (its size in whole megabytes from 0 to 4,096, 0 by default, which keeps
+  nothing), which only the proxy reads, which the `.env` examples list and which every compose
+  file passes on in the proxy's environment; no service, volume, network or mount changes, since
+  the cache is in the proxy's memory.
   None of this is licensed separately; the license checks of this context are unchanged.
