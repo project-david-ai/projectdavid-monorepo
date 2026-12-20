@@ -18,6 +18,12 @@ ROOT = Path('/home/ubuntu/projectdavid-runtime')
 STATE = Path('/var/lib/projectdavid-core-deploy')
 SERVICES = ('sandbox', 'api', 'router', 'ingestion-worker')
 REPO = 'thanosprime/projectdavid-core-'
+# Services that run the API's image with an entry point of their own (the coding proxies, the
+# agent egress plane and SearxNG's relay): each moves with the API, pinned to the same image.
+API_IMAGE = re.compile(re.escape(REPO) + r'api:[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:@sha256:[0-9a-f]{64})?')
+# The agent egress plane's socket for Core, as the API's container mounts it.
+PLANE = 'agent-egress'
+PLANE_SOCKET = '/run/agent-egress/core.sock'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 REVISION = re.compile(r'^([0-9a-f]+)(?: \(head\))?$', re.M)
@@ -68,12 +74,31 @@ def refs(version, digests):
     return {s: f'{REPO}{s}:{version}@{digests[s]}' for s in SERVICES}
 
 
-def replace_images(text, targets):
+def companions(configuration):
+    """The services other than the API that run the API's image, in name order. Each must run
+    exactly the API's configured image: another version of it is an ambiguous pin."""
+    services = configuration['services']
+    api = services['api']['image']
+    found = []
+    for name in sorted(services):
+        image = services[name].get('image') or ''
+        if name == 'api' or not API_IMAGE.fullmatch(image):
+            continue
+        if image != api:
+            raise RuntimeError(f'{name}: runs another version of the API image')
+        found.append(name)
+    return tuple(found)
+
+
+def replace_images(text, targets, others=()):
+    """Pin each service's image line; the API's image has one line for the API and one for each
+    of its companions (``others``), and no other count is accepted."""
     for service, ref in targets.items():
         pattern = rf'(?m)^(    image: ){re.escape(REPO + service)}:[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:@sha256:[0-9a-f]{{64}})?[ \t]*$'
         text, count = re.subn(pattern, lambda m: m[1] + ref, text)
-        if count != 1:
-            raise RuntimeError(f'{service}: expected exactly one image pin in base compose')
+        expected = 1 + len(others) if service == 'api' else 1
+        if count != expected:
+            raise RuntimeError(f'{service}: expected exactly {expected} image pin(s) in base compose')
     return text
 
 
@@ -131,6 +156,10 @@ def healthy(expected):
     # Check the internal query listener from the API container over the Compose network.
     run('docker', 'exec', container('api'), 'python', '-c',
         "import socket; socket.create_connection(('ingestion-worker',9011),5).close()")
+    # The agent egress plane serves its socket where the API's container mounts it.
+    if PLANE in expected:
+        run('docker', 'exec', container('api'), 'python', '-c',
+            f"import os,stat; assert stat.S_ISSOCK(os.stat({PLANE_SOCKET!r}).st_mode)")
 
 
 def wait_healthy(expected, seconds=240):
@@ -154,15 +183,19 @@ def deploy(version, digests, apply=False):
     target = refs(version, digests)
     base = ROOT / 'docker-compose.yml'
     original = base.read_bytes()
-    proposed = replace_images(original.decode(), target).encode()
     before = config()
-    old = {s: live_id(s) for s in SERVICES}
+    others = companions(before)
+    proposed = replace_images(original.decode(), target, others).encode()
+    moving = SERVICES + others
+    pins = {**target, **{s: target['api'] for s in others}}
+    old = {s: live_id(s) for s in moving}
     for s in SERVICES:
         old_ref = before['services'][s]['image']
         match = re.fullmatch(re.escape(REPO + s) + r':([0-9]+\.[0-9]+\.[0-9]+)(?:@sha256:[0-9a-f]{64})?', old_ref)
         if not match or tuple(map(int, version.split('.'))) < tuple(map(int, match[1].split('.'))):
             raise RuntimeError(f'{s}: invalid current version or downgrade refused')
-        if image_id(old_ref) != old[s]:
+    for s in moving:
+        if image_id(before['services'][s]['image']) != old[s]:
             raise RuntimeError(f'{s}: configured image does not match running image')
         drift = run('docker', 'diff', container(s))
         if re.search(r'^[ACD] /app/.*\.py$', drift, re.M):
@@ -175,7 +208,7 @@ def deploy(version, digests, apply=False):
     for s in SERVICES:
         print(f'Pulling {target[s]}', flush=True)
         run('docker', 'pull', target[s], timeout=600)
-    new = {s: image_id(target[s]) for s in SERVICES}
+    new = {s: image_id(pins[s]) for s in moving}
     if shutil.disk_usage(ROOT).free < 5 * 1024**3:
         raise RuntimeError('Less than 5 GiB free after pull')
     new_hash = run('docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python',
@@ -184,11 +217,11 @@ def deploy(version, digests, apply=False):
                 '-w', '/app', target['api'], 'heads')
     if old_hash != new_hash or REVISION.findall(heads) != [revision]:
         raise RuntimeError('Migration files or head changed; separate migration approval required')
-    changed = [s for s in SERVICES if old[s] != new[s]]
+    changed = [s for s in moving if old[s] != new[s]]
     print(f'Preflight passed: database {revision}; recreate {changed}; image IDs {new}', flush=True)
     if not apply:
         return
-    if base.read_bytes() != original or config() != before or any(live_id(s) != old[s] for s in SERVICES):
+    if base.read_bytes() != original or config() != before or any(live_id(s) != old[s] for s in moving):
         raise RuntimeError('Production configuration changed during preflight')
     backup = Path(tempfile.mkdtemp(prefix='deployment-', dir=STATE))
     (backup / 'docker-compose.yml').write_bytes(original)
@@ -199,8 +232,8 @@ def deploy(version, digests, apply=False):
     try:
         atomic_write(base, proposed)
         expected_config = json.loads(json.dumps(before))
-        for s in SERVICES:
-            expected_config['services'][s]['image'] = target[s]
+        for s in moving:
+            expected_config['services'][s]['image'] = pins[s]
         if config() != expected_config:
             raise RuntimeError('Effective Compose configuration changed beyond approved image pins')
         for s in changed:
