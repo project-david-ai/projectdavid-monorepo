@@ -135,7 +135,10 @@ INV-INF-15 is catalogued under the aggregate InferenceUsageAttempt. Re-checked o
 Anthropic's Messages API on the route (tasks T076) against v5.0.0: it passes as the constitution
 stands, with no amendment; the dialect runs the route's own completion (III), keeps nothing and
 runs no tool, loading none on demand (I, IV), and logs nothing of a request or a reply (IV);
-INV-INF-16 is catalogued under the aggregate InferenceUsageAttempt.*
+INV-INF-16 is catalogued under the aggregate InferenceUsageAttempt. Re-checked on 2026-12-20 for
+the fix of coding calls on every worker (tasks T078, GAP-56) against v5.0.0: it passes as the
+constitution stands, with no amendment; the attempt writes its Run's status through the canonical
+writer, which refuses a superseded attempt (X), and the admission's rule is unchanged (IX).*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -288,6 +291,7 @@ green, never merged by its author.
 | Later | `feat(core)`: OpenAI's Responses API on the route (built on 2026-12-19, in the same pull request; tasks T048) | `POST /v1/responses`: the request checked into the route's own, namespaces flattened and restored, the Response object and its stream; Chat Completions and it share one beginning (`_begin`). The Anthropic Messages API (T076) and provider keys on the route (T077, M1) follow | INV-INF-15 (007) | phase 1 |
 | Later | `feat(core)`: the operator's git host (built on 2026-12-19, in the same pull request; tasks T072) | `CODING_GIT_GITHUB_URL` for a GHE.com subdomain or a GitHub Enterprise Server, with a server's networks and CA file; Core's client and the git proxy at the host's own addresses, links and bindings that count on that host only, the host carried to the session's git configuration and the clone; the CLI's remotes on that host. GitLab and Bitbucket wait for M20 (T075) | INV-COD-26 | phase 2c and T074 |
 | Later | `feat(core)`: Anthropic's Messages API on the route (built on 2026-12-20, in the same pull request; tasks T076) | `POST /anthropic/v1/messages` behind `ANTHROPIC_COMPAT_ENABLED`: the request checked into the route's own, deferred tools left out and tool references refused, the Message and its stream through the shared beginning; an effort that is only a hint is accepted and named on a model without one. Provider keys on the route (T077, M1) follow | INV-INF-16 (007) | phase 1 and T048 |
+| Later | `fix(core)`: coding calls on every worker (found and fixed on 2026-12-20, in the same pull request; tasks T078) | the attempt puts its Run back in progress before each coding call, since every worker leaves a turn with calls waiting for their answers; the proofs' stand-in for the worker does as every worker does | INV-COD-05 restated, GAP-56 closed (coding) | phase 2a |
 
 ## Project Structure
 

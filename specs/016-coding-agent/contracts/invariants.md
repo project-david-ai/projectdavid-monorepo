@@ -15,7 +15,7 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 | process | 1 | 0 | 0 | 1 |
 | **all** | 27 | 0 | 0 | 27 |
 
-151 test functions prove them, 0 open gaps touch them (1 closed) and 304 mutants are required to be killed.
+152 test functions prove them, 0 open gaps touch them (2 closed) and 306 mutants are required to be killed.
 
 ## Verify
 
@@ -64,11 +64,12 @@ A workspace belongs to its thread's owner and is kept under the owner and the th
 
 ### INV-COD-05: aggregate WorkspaceSession, enforced
 
-A workspace has at most one live session, and a session belongs to one attempt of one Run. A call is admitted only while its attempt is the Run's newest, its lease is held and its Run is in progress, checked under the Run's row lock with values from the Run, never from the request; the first call of a newer attempt closes the older attempt's session first, and a call of a superseded or ended attempt executes nothing and closes its session. An owner has at most the configured number of live sessions.
+A workspace has at most one live session, and a session belongs to one attempt of one Run. A call is admitted only while its attempt is the Run's newest, its lease is held and its Run is in progress, checked under the Run's row lock with values from the Run, never from the request; since a worker leaves a turn with calls waiting for their answers, the attempt puts its Run back in progress before each call, through the writer that refuses a superseded attempt and a cancelled Run. The first call of a newer attempt closes the older attempt's session first, and a call of a superseded or ended attempt executes nothing and closes its session. An owner has at most the configured number of live sessions.
 
-- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::call`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session`, `test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs`, `test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`
-- Mutants: M-COD05-01, M-COD05-02, M-COD05-03, M-COD05-04, M-COD05-05, M-COD05-06
+- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::call`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers`, `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session`, `test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs`, `test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older`, `test_coding_agent.py::test_an_owner_under_erasure_gets_no_call_and_their_sessions_close`
+- Closed gaps: GAP-56 (high)
+- Mutants: M-COD05-01, M-COD05-02, M-COD05-03, M-COD05-04, M-COD05-05, M-COD05-06, M-COD05-07, M-COD05-08
 
 ### INV-COD-06: aggregate WorkspaceSession, enforced
 
@@ -266,6 +267,7 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-55 | medium | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves | Closed 2026-12-19 (spec 016 T055, found while the strict streams were given the rule): the engine keeps the reason of every ``provider_finish`` frame that a worker passes on (``_note_provider_finish``), as ``_provider_deltas`` keeps it for the others, so a coding Run's cut-off reply executes none of its calls on every worker. The frame still reaches the client as before. | `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker`, `test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` |
+| GAP-56 | high | INV-COD-05 | Every coding call of a Run on a real worker was refused by Core's admission | Closed 2026-12-20 (spec 016 T045, found while approve mode was designed): before a coding call gets its Action, the attempt writes its Run's status ``in_progress`` through the canonical writer, which refuses a superseded attempt and a cancelled Run, as a platform tool's own status write comes before its Action. The admission still admits nothing to a Run that is queued or waits for its client, and the proofs' stand-in for the worker now leaves the Run waiting after a turn with calls, as every worker does. | `test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs` |
 
 ## Required mutants
 
@@ -308,6 +310,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-COD05-04 | INV-COD-05 | `apps/core/src/api/sandbox/services/coding/service.py` | An owner gets one session more than the deployment allows. | `test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older` |
 | M-COD05-05 | INV-COD-05 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A takeover does not close the lost attempt's session, which runs on until it is idle. | `test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs` |
 | M-COD05-06 | INV-COD-05 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A Run that is queued or waits for its client still gets coding calls admitted. | `test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one` |
+| M-COD05-07 | INV-COD-05 | `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py` | The attempt runs its coding calls with the Run left waiting for their answers, so Core's admission refuses every call on every worker (GAP-56). | `test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers` |
+| M-COD05-08 | INV-COD-05 | `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py` | The attempt marks its Run as waiting for its client before each coding call, so Core's admission refuses the call (GAP-56). | `test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers` |
 | M-COD06-01 | INV-COD-06 | `apps/core/src/api/sandbox/services/coding/helper.py` | Output is cut without saying so, and the model takes the head and the tail for the whole output. | `test_output_keeps_its_head_and_tail_and_marks_what_was_left_out` |
 | M-COD06-02 | INV-COD-06 | `apps/core/src/api/sandbox/services/coding/service.py` | An idle session is never closed and holds its sandbox until its lifetime ends. | `test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time` |
 | M-COD06-03 | INV-COD-06 | `apps/core/src/api/sandbox/services/coding/helper.py` | A call's own timeout is not bounded by the session's maximum, so a model holds a call for as long as it asks. | `test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped` |

@@ -330,6 +330,19 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   owner's list of files, for good. Both methods now delete their file once Core has answered the
   import, whatever the answer, or once the diff is read; a delete that fails is logged and never
   hides the answer. `export` still keeps its file, which is the caller's.
+- **E55** (found while T045's approve mode was designed) Every worker ends a turn with tool calls by
+  leaving the Run waiting for their answers (`action_required`, the `final_status` of each base
+  worker), and the engine runs the turn's calls without writing the Run's status again; Core's
+  admission of a coding call says yes only to a Run in progress (`_admit_coding_call`). So on every
+  worker each `terminal` and `file_editor` call of a coding Run was refused before it reached its
+  session, and the model was told that the workspace was unavailable: a coding Run could run no
+  command and make no edit. The proofs played the turns with a stand-in for the worker that never
+  wrote the Run's status, and so never saw it; the refusal failed closed. Catalogued as GAP-56 of
+  `coding` and closed with D84. Left as it is: a platform tool still marks the Run
+  `action_required` while it runs (`_process_platform_tool_calls`), as an ordinary Run's clients
+  have always seen it.
+  `git grep -n 'final_status = StatusEnum.pending_action.value' -- $C/orchestration/workers`;
+  `git grep -n 'if status != "in_progress"' -- $C/routers/sandbox_auth_router.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1433,6 +1446,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   model sees, a tool loader for a route that runs none); refusing Claude Code's effort on such
   models (Claude Code could not use them at all); passing Anthropic's cache marks to the provider
   (the managed transport sends none for any dialect).
+- **D84 The attempt puts its Run back in progress before each coding call (decided when E55 was
+  found, at the start of T045).** Before a coding call gets its Action, the engine writes the Run's
+  status `in_progress` through the canonical writer (`update_run_status` with the attempt's id),
+  which takes the Run's row lock, refuses a superseded attempt and never revives a cancelled Run;
+  a write that is refused raises into the engine like a platform tool's own status write, and the
+  call never runs. The admission keeps its one rule (the Run in progress, its attempt the newest,
+  the lease held), so a Run that waits for its client stays refused whatever its lease says, and
+  the status that a client reads while a command runs says that the agent is working. Rules:
+  INV-COD-05 restated; GAP-56 closed. No principle changes, so the constitution stays at 5.0.0.
+  Cost: one status write per coding call. Alternatives: letting the admission accept a Run that
+  waits (`action_required`) while its lease is held (it would hold, since a hand-over releases the
+  lease, but the admission would then rest on the lease alone for a Run that says it waits, and
+  approve mode needs that state to mean that nothing runs); one write per turn before the batch (a
+  platform tool in the same batch marks the Run waiting again before the next coding call).
 
 ## 5. Relation to each bounded context
 

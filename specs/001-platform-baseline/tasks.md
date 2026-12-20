@@ -548,3 +548,15 @@ registered: the Anthropic Messages API was a later step of the coding agent's pl
 not a flaw. The counts are 161 invariants, 1034 invariant test cases, 1628 without the mutants,
 2727 collected, 1099 mutants and 55 gaps (1 open, 54 closed). Left for later (016 tasks): provider
 keys on the route, once the maintainer decides M1 (T077).
+
+## Phase 32: Coding calls on every worker (a fix found while approve mode of the coding agent was designed)
+
+- [X] T118 HIGH [US4] Let a coding Run's calls run on every worker (016: T078, research E55 and D84). Register and close GAP-56 (high, `coding`): every worker ends a turn with tool calls by leaving the Run waiting for their answers (`action_required`), the engine ran the calls without writing the Run's status again, and Core's admission of a coding call says yes only to a Run in progress, so on every worker each `terminal` and `file_editor` call was refused before it reached its session. Restate INV-COD-05: since a worker leaves a turn with calls waiting for their answers, the attempt puts its Run back in progress before each call, through the writer that refuses a superseded attempt and a cancelled Run; the admission's rule is unchanged. Prove it in `tests/invariants/test_coding_agent.py` (one new test function; the proofs' stand-in for the worker now leaves the Run waiting after a turn with calls, as every worker does, so every test that plays a call through the engine proves it too) and add the required mutants M-COD05-07 and M-COD05-08 (2) [done in `apps/core`, 2026-12-20, with no amendment of the constitution] (INV-COD-05) [context tasks: 016: T078]
+- [X] T119 LOW Bring the documents in line: the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the specs of 016, and the rendered contracts [done 2026-12-20]
+
+**Checkpoint (2026-12-20, coding calls on every worker)**: no invariant is added and INV-COD-05 is
+restated and proved, none encoded as an expected failure; 1101 of 1101 mutants are killed (the 2
+new ones). GAP-56 (high, `coding`) is registered and closed in the same change. The counts are 161
+invariants, 1035 invariant test cases, 1629 without the mutants, 2730 collected, 1101 mutants and
+56 gaps (1 open, 55 closed). Left for later (016 tasks): approve mode, steering, coding Runs that
+go on when their stream closes and explorer sub-runs (T045).

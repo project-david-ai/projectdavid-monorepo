@@ -152,7 +152,10 @@ Core mints a short-lived token for each coding call (as it does for the Code Int
 most 60 seconds) naming the Run, its attempt, the Action and the scope `coding`. The sandbox service
 presents it to Core's admission endpoint, which answers yes only if, under the Run's row lock:
 
-1. the Run is `in_progress` and its owner is not under erasure (the fence of principle II);
+1. the Run is `in_progress` and its owner is not under erasure (the fence of principle II); a
+   worker ends a turn with tool calls by leaving the Run `action_required`, so the attempt puts its
+   Run back in progress before each call, through the status writer that refuses a superseded
+   attempt and a cancelled Run, before the call has its Action (GAP-56, research D84);
 2. the attempt named is the Run's newest attempt and its lease is held (INV-HRN-08);
 3. the Action named belongs to the Run and is open;
 4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread.

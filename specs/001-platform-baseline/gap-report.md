@@ -28,17 +28,18 @@ sockets that Core opens: INV-COD-14 restated, no gap registered; the operator's 
 the coding agent: INV-COD-14 and INV-COD-15 restated, constitution v5.0.0, no gap registered;
 pull requests from a coding session's branch: INV-COD-25, no amendment, no gap registered; the
 operator's git host of the coding agent: INV-COD-26, no amendment, no gap registered; OpenAI's
-Responses API on the coding agent's route: INV-INF-15, no amendment, no gap registered;
-Anthropic's Messages API on the coding agent's route: INV-INF-16, no amendment, no gap
-registered) |
+Responses API on the coding agent's route: INV-INF-15, no amendment, no gap registered),
+2026-12-20 (Anthropic's Messages API on the coding agent's route: INV-INF-16, no amendment, no gap
+registered; coding calls on every worker: GAP-56 registered and closed with INV-COD-05 restated,
+no amendment) |
 **Constitution**: v5.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (161 invariants, 55 gaps: 1 open, 54 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (161 invariants, 56 gaps: 1 open, 55 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1099 of 1099 required mutants of those guards are killed by the suite. The
+enforced in code, and 1101 of 1101 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -50,8 +51,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **13 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
-  2026-12-16, one on 2026-12-18, two on 2026-12-19): thread
+- **14 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -63,8 +64,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   repository (GAP-37), a sandbox container that held the platform's whole configuration and
   shared the stack's network with every other service (GAP-49), an OpenAI-compatible route that
   refused every request of OpenHands, the client its spec names first, over a prompt cache hint
-  (GAP-52), and a usage ledger that refused every managed call of a Run in Agent Mode, a coding
-  Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54).
+  (GAP-52), a usage ledger that refused every managed call of a Run in Agent Mode, a coding
+  Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54),
+  and an admission that refused every command and edit of a coding Run on every worker, because
+  each worker leaves a turn with calls waiting for their answers (GAP-56).
 - **27 medium** and **10 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
   first and may cut through a tool exchange (GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
@@ -150,9 +153,15 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   that the engine learned a turn's finish reason only on the managed transport's own path, so on
   the workers that read the stream normaliser themselves (vLLM, Ollama, Together's default and
   four model families) a cut-off reply's calls ran and the model was never told to work in
-  smaller steps (GAP-55, medium, coding context, closed in the same change).
+  smaller steps (GAP-55, medium, coding context, closed in the same change). Designing approve
+  mode for the coding agent (2026-12-20) found that Core's admission refused every coding call on
+  every worker: each worker ends a turn with tool calls by leaving the Run waiting for their
+  answers, the engine ran the calls without writing the Run's status again, and the admission says
+  yes only to a Run in progress, so no coding Run could run a command or make an edit; the proofs'
+  stand-in for the worker never wrote the Run's status (GAP-56, high, coding context, closed in the
+  same change).
 
-All 55 gaps are registered: 54 are closed, and GAP-53 is open by decision, encoded as a strict
+All 56 gaps are registered: 55 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -162,7 +171,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 54 closed ones keep their entries
+catalogue is updated. The 55 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -192,6 +201,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-49 | high | closed 2026-12-18 | IX | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole configuration file |
 | GAP-52 | high | closed 2026-12-19 | VII | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request |
 | GAP-54 | high | closed 2026-12-19 | I | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger |
+| GAP-56 | high | closed 2026-12-20 | IX, X | INV-COD-05 | Every coding call of a Run on a real worker was refused by Core's admission |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -1777,6 +1787,31 @@ the worker.
   path, every reply treated as cut off, incomplete arguments kept, the refusal loosened for other
   Runs or other finishes).
 
+### GAP-56: every coding call of a Run on a real worker was refused by Core's admission (closed)
+
+- **Where it was**: `routers/sandbox_auth_router.py` (`_admit_coding_call`), which says yes only
+  to a Run in progress, and `orchestration/mixins/coding_mixin.py` (`_handle_coding_call`), which
+  ran a turn's coding calls with the Run as its worker had left it: every base worker under
+  `orchestration/workers/base_workers/` ends a turn with tool calls by writing the Run's status
+  `action_required` (its `final_status`), and nothing wrote it again before the calls ran.
+- **Impact**: on every worker each `terminal` and `file_editor` call of a coding Run was refused
+  before it reached its session, and the model was told that the workspace was unavailable, so a
+  coding Run could run no command and make no edit (INV-COD-05). The refusal failed closed:
+  nothing ran outside the rule. The proofs played the turns with a stand-in for the worker that
+  never wrote the Run's status, and so never saw it (016 research E55).
+- **Resolution**: before a coding call gets its Action, the attempt writes its Run's status
+  `in_progress` through the canonical writer, which takes the Run's row lock, refuses a superseded
+  attempt and never revives a cancelled Run, as a platform tool's own status write comes before
+  its Action (016 research D84). The admission is unchanged: a Run that is queued or waits for its
+  client still admits nothing. The proofs' stand-in for the worker now leaves the Run waiting
+  after a turn with calls, as every worker does. INV-COD-05 is restated.
+- **Regression tests**: `test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers`
+  (two calls of one turn, each admitted after the worker's write, with the writes in their order)
+  and `test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs` (the call of the attempt
+  that took over), with every test of the file that plays a call through the engine.
+- **Guard**: M-COD05-07 and M-COD05-08 (the write left out, or the Run marked as waiting for its
+  client instead).
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1932,11 +1967,12 @@ the worker.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1034 invariant test cases against the real production code (161 invariants,
-  16 contexts), 1099 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 7 minutes on 4 cores
-  (487 seconds as an unprivileged user for the 1628 after the Anthropic Messages API on
-  2026-12-20, 437 seconds for the 1581 after the Responses API on 2026-12-19,
+- **Verified offline**: 1035 invariant test cases against the real production code (161 invariants,
+  16 contexts), 1101 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 9 minutes on 4 cores
+  (497 seconds as an unprivileged user for the 1629 after coding calls on every worker on
+  2026-12-20, while the kill list ran beside them, 487 seconds for the 1628 after the Anthropic
+  Messages API the same day, 437 seconds for the 1581 after the Responses API on 2026-12-19,
   350 seconds for the 1547 after the operator's git host the same day, 354 seconds for the 1528 after pull requests from a session's branch the same day, 351 seconds for the 1522 after the operator's private origins the same day, 402 seconds for the 1508 after the egress sockets that Core opens the same day, 398 seconds for the 1503 after the phase 2a follow-ups the same day, 434
   seconds for the 1487 after phase 3's condensation the same day, 364
   seconds for the 1452 after phase 2c's git the same day, 231
@@ -1953,9 +1989,11 @@ the worker.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 29 minutes (1860 seconds for the 1099
-  mutants after the Anthropic Messages API, all killed, as an unprivileged user with three jobs
-  while Core's unit tests shared the machine for part of the run;
+  seconds for 931 on 2026-12-15) and the kill list 11 to 33 minutes (1996 seconds for the 1101
+  mutants after coding calls on every worker, all killed, as an unprivileged user with three
+  jobs while the suite and Core's unit tests shared the machine for part of the run; 1860
+  seconds for the 1099 mutants after the Anthropic Messages API, all killed, as an unprivileged
+  user with three jobs while Core's unit tests shared the machine for part of the run;
   1582 seconds for the 1060 mutants after the Responses API, all killed, as an unprivileged user
   with three jobs; 1472
   seconds for the 1038 mutants after the operator's git host, all killed, as an unprivileged user
