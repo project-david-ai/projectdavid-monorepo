@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path('/home/ubuntu/projectdavid-runtime')
 STATE = Path('/var/lib/projectdavid-core-deploy')
-SERVICES = ('sandbox', 'api', 'router')
+SERVICES = ('sandbox', 'api', 'router', 'ingestion-worker')
 REPO = 'thanosprime/projectdavid-core-'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
@@ -123,6 +123,14 @@ def healthy(expected):
     # Check the sandbox listener from the API container over the Compose network.
     run('docker', 'exec', container('api'), 'python', '-c',
         "import socket; socket.create_connection(('sandbox',8000),5).close()")
+    ingestion_status = run('docker', 'exec', container('ingestion-worker'),
+                           '/usr/bin/supervisorctl', '-c', '/etc/ingestion-supervisord.conf', 'status')
+    for program in ('document_worker', 'query_worker'):
+        if not re.search(rf'^{program}\s+RUNNING\b', ingestion_status, re.M):
+            raise RuntimeError(f'Ingestion worker {program} health failed')
+    # Check the internal query listener from the API container over the Compose network.
+    run('docker', 'exec', container('api'), 'python', '-c',
+        "import socket; socket.create_connection(('ingestion-worker',9011),5).close()")
 
 
 def wait_healthy(expected, seconds=240):
@@ -138,7 +146,8 @@ def wait_healthy(expected, seconds=240):
 
 
 def recreate(service):
-    compose('up', '-d', '--no-deps', '--pull', 'never', '--force-recreate', service, timeout=240)
+    timeout = 900 if service == 'ingestion-worker' else 240
+    compose('up', '-d', '--no-deps', '--pull', 'never', '--force-recreate', service, timeout=timeout)
 
 
 def deploy(version, digests, apply=False):
