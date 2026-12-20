@@ -240,7 +240,11 @@ Full model: [data-model.md](data-model.md).
   INV-COD-13). Since 016's T045 an approve-mode Run records its owner's decision on a waiting call
   (`coding_call_decided`, with the call's Action) in the decision's own transaction; its details
   are keys the allow-list already holds (`tool_name`, `outcome`, `operation`), so it names the
-  decision and never the call's content (016: INV-COD-27).
+  decision and never the call's content (016: INV-COD-27). Since 016's T079 a coding Run records the
+  owner's messages that a turn boundary took in (`coding_steering_taken`), written with the
+  messages in one transaction by the attempt that holds the Run; its details are the turn and the
+  key that the allow-list gained, `steering_messages` (how many), so it never holds what they say
+  (016: PI-20).
 - The delegation links, the epochs that sit under a root and the owner-scoped lineage are the
   controls that keep a delegated Run inside its parent's owner ([015](../015-execution-authority/spec.md),
   research row 7); that context changes none of them. The keys that name a child Run's parent and

@@ -157,6 +157,11 @@ that thread's owner.
   a message or a tool output that carries it is refused with 422 and nothing is stored. A thread's
   message list shows a summary like any other message, and only the ledger's event, never the
   key, makes the engine trust it (016: INV-COD-13; M-COD13-04 removes the refusal).
+- The owner's messages that a working coding Run takes in ([016](../016-coding-agent/spec.md),
+  T079, steering) are `user` messages of its thread that the engine writes at a turn boundary with
+  the Run's id and the metadata key `coding_steering` (the message's id). A message that a client
+  creates never carries a Run's id, so only the engine's write is taken for one; the condensation
+  never takes one for the Run's task or request (016: PI-20).
 
 ## Requirements *(mandatory)*
 

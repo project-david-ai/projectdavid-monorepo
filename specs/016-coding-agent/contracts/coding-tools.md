@@ -288,8 +288,56 @@ and works in a build session: the sandbox knows plan and build only, and Core's 
 
 Core's admission of an approve-mode call that is not a view refuses it unless its Action says
 `approved`, whatever the engine did. A coding call's Action is the engine's: the pending list of a
-Run (`GET /v1/runs/{run_id}/actions/pending`) leaves coding calls out, so no client's tool runner
+Run (`GET /v1/actions/pending/{run_id}`) leaves coding calls out, so no client's tool runner
 picks one up, and an owner's `PUT` or `DELETE` of one through the Action routes is refused with 409
 `A coding call's Action is written only by the engine that runs it; decide a call that waits with
 POST /v1/actions/{action_id}/decision.` (research E56). Git is allowed in approve mode: `git push`
 is a command, and waits like any other.
+
+## 8. Steering (tasks T079, built on 2026-12-20)
+
+The owner of a coding Run that has not ended sends it messages while it works, and the Run reads
+them at its next turn boundary (PI-20; research D86):
+
+1. The owner sends a message:
+
+   ```http
+   POST /v1/runs/{run_id}/steering
+   {"content": "Use the helper that utils.py already has."}
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the Run is the caller's, declares the coding tool and has not ended | 202 `{"id": "steer_...", "run_id": "...", "waiting": 1}` |
+   | no such Run, or another owner's | 404 `Run not found.` |
+   | a Run that does not declare the coding tool, or that has ended | 409 `Only a coding Run that has not ended takes messages.` |
+   | eight messages wait already | 409 `This Run has 8 messages waiting already: send more once it took them in.` |
+   | the queue cannot be reached | 503 `Messages to a Run are not available now.` |
+   | the owner's erasure has begun | 401 at the key check, or 409 when it began after the check, as every write of such an owner |
+   | a read-only key | 403, as every write |
+   | an empty or blank text, one over 8,192 characters, or another field | 422 |
+
+   The Run is checked under its row lock, after the User's. The message waits in the Run's queue,
+   under the owner's id, until a boundary takes it in, for at most an hour after the queue's last
+   message; the owner's erasure removes it.
+2. After every tool result of a turn and the turn's checkpoint, before the next model call, the
+   engine takes in every message that waits, in the order sent: each becomes a `user` message of
+   the Run's thread, with the Run's id and the `meta_data` `{"coding_steering": {"id":
+   "steer_..."}}`, and the Run's ledger records `coding_steering_taken` with the turn and how many
+   (`steering_messages`), never the text, in the same transaction. The owner's stream gets:
+
+   ```json
+   {"type": "coding_steering", "run_id": "...", "action_id": null, "status": "taken",
+    "ids": ["steer_..."]}
+   ```
+
+   Only the attempt that holds the Run writes them: a superseded attempt writes nothing and puts
+   the messages back for the attempt that holds the Run, and an attempt that is over takes none in
+   (`"status": "left"`).
+3. A Run ends with its first turn that has no tool call (research E57). The messages that came
+   after the last boundary are named on the stream when the Run completes, with `"status":
+   "left"`, and dropped; what waits for a Run that ended in any other way is dropped too. A client
+   that still wants them sends them as a new Run's prompt.
+
+A message that the Run took in is never the task or the Run's own request to the condensation
+(INV-COD-12): those stay the messages that started the Run.

@@ -573,3 +573,15 @@ step of the coding agent's plan (016 M13, T045), not a flaw. The counts are 162 
 invariant test cases, 1646 without the mutants, 2779 collected, 1133 mutants and 56 gaps (1 open,
 55 closed). Left for later (016 tasks): steering (T079), coding Runs that go on when their stream
 closes (T080) and explorer sub-runs (T081).
+
+## Phase 34: Steering of coding Runs (a later step of the coding agent's plan)
+
+- [X] T122 MEDIUM [US4] Let the owner of a coding Run send it messages while it works (016: T079, research E57 and D86). Catalogue PI-20 in `coding` (process, spanning runs, harness, ledger and identity): only the owner of a coding Run that has not ended sends it messages (`POST /v1/runs/{run_id}/steering`), another tenant is told what a missing Run tells, an owner under erasure sends nothing, and a Run that does not declare the coding tool or that has ended takes none; at most eight messages wait for a Run, each of at most 8,192 characters, for at most an hour, under a key of the owner's that the owner's erasure removes, and a message is queued under the Run's row lock; the engine takes the waiting messages in at a turn boundary only, after every tool result of the turn and before the next model call, as `user` messages of the Run's thread in the order sent, written together with the ledger's record (`coding_steering_taken`: the turn and how many, never the text) by the attempt that holds the Run, so a superseded attempt writes none and leaves them for the attempt that holds the Run, and a Run that has ended takes none in; the owner's stream is told which messages a boundary took in and, when the Run completed first, which it did not (the frame `coding_steering`), and those are dropped; and a message that a Run took in is never the task or the Run's request to the condensation. Prove it in `tests/invariants/test_coding_agent.py` (six new test functions, which send through the real route and take in through the real engine) and add the required mutants M-PI20-01 to M-PI20-26 (26) [done in `apps/core`, 2026-12-20, with no amendment of the constitution: the waiting messages are the coding tool's own, so the harness still adds no queue, and the record names how many messages a boundary took in, never what they say (016 research D86)] (PI-20) [context tasks: 016: T079; 002: T017; 003: T028; 005: T052; 006: T013; 012: T014; 014: T026]
+- [X] T123 LOW Bring the documents in line: the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the specs of 002, 003, 005, 006, 012, 014 and 016, and the rendered contracts [done 2026-12-20]
+
+**Checkpoint (2026-12-20, steering of coding Runs)**: one invariant is catalogued and proved, none
+encoded as an expected failure; 1159 of 1159 mutants are killed (the 26 new ones). No gap is
+registered: steering was a later step of the coding agent's plan (016 M13, T079), not a flaw. The
+counts are 163 invariants, 1049 invariant test cases, 1660 without the mutants, 2819 collected,
+1159 mutants and 56 gaps (1 open, 55 closed). Left for later (016 tasks): coding Runs that go on
+when their stream closes (T080) and explorer sub-runs (T081).

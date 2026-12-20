@@ -132,6 +132,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | Invariant | Owner | Spans | Status | Gaps |
 |---|---|---|---|---|
 | PI-16 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, harness, sandbox | enforced | none |
+| PI-20 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, ledger, identity | enforced | none |
 
 ## Gaps
 

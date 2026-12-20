@@ -105,3 +105,7 @@ row locks stays reviewed, not proved, until the harness of 001 T043 exists.
 ## Phase 6: Erasure and the coding agent's git (spec 016, phase 2c)
 
 - [X] T016 Record what erasure does to the coding agent's git: the quarantine closes the git sockets of the owner's coding sessions, which revokes their tokens, and the later step deletes the owner's linked GitHub account and their workspaces' repository bindings before the threads; the rules are INV-COD-22 and INV-COD-23 in the context `coding` (016: T062, T068) [done 2026-12-19]
+
+## Phase 7: Erasure and the coding agent's steering (spec 016, T079)
+
+- [X] T017 Record what erasure does to the coding agent's steering: an owner under erasure sends a coding Run no message, and the later step removes the messages that still wait for the owner's Runs with the owner's other cached keys; the rule is PI-20 in the context `coding`, which spans this context, proved by `test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs` with its mutants; this context gains no invariant (016: T079) [done 2026-12-20]

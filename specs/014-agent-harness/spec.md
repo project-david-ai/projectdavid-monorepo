@@ -279,6 +279,12 @@ only has to be shown, safely.
   any other; when the system message, the task, the request and the newest exchange alone do not
   fit, no call is sent and the Run fails with its fixed text and the reason code
   `context_exhausted` (016: INV-COD-12, INV-COD-13).
+- **The owner's messages to a working coding Run** ([016](../016-coding-agent/spec.md), T079,
+  steering). At a turn boundary, after the turn's checkpoint, the engine takes in the messages that
+  wait for the Run, and the harness writes them as `user` messages of the thread together with a
+  `coding_steering_taken` event of the attempt (`HarnessSession.take_in`), under the attempt's
+  fence: a superseded attempt writes nothing and leaves them for the attempt that holds the Run.
+  The queue is the coding tool's own, so the harness still adds no queue (016: PI-20).
 
 ## Requirements *(mandatory)*
 

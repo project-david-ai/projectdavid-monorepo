@@ -186,6 +186,14 @@ Run with `context_exhausted`).
   beside the facts: `required` while it waits, then `approved`, `declined` or `expired`. A declined
   call's Action ends `cancelled` and an undecided one's `expired`, each with the outcome of the same
   name; neither reaches the sandbox.
+- **SteeringMessage** (T079): the owner's message to a working coding Run (`steer_` and 24
+  hexadecimal digits, the text, when it was sent). At most eight wait for a Run, each of at most
+  8,192 characters, in a Redis list under the owner's id and the Run's
+  (`coding:steering:{owner}:{run}`) that expires an hour after its last message and that the
+  owner's erasure removes. A turn boundary turns each into a `user` message of the Run's thread
+  with the Run's id and `meta_data.coding_steering.id`; one that no boundary took in before the Run
+  ended is dropped (contracts/coding-tools.md, section 8). Only the engine writes a `user` message
+  with a Run's id, so no client's message looks like one.
 - **EnvironmentImage**: a name, a prepared read-only root filesystem, the guest path where the
   workspace is mounted (default `/workspace`) and what the toolset contains. Only the operator's
   allow-list (`CODING_ENVIRONMENTS`) names them; nothing is pulled at run time.
@@ -240,7 +248,7 @@ only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `tru
 `summary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`; since phase 2b,
 `network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`; since
 phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `git_bytes_out`,
-`refusal_code`, `old_commit`, `new_commit` and `pack_bytes`.
+`refusal_code`, `old_commit`, `new_commit` and `pack_bytes`; since T079, `steering_messages`.
 
 | Event type | Written when | Details |
 |---|---|---|
@@ -249,6 +257,7 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 | `coding_call_finished` | a coding Action reaches a terminal status | `tool_name`, `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`, `duration_ms` |
 | `coding_push_finished` (phase 2c) | Core reads, at the end of a coding call, a push that the session made during it; one event per push, with the call's Action | `outcome` (`pushed`, `refused`, `rejected`, `failed`), `refusal_code` when refused, `old_commit`, `new_commit` (40 hexadecimal digits each), `pack_bytes`, `duration_ms` |
 | `coding_call_decided` (T045) | the owner decides an approve-mode call that waits, in the decision's transaction, with the call's Action | `tool_name`, `outcome` (`approved` or `declined`), `operation` |
+| `coding_steering_taken` (T079) | a turn boundary takes in the owner's waiting messages, in the transaction that writes them to the thread | `turn`, `steering_messages` (how many) |
 | `context_masked` | a mask boundary moves | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_truncated` | whole old exchanges are left out (no summary was made, or the context is still over its budget after it) | `boundary_message_id`, `tokens_before`, `tokens_after`, `turn` |
 | `context_summarised` | a summary is stored, in the same transaction | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `turn`, and `usage_attempt_id` where the Run's calls are accounted; the digest is the event's evidence digest |
@@ -277,7 +286,9 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
   typed events (INV-COD-18, contracts/clients-and-self-hosting.md, section 3). In approve mode
   (T045) a call that waits sends `coding_approval` after its `coding_call`, with what it would do,
   capped the same way, and how long it waits; a call that did not run ends with a `coding_result`
-  whose outcome is `declined` or `expired`. Closing the stream
+  whose outcome is `declined` or `expired`. Since T079 a turn boundary that took in the owner's
+  messages sends `coding_steering` with their ids (`status: taken`), and a Run that ended before it
+  took some in names them the same way (`status: left`). Closing the stream
   cancels the Run, as for every Run today (research E31); a client that comes back reads the tool
   messages and the harness progress, and nothing is replayed.
 - In a coding Run: each tool result is the text that the model sees (a capped command output, a
@@ -345,25 +356,31 @@ foreign keys keeps no row either:
 No column holds a token or a secret. A read of either answers another owner like a missing row
 (principle I).
 
-## Process invariant
+## Process invariants
 
 - **PI-16** (spans `coding`, `harness`, `sandbox`): a coding command runs only while its Run's
   attempt is current, inside the sandbox made for that attempt, and has no effect after the attempt
   ends.
+- **PI-20** (T079; spans `coding`, `runs`, `harness`, `ledger`, `identity`): only the owner of a
+  coding Run that has not ended sends it messages, a bounded number that wait a bounded time and
+  that erasure removes; the Run takes them in only at a turn boundary, after every tool result of
+  the turn and before its next model call, written with their record by the attempt that holds the
+  Run; the owner's stream is told which it took in and which it did not, and none becomes the task
+  or the Run's own request to the condensation.
 
 ## Relationships to other contexts
 
 | Context | Relationship |
 |---|---|
-| identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens |
-| conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c) |
+| identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens; since T079 it removes the owner's waiting steering messages |
+| conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a coding Run took in are `user` messages of its thread with the Run's id (T079) |
 | agent (004) | the Assistant declares `coding` with its mode (`plan`, `build` or, since T045, `approve`) and must be in Agent Mode |
-| runs (005) | the Run's snapshot decides; every coding call is an Action, which only the engine writes and which no client's tool runner is given (T045); PG-01 lives here as the open GAP-53 (PI-19) |
-| ledger (006) | the events above, `coding_push_finished` in phase 2c and `coding_call_decided` since T045; their detail keys join the allow-list |
+| runs (005) | the Run's snapshot decides; every coding call is an Action, which only the engine writes and which no client's tool runner is given (T045); the steering route of a coding Run (T079); PG-01 lives here as the open GAP-53 (PI-19) |
+| ledger (006) | the events above, `coding_push_finished` in phase 2c, `coding_call_decided` since T045 and `coding_steering_taken` since T079; their detail keys join the allow-list |
 | accounting (007) | the route's attempts, from any of its dialects (Chat Completions, the Responses API since T048, INV-INF-15, and Anthropic's Messages API since T076, INV-INF-16); the summary calls of phase 3, under the Run's attempt and the harness's actor that the engine binds to an Agent Mode Run's accounting (INV-INF-02, GAP-54); the context window of each model; the route's sources and the model limits map (INV-INF-13) |
 | tooling (009) | `terminal` and `file_editor` join the platform tool names; the egress proxy applies the outbound network policy of principle VI (phase 2b), and the git proxy applies it to the git host (phase 2c), with the policy for an operator's own destination for a GitHub Enterprise Server on the operator's network (T072) |
 | training (010) | the deployment's own models (base models, fine-tuned models, their deployments) are the route's `local` source; the owner check on fine-tuned models (INV-TRN-03) closes PG-02 |
 | distribution (011) | the self-host stack: the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy's service, its network, the sockets' volume and the CA's volume (phase 2b); the git proxy's service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode, with `download_diff_bytes` (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045) |
+| sdk (012) | the workspaces client and the directory upload; the four coding events (INV-COD-18); the link methods, `create_from_repository` and `pushes` (phase 2c); the reference CLI and its ACP mode, with `download_diff_bytes` (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079) |
 | sandbox (013) | the seam gains a session launch kind, environment images and a CPU-time budget; admission by attempt; the session's egress socket (phase 2b); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
-| harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay; a summary message and its event are written in one transaction of the harness, and `context_exhausted` is one of its reason codes (phase 3) |
+| harness (014) | the attempt is the session's lease; closing the attempt closes the session; no replay; a summary message and its event are written in one transaction of the harness, and `context_exhausted` is one of its reason codes (phase 3); the owner's messages that a boundary took in and their event are written in one transaction of the attempt that holds the Run (T079) |

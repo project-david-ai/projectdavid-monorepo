@@ -178,7 +178,21 @@ for event in stream.stream_events(model=model):
 ```
 
 A declined call, or one that nobody decided in time, never reaches the sandbox, and the model is
-told so ([contracts/coding-tools.md](contracts/coding-tools.md), section 7). The harness progress route
+told so ([contracts/coding-tools.md](contracts/coding-tools.md), section 7).
+
+To tell the agent something while it works, in any mode (tasks T079), send the Run a message; the
+agent reads it after its current step, and the stream says when:
+
+```python
+from projectdavid import CodingSteeringEvent
+
+client.runs.steer(run.id, "use the existing parser, not a new one")  # while the stream runs
+# in the stream: CodingSteeringEvent(status="taken", ids=[...]) once a turn boundary took it in,
+# or status="left" when the Run completed first; send those again as the next message
+```
+
+At most eight messages wait at once, for an hour at most
+([contracts/coding-tools.md](contracts/coding-tools.md), section 8). The harness progress route
 (`GET /v1/runs/{run_id}/harness`) shows how far the Run has got; the coding events are ledger events
 of its attempt and hold no content.
 
@@ -396,7 +410,9 @@ applies the diff only after you answer `y`; it never commits or pushes. `--plan`
 `--network` lets the session download from the deployment's allow-listed hosts, and `--push` works
 on a clone of the checkout's GitHub remote and prints the branch that the session pushed; with
 `--pull-request` as well, a Run that completes ends with a pull request from that branch into the
-default branch, and the CLI prints its address.
+default branch, and the CLI prints its address. While the agent works, type a line and press Enter
+to send it to the agent, which reads it after its current step; a line that came after its last
+step is offered as your next request on the same workspace.
 
 Editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code, Cursor or Windsurf
 through an ACP client extension) start its ACP mode (T046) as their agent: install it with

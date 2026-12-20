@@ -146,7 +146,16 @@ owner under erasure decides nothing (II), the decision is written through the co
 service under the Run's and the Action's locks and the Action stays the engine's to write (III),
 the ledger records the decision with the tool, the outcome and the operation and never the call's
 content (IV), the model is told a fixed text (V), and Core's admission refuses a call without the
-yes whatever the engine does (IX); INV-COD-27 is catalogued under the aggregate WorkspaceSession.*
+yes whatever the engine does (IX); INV-COD-27 is catalogued under the aggregate WorkspaceSession.
+Re-checked on 2026-12-20 for steering (tasks T079) against v5.0.0: it passes as the constitution
+stands, with no amendment; only the Run's owner sends a Run messages, another tenant being told
+what a missing Run tells (I), an owner under erasure sends nothing and the erasure removes what
+waits (II), a message is queued under the Run's row lock and written into the thread by the
+attempt that holds the Run, together with its event (III, X), the ledger records the turn and how
+many messages a boundary took in, never their text (IV, X), and the harness still adds no queue:
+the waiting messages are the coding tool's own, in Redis, the harness package only writes the
+messages and their event, and the engine stays the one loop that executes the Run (X); PI-20 is
+catalogued as a process invariant of the context `coding`.*
 
 | Principle | Status of the design | Evidence |
 |---|---|---|
@@ -301,6 +310,7 @@ green, never merged by its author.
 | Later | `feat(core)`: Anthropic's Messages API on the route (built on 2026-12-20, in the same pull request; tasks T076) | `POST /anthropic/v1/messages` behind `ANTHROPIC_COMPAT_ENABLED`: the request checked into the route's own, deferred tools left out and tool references refused, the Message and its stream through the shared beginning; an effort that is only a hint is accepted and named on a model without one. Provider keys on the route (T077, M1) follow | INV-INF-16 (007) | phase 1 and T048 |
 | Later | `fix(core)`: coding calls on every worker (found and fixed on 2026-12-20, in the same pull request; tasks T078) | the attempt puts its Run back in progress before each coding call, since every worker leaves a turn with calls waiting for their answers; the proofs' stand-in for the worker does as every worker does | INV-COD-05 restated, GAP-56 closed (coding) | phase 2a |
 | Later | `feat(core)`, `feat(sdk)`: approve mode (built on 2026-12-20, in the same pull request; tasks T045) | the third mode of the declaration: each call but a view waits, bounded, for its owner's decision, the Run waiting for its client and the owner's stream told what the call would do; the decision route, its ledger event and Core's admission refusing a call without the yes; coding calls kept out of the pending list and the owner's Action writes; the SDK's event and method, the CLI's `--approve` and the ACP mode's `approve` session mode. Steering (T079), coding Runs that go on when their stream closes (T080) and explorer sub-runs (T081) follow | INV-COD-27; INV-COD-01, INV-COD-05 and INV-COD-19 restated | phase 2a and T078 |
+| Later | `feat(core)`, `feat(sdk)`: steering (built on 2026-12-20, in the same pull request; tasks T079) | the owner's messages to a coding Run that works: an owner-only route with a bounded queue that expires, under the owner's key; the engine taking them in as `user` messages of the thread at a turn boundary, with the ledger's record, by the attempt that holds the Run; the owner's stream told which messages a boundary took in and which the Run did not; the condensation never taking one for the task; the SDK's `runs.steer` and event, and the CLI's lines typed while the agent works. Coding Runs that go on when their stream closes (T080) and explorer sub-runs (T081) follow | PI-20 | phases 2a and 3 |
 
 ## Project Structure
 
@@ -352,11 +362,13 @@ apps/core/src/api/entities_api/
 ├── services/coding_approval.py              # T045: approve mode's wait, the owner's decision, the end of a wait, the admission's check
 ├── routers/actions_router.py                # T045: POST /v1/actions/{action_id}/decision
 ├── services/actions_service.py              # T045: coding calls kept out of the pending list and the owner's writes
+├── services/coding_steering.py              # T079: the queue of the owner's messages (Redis), the route's checks, taking in, what is left
+├── routers/runs_router.py                   # T079: POST /v1/runs/{run_id}/steering
 ├── services/coding_condensation.py          # phase 3: the window, the budget, the settings, the conversation's units, masking, the trusted summary
 ├── orchestration/mixins/condensation_mixin.py # phase 3: measure, mask, summarise, leave out, the summary call and its records, context_exhausted
 ├── orchestration/mixins/context_mixin.py    # phase 3: hands a coding Run's context to the condensation
 ├── clients/inference_accounting_context.py  # phase 3: the harness's actor bound to an Agent Mode Run's accounting (GAP-54)
-└── harness/session.py                       # phase 3: a summary message and its event in one transaction (record_context)
+└── harness/session.py                       # phase 3: a summary message and its event in one transaction (record_context); T079: take_in
 apps/core/src/api/sandbox/
 ├── services/isolation/base.py               # 2a: a session launch kind beside the one-script launch; only gVisor has one
 ├── services/isolation/gvisor.py             # 2a: a long-lived container whose first process is the guest helper; 2b: --host-uds=open for sessions with network
@@ -397,16 +409,17 @@ apps/core/tests/sandbox_isolation/coding_git_network.py   # phase 2c: the CI job
 apps/core/docker/sandbox/                    # 2a: the image's `standard` coding environment, built by a stage of its own
 packages/sdk/src/projectdavid/
 ├── clients/workspaces_client.py             # phase 2a: the workspaces client and the directory upload
-├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent; T045: CodingApprovalEvent
-├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events; T045: and coding_approval
+├── events.py                                # phase 2a: CodingCallEvent, CodingOutputEvent, CodingEditEvent, CodingResultEvent; T045: CodingApprovalEvent; T079: CodingSteeringEvent
+├── clients/synchronous_inference_wrapper.py # phase 2a: maps the four coding frames to their events; T045: and coding_approval; T079: and coding_steering
 ├── clients/actions_client.py                # T045: decide_coding_call
+├── clients/runs.py                          # T079: steer
 └── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py)
 packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
 tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API; T076: INV-INF-16, the Anthropic Messages API
-tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27
+tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27; T079: PI-20
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host

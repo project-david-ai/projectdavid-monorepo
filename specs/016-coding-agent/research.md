@@ -349,7 +349,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   /v1/actions/{action_id}`, `DELETE`) reached every Action of the owner's Runs, a coding call's
   included, so an owner could mark a waiting call approved without the decision's checks and
   record, or write a command into an ended call's facts (INV-COD-10). And the pending list
-  (`GET /v1/runs/{run_id}/actions/pending`), which the SDK's `poll_and_execute_action`,
+  (`GET /v1/actions/pending/{run_id}`), which the SDK's `poll_and_execute_action`,
   `watch_run_events` and the Run's event stream hand to the client's own tool executor, listed
   every pending Action of a Run, so a call that waits, pending for minutes, would have been
   handed to a client's function runner as if it were the client's own function. Before approve
@@ -357,6 +357,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   closed by D85: an owner's write or delete of a coding call is refused with a fixed text (409)
   that names the decision route, and the pending list leaves coding calls out.
   `git grep -n '_refuse_an_owners_coding_call\|CODING_TOOL_NAMES' -- $C/services/actions_service.py`.
+- **E57** (found while T079's steering was designed) A Run ends in the turn whose reply has no tool
+  call: each worker writes the Run `completed` itself as that turn's stream ends (the
+  `final_status` of each base worker), before the engine sees the end of the turn, and the stream
+  that drives the Run ends with it. So a message that arrives after the Run's last turn with tool
+  calls has no boundary left to be taken in at, and taking it in would mean setting a completed
+  Run back to work after its client was told that it completed. Steering takes messages in only at
+  the boundaries that a Run's turns with tool calls make, and names the rest when the Run ends
+  (D86); an owner who still wants them sends them as the next Run's prompt, which the CLI offers.
+  `git grep -n 'final_status = StatusEnum.completed.value' -- $C/orchestration/workers`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1515,22 +1524,57 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   ownership or state checks, no record, and an owner could write anything into a coding call's
   Action, E56).
 
+- **D86 Steering: the owner's messages reach a working coding Run at its turn boundaries (T079,
+  2026-12-20).** The owner of a coding Run that has not ended sends it a message with `POST
+  /v1/runs/{run_id}/steering` (`{"content": ...}`, 1 to 8,192 characters and not blank; 202 with the
+  message's id and how many wait). The route checks the Run under its row lock, after the User's:
+  another tenant and a missing Run get the same 404, a Run that does not declare the coding tool or
+  that has ended gets 409, as does a ninth waiting message, and an owner under erasure sends
+  nothing. The message waits in a Redis list under the owner's id and the Run's
+  (`coding:steering:{owner}:{run}`), which expires an hour after its last message and which the
+  owner's erasure removes with the owner's other keys. The engine takes the waiting messages in at
+  one place only: after a turn's tool batch has every result and its checkpoint, before the next
+  model call, so a message never lands between a turn's calls and their results and the model reads
+  it beside the results it may answer. They become `user` messages of the Run's thread, in the order
+  sent, marked with the Run's id and the message's id (`meta_data.coding_steering`), written
+  together with a `coding_steering_taken` event (the turn and how many, never the text) by the
+  attempt that holds the Run (`HarnessSession.take_in`, fenced): a superseded attempt puts them back
+  at the head of the queue and stops, and an attempt that is over takes none in. The owner's stream
+  gets a `coding_steering` frame with the ids taken in (`status: taken`). A Run whose last turn has
+  no tool call ends there (E57), so the messages that came after the last boundary are named on the
+  stream when the Run completes (`status: left`) and dropped, as is whatever waits for a Run that
+  ended in any other way. The condensation never takes a message that the Run took in for the task
+  or for the Run's own request (INV-COD-12), which stay the messages that started the Run. Clients:
+  the SDK's `runs.steer(run_id, content)` and `CodingSteeringEvent`, and the CLI, which sends what
+  the developer types while the agent works and offers the messages that were left as the next
+  prompt. Rules: PI-20 (`coding`, spanning runs, harness, ledger and identity). No principle
+  changes, so the constitution stays at 5.0.0: the harness still adds no queue (principle X), since
+  the waiting messages are the coding tool's own and the harness package only writes them and their
+  event. Cost: one Redis read and delete at each turn boundary of a coding Run, and one at its end.
+  Alternatives: writing the message into the thread at once (it could land between a turn's calls
+  and their results, an order that the providers' chat formats refuse, or after the Run's last turn,
+  where nothing reads it); a table for the queue (an ORM change, and nothing needs a message to
+  outlive the hour); taking messages in before each model call (after a client tool's hand-over the
+  exchange may still be open); continuing a completed Run with the messages that were left (E57);
+  steering in the ACP mode (the protocol sends a prompt only after the last one ended, so a message
+  typed meanwhile is the next prompt already).
+
 ## 5. Relation to each bounded context
 
 | Context (spec) | What the design uses | What changes when it is built |
 |---|---|---|
-| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c) |
-| conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c) |
+| identity (002) | the key check, expiry, the erasure fence | INV-IAM-10: a bearer on the two route groups (phase 1); erasure deletes the owner's git link and revokes the tokens of the owner's sessions (phase 2c), and removes the owner's waiting steering messages (T079) |
+| conversation (003) | threads and messages | the workspace hangs off a thread; a summary is a message (phases 2, 3); a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a working coding Run takes in are `user` messages of its thread, marked with the Run (T079) |
 | agent (004) | the Assistant's tools and Agent Mode | the `coding` tool type with its mode (phase 2); a third mode, `approve` (T045) |
-| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045) |
-| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c); `coding_call_decided` (T045) |
+| runs (005) | the Run, its snapshot, the Action lifecycle | coding calls are Actions; PG-01 is registered here (phase 3); a coding call that waits for its owner's decision, the decision route, and coding calls kept out of the pending list and the owner's Action writes (T045); the steering route, whose messages a coding Run takes in at its turn boundaries (T079) |
+| ledger (006) | attempts, actors, events | content-free events for sessions and condensations (phases 2, 3); `coding_push_finished` (phase 2c); `coding_call_decided` (T045); `coding_steering_taken` (T079) |
 | accounting (007) | accounted attempts, the managed transport | INV-INF-08 to 14, a context window per model, the route's sources and the model limits map (phase 1); summary calls are accounted (phase 3); INV-INF-15, the Responses API on the route (T048); INV-INF-16, the Anthropic Messages API on the route (T076) |
 | tooling (009) | the platform tool gate; the outbound network policy (principle VI) | two platform function names (phase 2a); the egress proxy applies the outbound policy to a session's requests (phase 2b), and the git proxy to the git host (phase 2c) |
 | training (010) | base models, fine-tuned models and their vLLM deployments | the deployment's own open models become the route's `local` source; INV-TRN-03 adds the owner check on fine-tuned models, closing PG-02 (phase 1) |
 | distribution (011) | the platform CLI that installs and runs a deployment (`packages/platform`) | the coding settings in the env example and the workspaces' volume (phase 2a); the egress proxy service, its network and its volumes (phase 2b); the git proxy service, its network, its two volumes and the API's files of the operator's app (phase 2c) |
-| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045) |
+| sdk (012) | the client and its typed stream events | the `workspaces` client and four coding events (phase 2a); the link methods, `create_from_repository` and `pushes` (phase 2c); the CLI and its ACP mode (T044, T046); `CodingApprovalEvent`, `actions.decide_coding_call` and approve mode in the CLI and its ACP mode (T045); `runs.steer`, `CodingSteeringEvent` and steering in the CLI (T079) |
 | sandbox (013) | the isolation seam, gVisor, limits, admission; since 2026-12-18 the computer shell runs through the same seam with no network (INV-SBX-10) and the sandbox container reaches only the API (INV-SBX-11) | a session launch kind with a terminal, beside the computer shell's (which has none), environment images, admission by attempt, a CPU-time budget (phase 2a); the session's egress socket (phase 2b), which the computer shell may share later (013 T028); the session's git socket and the clone of a repository in a one-off sandbox (phase 2c) |
-| harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2) |
+| harness (014) | the attempt, the fence, no replay, the record | sessions closed with their attempt; PI-16 (phase 2); the owner's messages written by the attempt that holds the Run, with their record; PI-20 (T079) |
 | authority (015, in review) | the registry of routed tools, read-only keys | the coding names join the registry; read-only keys refused by completions |
 
 ## 6. Assumptions made (no sign-off was waited for)
@@ -1558,10 +1602,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   a test app and a test repository before git is offered (tasks T071).
 
 - The order of the later phases (M13) was chosen without a sign-off, on 2026-12-20: approve mode
-  first (T045, built), then steering (T079), coding Runs that go on when their stream closes
-  (T080) and explorer sub-runs (T081). Approve mode came first because it needs nothing of the
-  others, and steering before Runs that go on without their stream because both clients already
-  hold a stream open for the whole Run.
+  first (T045, built), then steering (T079, built), coding Runs that go on when their stream
+  closes (T080) and explorer sub-runs (T081). Approve mode came first because it needs nothing of
+  the others, and steering before Runs that go on without their stream because both clients
+  already hold a stream open for the whole Run.
 
 ## 7. Left to the maintainer
 
@@ -1623,8 +1667,9 @@ M20 while the operator's git host was built the same day (T072).
 - **M12** Which environment images are allow-listed (proposed: the coding toolset image; SWE-bench
   instance images only in the evaluation deployment).
 - **M13** The order of the later phases: approve mode, explorer sub-runs, steering, and coding Runs
-  that go on when their stream closes (E31). Approve mode was built on 2026-12-20 (T045, D85); the
-  rest follow as T079 to T081 in the order of section 6 unless the maintainer reorders them.
+  that go on when their stream closes (E31). Approve mode was built on 2026-12-20 (T045, D85), and
+  steering the same day (T079, D86); the rest follow as T080 and T081 in the order of section 6
+  unless the maintainer reorders them.
 - **M14** Billing of a session's compute and egress. Accepted on 2026-12-17 as proposed: this work
   meters them, recorded per session from phases 2a and 2b, and they are charged only when the
   billing service offers a rate for them, since Core holds no monetary rates (D22). The commercial

@@ -162,6 +162,11 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   the owner's linked GitHub account and the repository bindings of their workspaces, before the
   threads they point at. A link holds the account's id and login, never a token, so nothing else of
   the owner's GitHub account is kept (016: INV-COD-22, INV-COD-23).
+- Erasure and the coding agent's steering (016 T079): an owner under erasure sends a coding Run no
+  message, as with every write of such an owner, and the erasure's later step removes the messages
+  that still wait for the owner's Runs (the Redis keys `coding:steering:{owner}:*`) with the
+  owner's other cached keys; a message that a Run took in is a message of its thread and goes with
+  it (016: PI-20).
 - Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own

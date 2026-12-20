@@ -141,6 +141,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-08 | [Knowledge (files, vector stores, ingestion)](../../../specs/008-knowledge/spec.md) | identity, knowledge | enforced | none |
 | PI-09 | [Inference accounting and credentials](../../../specs/007-inference-accounting/spec.md) | identity, accounting | enforced | none |
 | PI-10 | [Knowledge (files, vector stores, ingestion)](../../../specs/008-knowledge/spec.md) | identity, knowledge | enforced | none |
+| PI-20 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, ledger, identity | enforced | none |
 
 ## Gaps
 

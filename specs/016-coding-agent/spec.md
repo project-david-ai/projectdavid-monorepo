@@ -415,6 +415,10 @@ ledger event or log line.
    Run was cancelled, as every Run is when its stream closes (research E31), the workspace holds
    every change made so far, the thread's tool messages show what the model saw, and a new message
    on the same thread continues the work; live output is not replayed (INV-COD-18).
+4. **Given** a coding Run in progress (tasks T079), **When** its owner sends it a message
+   (`runs.steer`), **Then** the model reads it after the results of the turn in progress and before
+   its next call, the client is told which messages the Run took in, and a message that came after
+   the Run's last turn is named as not taken in when the Run ends (PI-20).
 
 ---
 
@@ -483,6 +487,9 @@ nothing changes on disk before the editor's permission (`packages/sdk/tests/unit
 4. **Given** `--approve` in a terminal, or the `approve` session mode in the editor (tasks T045),
    **When** the agent wants to run a command or change a file in its sandbox, **Then** the developer
    sees the command or the change first, and it runs only if the developer allows it.
+5. **Given** a CLI session in a terminal (tasks T079), **When** the developer types a line while the
+   agent works, **Then** the agent reads it at its next turn boundary, and a line that came too late
+   is offered as the next prompt.
 
 ---
 
@@ -746,6 +753,17 @@ Phase 2 (coding tools):
   Coding calls MUST NOT be handed to a client's tool runner, and an owner MUST NOT write them
   through the Action routes. Contract: contracts/coding-tools.md, section 7. Invariant:
   INV-COD-27.
+- **FR-053** (steering; tasks T079, built on 2026-12-20): The owner of a coding Run that has not
+  ended MUST be able to send it messages while it works, and nobody else: another tenant MUST be
+  told what a missing Run tells, and an owner under erasure MUST send nothing. Waiting messages
+  MUST be bounded in number, size and time, and MUST be removed by the owner's erasure. The Run
+  MUST take them in only at a turn boundary, after every tool result of the turn and before the
+  next model call, as `user` messages of its thread in the order sent, written with the ledger's
+  record of them (never their text) by the attempt that holds the Run; a superseded attempt MUST
+  write none, and a Run that has ended MUST take none in. The owner's stream MUST say which
+  messages a boundary took in and which the Run did not take in before it ended. A message that a
+  Run took in MUST NOT become the task or the Run's own request to the condensation. Contract:
+  contracts/coding-tools.md, section 8. Invariant: PI-20.
 - **FR-019** (record): Every coding call MUST be an Action of the Run, recorded by the harness with
   tool, operation, outcome, exit code, sizes and durations, and never the command, a path, file
   content or output. Proposed invariant: INV-COD-10.
@@ -945,8 +963,10 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   **EgressPolicy** (a session's network level, host list and bounds), **GitPolicy** and
   **GitGrant** (phase 2c: a session's git level with its repository and branch, and what Core
   hands the git proxy for one session, the token included), **CompletionRequest**,
-  **ManagedModelCard** and **ModelLimits** (a window and a completion cap for a model outside the
-  managed registry; route side, in the `accounting` context).
+  **ManagedModelCard**, **ModelLimits** (a window and a completion cap for a model outside the
+  managed registry; route side, in the `accounting` context) and **SteeringMessage** (T079: the
+  owner's message to a working coding Run, which waits in the Run's bounded queue until a turn
+  boundary takes it in as a `user` message of the thread).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
@@ -1020,6 +1040,13 @@ the sandbox service nor a client can change (research D52). Full model:
   nobody decides in time never reach the sandbox, a Run cancelled during a wait stops at once, and
   another tenant cannot decide; the CLI and its ACP mode ask before each such call and send the
   answer.
+- **SC-017** (tasks T079): Against Core's real engine with a stand-in sandbox, an owner's message to
+  a coding Run reaches the model after the results of the turn it arrived in and before the next
+  call, as a `user` message of the thread with its ledger record; a superseded attempt writes none
+  and the attempt that holds the Run takes it in; a message sent after the Run's last turn is named
+  when the Run ends and dropped; another tenant, a Run that has ended and a ninth waiting message
+  are refused; the owner's erasure removes what waits; the CLI sends what the developer types while
+  the agent works.
 
 ## Assumptions
 
@@ -1063,9 +1090,9 @@ the sandbox service nor a client can change (research D52). Full model:
 
 ## Out of scope (later phases, recorded so that phases 1 to 4 leave room)
 
-- Read-only explorer sub-runs through delegation, steering a Run with messages that arrive at turn
-  boundaries, and coding Runs that go on when their stream closes (M13, tasks T079 to T081);
-  approve mode is built (T045, FR-052).
+- Read-only explorer sub-runs through delegation, and coding Runs that go on when their stream
+  closes (M13, tasks T080, T081); approve mode (T045, FR-052) and steering (T079, FR-053) are
+  built.
 - Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads and
   other writes from a session, and pushes other than phase 2c's (to another repository or branch,
   tags, deletions, forced updates); git over SSH; pull requests, issues and other calls to the git

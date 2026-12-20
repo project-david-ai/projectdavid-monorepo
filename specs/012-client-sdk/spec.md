@@ -149,3 +149,12 @@ Full model: [data-model.md](data-model.md).
   and the ACP mode's `approve` session mode ask the user before each such call. No status is
   added, and PI-11 is unchanged; an older SDK skips the new frame, so a Run in approve mode needs
   this release to be answered.
+- Steering (016 T079, 2026-12-20): `runs.steer(run_id, content)` sends the owner's message to a
+  coding Run that works through Core's `POST /v1/runs/{run_id}/steering` (PI-20 in the context
+  `coding`), refusing an id that is not a Run's and blank content before any request, and the
+  `coding_steering` frame arrives as `CodingSteeringEvent` (`taken` with the ids of the messages
+  that a turn boundary took in, `left` with those that the Run did not take in before it
+  completed). The CLI sends the lines typed while the agent works, sends an answer other than yes
+  or no to an approve-mode question with the decline, and offers what the Run did not read as the
+  next request; the ACP mode sends none. No status is added, and PI-11 is unchanged; an older SDK
+  skips the new frame.
