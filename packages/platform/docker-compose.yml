@@ -141,7 +141,7 @@ services:
       - my_custom_network
 
   api:
-    image: thanosprime/projectdavid-core-api:1.78
+    image: thanosprime/projectdavid-core-api:1.79
     container_name: fastapi_cosmic_catalyst
     restart: always
     env_file:
@@ -201,7 +201,7 @@ services:
       - sandbox_network
 
   ingestion-worker:
-    image: thanosprime/projectdavid-core-ingestion-worker:1.78
+    image: thanosprime/projectdavid-core-ingestion-worker:1.79
     restart: unless-stopped
     stop_grace_period: 12m
     environment:
@@ -225,7 +225,7 @@ services:
       - my_custom_network
 
   sandbox:
-    image: thanosprime/projectdavid-core-sandbox:1.78
+    image: thanosprime/projectdavid-core-sandbox:1.79
     container_name: sandbox_api
     restart: always
     # What gVisor, the default runtime, needs from the container and nothing more: no added
@@ -295,7 +295,7 @@ services:
   # the volume of its sockets. It serves no session until CODING_EGRESS_ENABLED is true; then it
   # creates the deployment's egress CA, once, in a volume that only it mounts.
   coding-egress:
-    image: thanosprime/projectdavid-core-api:1.78
+    image: thanosprime/projectdavid-core-api:1.79
     container_name: coding_egress
     restart: always
     # Root only to put its network rules in place (NET_ADMIN) and to give its sockets' volume to
@@ -367,7 +367,7 @@ services:
   # Digest will be pinned in PINNED_IMAGES.md after first production build.
   # ---------------------------------------------------------------------------
   router:
-    image: thanosprime/projectdavid-core-router:1.78
+    image: thanosprime/projectdavid-core-router:1.79
     container_name: pd_router
     restart: always
     environment:
@@ -411,7 +411,7 @@ services:
     # Worker machines join this node via Tailscale overlay — no SSH tunnel needed.
     # Tailscale state persisted in tailscale_state volume — IP stable across
     # container recreates, no re-auth required after first run.
-    image: thanosprime/projectdavid-core-inference-worker:1.78
+    image: thanosprime/projectdavid-core-inference-worker:1.79
     container_name: inference_worker
     restart: unless-stopped
     profiles: ["vllm", "training"]
@@ -479,7 +479,7 @@ services:
     # Fine-tuning job runner. Redis queue consumer.
     # No Ray ownership. No GPU authority. Depends on inference-worker for
     # Ray Serve deployment of fine-tuned models post-training.
-    image: thanosprime/projectdavid-core-training-worker:1.78
+    image: thanosprime/projectdavid-core-training-worker:1.79
     container_name: training_worker
     restart: unless-stopped
     profiles: ["training"]
@@ -521,7 +521,7 @@ services:
   training-api:
     # REST API for datasets, training jobs, and model registry.
     # No GPU required. Queries Ray via dashboard HTTP API only.
-    image: thanosprime/projectdavid-core-training-api:1.78
+    image: thanosprime/projectdavid-core-training-api:1.79
     container_name: training_api
     restart: unless-stopped
     profiles: ["vllm", "training"]
